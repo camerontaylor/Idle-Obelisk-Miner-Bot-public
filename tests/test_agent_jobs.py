@@ -8,6 +8,7 @@ import json
 import math
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -42,10 +43,10 @@ TOOLTIP_TEXT = ("Standard Tier 2 Legendary Arch Card\nCard Bonus:\n"
 UPGRADES_TEXT = ("Max Stamina +2,\nStamina Mod Chance +0.05%\n"
                  "+2/+0.05% > +4/+0.10%")
 OLD_RESULT_KEYS = {
-    "attempts", "by", "captures", "ended_at", "ended_on", "error",
+    "attempts", "by", "captures", "dragged", "ended_at", "ended_on", "error",
     "failed_step", "gems_after", "gems_before", "gems_delta", "id",
     "lock_held_s", "queued_at", "restored", "restored_on", "started_at",
-    "status", "steps", "steps_done", "waited_s", "why",
+    "status", "steps", "steps_done", "unrestored", "waited_s", "why",
 }
 
 
@@ -3274,6 +3275,78 @@ class ListRestore(JobTestCase):
         self.assertTrue(any("list restore: skipped, the screen is now unknown, not 'workshop'"
                             in line for line in self.logged), self.logged)
 
+    def test_a_second_page_does_not_erase_the_first_page_s_pending_restore(self):
+        """Review of PR #252 (CodeRabbit). The pending restore used to be ONE
+        page, so a job that dragged Cards and then Archaeology lost the Cards
+        mark, and reaching Archaeology's top cleared it: the teardown reported
+        "not needed" and warned about nothing while the Cards list stayed
+        scrolled down. Every dragged page is kept, and "not needed" now means
+        no page is owed one."""
+        record = aj._record("t", {"by": "test", "why": "a test", "max_s": 60,
+                                  "steps": []}, time.time())
+        run = aj._Run(record, FakeGame().io(), lambda line: None)
+        run.page = "cards"
+        run._dragged()
+        run.page = "archaeology"
+        run._dragged()
+        self.assertEqual(record["dragged"], ["cards", "archaeology"])
+        run._put_back("archaeology")                  # its top was confirmed
+        self.assertEqual(record["dragged"], ["cards"])  # Cards is still owed one
+        run._dragged()                                 # twice on one page is once
+        run.page = "cards"
+        run._dragged()
+        self.assertEqual(record["dragged"], ["cards", "archaeology"])
+
+    def test_a_page_left_unrestored_is_named_in_the_warning(self):
+        """The other half: a job that restores the page it ended on still says
+        which other page it left scrolled. `restored` is about the page the
+        teardown tried; `unrestored` is every page still owed one."""
+        warned = []
+        game = self.slider(self.views(), at=1)
+        real = aj._Run.restore_list
+
+        def also_dragged_elsewhere(run, **kwargs):
+            run.record["dragged"].insert(0, "contracts")   # an earlier page, never put back
+            return real(run, **kwargs)
+        with mock.patch.object(aj._Run, "restore_list", new=also_dragged_elsewhere), \
+                mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            record = self.scan(game)
+        self.assertEqual(record["status"], "done", record["error"])
+        self.assertIs(record["restored"], True)          # the page it ended on
+        self.assertEqual(record["unrestored"], ["contracts"])
+        self.assertTrue(any("NOT put back" in m and "contracts" in m for m in warned), warned)
+
+    def test_a_cancel_during_the_page_guard_stops_before_the_drag(self):
+        """Review of PR #252 (CodeRabbit). The guard reads a frame and may poll
+        SCROLL_MARKER_S, so the `check()` before it can be 2.5 s old: a cancel
+        arriving in that window used to get one more drag out of the door."""
+        game = self.slider(self.views(), at=1)
+        # The cancel must arrive INSIDE the guard and nowhere else: a cancel
+        # that is already true when the loop's own `check()` runs proves
+        # nothing about the check after the guard.
+        state = {"cancel": False, "in_guard": False, "guards": 0}
+        base = type(game).screen
+        real_guard = aj._Run._page_still_up
+
+        def guard(run, page):
+            state["guards"] += 1
+            state["in_guard"] = True
+            try:
+                return real_guard(run, page)
+            finally:
+                state["in_guard"] = False
+
+        def screen(g):
+            if state["in_guard"] and state["guards"] == 2:   # the guard before drag 1
+                state["cancel"] = True
+            return base(g)
+        with mock.patch.object(type(game), "screen", new=screen), \
+                mock.patch.object(aj._Run, "_page_still_up", new=guard):
+            record = self.scan(game, cancelled=lambda: state["cancel"])
+        self.assertEqual(self.scrolled, ["down", "down", "up", "up"])   # no restore drag
+        self.assertEqual(record["restored"], "skipped: cancelled")
+        self.assertEqual(record["unrestored"], ["cards"])
+
     def workshop_game(self, dark_from=None):
         """The incident page: Workshop has no marker and no scrollbar track
         (config/screens.py:179), so `ui_nav.where` is the only thing holding it
@@ -3877,9 +3950,11 @@ class ScrollTopValidation(unittest.TestCase):
 
 
 
-class ScrollUntil(JobTestCase):
-    """`scroll_until` (docs/AGENT_JOBS_V2.md 4.5): drag a list until a picture
-    matches inside the list area, or the list is seen to its end."""
+class ScrollUntilFixtures(JobTestCase):
+    """The frames, capture library and step helpers the `scroll_until` tests
+    share. Split off so another class can reuse them WITHOUT inheriting the
+    tests: a TestCase subclass re-runs every inherited test method, which
+    quietly ran all of `ScrollUntil` a second time (PR #252)."""
 
     LABEL = [50, 708, 218, 736]
     LOW_LABEL = [50, 948, 218, 976]
@@ -4016,6 +4091,11 @@ class ScrollUntil(JobTestCase):
 
     def arch_frame(self):
         return self.paste(self.arch, "upgrades_top")
+
+
+class ScrollUntil(ScrollUntilFixtures):
+    """`scroll_until` (docs/AGENT_JOBS_V2.md 4.5): drag a list until a picture
+    matches inside the list area, or the list is seen to its end."""
 
     def test_found_without_any_drag_is_saved_and_the_next_tap_uses_it(self):
         game = ThumbGame([self.section], state=CARDS)
@@ -5306,6 +5386,52 @@ class ScrollUntil(JobTestCase):
         self.assertEqual(after["status"], "inconclusive")
         self.assertEqual(after["results"][0]["stopped_by"], "max_drags")
         self.assertEqual(after["captures"][-1]["name"], "scan")
+
+
+class RestoreAcrossRerun(ScrollUntilFixtures):
+    """A yielded job skips the restore because urgent work wants the lock now,
+    and the RERUN is supposed to put the list back (docs/AGENT_JOBS_V2.md 9).
+
+    The rerun does not necessarily drag. `scroll_until` tests the frame it
+    reads BEFORE any drag, and the game keeps a menu page's scroll, so the
+    target the first attempt scrolled to can match straight away. The pending
+    restore therefore cannot live on `_Run`, which is rebuilt per attempt
+    (CodeRabbit, PR #252)."""
+
+    def test_a_rerun_that_drags_nothing_still_puts_the_list_back(self):
+        self.start("cards", self.until(name="scan"),
+                   after=[{"type": "capture", "name": "after"}])
+        calls = {"n": 0}
+
+        def urgent():
+            calls["n"] += 1
+            return calls["n"] == 3        # after scroll_until, before the capture
+
+        warned = []
+        with mock.patch.object(aj, "bot_log", lambda m, level="FULL": warned.append(m)):
+            first = self.run_job(
+                # toward "bottom" drags "up": the label arrives with that drag
+                ThumbGame([self.bare], up_frames=[self.section], state=CARDS),
+                urgent=urgent)
+        self.assertEqual(first["status"], "queued")
+        self.assertEqual(first["dragged"], ["cards"])          # carried in the record
+        self.assertEqual(first["restored"], "skipped: gave way to urgent work")
+        self.assertEqual(first["unrestored"], ["cards"])
+        # the one outcome that always leaves a list dirty, and it used to
+        # return to the queue without the warning
+        self.assertTrue(any("NOT put back" in m and "cards" in m for m in warned), warned)
+
+        # The rerun finds the label in the frame it reads before any drag. Its
+        # strip says the list is at the top, so one confirming drag settles it.
+        game = ThumbGame([self.paste(self.section, "cards_top")], state=CARDS)
+        done = self.run_job(game)
+        self.assertEqual(done["status"], "done", done["error"])
+        self.assertEqual(done["attempts"], 2)
+        self.assertEqual(done["results"][0]["drags"], 0)       # the step dragged nothing
+        self.assertIs(done["restored"], True)                  # but the teardown did
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(done["dragged"], [])                  # nothing owed any more
+        self.assertEqual(done["unrestored"], [])
 
 
 class ScrollUntilValidation(unittest.TestCase):

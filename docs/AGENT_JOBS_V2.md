@@ -470,9 +470,14 @@ log connects the two. Two things hold now:
 - **The engine puts the list back (owner, 2026-12-27: "Restore if scrolled. Also
   fix readers.").** A job that issued a list drag (a drag in
   `_scroll_to_top`, `scroll_until` or `scroll_capture`) drags the list back to
-  its top before the job ends, at **every** outcome but two: done,
-  inconclusive and failed. (A cancelled job does not drag, and neither does a
-  job that **gave way to urgent work**: both below.) The drags
+  its top before the job ends. That covers done, inconclusive and failed —
+  every outcome except three that drag nothing: a **cancelled** job, a job
+  that **gave way to urgent work**, and urgent work that arrived during the
+  **last step** (no next step is left to yield at, so the restore would make
+  it wait). The last two warn and leave the restore to the rerun; the pending
+  pages live in the job record, not on `_Run`, so the rerun restores even when
+  its own steps drag nothing (`scroll_until` answers from the frame it reads
+  before any drag, and the game keeps the page's scroll). The drags
   happen in `run_one`'s
   `finally`, before `_back_to_mine`, because the list page is gone once the
   mine is up. **The target is the top, not the offset the job found**: an
@@ -509,17 +514,32 @@ log connects the two. Two things hold now:
   that urgent work can have the action lock *now* (section 9); up to
   `SCROLL_TOP_DRAGS` drags is about 24 s, and spending it after deciding to
   give way would make the yield one in name only, with `auto_prestige` among
-  the things that preempt us. A yielded job is re-queued and is restart-safe,
-  so the rerun restores. It is recorded as `"skipped: gave way to urgent
+  the things that preempt us. The rerun is what restores -- but **not**
+  because the job is restart-safe, which is what this section claimed until
+  CodeRabbit's review of PR #252 and was wrong. `scroll_until` tests the frame
+  it reads *before any drag*, and the game keeps a menu page's scroll, so on
+  the rerun the target can match straight away: the rerun would drag nothing,
+  mark nothing, and report `"not needed"` on a list still scrolled down. The
+  pending pages therefore live in the job **record**, which survives the
+  rerun, and not on `_Run`, which is rebuilt per attempt (the same reason
+  `gems_before` lives there). It is recorded as `"skipped: gave way to urgent
   work"`, which takes the loud warning path: the list is dirty in the
   meantime and the next reader must be able to find out why. Each drag is
   bounded by `_scroll_to_top`: `SCROLL_TOP_DRAGS` (16) at most, 0.9 s drag and
   0.6 s settle each. A job that ran out of time gets `RESTORE_TOP_S` (30 s) of
   its own, because a timeout mid-scan is the dirty state this exists for.
 - **Reported, and loud when it fails.** `record["restored"]` is `"not
-  needed"` (no drag), `true` (the top was confirmed), `false` (it dragged and
-  could not confirm the top), or `"skipped: ..."` / `"failed: ..."` in words;
-  `record["restored_on"]` is the page it was for. A restore that dragged logs
+  needed"` (no page the job dragged is still owed one), `true` (the top was
+  confirmed), `false` (it dragged and could not confirm the top),
+  `"unconfirmed: ..."` (the drags went up on a page with no scrollbar track:
+  recorded and deliberately NOT warned about, since Workshop has no track and
+  a warning there would fire on every job and stop meaning anything), or
+  `"skipped: ..."` / `"failed: ..."` in words. `record["restored_on"]` is the
+  page the teardown tried; `record["dragged"]` is what is still owed one and
+  `record["unrestored"]` what was left of it at the end. **A page is kept per
+  page**: a job that scrolls Cards and then Archaeology must not have the
+  second erase the first, so `"not needed"` means no dragged page is
+  outstanding rather than "the last one is fine". A restore that dragged logs
   its own `[JOB <id>] list restore: <page> at_top ...` line (distinct from the
   `scroll_top` step's wording). A restore that was **needed and did not
   succeed** also logs a `[JOB <id>] WARNING: the list scrolled on <page> was
@@ -775,7 +795,8 @@ stronger and different thing.
   step 1);
 - **a job leaves the list where a reader expects it**: a job that dragged a
   list puts it back at its top before it ends, wherever it ended (done,
-  inconclusive, failed, yielded; a cancelled job does not act), and the top is
+  inconclusive or failed; a cancelled job does not act, and a job that gave
+  way to urgent work warns and leaves it to the rerun, §4.5), and the top is
   the target (not the offset the job found). Nothing is dragged unless the
   same page is still up, checked before **every** drag and not only the first
   (a page with no marker is held up by `ui_nav.where` alone, and once it

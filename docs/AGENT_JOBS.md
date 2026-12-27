@@ -147,10 +147,10 @@ A `scroll_top` step adds an entry to `results`: `step`, `type`, `at_top`
 `why` (`thumb`, `drag limit`, `not moving` or `no scrollbar`), `drags` and `thumb` (the
 thumb's top and bottom y, or null). **The result of the job itself** also has
 `restored` and `restored_on` for the list restore at the teardown (above):
-`restored` is `not needed` (the job issued no drag), `true` (the top was
-confirmed), `false` (it dragged and the top was not confirmed), or
-`skipped: ...` / `failed: ...` in words; `restored_on` is the page it was for,
-or null. The first capture of a `scroll_capture`
+`restored` is `not needed` (no page the job dragged is still owed one), `true` (the top was confirmed), `false` (it dragged and could not confirm the top), `unconfirmed: ...` (the drags went up on a page with no scrollbar track, so the top cannot be shown either way — recorded, and deliberately NOT warned about, or the warning would fire on every job on such a page), or `skipped: ...` / `failed: ...` in words; `restored_on` is the page it was for, or null.
+`dragged` lists the pages whose lists are still owed a restore (empty when
+nothing is), and `unrestored` is what was left of that when the job ended —
+non-empty there is what the WARNING names. The first capture of a `scroll_capture`
 also has `from_top` with the same true, false or null. Its last capture has
 `end_of_list`: true when the thumb stayed at the bottom of its track (on a page
 without a known scrollbar: when two views were alike), false at `max_frames` or
@@ -357,8 +357,8 @@ game keeps a list's position after a job ends: on 2026-12-26 a list left at its
 end made five `arch_apply` runs fail (past its last row the Upgrades list draws
 no rows at all). A reader must therefore still scroll to the top before it
 checks what is on the page (PR #195), and this is now paired with a restore:
-**a job that dragged a list drags it back to its top before the job ends**, at
-every outcome (done, inconclusive, failed, yielded; not when cancelled), before
+**a job that dragged a list drags it back to its top before the job ends**
+(done, inconclusive or failed), before
 the bot goes back to the mine (owner, 2026-12-27: "Restore if scrolled. Also
 fix readers."). The target is the **top**, not the offset the job found. A job
 does not need a trailing `scroll_top` of its own to leave a page clean;
@@ -367,8 +367,15 @@ proves `from_end`. The restore drags only when a fresh frame confirms the page
 it scrolled is still up (its marker when it has one, else `ui_nav.where` a menu
 page; never the mine, the main menu or an unknown screen), never raises, and is
 bounded (16 drags at most, plus 30 s of its own time if the job ran out).
-`restored` in the result says what happened: `not needed`, `true`, `false`, or
-`skipped: <why>` / `failed: <why>`; `restored_on` names the page. Every restore
+Three outcomes drag nothing: a **cancelled** job, a job that **gave way to
+urgent work**, and urgent work that arrived during the job's **last step**
+(there is no next step to yield at, so the restore would otherwise make it
+wait). The first is correct; the other two leave the list where the job
+scrolled it, say so with a WARNING, and hand the restore to the rerun — the
+pending pages travel in the job record, so the rerun puts the list back even
+when it finds what it wanted without dragging.
+`restored` in the result says what happened: `not needed` (no page the job dragged is still owed one), `true` (the top was confirmed), `false` (it dragged and could not confirm the top), `unconfirmed: ...` (the drags went up on a page with no scrollbar track, so the top cannot be shown either way — recorded, and deliberately NOT warned about, or the warning would fire on every job on such a page), or `skipped: ...` / `failed: ...` in words; `restored_on` names
+the page the teardown tried and `unrestored` every page still owed one. Every restore
 that dragged leaves a `list restore:` line in the job's log, and one that was
 needed and did not succeed logs a `WARNING` line naming the page, because the
 next reader has no other way to know. `scroll_top` goes

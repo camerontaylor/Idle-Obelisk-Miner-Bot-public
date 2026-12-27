@@ -85,9 +85,12 @@ drag drags the list to its top before it ends (done, failed or inconclusive),
 so a job does not need a trailing `scroll_top` of its own just to leave the page
 clean, and `scroll_top` is still what a bottom search needs (it is what proves
 `from_end`). The top is what is restored, not the offset the job found. The
-result's `restored` says what happened (`not needed`, `true`/`false`, or
-`skipped: ...` / `failed: ...`); a restore that was needed and did not succeed
-logs a WARNING line. `scroll_capture` does
+result's `restored` says what happened (`not needed`, `true`/`false`,
+`unconfirmed: ...` on a page with no scrollbar track, or `skipped: ...` /
+`failed: ...`), and `unrestored` names any page still left scrolled; a restore
+that was needed and did not succeed logs a WARNING line. An `unconfirmed`
+restore does not warn: the drags went up, but a page with no track cannot show
+its top. `scroll_capture` does
 the same check first and marks its first capture `from_top`; false in
 `--quiet` output means the scan could not be confirmed to start
 at the top, null that the page shows no scrollbar the bot can read.
