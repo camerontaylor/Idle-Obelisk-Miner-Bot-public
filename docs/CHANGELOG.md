@@ -11,6 +11,42 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Stars: a star park no longer moves after the buff ended
+
+- Problem: on 2026-12-27 15:17 the star buff started at 15:17:06, Starburst
+  came on at 15:17:12 and the buff ended at 15:17:15 ("star buff ended after
+  9s; zodiac box never seen"). In the same second `star_park -> moved to
+  floor 59 (was None)` took the miner off the run floor (72) for a maxed
+  Scorpio, with no buff left to use there; `target_farm` pulled it back to 72
+  at 15:18:47. The activity checks `star_buff` when it claims
+  (`features/policy/activities.py:334`), but the move happens later
+  (`features/actuators/floor.py`, `targets.move_to`), and a sign read or a
+  slow panel open fits inside that gap.
+- Change (owner 2026-12-27, chose option 1 of two: "only move to a star while
+  the star buff is still running"): the floor actuator re-checks
+  `floors.star_buff_active(now)` immediately before a `star_park` move and
+  abandons it if the buff is gone, returning "star buff ended before the move
+  to floor N". That is the existing failed-move path, so Auto is left alone,
+  nothing is marked farmed and the next tick re-decides without the buff.
+  The check is a timestamp comparison (`state.star_buff_seen_ts` against
+  `BUFF_SEEN_S`), so it costs no capture.
+- Not changed: `star_follow` (following a star floor without a buff is its
+  own activity and was not in scope), and no "the zodiac box must have been
+  seen" condition was added -- the owner was never asked about that one.
+- Verified: `tests/test_floor_actuator.py` 40 tests OK, with three new tests
+  (buff gone -> no move, buff running -> move, another activity -> move
+  regardless). Mutation-checked: removing the guard fails exactly the first
+  of them, and the restore is byte-identical. `test_star_parity`,
+  `test_buff_no_park_log`, `test_policy_activities`, `test_policy_autofire`,
+  `test_policy_facts`, `test_legacy_autofire`, `test_arbiter_cutover`,
+  `test_policy_chain_drones` all OK.
+- Note for test authors: the actuator test helper now takes `buff=True/False`
+  and leaves `state.star_buff_seen_ts` alone by default. A live buff makes
+  `floors.floor_waiter()` report a waiting park, which `_cond_delve_active`
+  branches on, so a blanket default broke an unrelated delve test.
+- Unverified: not yet seen in the live game -- the next star buff that ends
+  mid-move should log the new message instead of a move.
+
 ### Bombs: Mega and Infinity leave the bomb rotation
 
 - Problem (owner 2026-12-27): "Please disable mega and infinity on the bomb
