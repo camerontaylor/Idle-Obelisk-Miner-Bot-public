@@ -11,6 +11,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### A floor_confirm test no longer reads the wall clock
+
+- Finding (CodeRabbit on PR #245): `test_recently_stale_floor_waits` set the
+  stale mark to 10 s ago and asserted the log says "unconfirmed for 10s". Half
+  a second between the two makes it 11 and fails the test. It came in with the
+  blocked-floor-move fix, so it is a flake that commit added.
+- Change: the test pins `stale_for` to 10.0 instead of measuring. No behaviour
+  change; `stale_for` keeps its own tests.
+- Verified: the old assertion fails with a 0.6 s offset and the new one does
+  not; `tests.test_detect_floor` 102 OK.
+
 ### The farm status marks a guessed floor as a guess
 
 - Finding (CodeRabbit on PR #245, routed by the automator): the "miner on N"

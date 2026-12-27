@@ -805,7 +805,11 @@ class FloorConfirmStepTests(Base):
 
     def test_recently_stale_floor_waits(self):
         state.current_floor, state.current_floor_stale, state.current_floor_stale_since = 30, True, time.time() - 10
-        workflows._step_floor_confirm({"min_stale_s": 60}, {})
+        # The logged number is pinned rather than measured: against the wall
+        # clock, 0.5 s between the two lines rounds it to 11 and fails the
+        # assertion (CodeRabbit, PR #245). `stale_for` has its own tests.
+        with patch.object(df, "stale_for", return_value=10.0):
+            workflows._step_floor_confirm({"min_stale_s": 60}, {})
         self.assertEqual(self.taps, [])
         line = workflows._log_step.call_args[0][0]
         self.assertIn("floor 30 unconfirmed for 10s", line)     # was "floor known (30)"
