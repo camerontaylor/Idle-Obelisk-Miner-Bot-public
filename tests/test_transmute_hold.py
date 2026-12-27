@@ -272,9 +272,9 @@ class CherrySpendTest(unittest.TestCase):
 class PolicyTest(unittest.TestCase):
     """bomb_policy.transmute_hold_pick (owner 2026-12-11)."""
 
-    def pick(self, want, plenty=900, trans=800, on=True, hunting=False, exact=True, applied="transmuter"):
+    def pick(self, want, plenty=900, trans=800, on=True, exact=True, applied="transmuter"):
         from features import bomb_policy as bp
-        return bp.transmute_hold_pick(want, {"plenty": plenty, "transmuter": trans}, on=on, hunting=hunting,
+        return bp.transmute_hold_pick(want, {"plenty": plenty, "transmuter": trans}, on=on,
                                       exact=exact, applied=applied)
 
     def test_any_resource_bomb_becomes_plenty(self):
@@ -297,27 +297,26 @@ class PolicyTest(unittest.TestCase):
     def test_force_on_the_hold_floor(self):
         from features import bomb_policy as bp
         for want in ("exp", "veinmorph", "mega", "infinity", "off", "early"):
-            got, reason = bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, on=True, hunting=False,
+            got, reason = bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, on=True,
                                                  exact=True, applied="exp", force=True)
             self.assertEqual(got, "plenty", want)
             self.assertIn("transmute hold", reason)
         for want in (None, "pulse"):
             self.assertEqual(bp.transmute_hold_pick(want, {"plenty": 900, "transmuter": 800}, on=True,
-                                                    hunting=False, exact=True, applied="exp", force=True),
+                                                    exact=True, applied="exp", force=True),
                              (want, ""))
-        # forced but the setting off, a stock empty, or hunting: unchanged
+        # forced but the setting off or a stock empty: unchanged
         self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 800}, on=False,
-                                                hunting=False, exact=True, applied="exp", force=True), ("exp", ""))
+                                                exact=True, applied="exp", force=True), ("exp", ""))
         self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 0}, on=True,
-                                                hunting=False, exact=True, applied="exp", force=True), ("exp", ""))
-        self.assertEqual(bp.transmute_hold_pick("exp", {"plenty": 900, "transmuter": 800}, on=True,
-                                                hunting=True, exact=True, applied="exp", force=True), ("exp", ""))
+                                                exact=True, applied="exp", force=True), ("exp", ""))
 
     def test_no_force_keeps_exp(self):
         self.assertEqual(self.pick("exp"), ("exp", ""))
 
-    def test_grainbow_hunting_and_guessed_floors(self):
-        self.assertEqual(self.pick("transmuter", hunting=True), ("transmuter", ""))
+    def test_guessed_floors_only_hold_the_slot_bomb(self):
+        # The Grainbow hunting exception went (PR 1 of docs/COMBO_ROWS_PLAN.md):
+        # only the guessed-floor rule is left.
         self.assertEqual(self.pick("transmuter", exact=False), ("transmuter", ""))
         self.assertEqual(self.pick("early", exact=False, applied="plenty")[0], "plenty")
 

@@ -8,7 +8,7 @@ the reason the journal records:
 1. Guessed floor. A row that depends on the floor may only keep the current
    state or switch off. Owner 2026-12-12 (commit 5e5218c): switching off is
    not safer, so the applied bomb is kept. Exceptions: target farming (its
-   floor move is the evidence), Grainbow hunting known to be on, a strategy
+   floor move is the evidence), a strategy
    whose Exp rule allows a guessed floor (`bombs.exp.floor_estimate_ok`,
    Happy-Bot), the 3x Experience buff row (owner g/h, floor-independent), and
    resource bombs switched off by the step setting (the off is that setting,
@@ -72,7 +72,7 @@ def _keep_or_off(f, bomb, reason):
         return keep, f"guard 2 (exact floor): {bomb} needs an exact floor, kept {keep or 'as is'}"
     # Guard 1: an uncertain floor keeps the applied bomb.
     if not f.floor_exact:
-        if f.activity == "target_farm" or f.hunting is True:
+        if f.activity == "target_farm":
             return bomb, reason
         if bomb == "exp" and f.exp.get("floor_estimate_ok"):
             return bomb, reason

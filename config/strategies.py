@@ -90,7 +90,11 @@ THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.mode_level"})
 ARMED_KEY = "prestige.armed_by_owner"
 
 # Dashboard order (the selector). PRESETS also holds the extends links.
-PRESET_NAMES = ("deep", "farm", "leveling", "prestige", "pets", "happybot", "platinize")
+PRESET_NAMES = ("deep", "leveling", "prestige", "pets", "happybot", "platinize")
+# Presets that existed in an older store and were removed: `farm` went with
+# Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md). A store whose active preset is
+# one of these loads as deep, never prestiging (`normalize_section`).
+RETIRED_PRESETS = ("farm",)
 
 # Drone suits, in the Drones grid's order (features/drone_suits.GRID reads
 # this list, so the policy and the actuator cannot drift). Rows 1-3 of the
@@ -175,7 +179,7 @@ SUIT_PROTOCOLS = {
 SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
 CHAIN_STATES = ("running", "paused")
 # Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
-# ("Ultra crit+ only"), so all drones pause below it while Grainbow is off.
+# ("Ultra crit+ only"), so all drones pause below it.
 # The preset default and the value an absent old DRONE_PAUSE_BELOW_FLOOR
 # adopts; an explicit 0 keeps the old always-running rule.
 DRONE_PAUSE_BELOW_DEFAULT = ULTRA_CRIT_FIRST_FLOOR
@@ -266,8 +270,6 @@ FIELDS = (
           "Floor", choices=FLOOR_MODE_CHOICES),
     Field("activities.target_farm", "Target farming", "bool",
           "Farm the bars of an armed target and buy it (workflow Targeted Upgrade).", "Activities"),
-    Field("activities.rainbow", "Grainbow hunting", "bool",
-          "Hunt frozen Rainbow floors on cheap floors (workflow Grainbow).", "Activities"),
     Field("activities.delve", "Deep Delve", "bool",
           "Jump to contract floors and spend Plenty / the Transmuter there (workflow Contracts: Deep Delve).",
           "Activities"),
@@ -347,15 +349,10 @@ FIELDS = (
           "(also not for golden clears), e.g. while there is no drone fuel; the protocol choice is "
           "kept for when it is back on.",
           "Drones"),
-    Field("drones.chain_clear", "Chain Bomber on golden clears", "choice",
-          "A golden rainbow clear equips the protocol's Plenty suits (with Chain Bomber) urgently, before the "
-          "clear fires. on: urgent (default). off: the suits are left to the normal settle.",
-          "Drones", choices=("on", "off")),
     Field("drones.pause_below_floor", "Pause all drones below", "int",
           "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
-          "floor below this one while Grainbow is off (owner 2026-12-12: 55, the first floor where a "
-          "bomb no longer one-shots the ore and drones interfere with it). A guessed floor leaves the "
-          "toggle as it is; with Grainbow on it runs.",
+          "floor below this one (owner 2026-12-12: 55, the first floor where a bomb no longer "
+          "one-shots the ore and drones interfere with it). A guessed floor leaves the toggle as it is.",
           "Drones", min=0, max=1000),
 )
 FIELD_BY_KEY = {field.key: field for field in FIELDS}
@@ -384,8 +381,9 @@ FIELD_BY_KEY = {field.key: field for field in FIELDS}
 #   plenty, and no Exp below EXP_MIN_FLOOR) stays a plain setting until phase 3
 #   puts it into `bombs.order`; SUIT_SWITCH and the suit pairs are phase 4 rows
 #   (plan section 11, "Where new things go").
-# - farm: Grainbow resource farming (12-04 evening to 12-07): star floors,
-#   Grainbow hunting and Deep Delve on cheap floors.
+# - farm: removed (PR 1 of docs/COMBO_ROWS_PLAN.md): it was the Grainbow
+#   resource farm (12-04 evening to 12-07, star floors, Grainbow hunting and
+#   Deep Delve on cheap floors). A store on it loads as deep, never prestiging.
 # - platinize: the Platinize Statues resource run (owner 2026-12-12, after
 #   contracts hunting): permanent star tracking on Stone floors 1-8 with the
 #   LOWEST inside Stone (owner: "more time on 2 and less on 5; far more of
@@ -414,7 +412,6 @@ PRESETS = {
             "activities.star_follow": True,
             "activities.vein_spend": True,
             "activities.hold": True,
-            "activities.rainbow": False,
             "activities.delve": False,
             "buy.upgrades": True,
             "buy.buy_all_passes": 2,
@@ -429,7 +426,6 @@ PRESETS = {
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
             "drones.switching": True,
-            "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             # Owner 2026-12-26: "Veinmorpher should definitely not be on. Not
             # only is plenty prioritised, exp upgrade threshold is also met. So
@@ -455,7 +451,7 @@ PRESETS = {
             # the slot, the Exp Bomb fired ~0 times and base PP/h halved to
             # 1.46e+08 from 2.57e+08. `pets` extends this preset and does not
             # override `bombs.exp`, so it inherits the gate-off; `happybot`
-            # already had it off. The independent presets (`deep`, `farm`,
+            # already had it off. The independent presets (`deep`,
             # `platinize`, `leveling`) set EXP_ORDER_DEFAULT themselves and
             # keep the gate at 24.
             "bombs.order": (("exp", None), ("resource", "excess"),
@@ -556,7 +552,6 @@ PRESETS = {
             "activities.star_follow": True,
             "activities.vein_spend": True,
             "activities.hold": False,
-            "activities.rainbow": False,
             "activities.delve": True,
             "buy.upgrades": True,
             "buy.buy_all_passes": 0,
@@ -571,47 +566,8 @@ PRESETS = {
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
             "drones.switching": True,
-            "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": DEEP_BOMB_ORDER,
-            "bombs.park": (),
-            "bombs.exp": dict(EXP_ORDER_DEFAULT),
-        },
-    },
-    "farm": {
-        "label": "Grainbow farm",
-        "note": "Resource farming: star floors, Grainbow hunting and Deep Delve on cheap floors, the deep "
-                "contract plan, no prestige.",
-        "extends": None,
-        "fields": {
-            "prestige.rule": "never",
-            "prestige.at_level": 0,
-            "prestige.mode_level": 0,
-            "prestige.latest_level": 0,
-            "floor_mode": "stars",
-            "activities.target_farm": True,
-            "activities.star_park": True,
-            "activities.star_follow": True,
-            "activities.vein_spend": True,
-            "activities.hold": False,
-            "activities.rainbow": True,
-            "activities.delve": True,
-            "buy.upgrades": True,
-            "buy.buy_all_passes": 0,
-            "buy.contracts": "deep",
-            "buy.contracts_on": True,
-            "buy.sell_surplus": False,
-            "buy.prestige_transmuter": False,
-            "buy.prestige_bomb": "transmuter",
-            "buy.exp_gain_rush": False,
-            "chain.run_floor": 0,
-            "chain.default": "running",
-            "chain.always_running": False,
-            "drones.protocol": "stars_gold",
-            "drones.switching": True,
-            "drones.chain_clear": "on",
-            "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
-            "bombs.order": (("resource", "excess"), ("destruct", None)),
             "bombs.park": (),
             "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
@@ -628,7 +584,6 @@ PRESETS = {
             "activities.star_follow": True,
             "activities.vein_spend": True,
             "activities.hold": False,
-            "activities.rainbow": False,
             "activities.delve": False,
             "buy.contracts_on": False,
             "buy.exp_gain_rush": False,
@@ -659,7 +614,6 @@ PRESETS = {
             "activities.star_follow": False,
             "activities.vein_spend": False,
             "activities.hold": False,
-            "activities.rainbow": False,
             "activities.delve": False,
             "buy.upgrades": True,
             "buy.buy_all_passes": 0,
@@ -674,7 +628,6 @@ PRESETS = {
             "chain.always_running": False,
             "drones.protocol": "stars_gold",
             "drones.switching": True,
-            "drones.chain_clear": "on",
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
             "bombs.order": (("destruct", None),),
             "bombs.park": (),
@@ -922,7 +875,11 @@ def normalize_section(value):
     force_never = False
     bad_active = False
     if not isinstance(active, str) or active not in PRESETS:
-        warnings.append(f"strategy.active: unknown preset {active!r}; using deep")
+        if active in RETIRED_PRESETS:
+            warnings.append(f"strategy.active: preset {active!r} was removed "
+                            f"(PR 1, docs/COMBO_ROWS_PLAN.md); using deep")
+        else:
+            warnings.append(f"strategy.active: unknown preset {active!r}; using deep")
         active = "deep"
         # The fallback must not inherit deep's arming (review follow-up 4,
         # CR F7): an unknown active means an unknown intent.

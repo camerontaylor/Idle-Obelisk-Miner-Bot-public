@@ -5,7 +5,7 @@ The contested resources (the floor, the auto-fire slot, the drone pause mode,
 the Chain toggle) are decided today from module memory in features/floors.py
 (`_applied`, `_parked_floor`, `_max_floor`, the last bomb counts) and from
 loose `state` flags (star_floor_active, target_floor, target_hold,
-floor_hold_until, grainbow_release_until, ...). snapshot() reads all of them
+floor_hold_until, ...). snapshot() reads all of them
 into one dict of Belief(value, source, ts, exact) without changing anything:
 these are adapters, nothing is rewired.
 
@@ -26,9 +26,8 @@ from dataclasses import dataclass
 import config.app_state as state
 import config.settings as s
 
-GRAINBOW_WORKFLOW = "grainbow_fire"
 DELVE_WORKFLOW = "contracts_delve"
-WATCHED_WORKFLOWS = (GRAINBOW_WORKFLOW, DELVE_WORKFLOW, "auto_prestige", "target_upgrade")
+WATCHED_WORKFLOWS = (DELVE_WORKFLOW, "auto_prestige", "target_upgrade")
 BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph")
 COUNT_STALE_S = 600.0     # bomb counts older than this are a guess
 SLOT_FRESH_S = 120.0      # the auto-fire slot seen on screen this recently counts as read
@@ -174,9 +173,8 @@ def flag_beliefs(r):
         if name == "smart_craft_trip":
             value = bool(value)
         out[name] = r.memory(name, value, f"state.{name}")
-    for name in ("floor_hold_until", "grainbow_release_until"):
-        until = float(_get(name, 0.0) or 0.0)
-        out[name] = Belief(until, f"state.{name}", until or None)
+    until = float(_get("floor_hold_until", 0.0) or 0.0)
+    out["floor_hold_until"] = Belief(until, "state.floor_hold_until", until or None)
     out["exp_buff"] = exp_buff_belief(r.now)
     out["star_buff"] = star_buff_belief(r.now)
     # Phase 4a: the prestige sequence owns the miner only while its workflow
@@ -235,13 +233,6 @@ def drone_beliefs(r):
         out["drone_mode"] = r.memory("drone_mode", drone_pause._last_mode, "drone_pause._last_mode")
     except Exception:
         out["drone_mode"] = Belief(None, "drone_pause unavailable", None, False)
-    try:
-        from features import catcher
-        lasting = catcher.rainbow_lasting()
-        out["rainbow_lasting_s"] = Belief(round(lasting, 1), "catcher (stars watcher frames)",
-                                          r.now - lasting if lasting else None)
-    except Exception:
-        out["rainbow_lasting_s"] = Belief(0.0, "catcher unavailable", None, False)
     return out
 
 
@@ -291,9 +282,6 @@ def config_belief(step=None):
         "destruct_floor": floors.destruct_floor(),
         "deep_floor": floors.deep_floor(),
         "destruct_min": int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
-        "grainbow_max_floor": int(getattr(s, "BOMB_GRAINBOW_MAX_FLOOR", 30)),
-        "grainbow_pause_mode": str(getattr(s, "BOMB_GRAINBOW_PAUSE_MODE", "grainbow")),
-        "farm_pulse": bool(getattr(s, "BOMB_FARM_PULSE", False)),
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
         "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0),
         "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),

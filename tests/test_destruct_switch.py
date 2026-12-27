@@ -27,8 +27,8 @@ def cfg_floors(**over):
 
 
 def hold_facts(floor, **over):
-    return facts.live(floor=floor, exact=True, applied=None, hunting=False, crit=None,
-                      paused=False, golden_clear=False, plenty_firing=None, strategy={},
+    return facts.live(floor=floor, exact=True, applied=None, crit=None,
+                      paused=False, plenty_firing=None, strategy={},
                       cfg=cfg_floors(**over), away=False, hold_mode="off")
 
 

@@ -101,9 +101,9 @@ class StoreActionsTest(StoreTestCase):
         self.assertEqual(saved["strategy"], {"active": "deep",
                                              "overrides": {"deep": {"prestige.at_level": 171}}})
         self.assertEqual(strategy.current().prestige.at_level, 171)
-        # Every save mirrors the six policy switches, so a rollback sees them.
+        # Every save mirrors the five policy switches, so a rollback sees them.
         self.assertEqual(dict(self.mirrors), strategy.policy_switch_state(strategy.current()))
-        self.assertEqual(len(self.mirrors), 6)
+        self.assertEqual(len(self.mirrors), 5)
         # An override equal to the preset's own value is not kept as a change.
         strategy.set_field("prestige.at_level", 0)
         self.assertNotIn("deep", self.saved()["strategy"]["overrides"])
@@ -111,9 +111,9 @@ class StoreActionsTest(StoreTestCase):
 
     def test_overrides_survive_a_preset_switch_and_can_be_reset(self):
         strategy.set_field("prestige.at_level", 171)
-        farm = strategy.set_active("farm")
-        self.assertEqual(farm["active"], "farm")
-        self.assertFalse(self.field(farm, "prestige.at_level")["changed"])
+        leveling = strategy.set_active("leveling")
+        self.assertEqual(leveling["active"], "leveling")
+        self.assertFalse(self.field(leveling, "prestige.at_level")["changed"])
         self.assertEqual(self.saved()["strategy"]["overrides"]["deep"], {"prestige.at_level": 171})
         deep = strategy.set_active("deep")
         self.assertEqual(self.field(deep, "prestige.at_level")["value"], 171)
@@ -123,10 +123,11 @@ class StoreActionsTest(StoreTestCase):
 
     def test_reset_all_only_touches_the_active_preset(self):
         save_strategy_section(self.root, {"active": "deep", "overrides": {
-            "deep": {"prestige.at_level": 171}, "farm": {"buy.sell_surplus": True}}})
+            "deep": {"prestige.at_level": 171}, "leveling": {"buy.sell_surplus": True}}})
         payload = strategy.reset_all()
         self.assertFalse(payload["changed"])
-        self.assertEqual(self.saved()["strategy"]["overrides"], {"farm": {"buy.sell_surplus": True}})
+        self.assertEqual(self.saved()["strategy"]["overrides"],
+                         {"leveling": {"buy.sell_surplus": True}})
 
     def test_invalid_changes_are_rejected_and_nothing_is_written(self):
         self.write({"floors": {"STAR_MAX_FLOOR": 48}})
@@ -187,14 +188,27 @@ class StoreActionsTest(StoreTestCase):
         self.assertEqual(strategy.current().prestige.rule, "never")
 
     def test_store_values_drive_the_record(self):
-        save_strategy_section(self.root, {"active": "farm", "overrides": {}})
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
         record = strategy.current()
-        self.assertEqual((record.name, record.floor_mode), ("farm", "stars"))
+        self.assertEqual((record.name, record.floor_mode), ("deep", "veinmorph"))
         self.assertEqual(record.activities,
-                         frozenset({"target_farm", "rainbow", "delve",
+                         frozenset({"target_farm", "delve",
                                     "star_park", "star_follow", "vein_spend"}))
         self.assertEqual(record.buy.contracts, "deep")
         self.assertEqual(record.prestige.rule, "never")
+
+    def test_a_farm_store_loads_as_deep_and_never_prestiges(self):
+        """PR 1 of docs/COMBO_ROWS_PLAN.md removed the `farm` preset: a store
+        whose active preset is farm becomes deep, never prestiging, even if
+        the old store armed a prestige rule."""
+        self.write({"strategy": {"active": "farm", "overrides": {
+            "farm": {"prestige.rule": "level", "prestige.armed_by_owner": True,
+                     "activities.rainbow": True, "drones.chain_clear": "on"}}}})
+        record = strategy.current()
+        self.assertEqual(record.name, "deep")
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertNotIn("rainbow", record.activities)
+        self.assertTrue(any("farm" in w and "deep" in w for w in self.warnings), self.warnings)
 
     def test_the_floor_mode_sentinel_resolves_to_the_old_setting(self):
         save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
@@ -240,13 +254,19 @@ class StoreActionsTest(StoreTestCase):
 
 class PolicySwitchTest(StoreTestCase):
     def test_a_plain_switch_writes_an_override_and_mirrors_it(self):
-        strategy.toggle_policy_switch("grainbow_fire")
+        strategy.toggle_policy_switch("target_upgrade")
         self.assertEqual(self.saved()["strategy"]["overrides"]["deep"],
-                         {"activities.rainbow": True})
-        self.assertIn(("grainbow_fire", True), self.mirrors)
-        strategy.toggle_policy_switch("grainbow_fire")
+                         {"activities.target_farm": False})
+        self.assertIn(("target_upgrade", False), self.mirrors)
+        strategy.toggle_policy_switch("target_upgrade")
         self.assertEqual(self.saved()["strategy"]["overrides"], {})
-        self.assertIn(("grainbow_fire", False), self.mirrors)
+        self.assertIn(("target_upgrade", True), self.mirrors)
+
+    def test_grainbow_fire_is_no_longer_a_policy_switch(self):
+        # PR 1 of docs/COMBO_ROWS_PLAN.md: the switch and its activity are gone.
+        self.assertNotIn("grainbow_fire", strategy.POLICY_SWITCHES)
+        with self.assertRaises(KeyError):
+            strategy.toggle_policy_switch("grainbow_fire")
 
     def test_auto_prestige_on_a_never_preset_follows_decision_c(self):
         strategy.toggle_policy_switch("auto_prestige")
@@ -267,12 +287,13 @@ class PolicySwitchTest(StoreTestCase):
         record = strategy.current()
         self.assertEqual((record.prestige.rule, record.prestige.at_level), ("level", 160))
 
-    def test_the_six_switches_follow_the_record(self):
+    def test_the_five_switches_follow_the_record(self):
         save_strategy_section(self.root, {"active": "deep", "overrides": {}})
         self.assertEqual(strategy.policy_switch_state(), {
-            "auto_prestige": False, "contracts_delve": True, "grainbow_fire": False,
+            "auto_prestige": False, "contracts_delve": True,
             "target_upgrade": True, "contracts_buy": True, "exp_gain_rush": False})
         self.assertFalse(strategy.policy_switch_enabled("nope"))
+        self.assertFalse(strategy.policy_switch_enabled("grainbow_fire"))
 
     def test_reset_field_refuses_the_prestige_rule(self):
         with self.assertRaises(ValueError):
@@ -280,11 +301,11 @@ class PolicySwitchTest(StoreTestCase):
         self.assertFalse(self.path.exists())      # nothing was written
 
     def test_a_stale_preset_edit_is_rejected(self):
-        save_strategy_section(self.root, {"active": "farm", "overrides": {}})
+        save_strategy_section(self.root, {"active": "pets", "overrides": {}})
         with self.assertRaises(strategy.StalePreset):     # the API answers 409
-            strategy.set_field("floor_mode", "stars", preset="deep")
-        self.assertEqual(strategy.payload()["active"], "farm")
-        self.assertEqual(strategy.payload()["floor_mode"], "stars")   # farm's own value
+            strategy.set_field("floor_mode", "pets", preset="deep")
+        self.assertEqual(strategy.payload()["active"], "pets")
+        self.assertEqual(strategy.payload()["floor_mode"], "pets")   # pets' own value
 
     def test_two_threads_saving_different_fields_both_persist(self):
         """The lock serializes read-modify-write: worker 2 cannot even read the
@@ -340,7 +361,7 @@ class PolicySwitchTest(StoreTestCase):
         record = strategy.current()
         self.assertEqual((record.prestige.rule, record.prestige.at_level), ("xp", 0))
         rules = {preset["name"]: preset["rule"] for preset in strategy.payload()["presets"]}
-        self.assertEqual((rules["deep"], rules["farm"]), ("xp", "never"))
+        self.assertEqual((rules["deep"], rules["leveling"]), ("xp", "never"))
 
     def test_a_delve_stars_floor_mode_override_round_trips(self):
         """`delve_stars` is a stored choice like any other: it saves, the card
@@ -561,7 +582,7 @@ class MigrationTest(StoreTestCase):
     def test_a_section_written_during_start_is_kept(self):
         """The migration does not overwrite a section another writer created
         between its read and its commit (review follow-up 5, CR F16)."""
-        self.write({"strategy": {"active": "farm", "overrides": {}}})
+        self.write({"strategy": {"active": "leveling", "overrides": {}}})
         real = strategy.load_strategy_section
         calls = []
 
@@ -575,8 +596,8 @@ class MigrationTest(StoreTestCase):
                 mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": True}):
             strategy.ensure_store()
         self.assertGreaterEqual(len(calls), 3)
-        self.assertEqual(self.saved()["strategy"]["active"], "farm")
-        self.assertEqual(strategy.payload()["active"], "farm")
+        self.assertEqual(self.saved()["strategy"]["active"], "leveling")
+        self.assertEqual(strategy.payload()["active"], "leveling")
         self.assertEqual(strategy.current().prestige.rule, "never")   # not the armed candidate
         self.assertTrue(any("appeared during start" in w for w in self.warnings), self.warnings)
 
@@ -637,10 +658,10 @@ class MigrationTest(StoreTestCase):
         self.assertTrue(list((self.root / "config").glob("user_settings.json.phase6-*.bak")))
 
     def test_an_existing_store_is_not_migrated_again(self):
-        save_strategy_section(self.root, {"active": "farm", "overrides": {}})
+        save_strategy_section(self.root, {"active": "leveling", "overrides": {}})
         with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": True}):
             strategy.ensure_store()
-        self.assertEqual(strategy.current().name, "farm")
+        self.assertEqual(strategy.current().name, "leveling")
         self.assertFalse(any("migration" in w for w in self.warnings), self.warnings)
 
     def test_the_old_chain_and_suit_keys_become_overrides(self):
@@ -711,7 +732,8 @@ class MigrationTest(StoreTestCase):
         self.migrate({"auto_prestige": False, "exp_gain_rush": False})
         overrides = self.saved()["strategy"]["overrides"]["deep"]
         self.assertEqual(overrides["drones.protocol"], "off")
-        self.assertEqual(overrides["drones.chain_clear"], "off")
+        # `drones.chain_clear` went with the golden-clear row (PR 1).
+        self.assertNotIn("drones.chain_clear", overrides)
 
     def test_a_version_3_store_converts_its_suit_rows(self):
         """4d (store version 4): every preset's drones.suit / plenty_suit /
@@ -720,14 +742,13 @@ class MigrationTest(StoreTestCase):
                     "strategy": {"active": "deep", "version": 3, "overrides": {
                         "deep": {"drones.suit": "off", "drones.plenty_suit": "frogger",
                                  "drones.chain_restore": "off", "drones.chain_clear": "off"},
-                        "farm": {"drones.suit": "veinseeker", "drones.plenty_suit": "midas",
-                                 "drones.chain_restore": "on"}}}})
+                        "leveling": {"drones.suit": "veinseeker", "drones.plenty_suit": "midas",
+                                     "drones.chain_restore": "on"}}}})
         strategy.ensure_store()
         saved = self.saved()["strategy"]
         self.assertEqual(saved["version"], 4)
-        self.assertEqual(saved["overrides"]["deep"],
-                         {"drones.protocol": "off", "drones.chain_clear": "off"})
-        self.assertEqual(saved["overrides"]["farm"], {"drones.protocol": "stars_gold"})
+        self.assertEqual(saved["overrides"]["deep"], {"drones.protocol": "off"})
+        self.assertEqual(saved["overrides"]["leveling"], {"drones.protocol": "stars_gold"})
         self.assertEqual(strategy.current().drones.protocol, "off")
         self.assertTrue(any("drones.suit 'off' -> drones.protocol 'off'" in w
                             for w in self.warnings), self.warnings)
@@ -816,13 +837,13 @@ class FailClosedTest(StoreTestCase):
         """The fallback drops deep's own arming: the preset it lands on is not
         allowed to keep what the unknown name asked for (CR F7)."""
         self.store({"active": "nope", "overrides": {
-            "deep": {strategies.ARMED_KEY: True}, "farm": {"buy.sell_surplus": True}}})
+            "deep": {strategies.ARMED_KEY: True}, "leveling": {"buy.sell_surplus": True}}})
         record = strategy.current()
         self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
         # Normalizing drops deep's marker and keeps the other presets' data.
         section = strategy._read_store()
         self.assertEqual(section["overrides"]["deep"], {"prestige.rule": "never"})
-        self.assertEqual(section["overrides"]["farm"], {"buy.sell_surplus": True})
+        self.assertEqual(section["overrides"]["leveling"], {"buy.sell_surplus": True})
 
     def test_an_invalid_threshold_disables_that_preset(self):
         """A present but unreadable threshold reads as never, not as the
@@ -980,11 +1001,11 @@ class ConfirmBindingTest(StoreTestCase):
         with mock.patch.object(strategy, "toggle_policy_switch",
                                side_effect=ValueError("store locked")), \
                 mock.patch.object(strategy, "policy_switch_state",
-                                  return_value={"grainbow_fire": True}):
-            self.assertTrue(workflows.toggle_wf("grainbow_fire"))
+                                  return_value={"contracts_delve": True}):
+            self.assertTrue(workflows.toggle_wf("contracts_delve"))
         with mock.patch.object(strategy, "policy_switch_state",
                                side_effect=ValueError("store locked")):
-            self.assertFalse(workflows.toggle_wf("grainbow_fire"))
+            self.assertFalse(workflows.toggle_wf("contracts_delve"))
 
 
 if __name__ == "__main__":
