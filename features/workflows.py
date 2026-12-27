@@ -2174,6 +2174,9 @@ def _star_signs_due(decision, now) -> bool:
     if star_claim and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
             and hasattr(floors, "signs_outgrown") and floors.signs_outgrown():
         return True        # about to chase a maxed star from an old, shallower list
+    if age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+            and hasattr(floors, "signs_incomplete") and floors.signs_incomplete():
+        return True        # the last read lacked a star that must be there (2026-12-27)
     if looked > read:
         # The last look failed (the panel did not open): retry soon, not
         # after the full re-read interval (2026-12-18).

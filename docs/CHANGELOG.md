@@ -11,6 +11,28 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Star floors: an incomplete sign read no longer hides Orion
+
+- Problem (owner 2026-12-27): "star park was recently on the wrong level."
+  Orion is the only star below its cap. Three sign reads that day listed 13
+  signs instead of 14, each without Orion, and `STAR_CHASE_MAXED` then parked
+  on the deepest maxed star.
+  - 13:01:34 and 15:42:21, right after a restart: `_max_floor` was unknown, so
+    the World 3 tab was skipped (Orion on 73). `sync_max_floor` ran only after
+    the read. About 1 min each on floor 60.
+  - 15:17:15: Orion on 67 was not seen. Most likely a popup covered its box:
+    the saved crop of floor 23, one row above on the screen, is cut off by a
+    dark element. No full frame was kept and the popup is not identified. The
+    list was used until 15:27:28.
+- Change: `_read_sign_panel` restores the deepest floor from the run state
+  first. When a discovered star below its cap is missing although all its
+  floors (`zodiac.SIGHTING_FLOORS`) are reached, the tabs are read up to
+  `SIGN_REREADS` (2) more times, 1 s apart; if it is still missing the next
+  look is due after `SIGN_RETRY_S` (60 s) instead of 600 s. The World 2 and 3
+  tabs of such a read are kept as `temp/floor_panel_world{2,3}_missing.png`.
+- Verified: new tests in `tests/test_star_parity.py` (`IncompleteSignReadTest`).
+- Not verified in game: the extra passes on a covered panel.
+
 ### The Archaeology Upgrades list is left at the top after a read
 
 - Problem (owner 2026-12-27): "please add a scroll to top at the end of the
