@@ -445,6 +445,13 @@ Disputed, and accepted by the reviewer:
   through `_commit`; `StalePreset` as for fields. `reset_row` restores the
   preset default.
 - `strategies.COMBO_ROWS[<preset>]`: the defaults of section 4.
+- **"Never set up" and "all at their defaults" differ.** The key `rows` present,
+  even as `{}`, means the rows are in charge; absent means they were never
+  written. Resetting every row leaves `{}`. Only an absent key makes the old
+  settings be carried over (section 4). Loading, saving and every rebuild of a
+  section keep an empty `rows`.
+- While the key is absent, `effective_rows` and the API show the rows carried
+  over from the old settings, so the read-only card shows what the bot would do.
 - `rows_from_legacy(settings, store, preset) -> {row: value}` lives in
   `features/policy/combos_legacy.py`, so that PR 5 can delete it.
 
