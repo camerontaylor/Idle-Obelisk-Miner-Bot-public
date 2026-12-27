@@ -11,6 +11,37 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### The Archaeology Upgrades list is left at the top after a read
+
+- Problem (owner 2026-12-27): "please add a scroll to top at the end of the
+  arch upgrades page read (it always ends up too low)". The row scan stops
+  where the list stops moving - the bottom, or the first locked row - and
+  **the list keeps its scroll position between visits**. So whoever opens the
+  tab next finds it parked there: `arch_apply` looking for a row to buy, an
+  agent job, or the owner. `_open_upgrades` already has to recover from the
+  worst version of this (an over-scrolled list shows no rows at all, the tab
+  drawn and empty) by scrolling to the top and looking again.
+- Change: `_rewind_list` at the end of `_read_list`, reusing the existing
+  `_scroll_to_top`. **Never fatal** - the rows are read by the time it runs,
+  so a rewind that cannot reach the top is recorded in `failed` and logged,
+  not raised. Skipped entirely when cancelled, so a torn-down read does not
+  swipe on the way out.
+- The owner's alternative (stop when blank space appears where the next box
+  should be) was not built: the scan already stops when the frame signature
+  stops changing, which is the same stopping point, and it is where the list
+  is *left* rather than where the scan *stops* that was the complaint. Noted
+  rather than silently dropped.
+- Verified: `discover -p "test_archaeology.py"` 65 OK (2 new), `test_arch*`
+  237 OK. Removing the call fails 3 tests. The full-read flow test now pins
+  that the menu tap happens on `upgrades_top` and that the rewind takes as
+  many drags back up as the scan took down.
+- Not verified in game: the swipe count on a live list longer than the
+  fixture's five pages, and whether `MAX_TOP_SCROLLS` (6) is enough to rewind
+  a list that scrolled the full `MAX_LIST_SCROLLS` (10) down. The rewind
+  distance (`TOP_DISTANCE`) is larger than the scan's, so it should be, but
+  the first live read will say - a `not left at the top` line in `failed` is
+  the signal.
+
 ### New suit protocol `el_bear_void`: Void instead of Frogger
 
 - Owner: the Pinnacle ore card challenge benefits from many ores at once, so
