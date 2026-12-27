@@ -315,7 +315,6 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 
 
-=======
 - Problem: `docs/COMBO_ROWS_PLAN.md` PR 2 keeps the bot's behaviour unchanged
   while it builds the combo-row shadow: a live hour must compare the rows with
   what the old table actually did, without changing the bomb, hand or suits.
