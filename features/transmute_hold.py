@@ -144,6 +144,7 @@ _status = "off"
 _ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
 _ready_seq = 0                     # counts those marks (step() tells a ready step by it)
 _ROW_MALFORMED = object()          # the decision actuates a row that does not validate
+_ROW_NONE = object()               # the decision has no row in charge (forced prestige)
 _bad_row_msg = None                # the last malformed row logged (once per message)
 _UNSET = object()                  # argument omitted: read the fresh decision / known floor
 
@@ -231,9 +232,11 @@ def _row(now=None):
     """The combo row the fresh decision actuates, or None.
 
     None when there is no fresh decision, no `combo` on it, `combo` is not a
-    dict or its `actuated` is not true (the old settings decide then). A row
-    that does not validate returns `_ROW_MALFORMED` and logs once: it reads as
-    nothing goes out, never as the old settings."""
+    dict or its `actuated` is not true (the old settings decide then). An
+    actuated decision with no row (`row_value` is None, e.g. a forced prestige
+    bomb) returns `_ROW_NONE`: nothing goes out and this is not a malformed
+    row. A row that does not validate returns `_ROW_MALFORMED` and logs once:
+    it reads as nothing goes out, never as the old settings."""
     global _bad_row_msg
     decision = _decision(now)
     if decision is None:
@@ -246,7 +249,7 @@ def _row(now=None):
         # A forced prestige bomb (or a paused decision) actuates no row: the
         # worker sends nothing and this is not a malformed-row error.
         _bad_row_msg = None
-        return _ROW_MALFORMED
+        return _ROW_NONE
     try:
         row = combos.validate_row(combo.get("row_value"))
     except Exception as exc:
@@ -264,8 +267,8 @@ def _row(now=None):
 
 def _row_mode(row):
     """A combo row's mode: "pulse" when it uses the pulse at any floor
-    (base or a step), else "off". Malformed reads as "off"."""
-    if row is None or row is _ROW_MALFORMED:
+    (base or a step), else "off". Malformed or no-row reads as "off"."""
+    if row is None or row is _ROW_MALFORMED or row is _ROW_NONE:
         return "off"
     if row["pulse"] == "transmuter":
         return "pulse"
@@ -279,7 +282,7 @@ def _row_parts(row, floor):
     Unknown floor (None): the parts of combos.resolve for a guessed floor, a
     pulse only when every step has it and then the most clicks any step names
     (owner 2026-12-27: "Do send pulse clicks if in doubt.")."""
-    if row is None or row is _ROW_MALFORMED or isinstance(floor, bool):
+    if row is None or row is _ROW_MALFORMED or row is _ROW_NONE or isinstance(floor, bool):
         return None
     if floor is None:
         from features.policy import combos
@@ -332,7 +335,7 @@ def row_mode_for(row, floor=None, exact=True):
     A guessed/unknown floor uses the row's stable pulse answer (combos.resolve
     with exact False: pulse only when every floor in the row uses it), matching
     the old hold bands' stable-band rule. Malformed rows read "off"."""
-    if row is None or row is _ROW_MALFORMED:
+    if row is None or row is _ROW_MALFORMED or row is _ROW_NONE:
         return "off"
     if exact and floor is not None:
         parts = _row_parts(row, floor)
@@ -471,6 +474,8 @@ def blocked(floor=_UNSET, row=_UNSET, now=None):
         row = _row(now)
     if row is _ROW_MALFORMED:
         return "the combo row is malformed"
+    if row is _ROW_NONE:
+        return "no combo row in charge now"
     if mode(row) == "off":
         return "off"
     if getattr(state, "emulator_restarting", False):
@@ -949,7 +954,8 @@ def _hold_ended(why):
     """A step reason from `blocked` that means the decision ended the hold
     (not a pause in it): mode off, no hand, a hand or floor band that does
     not fit."""
-    return (why in ("off", "no background input in the decision")
+    return (why in ("off", "no background input in the decision",
+                    "no combo row in charge now")
             or why.startswith("hand ") or (why.startswith("floor ") and why != "floor unknown")
             or why.startswith("the row has no pulse")
             or why.startswith("the combo row is malformed"))

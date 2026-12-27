@@ -153,6 +153,8 @@ def _apply_combo_fields(d, answer, row, strategy, exact, forced, paused, applied
         d.suit_because = f"{label}: {'+'.join(d.suit)} (combo row)"
     if label:
         d.because.append(f"combo row {answer.row}: {answer.why}")
+    elif answer.why:
+        d.because.append(str(answer.why))
 
 
 def decide(beliefs, now, claim_memory=None):
@@ -220,6 +222,7 @@ def decide(beliefs, now, claim_memory=None):
     # Phase 3c: the bomb table is the decision. The table reads the same
     # beliefs. A table error is journaled and leaves the bomb undecided (the
     # slot keeps what is firing), never raised.
+    bomb_why_at = len(why)
     try:
         # `table_facts`, not the read floor above: rebinding it here read as
         # a floor that is really a `Facts` record (review nit under B8).
@@ -262,8 +265,9 @@ def decide(beliefs, now, claim_memory=None):
     # error). With the switch off the combo answer is journaled only.
     rows_belief = beliefs.get("combo_rows")
     if actuate:
+        because_len = len(d.because)
         old_fields = (d.bomb, d.bomb_because, d.hand, d.suit, d.suit_urgent,
-                      d.suit_because, d.chain, len(d.because))
+                      d.suit_because, d.chain, because_len)
         try:
             if rows_belief is None:
                 raise RuntimeError("no combo_rows belief for this check")
@@ -283,6 +287,11 @@ def decide(beliefs, now, claim_memory=None):
             _apply_combo_fields(d, answer, row, strategy_value, exact,
                                 bool(_v(beliefs, "forced")), combo_paused, applied,
                                 table_facts=table_facts)
+            # While a row is in charge its reason replaces the retired bomb
+            # table's lines (the table answer, the hand and the old
+            # inverted-hold Chain pause); the floor, Chain, drone pause and
+            # suit lines stay above `bomb_why_at`.
+            d.because[bomb_why_at:] = d.because[because_len:]
             # The Chain table's answer stands (rows have no inverted hold):
             # undo a legacy inverted hand's pause from the old answer above.
             d.chain = chain_table_answer

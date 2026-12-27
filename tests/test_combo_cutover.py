@@ -336,6 +336,38 @@ class ArbiterComboCutoverTest(unittest.TestCase):
                 self.assertEqual(d.suit, suits)
                 self.assertFalse(d.suit_urgent)
 
+    def test_actuated_reason_is_the_row_only_and_switch_off_keeps_the_table_line(self):
+        rows = self.rows()
+        rows["other"].update({"auto": "plenty", "pulse": "transmuter"})
+        claim = activities.Claim("climb", "free")
+        counts = dict(floor=30, applied="plenty", plenty=500, exp=500,
+                      veinmorph=500, transmuter=500)
+        with_row = self.decide(rows, claim=claim, **counts)
+        self.assertTrue(with_row.combo["actuated"])
+        text = " | ".join(with_row.because)
+        self.assertNotIn("bomb table:", text)
+        self.assertNotIn("hand:", text)
+        self.assertIn("Chain ", text)
+        self.assertIn("drone pause mode", text)
+        self.assertIn("suit ", text)
+        self.assertEqual(with_row.because[-1],
+                         f"combo row {with_row.combo['row']}: {with_row.combo['why']}")
+        self.assertEqual(with_row.bomb_because, with_row.combo["why"])
+
+        off = self.decide(rows, claim=claim, actuate=False, **counts)
+        self.assertFalse(off.combo["actuated"])
+        self.assertIn("bomb table:", " | ".join(off.because))
+
+        b = combo_beliefs(rows, **counts)
+        b["forced"] = Belief("exp", "test", NOW)
+        with mock.patch.object(arbiter.claims_policy, "claims",
+                               return_value=(claim,)):
+            forced = arbiter.decide(b, NOW)
+        self.assertTrue(forced.combo["actuated"])
+        forced_text = " | ".join(forced.because)
+        self.assertNotIn("bomb table:", forced_text)
+        self.assertIn("Prestige: Exp Bomb (forced)", forced_text)
+
     def test_a_step_only_pulse_still_holds_the_transmuter(self):
         rows = self.rows()
         rows["other"].update({"pulse": "off", "auto": "plenty",
@@ -530,8 +562,8 @@ class HoldAndSuitCutoverTest(unittest.TestCase):
                 mock.patch("core.file_logger.bot_log") as logged:
             row = transmute_hold._row()
             why = transmute_hold.blocked(row=row)
-        self.assertIs(row, transmute_hold._ROW_MALFORMED)
-        self.assertTrue(why)
+        self.assertIs(row, transmute_hold._ROW_NONE)
+        self.assertEqual(why, "no combo row in charge now")
         self.assertEqual(logged.call_count, 0)
 
     def test_excess_floor_modes_follow_stars_without_vein_stock_while_on(self):

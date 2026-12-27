@@ -181,6 +181,20 @@ class RowModelTest(unittest.TestCase):
             self.assertEqual(len(logs), 1)               # still only the one line
             self.assertEqual(th.status(), "off")
 
+    def test_an_actuated_decision_with_no_row_says_no_row_in_charge(self):
+        logs = []
+        decision = _decision(None, hand=None)
+        with _Env(decision, floor=70, bot_log=lambda msg, *_a: logs.append(msg)):
+            self.assertIs(th._row(), th._ROW_NONE)
+            self.assertEqual(th.blocked(), "no combo row in charge now")
+            self.assertEqual(th.mode(), "off")
+            self.assertEqual(th.floor_mode(70), "off")
+            self.assertEqual(th._clicks_n(70), 0)
+            _wait, sent, step_logs, _host = _step()
+            self.assertEqual(sent, [])
+            self.assertIn("no combo row in charge now", " ".join(step_logs))
+            self.assertEqual(logs, [])
+
     def test_floor_steps_switch_pulse_and_clicks_with_one_decision(self):
         decision = _decision(ROW_STEPS)
         with _Env(decision, floor=75):
