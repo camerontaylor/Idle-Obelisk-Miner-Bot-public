@@ -510,6 +510,36 @@ def _check_until_reference(ref, field, state):
               "capture; use the capture of the condition")
 
 
+def _survey_add(survey, cond, detail, rejected):
+    """Fold one `found` picture into the frame survey: the most candidates any
+    of them had, and the best-scoring place among them in the wrong colours.
+    "Best" across different pictures is only well defined by score, so score
+    is what decides (review of PR #236)."""
+    if survey is None or cond["group"] != "found":
+        return
+    survey["places"] = max(survey.get("places", 0), len(detail["places"]))
+    if rejected is None:
+        return
+    score = round(float(rejected["score"]), 3)
+    if survey.get("rejected") is None or score > survey["rejected"]["score"]:
+        survey["rejected"] = {"box": _place_box(rejected), "score": score,
+                              "colour_diff": round(rejected["colour_diff"], 1)}
+
+
+def _survey_rest(frame, rest, roi, survey):
+    """Finish the survey over `found` pictures the decision never reached.
+    Places only: a later picture's refusal is not this answer's, and must not
+    raise. A plain function, not a method: `_until_match` is called unbound in
+    the tests."""
+    if survey is None:
+        return
+    for cond in rest:
+        if cond["group"] != "found":
+            continue
+        detail, _fits, rejected = _until_places(frame, cond["gray"], cond["patch"], roi)
+        _survey_add(survey, cond, detail, rejected)
+
+
 def _until_saves(name):
     """Every capture name a scroll_until called `name` may save."""
     return (name, f"{name}-gap-before", f"{name}-gap-after")
@@ -1666,20 +1696,21 @@ class _Run:
         are compared with the limits.
 
         `survey` (a dict), if given, is overwritten with what THIS frame held,
-        so the answer can carry it: `places`, the most grey candidates any one
-        `found` picture had, and `rejected`, the best place that was the right
-        shape in the wrong colours. A `not found` over many candidates is a
-        badly framed picture rather than evidence of absence (2026-12-27)."""
+        over EVERY `found` picture and not only the ones looked at before the
+        answer: `places`, the most grey candidates any one of them had, and
+        `rejected`, the one place among them with the best score that was the
+        right shape in the wrong colours. A `not found` over many candidates
+        is a badly framed picture rather than evidence of absence
+        (2026-12-27). The decision below stops at the first picture that
+        answers, so a hit finishes the survey afterwards (`_survey_rest`):
+        a job with a tight picture and a chrome one must not report the tight
+        picture's 4 candidates and hide the chrome picture's 26, which is the
+        inference the field exists to prevent (review of PR #236)."""
         if survey is not None:
             survey.clear()
-        for cond in conditions:
+        for index, cond in enumerate(conditions):
             detail, fits, rejected = _until_places(frame, cond["gray"], cond["patch"], roi)
-            if survey is not None and cond["group"] == "found":
-                survey["places"] = max(survey.get("places", 0), len(detail["places"]))
-                if rejected is not None and survey.get("rejected") is None:
-                    survey["rejected"] = {"box": _place_box(rejected),
-                                          "score": round(float(rejected["score"]), 3),
-                                          "colour_diff": round(rejected["colour_diff"], 1)}
+            _survey_add(survey, cond, detail, rejected)
             best = detail["best"]
             if best is None:
                 continue
@@ -1689,6 +1720,10 @@ class _Run:
                 raise JobStop(problem)
             place = _until_hit(fits)
             if place:
+                # The survey describes the frame, so it must not stop where the
+                # decision does. Places only: a later picture's refusal is not
+                # this answer's, and must not raise.
+                _survey_rest(frame, conditions[index + 1:], roi, survey)
                 return {"group": cond["group"], "label": cond["label"], "box": _place_box(place),
                         "score": round(float(place["score"]), 3),
                         "colour_diff": round(place["colour_diff"], 1)}

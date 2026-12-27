@@ -368,9 +368,12 @@ conditions at once, because "it is not here" is a normal outcome. **Built
   "from_end": bool, "covered": bool, "moves": [px|0|null, ...],
   "nearest": {"condition", "score", "box", "colour_diff"}|null,
   "places": n|null, "rejected": {"box", "score", "colour_diff"}|null}`.
-  `places` is the most grey candidates any one `found` picture had in the
-  frame that answered, and `rejected` is the best place there that was the
-  right shape in the wrong colours. They exist so an answer can be checked
+  Both describe the frame that answered, over **every** `found` picture and
+  not only the ones looked at before the answer: `places` is the most grey
+  candidates any one of them had, and `rejected` is the place among them with
+  the best *score* that was the right shape in the wrong colours. Score is
+  what decides, because "best" across two different pictures is not otherwise
+  well defined. They exist so an answer can be checked
   without opening the frame: a hit says what it refused, and a `not found`
   over many candidates is a picture framed on something every row shares
   (card chrome matched 26 places, a tightly framed sprite 4-8) rather than

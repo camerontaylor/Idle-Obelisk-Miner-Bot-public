@@ -22,16 +22,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   4-8 (the Archaeology session).
 - Change: `features/agent_jobs.py`. The `scroll_until` result carries two more
   keys. `places` is the most grey candidates any one `found` picture had in
-  the frame that answered; `rejected` is the best place in that frame that was
-  the right shape in the wrong colours (`{box, score, colour_diff}`), or null.
+  the frame that answered; `rejected` is the best-scoring place in that frame
+  that was the right shape in the wrong colours (`{box, score, colour_diff}`),
+  or null. Both cover **every** `found` picture of the step: the decision
+  stops at the first picture that answers, so a hit finishes the survey
+  afterwards. Otherwise a step with a tight picture and a chrome one would
+  report the tight picture's 4 candidates and hide the chrome picture's 26,
+  which is the inference the field exists to prevent (review of this PR).
   The log line names the rejected place, and a `not found` over
   `UNTIL_CROWDED_PLACES` (12) candidates says the picture may be framed on
   something every row shares. No behaviour change: nothing new is refused or
   accepted, and no threshold moved.
 - Verified: `tools/run_tests.sh tests.test_agent_jobs tests.test_agent_probe
-  tests.test_inspector`, 413 tests, all passing. Three new tests (a miss
+  tests.test_inspector`, 415 tests, all passing. Five new tests (a miss
   carrying the rejected place, a hit counting its candidates, a crowded miss
-  logging the framing smell) and six mutations, all caught.
+  logging the framing smell, a `found` picture after the one that answered
+  still reaching both fields, and the survey not depending on the order of
+  the pictures) and ten mutations, all caught.
 
 ### Agent jobs: re-check an uncertain reading by moving the list, not by waiting
 Repeating a job that opens a page and drags it the same way reproduces the
