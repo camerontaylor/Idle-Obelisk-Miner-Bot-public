@@ -252,6 +252,8 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   - prestige-family star parks on floors 19-21 fire Plenty, not the
     Veinmorpher;
   - Mega and Infinity by name, and Veinseeker no longer replaced by Frogger;
+  - a row bomb whose count is unknown keeps what is applied, while the old
+    rules fired it;
   - the old rules left the drones alone while the slot was not read exactly;
   - with `STAR_MAX_FLOOR` 0 ("no limit", the repo default) `leveling` used the
     Veinmorpher on every floor; the rows stop it at the last vein floor, 78;

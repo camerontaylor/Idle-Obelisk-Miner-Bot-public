@@ -23,6 +23,7 @@ import dataclasses
 from config import registry, strategies
 from features.beliefs import Belief
 from features.policy import autofire, hold_bands
+from features.policy import facts as pf
 from features.policy import strategy as ps
 from features.policy import combos
 from game import zones
@@ -179,6 +180,18 @@ def probe_counts(settings):
     """Well-stocked charges for the probe: resource/Exp/destructive in excess,
     Transmuter and Veinmorpher above the available threshold."""
     return _probe_counts_for_cfg(legacy_cfg(settings))
+
+
+def _target_vein_counts(cfg, counts):
+    """The probe counts for the target_veins row: its Veinmorpher must have
+    at least the band the old table really uses, still below its excess."""
+    stocks = pf.Stocks.from_cfg(cfg)
+    band = max(1, int(stocks.band or 0))
+    excess = max(1, int(stocks.excess_for("veinmorph") or 0))
+    current = counts.get("veinmorph") or 0
+    out = dict(counts)
+    out["veinmorph"] = min(max(int(current), band), max(1, excess - 1))
+    return out
 
 
 def _belief(value, exact=True):
@@ -359,9 +372,11 @@ def rows_from_cfg(cfg, store, preset, settings=None):
     pulse = _hold_pulse(cfg)
     extra = _clicks(settings)
     autos = {}
+    target_counts = _target_vein_counts(cfg, counts)
     for row_name, situation in (("star", "star"), ("target_veins", "target_veins"),
                                 ("target_ore", "target_ore"), ("other", "other")):
-        autos[row_name] = _bomb_row(record, cfg, counts, situation)
+        use_counts = target_counts if situation == "target_veins" else counts
+        autos[row_name] = _bomb_row(record, cfg, use_counts, situation)
     if not ({"star_park", "star_follow"} & set(record.activities)):
         # A preset that never parks on a star cannot reach this row: its
         # value is the ore row (section 4's leveling defaults).

@@ -557,13 +557,24 @@ class FixedRuleTest(unittest.TestCase):
         answer = self.decide(f, rows=rows_for(other=row(auto="exp")))
         self.assertIsNone(answer.auto)
         self.assertFalse(answer.backup)
-        # unknown stock beats the below-the-veins rule too
-        f = make_facts(floor=79, exact=True,
+
+    def test_the_vein_floor_rule_wins_over_an_unknown_count(self):
+        f = make_facts(floor=100, exact=True,
                        counts_map=counts(veinmorph=None, plenty=500),
+                       applied="veinmorph")
+        answer = self.decide(f, rows=rows_for(other=row(auto="veinmorph")))
+        self.assertEqual(answer.auto, "plenty")
+        self.assertTrue(answer.backup)
+        self.assertIn("the Veinmorpher Bomb is below the last vein floor", answer.why)
+        # with no known usable backup the applied bomb is kept
+        f = make_facts(floor=79, exact=True,
+                       counts_map=counts(veinmorph=None, plenty=None,
+                                         exp=None, transmuter=None),
                        applied="veinmorph")
         answer = self.decide(f, rows=rows_for(other=row(auto="veinmorph")))
         self.assertIsNone(answer.auto)
         self.assertFalse(answer.backup)
+        self.assertIn("keeping what is applied", answer.why)
 
     # rule 2: mega and infinity
     def test_pick_named_named_bomb_is_preferred(self):

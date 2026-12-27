@@ -18,6 +18,10 @@ PRESTIGE_FAMILY = ("prestige", "pets", "happybot")
 STAR_SITUATIONS = ("star_park", "star_follow_on", "star_follow_way")
 
 
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def part_values(row, part):
     key = "extra" if part == "clicks" else part
     values = [row[key]]
@@ -37,20 +41,19 @@ def guessed_covers(row, field, new, old=None, ctx=None):
         return False
     values = part_values(row, field)
     if field == "auto":
-        if not same(values) and new.get("raw_auto") is None:
-            return True
-        # A part that is the same in every step is used even on a guess; the
-        # old table's guard 1 kept the applied bomb instead.
-        return (same(values) and old is not None and ctx is not None
-                and new.get("raw_auto") is not None
-                and old.get("auto") == ctx.get("applied")
-                and old.get("auto") != new.get("auto"))
+        if not same(values):
+            return new.get("raw_auto") is None
+        # A part that is the same in every step is used even on a guess, but
+        # the answer has to be that bomb or the rules' backup for it.
+        return (new.get("raw_auto") is not None
+                and ctx is not None and _expected_auto_ok(ctx, new))
     if field == "pulse":
-        if not same(values) and new.get("pulse") is False:
-            return True
-        # The old hold needed an exact floor; a static row pulse applies.
-        return (same(values) and old is not None
-                and old.get("pulse") is False and new.get("pulse") is True)
+        if not same(values):
+            return new.get("pulse") is False
+        # A static Transmuter pulse applies on a guess; a static off row
+        # never covers a new pulse.
+        return (bool(values) and all(value == "transmuter" for value in values)
+                and new.get("pulse") is True)
     if field == "clicks":
         if new.get("pulse") is not True:
             # No pulse, no clicks: expected only when the guess dropped the pulse.
@@ -104,7 +107,27 @@ def _expected_auto_ok(ctx, new):
         return False
     if expected == resolved:
         return True
-    return bool(ctx.get("backup") or new.get("backup"))
+    if not (ctx.get("backup") or new.get("backup")):
+        return False
+    return _backup_expected(ctx, resolved) == expected
+
+
+def _backup_expected(ctx, resolved):
+    """The rule-1 backup the counts and applied bomb give for `resolved`."""
+    counts = ctx.get("counts")
+    if not isinstance(counts, dict):
+        return None
+    from features.policy import combos, facts as pf
+    cfg = ctx.get("cfg") if isinstance(ctx.get("cfg"), dict) else {}
+    try:
+        f = pf.Facts(floor=ctx.get("floor"), floor_exact=bool(ctx.get("exact")),
+                     applied=ctx.get("applied"), counts=dict(counts),
+                     cfg=dict(cfg), stocks=pf.Stocks.from_cfg(cfg))
+    except (TypeError, ValueError):
+        return None
+    below = ctx.get("row") != "target_veins" and combos._below_last_vein(f)
+    chosen, _why = combos._backup_choice(resolved, ctx.get("applied"), f, below)
+    return chosen
 
 
 def _naming_ok(ctx, old, new):
@@ -118,14 +141,38 @@ def _naming_ok(ctx, old, new):
     counts = ctx.get("counts")
     if not isinstance(counts, dict):
         return False
-    old_count, new_count = counts.get(old_auto), counts.get(new_auto)
-    if not isinstance(old_count, (int, float)) or isinstance(old_count, bool):
+    values = {name: counts.get(name) for name in ("mega", "infinity")}
+    if any(value is not None and not _number(value) for value in values.values()):
         return False
-    if not isinstance(new_count, (int, float)) or isinstance(new_count, bool):
+    new_count = values[new_auto]
+    if not _number(new_count) or new_count <= 0:
         return False
-    if new_count <= 0 or old_count <= new_count:
+    if new.get("raw_auto") not in (None, new_auto):
         return False
-    return new.get("raw_auto") in (None, new_auto)
+    # The old pick kept an applied Mega/Infinity above the minimum and chose
+    # by its own order on equal counts; ask the old function instead of
+    # copying the rule here.
+    from features import bomb_policy as bp
+    cfg = ctx.get("cfg") if isinstance(ctx.get("cfg"), dict) else {}
+    minimum = ctx.get("destruct_min", cfg.get("destruct_min", 50))
+    try:
+        minimum = int(minimum)
+    except (TypeError, ValueError):
+        minimum = 50
+    return bp.pick_destruct(ctx.get("applied"), values, minimum) == old_auto
+
+
+def _unknown_stock_ok(ctx, new):
+    """Rule 3: the row's bomb stock is unknown, so the applied bomb stays."""
+    resolved, _suits = _resolved(ctx)
+    if not isinstance(resolved, str):
+        return False
+    counts = ctx.get("counts")
+    if not isinstance(counts, dict) or counts.get(resolved) is not None:
+        return False
+    return (new.get("raw_auto") is None
+            and new.get("auto") == ctx.get("applied")
+            and not new.get("backup"))
 
 
 def _expected_row_ok(ctx, new):
@@ -147,6 +194,8 @@ def classify(ctx, old, new, diffs):
 
     if _naming_ok(ctx, old, new):
         cover("naming", ("auto",))
+    if _unknown_stock_ok(ctx, new):
+        cover("unknown_stock", ("auto",))
     old_drones, new_drones = old.get("drones"), new.get("drones")
     if (old_drones and new_drones and "frogger" in old_drones
             and tuple("veinseeker" if s == "frogger" else s for s in old_drones) == tuple(new_drones)
