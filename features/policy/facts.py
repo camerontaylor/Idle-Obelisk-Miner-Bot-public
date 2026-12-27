@@ -21,14 +21,11 @@ The facts:
 - `stocks`, `levels`, `counts`: the four stock levels (design 4) per bomb,
   from `stocks.excess` and `stocks.band`. `unknown` is never `empty`.
 - `exp_buff`: the Elixir 3x Experience buff shows.
-- `hunting`: Grainbow hunting: True, False, or None when the floor is a guess.
-- `plenty_firing`: the Bomb of Plenty is the auto-fire bomb, or the farm
-  pulse fires it (owner decision j: Midas while Plenty is in use).
+- `plenty_firing`: the Bomb of Plenty is the auto-fire bomb (owner decision
+  j: Midas while Plenty is in use).
 - `veinmorph_in_use`, `transmuter_in_use`: the Veinmorpher or the Transmuter
   is the auto-fire bomb (phase 4d protocol conditions; a vein target pulses
   the Veinmorpher, so its slot is the bomb in use).
-- `golden_clear`: a golden rainbow floor is being cleared (the Grainbow run
-  sets it; owner decision j row 1).
 - `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
 - `activity`, `claims`: which activity claims the miner, highest first, from
   today's flags. `features/policy/activities.py` derives the same order from the
@@ -49,13 +46,14 @@ The facts:
   configured kind such as "pulse"); the drone right toggle's inverted-hold row
   reads it. `features/floors.transmute_hold_mode(floor)` supplies it.
 
-`activity` derives the design's nine activities from today's flags: the
-prestige workflow's forced bomb, an armed target, Grainbow hunting, a star
-park (buff) or star follow, a Veinmorpher in excess (the phase 4 `vein_spend`
-placeholder, which also implements owner decision c: an excess Veinmorpher
-pre-empts a contract hold), a contract floor hold with Deep Delve live, a
-DEEP_HOLD_FLOOR / climb-floor hold, else the climb. The hold floors are not
-star floors (owner decision a).
+`activity` derives the design's eight activities from today's flags: the
+prestige workflow's forced bomb, an armed target, a star park (buff) or star
+follow, a Veinmorpher in excess (the phase 4 `vein_spend` placeholder, which
+also implements owner decision c: an excess Veinmorpher pre-empts a contract
+hold), a contract floor hold with Deep Delve live, a DEEP_HOLD_FLOOR /
+climb-floor hold, else the climb. The hold floors are not star floors (owner
+decision a). Grainbow hunting (the `rainbow` activity) is gone (PR 1 of
+docs/COMBO_ROWS_PLAN.md).
 """
 from dataclasses import dataclass, field
 
@@ -73,7 +71,7 @@ DESTRUCT = ("mega", "infinity")
 # stock guard (review follow-up 1, F1).
 UNTRACKED = ("founders",)
 # The design's activity priority, highest first (section 6).
-ACTIVITY_ORDER = ("prestige", "target_farm", "rainbow", "star_park", "vein_spend",
+ACTIVITY_ORDER = ("prestige", "target_farm", "star_park", "vein_spend",
                   "star_follow", "delve", "hold", "climb")
 # The rules that prestige (config/strategies.PRESTIGE_RULES without "never").
 PRESTIGE_RULES = ("level", "xp")
@@ -201,9 +199,7 @@ class Facts:
     counts: dict = field(default_factory=dict)
     levels: dict = field(default_factory=dict)
     exp_buff: bool = False
-    hunting: object = None
     plenty_firing: bool = False
-    golden_clear: bool = False
     crit_floor: bool = False
     activity: str = "climb"
     claims: tuple = ()
@@ -233,14 +229,6 @@ class Facts:
         return is_prestige((self.strategy.get("prestige") or {}).get("rule", "never"))
 
     @property
-    def rainbow(self):
-        """Grainbow hunting is switched on (the strategy's rainbow activity)."""
-        activities = self.strategy.get("activities")
-        if isinstance(activities, dict):
-            return activities.get("rainbow") is True
-        return "rainbow" in (activities or ())
-
-    @property
     def destruct_floor(self):
         """The floor from which Mega / Infinity replace the resource bombs.
         Already resolved against BOMB_DESTRUCT_ON by
@@ -267,8 +255,8 @@ class Facts:
 
     @property
     def plenty_engaged(self):
-        """Plenty is in use for the suit rows (owner 2026-12-13): on auto-fire
-        (or the farm pulse), or pulsed by hand by transmute+pulse."""
+        """Plenty is in use for the suit rows (owner 2026-12-13): on auto-fire,
+        or pulsed by hand by transmute+pulse."""
         return bool(self.plenty_firing) or self.pulse_bomb == "plenty"
 
     @property
@@ -326,8 +314,8 @@ def _deep_exp(cfg, floor):
 
 def plenty_ranked(order):
     """The order has a Bomb of Plenty entry (PLENTY_FIRST applies only then:
-    owner 2026-12-13; a preset without one, e.g. farm or platinize with its
-    generic `resource` rows, keeps its own order)."""
+    owner 2026-12-13; a preset whose order has no Plenty entry, e.g. platinize
+    with its single `destruct` row, keeps its own order)."""
     return any(entry(item)[0] == "plenty" for item in bomb_entries(order or ()))
 
 
@@ -355,26 +343,14 @@ def exp_buff_active(beliefs):
     return bool(_v(beliefs, "exp_buff", False))
 
 
-def plenty_in_use(cfg, applied, target_floor=None, target_veins=False):
-    """The Bomb of Plenty is in use: it is the auto-fire bomb, or the farm
-    pulse fires it (owner decision j / plan 11.2). A vein target pulses the
-    Veinmorpher, not Plenty (review follow-up 1, F3), so it does not count.
-    The one definition `build` and `live` share, so the actuated suit facts
-    and the shadow cannot drift (audit B5)."""
-    if applied == "plenty":
-        return True
-    return bool((cfg or {}).get("farm_pulse")) and bool(target_floor) \
-        and not bool(target_veins)
-
-
-def hunting(beliefs, strategy, cfg, now):
-    """bp.hunting() against the strategy's `rainbow` activity and the exact
-    floor; None while the floor is a guess."""
-    activities = set(strategy.get("activities") or [])
-    released = now < float(_v(beliefs, "grainbow_release_until", 0.0) or 0.0)
-    floor, exact = _floor(beliefs)
-    return bp.hunting("rainbow" in activities, released, floor if exact else None,
-                      _int(cfg.get("grainbow_max_floor"), 30))
+def plenty_in_use(applied):
+    """The Bomb of Plenty is in use: it is the auto-fire bomb (owner decision
+    j / plan 11.2). A vein target pulses the Veinmorpher, not Plenty (review
+    follow-up 1, F3), so it does not count. The one definition `build` and
+    `live` share, so the actuated suit facts and the shadow cannot drift
+    (audit B5). The farm pulse that also fired it is gone (PR 1 of
+    docs/COMBO_ROWS_PLAN.md)."""
+    return applied == "plenty"
 
 
 def crit_floor(floor):
@@ -464,7 +440,7 @@ def plenty_fires_here(level, floor, cfg, count=None, saving=""):
             and count >= _int(cfg.get("mine_holds_bomb_min"), 300))
 
 
-def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
+def _claims(beliefs, strategy, cfg, forced, levels):
     """The activities that claim the miner, highest priority first (design 6)."""
     out = []
     if forced:
@@ -474,8 +450,6 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
         # (owner 2026-12-12, features/floors.vein_yield), so the vein spend
         # claim below fires on that tick.
         out.append("target_farm")
-    if hunted is True:
-        out.append("rainbow")
     star = bool(_v(beliefs, "star_floor_active", False))
     parked = _v(beliefs, "parked_floor")
     final = bool(_v(beliefs, "parked_final", False))
@@ -488,7 +462,7 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
     if vein_excess is None:
         vein_excess = levels.get("veinmorph") == EXCESS
     if vein_excess and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
-            and "rainbow" not in out and "star_park" not in out and "star_follow" not in out \
+            and "star_park" not in out and "star_follow" not in out \
             and not _plenty_first_claims(strategy, cfg, levels, _exact_claim_floor(beliefs),
                                          _fresh(beliefs, "bombs.plenty"),
                                          str(_v(beliefs, "saving", "") or "")):
@@ -508,7 +482,9 @@ def _claims(beliefs, strategy, cfg, now, forced, levels, hunted):
 
 
 def build(beliefs, strategy=None, now=0.0, forced=None):
-    """Every fact of the auto-fire table for these beliefs and strategy."""
+    """Every fact of the auto-fire table for these beliefs and strategy.
+    `now` is no longer read (Grainbow hunting's release deadline went, PR 1 of
+    docs/COMBO_ROWS_PLAN.md); the argument stays for the callers."""
     strategy = strategy_view(strategy)
     cfg = dict(_v(beliefs, "cfg", {}) or {})
     floor, exact = _floor(beliefs)
@@ -516,8 +492,7 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     stocks = Stocks.from_cfg(cfg)
     counts = _counts(beliefs)
     levels = {name: stock_level(counts.get(name), applied == name, stocks, name) for name in BOMBS}
-    hunted = hunting(beliefs, strategy, cfg, now)
-    claims = _claims(beliefs, strategy, cfg, now, forced, levels, hunted)
+    claims = _claims(beliefs, strategy, cfg, forced, levels)
     bombs = _mapping(strategy.get("bombs"))
     exp = _mapping(bombs.get("exp"))
     target_floor = _v(beliefs, "target_floor")
@@ -527,11 +502,8 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
         stocks=stocks, counts=counts, levels=levels,
-        exp_buff=exp_buff_active(beliefs), hunting=hunted,
-        # A vein target pulses the Veinmorpher, not Plenty
-        # (review follow-up 1, F3).
-        plenty_firing=plenty_in_use(cfg, applied, target_floor,
-                                    _v(beliefs, "target_veins", "")),
+        exp_buff=exp_buff_active(beliefs),
+        plenty_firing=plenty_in_use(applied),
         crit_floor=crit_floor(floor),
         activity=claims[0], claims=claims,
         order=order,
@@ -548,14 +520,22 @@ def build(beliefs, strategy=None, now=0.0, forced=None):
         pulse_bomb=_v(beliefs, "hold_pulse"))
 
 
-def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg=None,
+def live(floor=None, exact=False, applied=None, strategy=None, cfg=None,
          paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
-         golden_clear=False, plenty_firing=None, activity="climb", away=False, hold_mode="off",
-         pulse_bomb=None, parked=False, auto_floor=False):
+         plenty_firing=None, activity="climb", away=False, hold_mode="off",
+         pulse_bomb=None, parked=False, auto_floor=False, hunting=None,
+         golden_clear=None):
     """The facts the Chain, drone and mine-hold tables need, from the values a
-    caller already observed (features/floors.py and the Grainbow run). The
-    auto-fire table keeps `build()`; this factory is for actuators that hold
-    the screen themselves and must not read beliefs again."""
+    caller already observed (features/actuators/floor.py, features/floors.py).
+    The auto-fire table keeps `build()`; this factory is for actuators that
+    hold the screen themselves and must not read beliefs again.
+
+    `hunting` and `golden_clear` are accepted and ignored: Grainbow hunting
+    and the golden-clear suit row are gone (PR 1 of docs/COMBO_ROWS_PLAN.md),
+    and the hunting fact reads False, never None.
+
+    # TODO 1b: features/floors.py still passes hunting=... and golden_clear=...
+    # here; delete the arguments with those call sites."""
     view = strategy_view(strategy)
     cfg = dict(cfg or {})
     exact = bool(exact and floor is not None)
@@ -566,10 +546,8 @@ def live(floor=None, exact=False, applied=None, hunting=None, strategy=None, cfg
         floor=int(floor) if floor is not None else None, floor_exact=exact,
         applied=applied, applied_exact=applied is not None,
         stocks=Stocks.from_cfg(cfg),
-        hunting=hunting,
-        plenty_firing=(plenty_in_use(cfg, applied, target_floor, target_veins)
+        plenty_firing=(plenty_in_use(applied)
                        if plenty_firing is None else bool(plenty_firing)),
-        golden_clear=bool(golden_clear),
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
         activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
         target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),

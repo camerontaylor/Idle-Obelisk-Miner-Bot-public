@@ -67,11 +67,11 @@ class TableTest(unittest.TestCase):
         self.assertEqual(run(b, no_delve())[0], "veinmorph")
 
     def test_presets_without_a_plenty_entry_keep_their_order(self):
-        """Review P2s (PR #33): farm (no Plenty entry) and platinize (generic
-        `resource` rows) are unchanged by the switch; before, farm fired
-        neither bomb at floor 46."""
+        """Review P2s (PR #33): platinize (generic `resource` rows, no Plenty
+        entry) is unchanged by the switch. The farm preset went (PR 1 of
+        docs/COMBO_ROWS_PLAN.md)."""
         cfg = {**self.CFG, "star_prefer": [[1, 8], [45, 50]]}
-        for name in ("farm", "platinize"):
+        for name in ("platinize",):
             order = strategies.bomb_entries(strategies.preset(name)["bombs.order"])
             record = ps.Strategy(activities=frozenset({"vein_spend"}),
                                  bombs=ps.Bombs(order=order, park=(), exp=ps.Exp()))
@@ -271,9 +271,12 @@ class LegacyObsTest(unittest.TestCase):
     def test_ranks_plenty_follows_the_strategy_order(self):
         from features import floors
         self.assertTrue(floors._ranks_plenty(no_delve()))
-        farm = ps.Strategy(bombs=ps.Bombs(order=strategies.bomb_entries(
-            strategies.preset("farm")["bombs.order"])))
-        self.assertFalse(floors._ranks_plenty(farm))
+        deep = ps.Strategy(bombs=ps.Bombs(order=strategies.bomb_entries(
+            strategies.preset("deep")["bombs.order"])))
+        self.assertTrue(floors._ranks_plenty(deep))
+        platinize = ps.Strategy(bombs=ps.Bombs(order=strategies.bomb_entries(
+            strategies.preset("platinize")["bombs.order"])))
+        self.assertFalse(floors._ranks_plenty(platinize))
         self.assertFalse(floors._ranks_plenty(None))
 
 

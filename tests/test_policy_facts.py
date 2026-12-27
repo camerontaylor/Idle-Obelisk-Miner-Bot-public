@@ -12,7 +12,7 @@ from features.policy import strategy as ps
 NOW = 1000.0
 CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
        "star_max_floor": 48, "star_prefer": None, "resource_bombs": True, "resource_min": None,
-       "grainbow_max_floor": 30, "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
+       "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
        "transmute_hold": "off", "transmute_hold_force": "off", "exp_buff_autofire": True,
        "deepest_floor": 40, "star_exp_min_floor": 25, "veinmorph_min_floor": 0, "tiers": None}
 
@@ -35,7 +35,7 @@ def make(floor=30, exact=True, applied="plenty", strategy=None, cfg=None, **kw):
         "star_floor_active": belief(False), "parked_floor": belief(None),
         "target_floor": belief(None), "target_veins": belief(""), "target_ore": belief(False),
         "saving": belief(""), "delve_live": belief(False),
-        "grainbow_release_until": belief(0.0), "floor_hold_until": belief(0.0),
+        "floor_hold_until": belief(0.0),
         "exp_buff": belief(False), "world1_done": belief(True),
         "cfg": belief({**CFG, **(cfg or {})}),
         "strategy": belief(strategy.as_dict() if strategy is not None else None),
@@ -72,32 +72,34 @@ class PrestigeRuleTest(unittest.TestCase):
 
 
 class PlentyInUseTest(unittest.TestCase):
-    """Plan 11.2 / audit B5: Plenty in use is the slot read *plus* the farm
-    pulse (owner decision j); a vein target pulses the Veinmorpher instead.
+    """Plan 11.2 / audit B5: Plenty in use is the slot read. The farm pulse
+    that also fired it went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md).
     `build` and `live` share one definition, so the shadow and the actuated
     suit facts cannot drift."""
 
     def test_the_build_and_the_live_builder_agree(self):
-        b = make(floor=40, applied="pulse", cfg={"farm_pulse": True})
-        b["target_floor"] = belief(40)
-        built = facts.build(b, deep(), now=NOW)
-        live = facts.live(floor=40, exact=True, applied="pulse",
-                          cfg={**CFG, "farm_pulse": True}, target_floor=40)
-        self.assertTrue(built.plenty_firing)
-        self.assertTrue(live.plenty_firing)
+        b = make(floor=40, applied="plenty")
+        self.assertTrue(facts.build(b, deep(), now=NOW).plenty_firing)
+        self.assertTrue(facts.live(floor=40, exact=True, applied="plenty",
+                                   cfg=CFG, target_floor=40).plenty_firing)
+        b = make(floor=40, applied="transmuter")
+        self.assertFalse(facts.build(b, deep(), now=NOW).plenty_firing)
+        self.assertFalse(facts.live(floor=40, exact=True, applied="transmuter",
+                                    cfg=CFG, target_floor=40).plenty_firing)
 
     def test_a_vein_target_pulses_the_veinmorpher(self):
-        live = facts.live(floor=40, exact=True, applied="pulse",
-                          cfg={**CFG, "farm_pulse": True}, target_floor=40, target_veins=True)
+        live = facts.live(floor=40, exact=True, applied="veinmorph",
+                          cfg=CFG, target_floor=40, target_veins=True)
         self.assertFalse(live.plenty_firing)
 
-    def test_the_slot_read_and_the_pulse_setting_are_the_only_sources(self):
+    def test_the_slot_read_is_the_only_source(self):
         self.assertTrue(facts.live(floor=40, exact=True, applied="plenty",
-                                   cfg={**CFG, "farm_pulse": True}).plenty_firing)
+                                   cfg=CFG).plenty_firing)
         self.assertFalse(facts.live(floor=40, exact=True, applied="exp",
-                                    cfg={**CFG, "farm_pulse": True}).plenty_firing)   # no target
-        self.assertFalse(facts.live(floor=40, exact=True, applied="exp",
-                                    cfg=CFG, target_floor=40).plenty_firing)         # pulse off
+                                    cfg=CFG, target_floor=40).plenty_firing)
+        # The farm pulse no longer counts as Plenty in use.
+        self.assertFalse(facts.live(floor=40, exact=True, applied="pulse",
+                                    cfg=CFG, target_floor=40).plenty_firing)
 
 
 class StockLevelTest(unittest.TestCase):
@@ -167,22 +169,24 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(f.target_floor == 18)
 
     def test_a_vein_target_pulses_the_veinmorpher_not_plenty(self):
-        """Review follow-up 1, F2: `farm_pulse` on a vein target is a
-        Veinmorpher pulse, so it must not claim Plenty is firing (the Midas
-        suit row reads this field)."""
-        b = make(applied=None, cfg={"farm_pulse": True})
+        """Review follow-up 1, F2: a vein target pulses the Veinmorpher, so
+        it must not claim Plenty is firing (the Midas suit row reads this
+        field)."""
+        b = make(applied="veinmorph")
         b["target_floor"] = belief(18)
         b["target_veins"] = belief("iron")
         self.assertFalse(facts.build(b, deep(), now=NOW).plenty_firing)
-        b["target_veins"] = belief("")
+        b["applied"] = belief("plenty")
         self.assertTrue(facts.build(b, deep(), now=NOW).plenty_firing)
 
-    def test_grainbow_hunting_claims_the_floor(self):
+    def test_no_activity_claims_the_floor_for_grainbow(self):
+        # The `rainbow` activity is gone (PR 1 of docs/COMBO_ROWS_PLAN.md):
+        # its name in a stored activity set claims nothing.
         strategy = ps.Strategy(activities=frozenset({"rainbow"}),
                                bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER))
         f = facts.build(make(floor=20), strategy, now=NOW)
-        self.assertEqual(f.activity, "rainbow")
-        self.assertIs(f.hunting, True)
+        self.assertEqual(f.activity, "climb")
+        self.assertNotIn("rainbow", facts.ACTIVITY_ORDER)
 
     def test_a_star_park_and_a_star_follow(self):
         b = make(floor=18, applied="off")

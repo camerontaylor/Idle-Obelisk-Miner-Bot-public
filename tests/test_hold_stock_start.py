@@ -93,7 +93,7 @@ class LegacyTest(unittest.TestCase):
         if running is None:
             running = applied == ("transmuter" if mode == "inverted" else "plenty")
         return bp.transmute_hold_pick(
-            want, {"plenty": other, "transmuter": trans}, on=True, hunting=False, exact=True,
+            want, {"plenty": other, "transmuter": trans}, on=True, exact=True,
             applied=applied, mode=mode, vein=other, hand_bomb="auto", start=start, running=running)
 
     def test_inverted(self):

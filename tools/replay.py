@@ -8,11 +8,6 @@ Examples:
   # a function taking (screen, tap, sleep, log), frames from an incident bundle
   python tools/replay.py features.floors.manage_autofire temp/incidents/20261204_231500123_manual
 
-  # the Grainbow protocol on fixture frames in this order (hold= is recorded too)
-  G=tests/data/grainbow; C=tests/data/floors/autofire_on_mega.png
-  python tools/replay.py features.floors.grainbow_mark $G/paused_0.png $G/paused_1.png \\
-      $G/paused_2.png $G/paused_0.png $G/paused_0.png $G/paused_0.png $C $C $C $C --hold
-
   # one pass of the frame loop (capture through core/screen_cache itself)
   python tools/replay.py features.watch_loop.tick <bundle> --no-io \\
       --state star_catcher_enabled=true --state game_running=true
@@ -38,7 +33,7 @@ def _resolve(dotted):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("function", help="dotted path, e.g. features.floors.grainbow_mark")
+    ap.add_argument("function", help="dotted path, e.g. features.floors.manage_autofire")
     ap.add_argument("frames", nargs="+", help="incident bundle, directory of PNGs, or PNG files (in order)")
     ap.add_argument("--slot", help="only frames of this capture slot (required for a bundle with several "
                                    "slots) / name part (directory)")

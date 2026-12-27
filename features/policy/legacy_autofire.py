@@ -54,7 +54,8 @@ class Obs:
     farming: object = None         # state.target_floor
     vein_farm: bool = False
     target_ore: bool = False
-    hunting: object = None         # True / False / None (floor guessed)
+    hunting: object = None         # ignored: Grainbow hunting is gone (PR 1 of docs/COMBO_ROWS_PLAN.md)
+    farm_pulse: bool = False       # ignored: the farm pulse is gone (PR 1 of docs/COMBO_ROWS_PLAN.md)
     saving: str = ""
     held: bool = False             # a contract floor hold runs (state.floor_hold_until)
     delve: bool = False            # Deep Delve live (the latch, peeked)
@@ -86,7 +87,6 @@ class Obs:
     deep_choice: str = "transmuter+plenty"   # DEEP_RESOURCE_BOMBS (live 5bd9c50)
     plenty_first: bool = False     # PLENTY_FIRST on and the strategy's order ranks Plenty (owner 2026-12-13)
     guess: object = None           # the guessed floor when `exact` is None (floors.current_floor)
-    farm_pulse: bool = False       # BOMB_FARM_PULSE
     # the strategy this check ran on
     strategy: object = None
 
@@ -95,8 +95,8 @@ def actuated(obs, bomb):
     """The bomb the legacy actuation would have put in the slot for `bomb`.
 
     The chain answers categories where the live code read the frame:
-    "early" (a resource bomb, the panel chose which), "destruct" (Mega or
-    Infinity with more charges) and "pulse" (the farm pulse, not a slot bomb).
+    "early" (a resource bomb, the panel chose which) and "destruct" (Mega or
+    Infinity with more charges).
     The journal compares bombs, so `floors.legacy_bomb` records this answer:
     "early" becomes the resource stock the actuation would have kept (the
     applied one, else the larger), "destruct" is already resolved by
@@ -255,16 +255,6 @@ def _econ_override(obs, want, vein):
     return want, reason
 
 
-def _star_exp(obs, applied):
-    """floors.star_exp as the live code has it: `bomb_policy.star_exp` plus the
-    owner's EXP_MIN_FLOOR gate (2026-12-12, live `68ce27a`), which the live
-    wrapper applies on the exact floor it knows."""
-    if obs.exp_min_floor and obs.exact is not None and int(obs.exact) < int(obs.exp_min_floor):
-        return False
-    return bp.star_exp(obs.parked, obs.floor, obs.exp, applied, obs.star_exp_min_floor,
-                       obs.ex, obs.ex_range)
-
-
 def _transmute_force_here(obs):
     """floors.transmute_force_here: the FORCE trial's hold on the hold floor."""
     if not obs.hold_force or obs.hold_floor is None or obs.exact is None or obs.farming \
@@ -282,19 +272,9 @@ def decide(obs):
         return None, ["no strategy record"]
     reasons = []
     want = _wanted(obs)
-    if obs.farming and obs.farm_pulse and not obs.vein_farm:
-        return "pulse", reasons
-    applied = None if (obs.farming and obs.applied == "pulse") else obs.applied
+    applied = obs.applied
     if obs.farming:
         want = bp.farm_bomb(obs.early, applied, obs.ex, obs.ex_range, ore=obs.target_ore)
-    hunting = obs.hunting
-    if hunting and not obs.farming and obs.exact and _star_exp(obs, applied):
-        want = "exp"
-    elif hunting and not obs.farming:
-        want = bp.hunt_bomb(obs.early, applied, obs.ex, obs.ex_range)
-    elif hunting is None and not obs.farming and applied in ("off", "transmuter") \
-            and "rainbow" in getattr(obs.strategy, "activities", ()):
-        want = applied
     vein = _veinmorph_wanted(obs) if not obs.farming else False
     if vein and _exp_first(obs) and bp.exp_over_vein(obs.exp, obs.vein, applied, obs.ex, obs.ex_range):
         want = "exp"
@@ -309,7 +289,7 @@ def decide(obs):
     if want == "destruct":
         want = bp.pick_destruct(applied, obs.destruct, obs.destruct_min)
     disabled = want == "off" and applied in EARLY and not obs.resource_bombs
-    if not obs.exact and not obs.farming and hunting is not True and not disabled \
+    if not obs.exact and not obs.farming and not disabled \
             and want is not None and want != applied \
             and not (want == "early" and applied in EARLY):
         # Owner 2026-12-12: on a guessed floor continue what the slot does.
@@ -325,11 +305,11 @@ def decide(obs):
     if not exp_rules:
         want = _star_park_bomb(obs, want)
     elif getattr(getattr(getattr(obs.strategy, "bombs", None), "exp", None), "rule", "") == "tiers_happybot" \
-            and not hunting and want in (None, "off", "early", "plenty", "transmuter", "veinmorph"):
+            and want in (None, "off", "early", "plenty", "transmuter", "veinmorph"):
         want = "exp"
     want, held = bp.contract_hold(want, hold=obs.held, delve=obs.delve, farming=obs.farming,
                                   parked=obs.parked)
-    if obs.exact and not obs.farming and not hunting and not _prestige(obs):
+    if obs.exact and not obs.farming and not _prestige(obs):
         cap = obs.star_cap
         vein_ok = cap is None or int(obs.exact) <= cap
         pick, why = bp.deep_pick(want,
@@ -344,7 +324,7 @@ def decide(obs):
             want = pick
             reasons.append(why)
     hold_force = _transmute_force_here(obs)
-    want, why = bp.transmute_hold_pick(want, obs.early, on=obs.hold_on, hunting=hunting is not False,
+    want, why = bp.transmute_hold_pick(want, obs.early, on=obs.hold_on,
                                        exact=bool(obs.exact), applied=applied, force=hold_force,
                                        mode=obs.hold_mode, vein=obs.vein, hand_bomb=obs.hold_hand,
                                        start=obs.stocks_start, running=obs.hold_running)
@@ -353,7 +333,7 @@ def decide(obs):
     if obs.exp_buff:
         pick, why = bp.exp_buff_fire(want, active=True, exp_count=obs.exp_mem, applied=applied,
                                      ex=obs.ex, ex_range=obs.ex_range, farming=obs.farming,
-                                     hunting=hunting, floor=int(obs.exact) if obs.exact else None,
+                                     floor=int(obs.exact) if obs.exact else None,
                                      destruct_floor=obs.destruct_floor, prestige=_exp_first(obs))
         if why:
             reasons.append(why)

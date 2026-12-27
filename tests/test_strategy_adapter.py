@@ -2,7 +2,7 @@
 section 4, task 7).
 
 Every combination of FLOOR_PRIORITY, auto_prestige, contracts_delve,
-grainbow_fire, target_upgrade and CRAFT_BUY_UPGRADES is built twice: once by
+target_upgrade and CRAFT_BUY_UPGRADES is built twice: once by
 the phase 1 adapter (`features/policy/strategy.current()`) and once by
 private copies of the old helpers, kept here on purpose so a later change to
 the adapter cannot quietly edit its own reference. Any disagreement fails.
@@ -123,10 +123,10 @@ class ParityGridTest(unittest.TestCase):
 
     def test_every_setting_combination_matches_the_old_helpers(self):
         with mock.patch.object(policy, "_log_change", lambda record: None):
-            for mode, (auto_label, auto), delve, rainbow, target, upgrades in itertools.product(
-                    FLOOR_MODES, SWITCHES, (True, False), (True, False), (True, False), (True, False)):
+            for mode, (auto_label, auto), delve, target, upgrades in itertools.product(
+                    FLOOR_MODES, SWITCHES, (True, False), (True, False), (True, False)):
                 with self.subTest(mode=mode, auto_prestige=auto_label, contracts_delve=delve,
-                                  grainbow_fire=rainbow, target_upgrade=target, upgrades=upgrades):
+                                  target_upgrade=target, upgrades=upgrades):
                     s.FLOOR_PRIORITY = mode
                     s.CRAFT_BUY_UPGRADES = upgrades
                     s.CONTRACT_PLAN = "deep"
@@ -138,7 +138,6 @@ class ParityGridTest(unittest.TestCase):
                     s.PETS_PRESTIGE_LEVEL = 163
                     s.HAPPYBOT_PRESTIGE_LEVEL = 137
                     workflows_now = {"contracts_delve": {"enabled": delve},
-                                     "grainbow_fire": {"enabled": rainbow},
                                      "target_upgrade": {"enabled": target},
                                      "contracts_buy": {"enabled": True}}
                     if auto is not None:
@@ -154,8 +153,7 @@ class ParityGridTest(unittest.TestCase):
         if prestige:
             want_name = "happybot" if mode == "happybot" else "pets" if mode == "pets" else "prestige"
         else:
-            want_name = "leveling" if mode == "leveling" else \
-                "farm" if _on(workflows_now, "grainbow_fire") else "deep"
+            want_name = "leveling" if mode == "leveling" else "deep"
         self.assertEqual(record.name, want_name)
         at, top, source = old_prestige_fields()
         self.assertEqual(record.prestige.mode_level, old_mode_prestige_level())
@@ -165,8 +163,6 @@ class ParityGridTest(unittest.TestCase):
         wants = set()
         if _on(workflows_now, "target_upgrade"):
             wants.add("target_farm")
-        if _on(workflows_now, "grainbow_fire"):
-            wants.add("rainbow")
         if _on(workflows_now, "contracts_delve"):
             wants.add("delve")
         wants |= FLOOR_ACTIVITIES[mode]
@@ -317,7 +313,7 @@ class RecordShapeTest(unittest.TestCase):
         json.dumps(data)   # no frozenset or dataclass left
         self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "bombs", "chain",
                                      "drones", "buy"})
-        self.assertEqual(set(data["drones"]), {"protocol", "switching", "chain_clear", "pause_below_floor"})
+        self.assertEqual(set(data["drones"]), {"protocol", "switching", "pause_below_floor"})
         self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "mode_level"})
         self.assertIsInstance(data["activities"], list)
         self.assertTrue(all(isinstance(a, str) for a in data["activities"]))

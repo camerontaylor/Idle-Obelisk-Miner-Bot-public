@@ -17,15 +17,14 @@ from features import drone_suits
 from features.policy import chain, drones, facts, mine_holds
 
 
-def live(floor=30, exact=True, applied=None, hunting=False, crit=None, paused=False,
-         golden_clear=False, plenty_firing=None, strategy=None, cfg=None, away=False,
+def live(floor=30, exact=True, applied=None, crit=None, paused=False,
+         plenty_firing=None, strategy=None, cfg=None, away=False,
          hold_mode="off"):
-    config = {"grainbow_pause_mode": "grainbow", "farm_pulse": False,
-              "destruct_floor": 60, "grainbow_max_floor": 30,
+    config = {"destruct_floor": 60,
               "mine_holds": True, "mine_holds_min_floor": 0}
     config.update(cfg or {})
-    return facts.live(floor=floor, exact=exact, applied=applied, hunting=hunting,
-                      crit=crit, paused=paused, golden_clear=golden_clear,
+    return facts.live(floor=floor, exact=exact, applied=applied,
+                      crit=crit, paused=paused,
                       plenty_firing=plenty_firing, strategy=strategy or {},
                       cfg=config, away=away, hold_mode=hold_mode)
 
@@ -49,24 +48,17 @@ class ChainTableTest(unittest.TestCase):
         state, why = chain.decide(live(floor=50, strategy=strategy(chain={"default": "paused"})))
         self.assertEqual((state, "crit floor" in why), ("running", True))
 
-    def test_grainbow_hunting_runs_chain(self):
-        state, why = chain.decide(live(floor=20, hunting=True,
-                                       strategy=strategy(chain={"default": "paused"})))
-        self.assertEqual(state, "running")
-        self.assertIn("Grainbow hunting", why)
-
     def test_the_inverted_hold_pauses_the_chain(self):
         """PR #11: while the inverted hold presses (hold_mode "inverted") the
         Chain is paused, beating the strategy rows (the challenge's
-        always_running too); a crit floor and Grainbow hunting still run it,
-        and a guess or the paused bot leave it."""
+        always_running too); a crit floor still runs it, and a guess or the
+        paused bot leave it."""
         def ch(**k):
             return chain.decide(live(**k))[0]
         self.assertEqual(ch(floor=2, hold_mode="inverted"), "paused")
         self.assertEqual(ch(floor=2, hold_mode="inverted",
                             strategy=strategy(chain={"always_running": True})), "paused")
         self.assertEqual(ch(floor=50, hold_mode="inverted", crit=True), "running")
-        self.assertEqual(ch(floor=2, hold_mode="inverted", hunting=True), "running")
         self.assertIsNone(ch(floor=2, exact=False, hold_mode="inverted"))
         self.assertIsNone(ch(floor=2, hold_mode="inverted", paused=True))
         for mode in ("off", "pulse"):
@@ -94,16 +86,16 @@ class ChainTableTest(unittest.TestCase):
 
 class DronePauseTest(unittest.TestCase):
     def test_guard_6_and_guess_leave_the_mode(self):
-        self.assertIsNone(drones.pause_mode(live(hunting=True, paused=True))[0])
-        self.assertIsNone(drones.pause_mode(live(hunting=None))[0])
+        self.assertIsNone(drones.pause_mode(live(paused=True))[0])
+        self.assertIsNone(drones.pause_mode(live(exact=False))[0])
 
-    def test_hunting_shows_the_strategys_mode(self):
-        mode, why = drones.pause_mode(live(hunting=True))
-        self.assertEqual(mode, "grainbow")
-        self.assertIn("hunting", why)
-
-    def test_not_hunting_switches_off(self):
-        self.assertEqual(drones.pause_mode(live(hunting=False))[0], "off")
+    def test_the_mode_is_off_everywhere_else(self):
+        """Grainbow hunting, the one row that asked for another mode, is gone
+        (PR 1 of docs/COMBO_ROWS_PLAN.md): the button is only ever kept off."""
+        mode, _why = drones.pause_mode(live(floor=20))
+        self.assertEqual(mode, "off")
+        for floor in (1, 20, 30, 55, 90):
+            self.assertEqual(drones.pause_mode(live(floor=floor))[0], "off", floor)
 
     def test_guard_5_fixed_toggles(self):
         self.assertEqual(drones.fixed_toggles(live()),
@@ -112,13 +104,12 @@ class DronePauseTest(unittest.TestCase):
 
 
 class RightToggleTest(unittest.TestCase):
-    """Owner 2026-12-12: all drones paused on a read floor below the row while
-    Grainbow is off; running from it or with Grainbow on; a guessed floor is
-    left alone. 0 is the old rule (always running)."""
+    """Owner 2026-12-12: all drones paused on a read floor below the row;
+    running from it; a guessed floor is left alone. 0 is the old rule (always
+    running)."""
 
-    def rows(self, below=55, rainbow=False):
-        activities = ["rainbow"] if rainbow else []
-        return strategy(drones={"pause_below_floor": below}, activities=activities)
+    def rows(self, below=55):
+        return strategy(drones={"pause_below_floor": below})
 
     def test_guessed_floor_leaves_the_toggle(self):
         self.assertIsNone(drones.right_toggle(live(floor=54, exact=False,
@@ -156,11 +147,6 @@ class RightToggleTest(unittest.TestCase):
     def test_from_the_floor_it_runs(self):
         self.assertEqual(drones.right_toggle(live(floor=55, strategy=self.rows()))[0], "running")
         self.assertEqual(drones.right_toggle(live(floor=65, strategy=self.rows()))[0], "running")
-
-    def test_grainbow_on_runs_above_the_pause(self):
-        look, why = drones.right_toggle(live(floor=20, strategy=self.rows(rainbow=True)))
-        self.assertEqual(look, "running")
-        self.assertIn("Grainbow on", why)
 
     def test_zero_is_the_old_rule(self):
         self.assertEqual(drones.right_toggle(live(floor=1, strategy=self.rows(below=0)))[0],
@@ -205,15 +191,13 @@ class RightToggleTest(unittest.TestCase):
         (hold_mode "inverted", floors.hold_fact) the hand bomb clears, so the
         Transmuter row no longer forces the drones on; the floor rows decide
         as everywhere: paused below pause_below_floor, running from it, and
-        running with the setting 0 or Grainbow on. Other hold kinds keep the
-        Transmuter row."""
+        running with the setting 0. Other hold kinds keep the Transmuter row."""
         rows = self.rows()                         # pause below 55
         def right(**k):
             return drones.right_toggle(live(applied="transmuter", **k))[0]
         self.assertEqual(right(floor=2, hold_mode="inverted", strategy=rows), "paused")
         self.assertEqual(right(floor=65, hold_mode="inverted", strategy=rows), "running")
         self.assertEqual(right(floor=2, hold_mode="inverted", strategy=self.rows(below=0)), "running")
-        self.assertEqual(right(floor=2, hold_mode="inverted", strategy=self.rows(rainbow=True)), "running")
         self.assertEqual(right(floor=2, hold_mode="inverted", away=True, strategy=rows), "running")
         self.assertIsNone(right(floor=2, exact=False, hold_mode="inverted", strategy=rows))
         for mode in ("off", "pulse"):
@@ -225,16 +209,14 @@ class RightToggleTest(unittest.TestCase):
 
 
 class SuitTableTest(unittest.TestCase):
-    def test_golden_clear_wears_the_plenty_pair_urgently(self):
-        want, urgent, why = drones.suit(live(golden_clear=True))
-        self.assertEqual(want, ("chain", "midas", "elixir"))
-        self.assertTrue(urgent)
-        self.assertIn("golden clear", why)
-
-    def test_golden_clear_row_off_falls_through_to_plenty(self):
-        rows = strategy(drones={"chain_clear": "off"})
-        want, urgent, _why = drones.suit(live(golden_clear=True, plenty_firing=True, strategy=rows))
+    def test_a_golden_clear_has_no_row_of_its_own(self):
+        """The golden-clear row went with `chain_clear` (PR 1 of
+        docs/COMBO_ROWS_PLAN.md): the suits answer from the rows below it and
+        nothing is urgent."""
+        want, urgent, why = drones.suit(live(applied="plenty", plenty_firing=True))
         self.assertEqual((want, urgent), (("chain", "midas", "elixir"), False))
+        self.assertIn("plenty_in_use", why)
+        self.assertNotIn("golden", why)
 
     def test_plenty_in_use_wears_the_chain_bomber_and_midas(self):
         want, urgent, why = drones.suit(live(applied="plenty"))
@@ -327,15 +309,13 @@ class SuitTableTest(unittest.TestCase):
     def test_protocol_off_has_no_rows(self):
         rows = strategy(drones={"protocol": "off"})
         self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))
-        self.assertEqual(drones.suit(live(golden_clear=True, strategy=rows))[:2], (None, False))
         self.assertIn("no suit changes", drones.suit(live(strategy=rows))[2])
 
     def test_switching_off_leaves_every_suit(self):
         """Owner 2026-12-13: the Suit switching toggle off means no suit
-        changes at all, golden clears included; the protocol is kept."""
+        changes at all; the protocol is kept."""
         rows = strategy(drones={"switching": False})
-        for f in (live(applied="plenty", strategy=rows), live(applied="veinmorph", strategy=rows),
-                  live(golden_clear=True, strategy=rows)):
+        for f in (live(applied="plenty", strategy=rows), live(applied="veinmorph", strategy=rows)):
             want, urgent, why = drones.suit(f)
             self.assertEqual((want, urgent), (None, False))
             self.assertIn("suit switching off", why)
@@ -375,12 +355,6 @@ class SuitTableTest(unittest.TestCase):
         self.assertEqual(drones.suit(live(floor=None, exact=False, applied="plenty"))[0],
                          ("chain", "midas", "elixir"))
 
-    def test_the_rainbow_activity_owns_the_suits_between_clears(self):
-        self.assertEqual(drones.suit(live(applied="plenty", hunting=True))[:2], (None, False))
-        self.assertIn("Grainbow run", drones.suit(live(applied="plenty", hunting=True))[2])
-        self.assertEqual(drones.suit(live(applied="plenty", hunting=True, golden_clear=True))[0],
-                         ("chain", "midas", "elixir"))
-
     def test_guard_6_paused(self):
         self.assertEqual(drones.suit(live(paused=True))[:2], (None, False))
 
@@ -404,13 +378,14 @@ class MineHoldDecisionTest(unittest.TestCase):
         self.assertTrue(mine_holds.allowed(live(floor=55, cfg={"mine_holds_min_floor": 55})))
         self.assertFalse(mine_holds.allowed(live(floor=54, cfg={"mine_holds_min_floor": 55})))
 
-    def test_the_grainbow_range_blocks_only_while_hunting(self):
-        rows = {"mine_holds_min_floor": 20}
-        self.assertFalse(mine_holds.allowed(live(floor=20, hunting=True, cfg=rows)))
-        self.assertTrue(mine_holds.allowed(live(floor=20, hunting=False, cfg=rows)))
-
     def test_a_deep_floor_holds(self):
         self.assertTrue(mine_holds.allowed(live(floor=70)))
+
+    def test_the_removed_grainbow_range_blocks_nothing(self):
+        """The Grainbow range exemption is gone with the feature (PR 1 of
+        docs/COMBO_ROWS_PLAN.md); min_floor alone decides."""
+        rows = {"mine_holds_min_floor": 20}
+        self.assertTrue(mine_holds.allowed(live(floor=20, cfg=rows)))
 
 
 class ProtocolActuatorTest(unittest.TestCase):

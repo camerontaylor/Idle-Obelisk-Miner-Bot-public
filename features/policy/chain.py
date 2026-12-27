@@ -6,15 +6,14 @@ its answer next to the legacy path's (reverse shadow):
    1 crit floor       - the exact floor has a crit requirement (Game fact,
                         `facts.crit_floor`: today Super / Ultra crit+ only
                         floors, 50 and 55-56); Chain always runs
-   2 Grainbow hunting  - the `rainbow` activity hunts an exact floor; running
-   3 inverted hold     - paused while the inverted hold presses on this floor
+   2 inverted hold     - paused while the inverted hold presses on this floor
                         (`f.hold_mode` "inverted", floors.hold_fact: its
                         worker pressing or ready; PR #11, docs/INVERTED_HOLD.md
                         6): the Chain bomb clears rock sets on its own, so the
                         hand-pressed bomb would no longer be the only clear.
                         Beats the strategy rows (the challenge's
-                        always_running included), not crit floors or hunting
-   4 strategy rows     - `chain.always_running` (the old no-upgrades rule,
+                        always_running included), not crit floors
+   3 strategy rows     - `chain.always_running` (the old no-upgrades rule,
                         now a stored row), then `chain.run_floor` (the old
                         CHAIN_RUN_FLOOR: run from this floor down)
    last otherwise      - the strategy's `chain.default`, running unless set
@@ -45,9 +44,7 @@ def decide(f):
         return None, "guard 2 (uncertain floor): Chain left as is"
     if f.crit_floor:
         return RUNNING, f"crit floor {f.floor}: Chain always runs"
-    if f.hunting is True:
-        return RUNNING, f"Grainbow hunting on floor {f.floor}: Chain runs"
-    if f.hold_mode == "inverted" and f.hunting is False:
+    if f.hold_mode == "inverted":
         return PAUSED, f"transmute+pulse presses on floor {f.floor}: Chain paused (the hand bomb clears)"
     chain = facts._mapping(f.strategy.get("chain"))
     if chain.get("always_running") is True:

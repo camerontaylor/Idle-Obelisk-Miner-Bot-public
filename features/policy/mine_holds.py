@@ -6,14 +6,13 @@ this exact floor and activity; features/mine_holds.py publishes it on
 the action lock, a waiting workflow, a paused game, a rainbow floor).
 
 The floor rule is today's MINE_HOLDS setting without the Grainbow range
-accident (inv. 2.2 item 8): a floor at or below the range no longer blocks a
-hold unless Grainbow is hunting there.
+accident (inv. 2.2 item 8): the Grainbow range no longer blocks a hold, since
+Grainbow hunting is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
 
 - setting off                       -> never
 - floor unknown or a guess          -> never
 - below the hold floor              -> never (MINE_HOLDS_MIN_FLOOR when set,
                                        else the destruct floor)
-- in the Grainbow range, hunting    -> never (a tap would end the pause)
 - otherwise                         -> allowed
 """
 from features.policy import facts
@@ -35,8 +34,5 @@ def allowed(f):
         # (owner 2026-12-27)
         lowest = f.deep_floor
     if floor < lowest:
-        return False
-    grainbow_max = facts._int(f.cfg.get("grainbow_max_floor"), 30)
-    if floor <= grainbow_max and f.hunting is True:
         return False
     return True
