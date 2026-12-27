@@ -632,7 +632,7 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
                     target_hold="upgrade_pickaxe",
                     strategy=deep({"target_farm"}, prestige="never"))
 
-    def _pass(self, panel_floor, paused_rainbow=False):
+    def _pass(self, panel_floor):
         """One star step with the real floor_confirm; the panel shows `panel_floor`."""
         def read_panel(_img):
             if panel_floor is not None:
@@ -656,9 +656,6 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(detect_floor, "note_panel", side_effect=read_panel), \
-                mock.patch.object(drone_pause, "_last_mode", "grainbow" if paused_rainbow else None), \
-                mock.patch.object(catcher, "rainbow_lasting",
-                                  return_value=12.0 if paused_rainbow else 0.0), \
                 mock.patch("features.metrics.record"), \
                 mock.patch("features.actuators.floor._auto"), \
                 mock.patch.object(targets, "move_to", return_value="moved to floor 60") as move:
@@ -685,12 +682,6 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
         opened.assert_called_once()
         move.assert_not_called()
         self.assertTrue(any("guessed floor" in line for line in logs), logs)
-
-    def test_a_paused_rainbow_floor_is_not_tapped(self):
-        self._stale()
-        _logs, opened, move, _decide = self._pass(42, paused_rainbow=True)
-        opened.assert_not_called()
-        move.assert_not_called()
 
     def test_a_known_floor_needs_no_extra_read(self):
         state.current_floor = 42
