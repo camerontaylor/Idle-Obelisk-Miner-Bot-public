@@ -704,5 +704,69 @@ class ComboStoreMigrationTest(ComboStoreTestCase):
             strategies.validate_section(bad)
 
 
+class SettingsWritesKeepTheRowsTest(unittest.TestCase):
+    """2026-12-27, live: every settings patch (also the stats export's
+    GAME_SPEED) dropped `strategy.rows`, and the old settings came back."""
+
+    def setUp(self):
+        import tempfile
+        from web import config_api
+        tmp = tempfile.TemporaryDirectory(prefix="combo-settings-")
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "config").mkdir()
+        self.path = root / "config" / "user_settings.json"
+        row = copy.deepcopy(strategies.COMBO_ROWS["deep"]["other"])
+        row["auto"] = "exp"
+        self.stored = {
+            "active": "deep", "version": strategies.STORE_VERSION,
+            "overrides": {"deep": {"drones.switching": False}},
+            "rows": {"deep": {"other": row}},
+            "rows_previous": {"deep": {"other": copy.deepcopy(
+                strategies.COMBO_ROWS["deep"]["other"])}},
+            "saved_combos": [{"name": "Night", "value": row}],
+        }
+        # what the store itself keeps of it, defaults filled in
+        self.stored = strategies.validate_section(self.stored)
+        self.path.write_text(json.dumps({"strategy": self.stored}), encoding="utf-8")
+        self.api = config_api
+        for patcher in (mock.patch.object(config_api, "BASE_DIR", root),
+                        mock.patch.object(config_api, "_push_log", lambda *a, **k: None),
+                        mock.patch("core.file_logger.bot_log", lambda *a, **k: None),
+                        mock.patch.object(s, "GAME_SPEED", 2.25, create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def saved(self):
+        return json.loads(self.path.read_text(encoding="utf-8"))["strategy"]
+
+    def test_the_store_has_every_part_this_test_is_about(self):
+        for key in ("rows", "rows_previous", "saved_combos"):
+            self.assertIn(key, self.stored)
+
+    def test_a_settings_patch_keeps_rows_previous_and_saved_combos(self):
+        from config import registry
+        section = registry.by_key("GAME_SPEED").section
+        self.api.patch_settings({section: {"GAME_SPEED": 3.23}}, source="stats export")
+        self.assertEqual(self.saved(), self.stored)
+
+    def test_a_restart_loads_the_rows_without_dropping_anything(self):
+        from config import user_overrides
+        loaded = user_overrides.load_user_settings(self.path.parent.parent)
+        self.assertEqual(loaded["strategy"], self.stored)
+        self.assertEqual(user_overrides.dropped_settings(), {})
+
+    def test_a_salvage_for_another_bad_key_keeps_the_rows(self):
+        data = {"strategy": self.stored, "tuning": {"NO_SUCH_KEY": 1}}
+        from config import user_overrides
+        kept = user_overrides.salvage_user_settings(data)
+        self.assertEqual(kept["strategy"], self.stored)
+
+    def test_every_strategy_store_key_is_known_to_the_settings_check(self):
+        from config import user_overrides
+        clean = user_overrides.normalize_user_settings({"strategy": self.stored})
+        self.assertEqual(clean["strategy"], self.stored)
+
+
 if __name__ == "__main__":
     unittest.main()

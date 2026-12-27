@@ -218,6 +218,17 @@ def registry_rules(section):
     return {s.key: rule_for(s) for s in registry.for_section(section)}
 
 
+def _strategy_store_part(kind):
+    """A part of the strategy store (combo rows, saved combos). Its content is
+    already cleaned by strategies.normalize_section before this check runs;
+    here only its type counts. A store key missing from the schema below is
+    dropped from the file by every settings write (2026-12-27: the combo rows)."""
+    def check(value, path):
+        if not isinstance(value, kind):
+            _error(path, "expected " + ("object" if kind is dict else "list"))
+    return check
+
+
 def _strategy_overrides(value, path):
     """The strategy store's per-preset override maps (config/strategies.py).
 
@@ -245,6 +256,8 @@ def _strategy_overrides(value, path):
 
 SETTINGS = {
     "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides,
+                 "rows": _strategy_store_part(dict), "rows_previous": _strategy_store_part(dict),
+                 "saved_combos": _strategy_store_part(list),
                  "version": optional(number(1, strategies.STORE_VERSION, integer=True))},
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),

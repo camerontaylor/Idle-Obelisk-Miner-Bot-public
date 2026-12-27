@@ -11,6 +11,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### A settings write no longer drops the combo rows
+
+- Problem (live, 22:07 and 22:35): `config/validation.py` did not list the
+  strategy store's `rows`, `rows_previous` and `saved_combos`. Every settings
+  patch, also the stats export's own GAME_SPEED one, failed the first check,
+  fell back to the key-by-key salvage and wrote the file without the rows; the
+  next floor check carried the old settings over again. An edit on the Bombs &
+  drones card would have been lost.
+- Change: the three keys are in the settings schema.
+- Verified: `test_combos_store` (patch, restart, salvage) fails without the
+  change. Live check after the deploy: see the entry's commit in `bot.log`.
+
 
 ### Agent jobs: the list restore's time is budgeted against `max_s` (docs)
 
