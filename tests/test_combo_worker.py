@@ -192,7 +192,28 @@ class RowModelTest(unittest.TestCase):
                 self.assertEqual(th._clicks_n(floor, row), clicks, floor)
                 self.assertEqual(th._clicks_on(floor, row), clicks > 0, floor)
 
-    def test_unknown_floor_goes_out_nowhere(self):
+    def test_unknown_floor_keeps_a_pulse_that_is_the_same_everywhere(self):
+        # Owner 2026-12-27: "Do send pulse clicks if in doubt."
+        value = {"auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
+                 "drones": "leave", "steps": [{"from": 77, "extra": {"clicks": 4}}]}
+        with _Env(_decision(value), floor=None):
+            self.assertEqual(th.blocked(), "")
+            self.assertEqual(th.floor_mode(None), "pulse")
+            self.assertEqual(th._clicks_n(None), 4)
+            self.assertTrue(th._clicks_on(None))
+            _wait, sent, logs, _host = _step()
+            self.assertTrue(sent, logs)
+            self.assertNotIn("floor unknown", " ".join(logs))
+        with _Env(_decision(value), floor=60):
+            self.assertEqual(th._clicks_n(60), 0)        # a known floor decides itself
+        old = _decision(value, combo_actuated=False)
+        with _Env(old, floor=None, over={"TRANSMUTE_HOLD": "pulse",
+                                         "TRANSMUTE_HOLD_MIN_FLOOR": 0,
+                                         "TRANSMUTE_HOLD_CLICKS": 4}):
+            self.assertEqual(th.blocked(), "floor unknown")   # the old settings: unchanged
+            self.assertFalse(th._clicks_on(None))
+
+    def test_unknown_floor_drops_a_pulse_that_depends_on_the_floor(self):
         decision = _decision(ROW_STEPS)
         with _Env(decision, floor=None):
             self.assertEqual(th.mode(), "pulse")

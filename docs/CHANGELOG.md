@@ -269,7 +269,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   harmful.)" A row whose clicks depend on the floor answered 0 clicks on a
   guessed floor; it now answers the most clicks any step names, while the pulse
   is on (`combos.resolve`, `combo_diffs.guessed_covers`, plan section 3 rule 4).
-  Still shadow only.
+  The pulse worker does the same: with an actuated row whose pulse is the same
+  on every floor it goes on while the floor is unknown, where it used to send
+  nothing (`transmute_hold._row_parts`, `blocked`). By the old settings nothing
+  changes. Not verified in the game.
 - Verified: `test_combos`, `test_combo_shadow`, `test_combos_grid`; the replay of
   717 journal records has no unexpected difference (491 compared, 468 equal).
 

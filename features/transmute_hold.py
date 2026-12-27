@@ -275,10 +275,15 @@ def _row_mode(row):
 
 
 def _row_parts(row, floor):
-    """The row's exact parts on this floor, or None (no row, malformed row,
-    unknown floor)."""
-    if row is None or row is _ROW_MALFORMED or floor is None or isinstance(floor, bool):
+    """The row's exact parts on this floor, or None (no row, malformed row).
+    Unknown floor (None): the parts of combos.resolve for a guessed floor, a
+    pulse only when every step has it and then the most clicks any step names
+    (owner 2026-12-27: "Do send pulse clicks if in doubt.")."""
+    if row is None or row is _ROW_MALFORMED or isinstance(floor, bool):
         return None
+    if floor is None:
+        from features.policy import combos
+        return combos.resolve(row, None, False)
     try:
         number = int(floor)
     except (TypeError, ValueError):
@@ -312,6 +317,14 @@ def floor_mode(floor, row=_UNSET, now=None):
         return "pulse" if parts["pulse"] == "transmuter" else "off"
     from features import floors
     return floors.transmute_hold_mode(floor)
+
+
+def _mode_at(floor, row):
+    """floor_mode for a floor that may be unknown: "off" by the old settings,
+    the row's answer for a guessed floor with an actuated row."""
+    if floor is None:
+        return "off" if row is None else floor_mode(None, row)
+    return floor_mode(int(floor), row)
 
 
 def row_mode_for(row, floor=None, exact=True):
@@ -471,9 +484,9 @@ def blocked(floor=_UNSET, row=_UNSET, now=None):
         return f"hand {hand.get('style')} {hand.get('bomb')} not supported"
     if floor is _UNSET:
         floor = _known_floor()
-    if floor is None:
-        return "floor unknown"
-    fm = floor_mode(int(floor), row)
+    if floor is None and (row is None or floor_mode(None, row) == "off"):
+        return "floor unknown"      # a row with the same pulse everywhere goes on
+    fm = floor_mode(None if floor is None else int(floor), row)
     if fm == "off":
         if row is not None:
             return f"the row has no pulse on floor {int(floor)}"
@@ -1031,7 +1044,7 @@ def _step(host, io, log, now):
         _set_status(host, "waiting", row=row)
         return IDLE_S
     bomb = hand["bomb"]
-    fm = floor_mode(int(floor), row) if floor is not None else "off"
+    fm = _mode_at(floor, row)
     pressing = hand.get("style") == "press"
     host.pressing = bomb if pressing else None
     tag = _inverted_tag(bomb, floor) if pressing else (fm if fm != "off" else None)
@@ -2051,7 +2064,7 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap, row=_UNSET, floo
         row = _row()
     if floor is _UNSET:
         floor = _known_floor()
-    if (floor is None or not _clicks_on(floor, row)
+    if (not _clicks_on(floor, row)
             or tapper.input_method() != "grpc"):
         return
     mono = _mono(io)
@@ -2086,7 +2099,7 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap, row=_UNSET, floo
         return
     # after the wait: live re-checks, as the phase tap does before it fires
     why = (blocked(floor, row=row)
-           or ("not a pulse floor" if floor is None or floor_mode(int(floor), row) != "pulse" else "")
+           or ("not a pulse floor" if _mode_at(floor, row) != "pulse" else "")
            or ("not phase timing" if pulse_timing() != "phase" else "")
            or ("clicks off here" if not _clicks_on(floor, row) else "")
            or ("input is " + tapper.input_method() if tapper.input_method() != "grpc" else ""))
@@ -2250,7 +2263,7 @@ def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
     # the floor band must still authorise a phase pulse, and the tap must still
     # be on time and within GATE_VALID_S of its frame (a late wake-up skips it)
     why = (blocked(floor, row=row)
-           or ("not a pulse floor" if floor is None or floor_mode(int(floor), row) != "pulse" else "")
+           or ("not a pulse floor" if _mode_at(floor, row) != "pulse" else "")
            or ("not phase timing" if pulse_timing() != "phase" else ""))
     free_at = (io.get("free_at") or (lambda: 0.0))()
     now = mono()
