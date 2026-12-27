@@ -11,6 +11,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Bombs & drones card redesigned for quick edits on a phone
+
+- Problems, measured in the preview at 390 px: the first tap on Save after
+  typing a number was lost (leaving the field redrew the card and removed the
+  button); Save was out of view while drones were edited; closing a row dropped
+  unsaved edits without a word; "Reset all" was the most prominent button and
+  had no way back; clicks read 0 while 4 were sent, because the floor steps had
+  a form of their own; a backup bomb was in the API and never shown.
+- Change (web only; API, storage and decisions are the same): see
+  [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) section 5. Drones as pills and
+  chips, bombs as icon tiles, floor changes listed under the setting they
+  change, Save always in view and then Undo, edits kept in a closed row, saved
+  combos and the reset folded away, the card above Strategy.
+- The Strategy card's field "Suit switching" is now "Drone swapping", the name
+  the Bombs & drones card uses for the same switch (`drones.switching`).
+- Verified: all JavaScript tests; `test_combos_api`, `test_combos_store`,
+  `test_strategy_store`, `test_registry`, `test_drone_suits`,
+  `test_policy_chain_drones`; real mouse and key events on
+  `tools/dashboard_preview.py` at 390 px (save, undo, reset all and undo), and
+  layout at 320, 390, 844x390 and 1280 px.
+- Deployed to `runtime` 2026-12-28 01:55 (`16034d3a`); rows and saved combos
+  identical before and after.
+- After the crq and CodeRabbit review: Undo goes back to the server's
+  `previous` value (two quick saves), stops when a row was saved elsewhere
+  meanwhile and runs once on a double tap; with all 8 floors in use a setting
+  can still change at one of them.
+- Not verified: a real phone.
+
 ### Every combo row's default clicks
 
 - Owner, after "Reset all" had taken the 4 pulse clicks from the `deep` rows:

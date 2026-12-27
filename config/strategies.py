@@ -356,7 +356,7 @@ FIELDS = (
     # and off." Off: no suit changes from either actuator (the interim pair
     # switcher and the protocol); the protocol choice is kept for when it is
     # switched back on.
-    Field("drones.switching", "Suit switching", "bool",
+    Field("drones.switching", "Drone swapping", "bool",
           "On: the drone suits are swapped as the suit protocol says. Off: no suit changes at all, "
           "e.g. while there is no drone fuel; the protocol choice is "
           "kept for when it is back on.",

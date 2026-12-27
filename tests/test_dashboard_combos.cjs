@@ -1,6 +1,6 @@
 // Run with: node --test tests/test_dashboard_combos.cjs
-// The Home "Bombs & drones" card: plain-English summaries, inherited step
-// values, warnings, draft validation, the listbox markup and the save flow.
+// The Home "Bombs & drones" card: row summaries, what is in force now, floor
+// changes per setting, warnings, draft validation and the save and undo flow.
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
@@ -69,26 +69,40 @@ function context(extra = {}) {
 }
 const value = (ctx, code) => vm.runInContext(code, ctx);
 
-test('the collapsed summary is plain English, with the bomb icon name and the drones', () => {
+test('the row summary is one short line, without the drones and without clicks that never go out', () => {
   const ctx = context();
-  const data = payload();
-  ctx.data = data;
-  ctx.value = row({steps: [{from: 43, extra: {clicks: 4}}]});
-  assert.equal(value(ctx, 'comboSummary(value, data)'),
-    'Plenty + Transmuter pulse, from 43 +4 clicks / Elixir, Bomb Bear, Void');
-  ctx.value = row({drones: 'leave'});
-  assert.match(value(ctx, 'comboSummary(value, data)'), /drones left as they are$/);
-  ctx.value = row({auto: 'veinmorph', pulse: 'off', extra: {clicks: 5}, drones: ['veinseeker'],
-    steps: [{from: 60, auto: 'exp', pulse: 'transmuter', drones: ['midas']}]});
-  const text = value(ctx, 'comboSummary(value, data)');
-  assert.match(text, /^Veinmorpher, pulse off, 5 clicks/);
-  assert.match(text, /from 60 Exp, Transmuter pulse, Midas/);
-  assert.match(text, /\/ Veinseeker$/);
-  assert.equal(text.includes('veinmorph'), false);
-  assert.doesNotMatch(text, /\bauto\b/);
+  ctx.data = payload();
+  const summary = candidate => { ctx.value = candidate; return value(ctx, 'comboSummary(value, data)'); };
+  assert.equal(summary(row({steps: [{from: 43, extra: {clicks: 4}}]})), 'Plenty \u00b7 pulse \u00b7 4 clicks from floor 43');
+  assert.equal(summary(row({extra: {clicks: 1}})), 'Plenty \u00b7 pulse \u00b7 1 click');
+  assert.equal(summary(row({auto: 'veinmorph', pulse: 'off', extra: {clicks: 5}})), 'Veinmorpher \u00b7 no pulse');
+  assert.equal(summary(row({steps: [{from: 60, auto: 'exp', drones: ['midas', 'void']}, {from: 80, drones: 'leave'}]})),
+    'Plenty \u00b7 Exp from floor 60 \u00b7 pulse \u00b7 Midas, Void from floor 60 \u00b7 drones left as they are from floor 80');
 });
 
-test('a floor step resolves against the base and earlier steps', () => {
+test('the row in use says what is in force, names other drones and shows a backup bomb', () => {
+  const ctx = context();
+  const now = over => {
+    ctx.data = payload();
+    ctx.data.now = over === null ? null : {...ctx.data.now, ...over};
+    return JSON.parse(value(ctx, 'JSON.stringify(comboNowText(data))'));
+  };
+  assert.deepEqual(now({}), {text: 'Floor 71: Plenty \u00b7 pulse \u00b7 4 clicks', backup: false});
+  assert.match(now({drones: ['chain']}).text, /4 clicks \u00b7 Chain Bomber$/);
+  assert.match(now({exact: false}).text, /^Floor 71 \(not sure\): /);
+  assert.deepEqual(now({auto: 'exp', pulse: false, clicks: 4, backup: true, why: 'the Bomb of Plenty is empty'}),
+    {text: 'Floor 71: Exp \u00b7 no pulse', backup: 'the Bomb of Plenty is empty'});
+  assert.equal(now({auto: null, why: 'Paused: keeping what is applied'}).text, 'Paused: keeping what is applied');
+  assert.equal(now(null), null);
+
+  const data = payload();
+  data.now = {...data.now, row: null, why: 'Prestige: Bomb of Plenty (forced)'};
+  value(ctx, `comboData=${JSON.stringify(data)}; cboRender();`);
+  assert.match(ctx.els['combo-top'].innerHTML, /Now: Prestige: Bomb of Plenty \(forced\)/);
+  assert.doesNotMatch(ctx.els['combo-rows'].innerHTML, /cbo-badge-now/);
+});
+
+test('each part resolves to its highest floor step not above the floor', () => {
   const ctx = context();
   ctx.row = row({steps: [{from: 43, extra: {clicks: 4}, _id: 1}, {from: 60, auto: 'veinmorph', pulse: 'off', _id: 2}]});
   assert.equal(value(ctx, 'comboResolve(row, 42).extra.clicks'), 0);
@@ -96,18 +110,6 @@ test('a floor step resolves against the base and earlier steps', () => {
   assert.equal(value(ctx, 'comboResolve(row, 60).auto'), 'veinmorph');
   assert.equal(value(ctx, 'comboResolve(row, 60).pulse'), 'off');
   assert.equal(value(ctx, 'comboResolve(row, 60).extra.clicks'), 4);
-  const inherited = JSON.parse(value(ctx, 'JSON.stringify(comboInherited(row, {id: 2}))'));
-  assert.deepEqual(inherited, {
-    auto: 'plenty', pulse: 'transmuter', extra: {clicks: 4}, drones: ['elixir', 'bombbear', 'void'],
-  });
-  const first = JSON.parse(value(ctx, 'JSON.stringify(comboInherited(row, {id: 1}))'));
-  assert.equal(first.auto, 'plenty');
-  assert.equal(first.extra.clicks, 0);
-  // Numeric ids that equal sorted indexes must not be mistaken for an index.
-  ctx.row = row({steps: [{from: 43, auto: 'exp', _id: 1}, {from: 60, auto: 'mega', _id: 0}]});
-  assert.equal(value(ctx, "comboInherited(row, {id: 1}).auto"), 'plenty');
-  assert.equal(value(ctx, "comboInherited(row, {id: 0}).auto"), 'exp');
-  assert.throws(() => value(ctx, 'comboInherited(row, 1)'), /pass \{id\}/);
 });
 
 test('the draft builds a strict payload in floor order and reports bad steps in plain words', () => {
@@ -121,12 +123,12 @@ test('the draft builds a strict payload in floor order and reports bad steps in 
 
   const bad = [
     [row({steps: [{from: 43, _id: 1}]}), /Floor 43 changes nothing/],
-    [row({steps: [{from: 43, auto: 'exp', _id: 1}, {from: 43, auto: 'exp', _id: 2}]}), /Floor 43 is used by two steps/],
+    [row({steps: [{from: 43, auto: 'exp', _id: 1}, {from: 43, auto: 'mega', _id: 2}]}), /Bomb: floor 43 is set twice/],
     [row({extra: {clicks: 13}}), /Clicks: clicks must be a whole number from 0 to 12/],
     [row({drones: ['elixir', 'elixir']}), /each drone can be chosen once/],
     [row({drones: []}), /choose 1 to 3 drones/],
     [row({steps: [{from: 0, extra: {clicks: 1}}]}), /whole floor from 1 to 999/],
-    [row({steps: Array.from({length: 9}, (_, i) => ({from: i + 1, auto: 'exp'}))}), /At most 8 floor steps/],
+    [row({steps: Array.from({length: 9}, (_, i) => ({from: i + 1, auto: 'exp'}))}), /no more than 8 different floors/],
     [row({auto: 'nope'}), /Bomb: choose a bomb/],
     [row({steps: [{from: 43, auto: 'nope'}]}), /Floor 43 bomb: choose a bomb/],
   ];
@@ -136,6 +138,21 @@ test('the draft builds a strict payload in floor order and reports bad steps in 
     assert.equal(reply.ok, false, JSON.stringify(candidate));
     assert.match(reply.error, pattern);
   }
+});
+
+test('a draft lists one part per floor step and saves them as one step per floor again', () => {
+  const ctx = context();
+  ctx.opts = {bombs: BOMBS, suits: SUITS, clicks_max: 12, max_suits: 3, max_steps: 8};
+  ctx.stored = row({steps: [{from: 43, auto: 'exp', extra: {clicks: 4}}, {from: 90, auto: 'mega', drones: ['void']}]});
+  const draft = JSON.parse(value(ctx, 'JSON.stringify(comboDraftFrom(stored))'));
+  assert.deepEqual(draft.steps.map(({_id, ...step}) => step),
+    [{from: 43, auto: 'exp'}, {from: 43, extra: {clicks: 4}}, {from: 90, auto: 'mega'}, {from: 90, drones: ['void']}]);
+  assert.equal(new Set(draft.steps.map(step => step._id)).size, 4);
+  const built = JSON.parse(value(ctx, 'JSON.stringify(comboBuildPayload(comboDraftFrom(stored), opts))'));
+  assert.deepEqual(built.value, ctx.stored);
+  // Eight floors with every part each are still eight steps.
+  ctx.stored = row({steps: Array.from({length: 8}, (_, i) => ({from: i + 1, auto: 'exp', pulse: 'off', extra: {clicks: 1}, drones: 'leave'}))});
+  assert.equal(value(ctx, 'comboBuildPayload(comboDraftFrom(stored), opts).ok'), true);
 });
 
 test('warnings word the vein floors and the drone pause is left to the card note', () => {
@@ -157,9 +174,14 @@ test('warnings word the vein floors and the drone pause is left to the card note
   assert.deepEqual(warnings(row(), {rowId: 'other', vein_last_floor: 78, drone_pause_below: 55}), []);
   assert.deepEqual(warnings(row({drones: 'leave', steps: [{from: 10, drones: ['elixir']}]}),
     {rowId: 'other', drone_pause_below: 55}), []);
+  // Settings the bot's fixed rules switch off.
+  assert.deepEqual(warnings(row({steps: [{from: 60, auto: 'transmuter'}]}), {rowId: 'other'}),
+    ['No pulse from floor 60: it stops while the Transmuter is the auto-fire bomb.']);
+  assert.deepEqual(warnings(row({pulse: 'off', extra: {clicks: 4}}), {rowId: 'other'}),
+    ['No clicks: they only go out while the pulse is on.']);
 });
 
-test('copy sources, drone slots and listbox keys follow the contract', () => {
+test('copy sources come in order and a tap puts a drone on or takes it off', () => {
   const ctx = context();
   ctx.data = payload();
   const sources = JSON.parse(value(ctx, "JSON.stringify(comboCopySources(data, 'other'))"));
@@ -168,98 +190,91 @@ test('copy sources, drone slots and listbox keys follow the contract', () => {
   assert.equal(sources.find(item => item.key === 'previous').label, 'Before the last change');
   assert.deepEqual(sources.find(item => item.key === 'row:star').value.drones,
     ['elixir', 'bombbear', 'starburst']);
-  assert.deepEqual(JSON.parse(value(ctx, "JSON.stringify(comboSetDrone(['elixir','bombbear'], 0, 'void', 3))")),
-    ['void', 'bombbear']);
-  assert.deepEqual(JSON.parse(value(ctx, "JSON.stringify(comboSetDrone(['elixir','bombbear'], 1, 'elixir', 3))")),
-    ['bombbear', 'elixir']);
-  assert.deepEqual(JSON.parse(value(ctx, "JSON.stringify(comboSetDrone(['elixir'], 1, 'void', 3))")),
-    ['elixir', 'void']);
-  assert.deepEqual(JSON.parse(value(ctx, "JSON.stringify(comboSetDrone(['elixir','void'], 1, '', 3))")), ['elixir']);
-  assert.equal(value(ctx, "comboSetDrone([], 0, '', 3)"), 'leave');
-  assert.deepEqual(JSON.parse(value(ctx, 'JSON.stringify(comboListboxNext(1, "ArrowDown", 6))')),
-    {index: 2, select: false, close: false});
-  assert.equal(value(ctx, 'comboListboxNext(0, "ArrowUp", 6).index'), 5);
-  assert.equal(value(ctx, 'comboListboxNext(2, "Home", 6).index'), 0);
-  assert.equal(value(ctx, 'comboListboxNext(2, "End", 6).index'), 5);
-  assert.equal(value(ctx, 'comboListboxNext(2, "Enter", 6).select'), true);
-  assert.equal(value(ctx, 'comboListboxNext(2, "Escape", 6).close'), true);
+  const toggle = (drones, suit) => {
+    ctx.drones = drones;
+    return JSON.parse(value(ctx, `JSON.stringify(comboToggleDrone(drones, '${suit}', 3))`));
+  };
+  assert.deepEqual(toggle(['elixir', 'void'], 'chain'), ['elixir', 'void', 'chain']);
+  assert.deepEqual(toggle(['elixir', 'void', 'chain'], 'void'), ['elixir', 'chain']);
+  assert.deepEqual(toggle(['elixir', 'void', 'chain'], 'midas'), ['elixir', 'void', 'chain']);
+  assert.equal(toggle(['elixir'], 'elixir'), 'leave');
+  assert.deepEqual(toggle('leave', 'elixir'), ['elixir']);
 });
 
-test('the card renders four rows, the NOW badge, icons, steps and inherited values', () => {
+test('the card renders four rows, what is in use, and every setting with its own floor changes', () => {
   const ctx = context();
-  value(ctx, `comboData=${JSON.stringify(payload())}; cboOpen.add('other');
-    cboDrafts['other']=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value); cboRender();`);
-  const top = ctx.els['combo-top'].innerHTML;
-  const rows = ctx.els['combo-rows'].innerHTML;
-  const saved = ctx.els['combo-saved'].innerHTML;
-  assert.match(top, /Drone swapping/);
-  assert.match(top, /role="switch"[^>]*aria-checked="true"[^>]*data-act="switching"/);
-  assert.match(top, /All drones are paused below floor 55\./);
-  assert.match(top, /1 row changed from the preset/);
-  assert.match(top, /Reset all/);
-  assert.doesNotMatch(top, /Old rules in use/);
-  assert.match(rows, /Star floor/);
-  assert.match(rows, /Target ore/);
-  assert.match(rows, /Target veins/);
-  assert.match(rows, /Everything else/);
-  assert.equal((rows.match(/class="cbo-badge-now"/g) || []).length, 1);
-  assert.ok(rows.indexOf('Everything else') < rows.indexOf('cbo-badge-now'));
-  assert.match(rows, /class="cbo-changed">changed/);
-  assert.match(rows, /<img class="cbo-bomb-icon" src="\/static\/images\/game\/bomb_plenty\.png" alt="">/);
-  assert.match(rows, /Plenty \+ Transmuter pulse, from 43 \+4 clicks \/ Elixir, Bomb Bear, Void/);
-  assert.match(rows, /aria-haspopup="listbox" aria-expanded="false"/);
-  assert.match(rows, /cbo-part-label">Bomb<\/div>/);
-  assert.match(rows, /cbo-part cbo-part-line"><div class="cbo-part-label">Transmuter pulse<\/div>/);
-  assert.match(rows, /cbo-part cbo-part-line"><div class="cbo-part-label">Clicks<\/div>/);
-  assert.match(rows, /min="0" max="12"[^>]*value="4"/);
-  assert.match(rows, /Leave as they are/);
-  assert.match(rows, /Bomb <span class="cbo-step-same">- same: Plenty<\/span>/);
-  assert.match(rows, /Transmuter pulse <span class="cbo-step-same">- same: on<\/span>/);
-  assert.match(rows, /Drones <span class="cbo-step-same">- same: Elixir, Bomb Bear, Void<\/span>/);
-  assert.match(rows, /Change at a floor/);
-  assert.doesNotMatch(rows, /Inherited:/);
-  assert.doesNotMatch(rows, /Drones are paused below/);
-  assert.match(saved, /Saved combos \(1 of 20\)/);
-  assert.match(saved, /Saved one/);
-  assert.match(saved, /data-act="delete-saved"/);
-  assert.ok(rows.indexOf('Copy from') < rows.indexOf('cbo-part-label">Bomb'));
-  assert.ok(rows.indexOf('cbo-part-label">Drones') < rows.indexOf('cbo-steps'));
-  assert.ok(rows.indexOf('cbo-steps') < rows.indexOf('cbo-actions'));
-  assert.ok(rows.indexOf('cbo-actions') < rows.indexOf('cbo-save-combo'));
-  assert.match(rows, /class="cbo-actions"/);
-  assert.doesNotMatch(rows, /cbo-actions-dirty/);
-  assert.match(rows, /data-act="save"[^>]*disabled/);
+  value(ctx, `comboData=${JSON.stringify(payload())}; cboRender();`);
+  const top = () => ctx.els['combo-top'].innerHTML, rows = () => ctx.els['combo-rows'].innerHTML;
+  const saved = () => ctx.els['combo-saved'].innerHTML;
+  assert.match(top(), /role="switch"[^>]*aria-checked="true"[^>]*data-act="switching"/);
+  assert.match(top(), /All drones pause below floor 55\./);
+  assert.doesNotMatch(top(), /Reset all|Old rules in use/);
+  const names = ['Star floor', 'Target ore', 'Target veins', 'Everything else'].map(name => rows().indexOf(name));
+  assert.deepEqual(names, [...names].sort((a, b) => a - b));
+  assert.ok(names[0] >= 0);
+  assert.equal((rows().match(/class="cbo-badge-now"/g) || []).length, 1);
+  assert.ok(names[3] < rows().indexOf('cbo-badge-now'));
+  assert.match(rows(), /class="cbo-pill">Starburst<\/span>/);
+  assert.match(rows(), /class="cbo-now">Floor 71: /);
+  assert.match(rows(), /<img class="cbo-bomb-icon" src="\/static\/images\/game\/bomb_plenty\.png" alt="">/);
+  // Saved combos and the reset are folded away until asked for.
+  assert.match(saved(), /Saved combos \(1\), reset all/);
+  assert.doesNotMatch(saved(), /data-act="reset-all"|data-act="delete-saved"/);
+  value(ctx, "cboMore.add('card'); cboRender();");
+  assert.match(saved(), /Saved one[\s\S]*Elixir, Bomb Bear, Void[\s\S]*data-act="delete-saved"[\s\S]*data-act="reset-all"/);
+
+  value(ctx, "cboOpen.add('other'); cboRender();");
+  const parts = ['auto', 'pulse', 'extra', 'drones'].map(part => rows().indexOf(`" data-part="${part}">`));
+  assert.ok(parts[0] > 0);
+  assert.deepEqual(parts, [...parts].sort((a, b) => a - b));
+  // The 4 clicks from floor 43 stand under Clicks, before Drones.
+  const change = rows().indexOf('class="cbo-floor-change');
+  assert.ok(change > parts[2] && change < parts[3]);
+  assert.equal(rows().split('class="cbo-floor-change').length, 2);
+  assert.match(rows().slice(change), /value="43"[\s\S]*?min="0" max="12"[^>]*value="4"/);
+  assert.equal((rows().match(/data-act="add-step"/g) || []).length, 4);
+  // Nothing to save: no Save, no Discard.
+  assert.doesNotMatch(rows(), /data-act="save"|data-act="cancel"/);
   value(ctx, "cboDrafts.other.auto = 'exp'; cboRender();");
-  const dirtyRows = ctx.els['combo-rows'].innerHTML;
-  assert.match(dirtyRows, /class="cbo-actions cbo-actions-dirty"/);
-  assert.doesNotMatch(dirtyRows, /data-act="save"[^>]*disabled/);
-  assert.doesNotMatch(dirtyRows, /data-act="cancel"[^>]*disabled/);
+  assert.match(rows(), /data-act="cancel"[\s\S]*data-act="save"/);
+  assert.match(rows(), /data-row="other" data-dirty="1"/);
   value(ctx, "cboDrafts.other.auto = 'plenty'; cboRender();");
 
-  value(ctx, 'comboData.now = null; cboRender();');
-  assert.doesNotMatch(ctx.els['combo-rows'].innerHTML, /cbo-badge-now/);
-  value(ctx, 'comboData.drone_pause_below = 0; cboRender();');
-  assert.doesNotMatch(ctx.els['combo-top'].innerHTML, /All drones are paused/);
+  value(ctx, 'comboData.now = null; comboData.drone_pause_below = 0; comboData.switching = false; cboRender();');
+  assert.doesNotMatch(rows(), /cbo-badge-now/);
+  assert.doesNotMatch(top(), /All drones pause/);
+  assert.match(top(), /Off: the drones below are not put on\./);
   value(ctx, 'comboData.actuate = false; cboRender();');
-  assert.match(ctx.els['combo-top'].innerHTML, /Old rules in use/);
-  const readOnly = ctx.els['combo-rows'].innerHTML;
-  assert.match(readOnly, /data-act="save"[^>]*disabled/);
-  assert.match(readOnly, /data-act="open-lb"[^>]*disabled/);
-  assert.match(ctx.els['combo-saved'].innerHTML, /data-act="delete-saved"[^>]*disabled/);
+  assert.match(top(), /Old rules in use/);
+  for (const act of ['bomb', 'drone', 'pulse', 'clicks-plus', 'floor', 'add-step', 'copy']) {
+    assert.doesNotMatch(rows(), new RegExp(`data-act="${act}"(?![^>]*disabled)`), act);
+  }
+  assert.match(saved(), /data-act="delete-saved"[^>]*disabled/);
+  assert.match(saved(), /data-act="reset-all"[^>]*disabled/);
 });
 
-test('the bomb listbox options come in the API order with icons and selected state', () => {
+test('bombs are radio tiles in the API order with icons; drones are checkboxes that stop at the limit', () => {
   const ctx = context();
   value(ctx, `comboData=${JSON.stringify(payload())};`);
-  const options = JSON.parse(value(ctx, 'JSON.stringify(cboOptionList())'));
-  assert.deepEqual(options.map(option => option.id), ['plenty', 'exp', 'mega', 'infinity', 'transmuter', 'veinmorph']);
-  assert.deepEqual(options.map(option => option.icon),
-    ['bomb_plenty', 'bomb_exp', 'bomb_mega', 'bomb_infinity', 'bomb_transmuter', 'bomb_veinmorph']);
-  const html = value(ctx, "cboBombControl('other', 'base', 'plenty', false, 'auto-other')");
-  assert.match(html, /aria-haspopup="listbox"/);
-  assert.match(html, /aria-expanded="false"/);
-  assert.match(html, /aria-label="Bomb: Plenty"/);
-  assert.match(html, /src="\/static\/images\/game\/bomb_plenty\.png" alt=""/);
+  const bombs = value(ctx, "cboBombControl('other', 'base', 'mega', false, 'auto-other-base')");
+  assert.match(bombs, /role="radiogroup" aria-label="Bomb"/);
+  assert.deepEqual([...bombs.matchAll(/value="(\w+)"/g)].map(match => match[1]),
+    ['plenty', 'exp', 'mega', 'infinity', 'transmuter', 'veinmorph']);
+  assert.deepEqual([...bombs.matchAll(/game\/(\w+)\.png/g)].map(match => match[1]), BOMBS.map(bomb => bomb.icon));
+  assert.deepEqual([...bombs.matchAll(/value="(\w+)"[^>]* checked/g)].map(match => match[1]), ['mega']);
+  const drones = list => {
+    ctx.list = list;
+    const html = value(ctx, "cboDronesControl('other', 'base', list, false, 'drones-other-base')");
+    const pick = flag => [...html.matchAll(new RegExp(`value="(\\w+)"[^>]* ${flag}`, 'g'))].map(match => match[1]);
+    return {html, checked: pick('checked'), disabled: pick('disabled')};
+  };
+  const full = drones(['elixir', 'void', 'chain']);
+  assert.deepEqual(full.checked, ['chain', 'elixir', 'void']);
+  assert.equal(full.disabled.length, SUITS.length - 3);
+  assert.equal(full.disabled.includes('void'), false);
+  assert.match(full.html, /3 of 3 picked\. Tap one to take it off\./);
+  assert.equal(drones(['elixir']).disabled.length, 0);
+  assert.match(drones('leave').html, /None picked: the suits stay as they are\./);
 });
 
 function actionHarness(replies, options = {}) {
@@ -281,7 +296,7 @@ function actionHarness(replies, options = {}) {
   vm.runInContext(source, ctx);
   ctx.els = els;
   vm.runInContext(`comboData=${JSON.stringify(payload())};
-    cboOpen.add('other');
+    cboOpen.add('other'); cboMore.add('other');
     cboDrafts['other']=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);`, ctx);
   return {ctx, els, sent, toasts, prompts};
 }
@@ -338,7 +353,7 @@ test('a stale 409 says the strategy changed, reloads and keeps no drafts', async
     /The strategy preset changed to farm; unsaved edits were dropped\./);
 });
 
-test('a preset change drops drafts, errors, typed names, closes the list and says so', async () => {
+test('a preset change drops drafts, errors, typed names and says so', async () => {
   const fresh = payload({preset: 'leveling'});
   const cases = [
     ['save row', h => vm.runInContext("cboSaveRow('other')", h.ctx)],
@@ -352,14 +367,13 @@ test('a preset change drops drafts, errors, typed names, closes the list and say
     const h = actionHarness([{status: 200, data: fresh}]);
     vm.runInContext(`cboDrafts.other.auto='exp';
       cboErrors.target_ore='old error';
-      cboSavedNames.other='Typed name';
-      cboListbox={button:{setAttribute(){}}, menu:{parentNode:{removeChild(){}}}};`, h.ctx);
+      cboSavedNames.other='Typed name';`, h.ctx);
     await run(h);
     assert.equal(vm.runInContext('comboData.preset', h.ctx), 'leveling', label);
     assert.equal(vm.runInContext("Object.keys(cboDrafts).filter(id => comboDirty(id)).length", h.ctx), 0, label);
     assert.equal(vm.runInContext('Object.keys(cboErrors).length', h.ctx), 0, label);
     assert.equal(vm.runInContext('Object.keys(cboSavedNames).length', h.ctx), 0, label);
-    assert.equal(vm.runInContext('cboListbox', h.ctx), null, label);
+    assert.doesNotMatch(h.els['combo-rows'].innerHTML, /data-act="undo"/, label);
     assert.match(h.els['combo-top'].innerHTML,
       /The strategy preset changed to leveling; unsaved edits were dropped\./, label);
   }
@@ -419,7 +433,7 @@ function pendingHarness() {
   vm.runInContext(source, ctx);
   ctx.els = els;
   vm.runInContext(`comboData=${JSON.stringify(payload())};
-    cboOpen.add('other');
+    cboOpen.add('other'); cboMore.add('other');
     cboDrafts['other']=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);`, ctx);
   return {
     ctx, els, sent, toasts, pending,
@@ -527,11 +541,11 @@ test('a slow saved-combo save keeps a newer typed name on success and failure', 
 
 test('a local invalid draft is not sent; Cancel brings the saved values back', async () => {
   const h = actionHarness([]);
-  vm.runInContext("cboDrafts.other.steps.push({from: 43, _id: 99});", h.ctx);
+  vm.runInContext("cboDrafts.other.steps.push({from: 43, extra: {clicks: 2}, _id: 99});", h.ctx);
   const ok = await vm.runInContext("cboSaveRow('other')", h.ctx);
   assert.equal(ok, false);
   assert.equal(h.sent.length, 0);
-  assert.match(h.els['combo-rows'].innerHTML, /Floor 43 is used by two steps/);
+  assert.match(h.els['combo-rows'].innerHTML, /Clicks: floor 43 is set twice/);
   assert.equal(vm.runInContext("comboDirty('other')", h.ctx), true);
   vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'cancel',row:'other'}})}})", h.ctx);
   assert.equal(vm.runInContext("comboDirty('other')", h.ctx), false);
@@ -569,14 +583,14 @@ test('a saved combo is deleted only after the prompt, and a refresh keeps open r
   assert.match(quiet.els['combo-rows'].innerHTML, /data-row="star"[\s\S]*?aria-expanded="true"/);
 });
 
-test('a refresh does not draw while a field has focus, a draft is dirty or a finger is down', () => {
+test('a refresh waits for a focused field and a finger, but not for an unsaved draft', () => {
   const h = actionHarness([]);
   h.ctx.document.activeElement = {tagName: 'INPUT', closest: () => ({})};
   assert.equal(vm.runInContext('cboBusy()', h.ctx), true);
   h.ctx.document.activeElement = null;
   assert.equal(vm.runInContext('cboBusy()', h.ctx), false);
   vm.runInContext("cboDrafts.other.auto = 'exp';", h.ctx);
-  assert.equal(vm.runInContext('cboBusy()', h.ctx), true);
+  assert.equal(vm.runInContext('cboBusy()', h.ctx), false);
   vm.runInContext("cboDrafts.other.auto = 'plenty'; cboPointerDown = true;", h.ctx);
   assert.equal(vm.runInContext('cboBusy()', h.ctx), true);
   vm.runInContext('cboPointerDown = false;', h.ctx);
@@ -600,7 +614,7 @@ test('a changed refresh keeps focus and selection and an unchanged one draws not
   };
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
-  vm.runInContext(`comboData=${JSON.stringify(payload())}; cboOpen.add('other');
+  vm.runInContext(`comboData=${JSON.stringify(payload())}; cboOpen.add('other'); cboMore.add('other');
     cboDrafts.other=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);`, ctx);
   ctx.__draws = 0;
   vm.runInContext(`const _cboRender = cboRender;
@@ -677,8 +691,7 @@ test('Reset all asks first, sends the preset once and clears the drafts', async 
   assert.equal(h.sent[0].url, '/api/combos');
   assert.deepEqual(h.sent[0].body, {preset: 'deep'});
   assert.equal(vm.runInContext("comboDirty('other')", h.ctx), false);
-  assert.match(h.els['combo-top'].innerHTML, /Drone swapping/);
-  assert.doesNotMatch(h.els['combo-top'].innerHTML, /Reset all/);
+  assert.match(h.els['combo-saved'].innerHTML, /All four rows were reset\.[\s\S]*data-act="undo"/);
 
   const no = actionHarness([], {confirm: false});
   await vm.runInContext('cboDeleteAll()', no.ctx);
@@ -717,8 +730,11 @@ test('a new step starts at the current floor or just above the highest step', ()
   assert.equal(value(ctx, 'comboNewStepFloor([{from: 71}, {from: 80}], 71)'), 81);
   assert.equal(value(ctx, 'comboNewStepFloor([{from: 43}], null)'), 44);
   const h = actionHarness([]);
-  vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'add-step',row:'other'}})}})", h.ctx);
-  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(cboDrafts.other.steps.map(s => s.from))', h.ctx)), [43, 71]);
+  vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'add-step',row:'other',part:'extra'}})}})", h.ctx);
+  vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'add-step',row:'other',part:'auto'}})}})", h.ctx);
+  // A new floor change starts with the value that already holds there.
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(cboDrafts.other.steps.map(({_id, ...s}) => s))', h.ctx)),
+    [{from: 43, extra: {clicks: 4}}, {from: 71, extra: {clicks: 4}}, {from: 71, auto: 'plenty'}]);
 });
 
 test('a saved combo name is trimmed, capped at 40 and URL-encoded with a slash', async () => {
@@ -753,14 +769,142 @@ test('a saved combo name is trimmed, capped at 40 and URL-encoded with a slash',
   }
 });
 
-test('the sticky Save bar only shows when it would cover no control', () => {
+test('Undo after two quick saves goes back to the first one, not past it', async () => {
+  const h = pendingHarness();
+  const answer = (auto, previous) => {
+    const data = payload();
+    data.rows[3].value.auto = auto;
+    data.rows[3].previous = {...clone(payload().rows[3].value), auto: previous};
+    return {status: 200, data};
+  };
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  const first = vm.runInContext("cboSaveRow('other')", h.ctx);
+  vm.runInContext("cboDrafts.other.auto='mega';", h.ctx);
+  const second = vm.runInContext("cboSaveRow('other')", h.ctx);
+  await flush();
+  h.resolve(answer('exp', 'plenty'), 0);
+  await first;
+  await flush();
+  h.resolve(answer('mega', 'exp'), 1);
+  await second;
+  assert.equal(vm.runInContext('cboUndo.items[0].before.auto', h.ctx), 'exp');
+});
+
+test('Undo of several rows stops at a row saved elsewhere, and a double tap runs it once', async () => {
+  const before = payload();
+  before.rows[0].value.auto = 'mega';
+  const reset = payload({rows: before.rows.map(item => ({...item, value: clone(item.preset_value), changed: false,
+    previous: clone(item.value)}))});
+  const elsewhere = clone(reset);
+  elsewhere.rows[0].value = clone(before.rows[0].value);
+  elsewhere.rows[3].value.auto = 'infinity';
+  const h = actionHarness([{status: 200, data: reset}, {status: 200, data: elsewhere}]);
+  vm.runInContext(`cboSetData(${JSON.stringify(before)});`, h.ctx);
+  await vm.runInContext('cboDeleteAll()', h.ctx);
+  const runs = await Promise.all([vm.runInContext('cboUndoRun()', h.ctx), vm.runInContext('cboUndoRun()', h.ctx)]);
+  assert.deepEqual(runs, [false, false]);
+  assert.deepEqual(h.sent.map(item => `${item.method} ${item.url}`), ['DELETE /api/combos', 'PUT /api/combos/star']);
+  assert.match(h.toasts.at(-1)[0], /Undo stopped: a row was changed elsewhere/);
+  assert.equal(vm.runInContext("cboRow('other').value.auto", h.ctx), 'infinity');
+  assert.equal(vm.runInContext('cboUndoBusy', h.ctx), false);
+});
+
+test('at the floor limit a setting can still change at a floor already in use', () => {
   const ctx = context();
-  const bar = '{left:0,right:300,top:1200,bottom:1260,height:60}';
-  assert.equal(value(ctx, `comboStickyFree(${bar}, [{left:10,right:290,top:700,bottom:750,height:50}], 772)`), false);
-  assert.equal(value(ctx, `comboStickyFree(${bar}, [{left:10,right:290,top:600,bottom:640,height:40}], 772)`), true);
-  assert.equal(value(ctx, `comboStickyFree(${bar}, [{left:10,right:290,top:800,bottom:840,height:40}], 772)`), true);
-  assert.equal(value(ctx, 'comboStickyFree({left:0,right:300,top:700,bottom:760,height:60}, [], 772)'), false);
-  assert.equal(value(ctx, 'comboStickyFree(null, [], 772)'), false);
+  ctx.draft = {steps: Array.from({length: 8}, (_, i) => ({from: (i + 1) * 10, auto: 'exp', _id: i}))};
+  assert.equal(value(ctx, "comboAddFloor(draft, 'drones', 30, 8)"), 30);
+  assert.equal(value(ctx, "comboAddFloor(draft, 'drones', 71, 8)"), 10);
+  assert.equal(value(ctx, "comboAddFloor(draft, 'auto', 71, 8)"), null);
+  ctx.draft.steps.pop();
+  assert.equal(value(ctx, "comboAddFloor(draft, 'auto', 71, 8)"), 71);
+});
+
+test('leaving a number field does not redraw, so a tap on Save right after typing lands', () => {
+  const h = actionHarness([]);
+  vm.runInContext('cboRender = () => { throw new Error("redrawn"); };', h.ctx);
+  const bar = {innerHTML: ''}, warnings = {innerHTML: ''};
+  const rowEl = {dataset: {row: 'other'}, querySelector: sel => sel === '.cbo-actions' ? bar : warnings};
+  h.ctx.document.querySelectorAll = sel => sel === '#card-combos .cbo-row' ? [rowEl] : [];
+  const step = vm.runInContext('cboDrafts.other.steps[0]._id', h.ctx);
+  const field = (act, typed) => ({dataset: {act, row: 'other', step: String(step)}, value: typed});
+  const send = (handler, el) => { h.ctx.event = {target: {closest: () => el}}; vm.runInContext(`${handler}(event)`, h.ctx); };
+
+  const clicks = field('clicks-input', '7');
+  send('cboInput', clicks);
+  assert.match(bar.innerHTML, /data-act="save"/);
+  assert.equal(rowEl.dataset.dirty, '1');
+  // The change event of the same value leaves the drawn button in place.
+  let writes = 0;
+  const drawn = bar.innerHTML;
+  Object.defineProperty(bar, 'innerHTML', {get: () => drawn, set: () => { writes += 1; }});
+  send('cboChange', clicks);
+  assert.equal(writes, 0);
+  assert.equal(vm.runInContext('cboDrafts.other.steps[0].extra.clicks', h.ctx), 7);
+  const high = field('clicks-input', '99');
+  send('cboChange', high);
+  assert.equal(high.value, '12');
+  send('cboChange', field('floor', '0'));
+  assert.match(vm.runInContext('cboErrors.other', h.ctx), /whole floor from 1 to 999/);
+  send('cboChange', field('floor', '50'));
+  assert.equal(vm.runInContext('cboErrors.other', h.ctx), undefined);
+  assert.equal(vm.runInContext('cboDrafts.other.steps[0].from', h.ctx), 50);
+});
+
+test('closing a row keeps an unsaved edit and drops a clean draft', () => {
+  const h = actionHarness([]);
+  const tap = () => vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'toggle',row:'other'}})}})", h.ctx);
+  tap();
+  assert.equal(vm.runInContext('cboDrafts.other', h.ctx), undefined);
+  tap();
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  tap();
+  assert.equal(vm.runInContext("cboOpen.has('other')", h.ctx), false);
+  assert.match(h.els['combo-rows'].innerHTML, /data-row="other" data-dirty="1"/);
+  tap();
+  assert.equal(vm.runInContext('cboDrafts.other.auto', h.ctx), 'exp');
+  assert.match(h.els['combo-rows'].innerHTML, /data-act="save"/);
+});
+
+test('Undo puts a saved row back, and is gone once the row was changed elsewhere', async () => {
+  const before = payload(), after = payload();
+  after.rows[3].value.auto = 'exp';
+  after.rows[3].previous = clone(before.rows[3].value);     // as the server answers
+  const h = actionHarness([{status: 200, data: after}, {status: 200, data: before}]);
+  vm.runInContext("cboDrafts.other.auto='exp';", h.ctx);
+  await vm.runInContext("cboSaveRow('other')", h.ctx);
+  assert.match(h.els['combo-rows'].innerHTML, /Saved\.[\s\S]*data-act="undo"/);
+  assert.equal(await vm.runInContext('cboUndoRun()', h.ctx), true);
+  assert.deepEqual(h.sent[1], {url: '/api/combos/other', method: 'PUT', body: {preset: 'deep', value: before.rows[3].value}});
+  assert.doesNotMatch(h.els['combo-rows'].innerHTML, /data-act="undo"/);
+
+  const other = actionHarness([{status: 200, data: after}]);
+  vm.runInContext("cboDrafts.other.auto='exp';", other.ctx);
+  await vm.runInContext("cboSaveRow('other')", other.ctx);
+  const elsewhere = payload();
+  elsewhere.rows[3].value.auto = 'mega';
+  vm.runInContext(`cboSetData(${JSON.stringify(elsewhere)}); cboRender();`, other.ctx);
+  assert.doesNotMatch(other.els['combo-rows'].innerHTML, /data-act="undo"/);
+  assert.equal(await vm.runInContext('cboUndoRun()', other.ctx), false);
+  assert.equal(other.sent.length, 1);
+});
+
+test('Undo after Reset all restores every changed row and keeps what is left after a failure', async () => {
+  const before = payload();
+  before.rows[0].value.auto = 'mega';
+  const reset = payload({rows: before.rows.map(item => ({...item, value: clone(item.preset_value), changed: false,
+    previous: clone(item.value)}))});
+  const half = clone(reset);
+  half.rows[0].value = clone(before.rows[0].value);
+  const h = actionHarness([{status: 200, data: reset}, {status: 200, data: half},
+    {status: 500, data: {ok: false, error: 'disk full'}}, {status: 200, data: before}]);
+  vm.runInContext(`cboSetData(${JSON.stringify(before)});`, h.ctx);
+  await vm.runInContext('cboDeleteAll()', h.ctx);
+  assert.equal(await vm.runInContext('cboUndoRun()', h.ctx), false);
+  assert.match(h.toasts.at(-1)[0], /Not undone: disk full/);
+  assert.match(h.els['combo-saved'].innerHTML, /data-act="undo"/);
+  assert.equal(await vm.runInContext('cboUndoRun()', h.ctx), true);
+  assert.deepEqual(h.sent.map(item => `${item.method} ${item.url}`), ['DELETE /api/combos',
+    'PUT /api/combos/star', 'PUT /api/combos/other', 'PUT /api/combos/other']);
 });
 
 test('bomb and suit labels, icons and lists come from the API payload only', () => {
@@ -786,15 +930,13 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   const css = readFileSync(join(__dirname, '../web/static/css/dashboard.css'), 'utf8');
   assert.match(html, /id="card-combos"[\s\S]*Bombs &amp; drones/);
   assert.match(html, /<script src="\/static\/js\/dashboard-combos\.js\?v=\{\{ v \}\}"><\/script>/);
-  assert.ok(html.indexOf('id="card-strat"') < html.indexOf('id="card-combos"'));
-  assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-run"'));
-  assert.match(css, /\.cbo-lb-opt\{[^}]*min-height:44px/);
-  assert.match(css, /\.cbo-lb-btn\{[^}]*min-height:44px/);
+  assert.ok(html.indexOf('id="card-status"') < html.indexOf('id="card-combos"'));
+  assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-strat"'));
+  assert.match(css, /\.cbo-tile,\.cbo-chip\{[^}]*min-height:44px/);
   assert.match(css, /#card-combos \.switch\{[^}]*height:44px/);
   assert.match(css, /#card-combos \.btn\{min-height:44px\}/);
-  assert.match(css, /\.cbo-saved-block \.btn/);
   assert.match(css, /\.cbo-head\{[^}]*min-height:58px/);
-  assert.match(css, /\.cbo-field select,\.cbo-field input\{[^}]*min-height:44px/);
-  assert.match(css, /\.cbo-actions\.cbo-actions-dirty\.cbo-actions-stuck\{position:sticky;z-index:5/);
+  assert.match(css, /\.cbo-add\{[^}]*min-height:44px/);
+  assert.match(css, /\.cbo-actions\{position:sticky;bottom:calc\(var\(--dock-h\)/);
   assert.doesNotMatch(css, /[äöüß]/i);
 });

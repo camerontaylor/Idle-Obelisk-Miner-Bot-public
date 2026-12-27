@@ -1232,7 +1232,9 @@ decision cannot combine two presets.
   suit lines plus the combo row reason (a forced no-row decision keeps its
   answer). The Bombs & drones card preserves focus and selection across
   changed redraws, skips unchanged answers, keeps a typed saved-combo name
-  until saved or closed and gives every control 44 px touch height. With the
+  until saved or closed and gives every control 44 px touch height. It shows
+  `now` on the row in use, keeps unsaved drafts through refreshes and closed
+  rows, and offers Undo after a save or a reset (COMBO_ROWS_PLAN.md section 5). With the
   switch on,
   floor modes `veinmorph` and `delve_stars` follow stars regardless of the
   Veinmorpher stock, the old excess pre-emption of `contracts` and the excess

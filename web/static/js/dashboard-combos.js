@@ -2,30 +2,37 @@
    dashboard-combos.js - Home card "Bombs & drones"
    One combo per situation (star floor, target ore, target veins, everything
    else): the auto-fire bomb, the Transmuter pulse, clicks and the drone suits
-   (docs/COMBO_ROWS_PLAN.md, GET /api/combos). Every row is edited as a draft
-   with Save and Cancel; Save sends only that row with PUT. Rows are not drawn
-   again while a finger is down, a field is focused or a change is on its way;
-   a changed refresh keeps the focused control and an input's selection, and
-   an unchanged answer draws nothing. A typed saved-combo name stays in its
-   row until the combo is saved or the row is closed. Pure helpers (summary,
-   inherited values, warnings, draft to payload) are small functions so
+   (docs/COMBO_ROWS_PLAN.md, GET /api/combos). A closed row shows the drones,
+   the rest in one line and, on the row in use, what is in force on this floor.
+   An open row is edited as a draft: bombs and drones are tapped on and off,
+   and every part lists its own floor changes. The API keeps floor steps with
+   several parts; a draft holds one part per step (comboDraftFrom splits them,
+   comboMergeSteps joins them again).
+   Save sends only that row with PUT; Undo puts the row back. Closing a row
+   keeps an unsaved draft. Rows are not drawn again while a finger is down, a
+   field is focused or a change is on its way, and leaving a number field never
+   redraws: the tap that leaves it is often the one on Save, and a redraw would
+   take that button away under the finger. Pure helpers are small functions so
    tests/test_dashboard_combos.cjs can call them.
    ============================================================ */
 const COMBO_REFRESH_MS = 5000;
 const COMBO_PART_LIST = ['auto', 'pulse', 'extra', 'drones'];
 const COMBO_PART_LABELS = {auto: 'Bomb', pulse: 'Transmuter pulse', extra: 'Clicks', drones: 'Drones'};
+const COMBO_FLOOR_ERROR = 'Every floor change needs a whole floor from 1 to 999.';
 
 let comboData = null;
 const cboOpen = new Set();          /* rows whose details are shown */
+const cboMore = new Set();          /* open "more" folds: a row id, or 'card' */
 const cboDrafts = {};               /* row id -> draft value (steps carry an internal _id) */
 const cboDraftPresets = {};         /* row id -> the preset the draft was made on */
 const cboErrors = {};               /* row id -> error text shown beside the row */
 const cboSavedNames = {};           /* row id -> typed saved-combo name */
+let cboUndo = null;                 /* {at, text, preset, items: [{id, before, after}]} */
 let cboSavedError = '';
 let cboLoadError = '';
 let cboPresetNotice = '', cboDropping = false;
 let cboSaving = 0, cboSwitchBusy = false, cboPointerDown = false;
-let cboListbox = null, cboIdSeq = 0;
+let cboIdSeq = 0, cboUndoBusy = false;
 let cboLast = Promise.resolve();    /* changes are sent one after the other */
 
 /* ---------- small helpers ---------- */
@@ -66,45 +73,49 @@ function comboDronesText(drones, data){
   if (!Array.isArray(drones) || !drones.length) return 'drones left as they are';
   return drones.map(id => comboSuitName(id, data)).join(', ');
 }
-function comboPartValueText(part, value, data){
+function comboPartText(part, value, data){
   if (part === 'auto') return comboBombName(value, data);
-  if (part === 'pulse') return value === 'transmuter' ? 'on' : 'off';
+  if (part === 'pulse') return value === 'transmuter' ? 'pulse' : 'no pulse';
   if (part === 'extra'){
     const n = value && Number.isInteger(value.clicks) ? value.clicks : 0;
-    return `${n} click${n === 1 ? '' : 's'}`;
+    return `${n || 'no'} click${n === 1 ? '' : 's'}`;
   }
-  if (part === 'drones'){
-    return (!Array.isArray(value) || !value.length) ? 'leave as they are'
-      : value.map(id => comboSuitName(id, data)).join(', ');
-  }
-  return '';
+  return comboDronesText(value, data);
 }
-
-/* Collapsed summary: "Plenty + Transmuter pulse, from 43 +4 clicks / Elixir, Bomb Bear, Void" */
+/* The line under a row's name: "Plenty \u00b7 pulse \u00b7 4 clicks from floor 43".
+   The drones of the base have their own line; no clicks and clicks that never
+   go out (no pulse on any floor) are left out. */
 function comboSummary(value, data){
-  const row = value || {};
-  let text = comboBombName(row.auto, data);
-  text += row.pulse === 'transmuter' ? ' + Transmuter pulse' : ', pulse off';
-  const clicks = row.extra && Number.isInteger(row.extra.clicks) ? row.extra.clicks : 0;
-  if (clicks > 0) text += `, ${clicks} click${clicks === 1 ? '' : 's'}`;
-  for (const step of comboStepsSorted(row)){
-    if (!step || !Number.isInteger(step.from)) continue;
-    const bits = [];
-    if (comboHas(step, 'auto')) bits.push(comboBombName(step.auto, data));
-    if (comboHas(step, 'pulse')) bits.push(step.pulse === 'transmuter' ? 'Transmuter pulse' : 'no pulse');
-    if (comboHas(step, 'extra')){
-      const n = step.extra && Number.isInteger(step.extra.clicks) ? step.extra.clicks : 0;
-      bits.push(`+${n} click${n === 1 ? '' : 's'}`);
+  const row = value || {}, steps = comboStepsSorted(row), bits = [];
+  const pulses = row.pulse === 'transmuter' || steps.some(step => step && step.pulse === 'transmuter');
+  for (const part of COMBO_PART_LIST){
+    if (part === 'extra' && !pulses) continue;
+    const none = part === 'extra' && !(row.extra && row.extra.clicks > 0);
+    if (part !== 'drones' && !none) bits.push(comboPartText(part, row[part], data));
+    for (const step of steps){
+      if (step && Number.isInteger(step.from) && comboHas(step, part)){
+        bits.push(`${comboPartText(part, step[part], data)} from floor ${step.from}`);
+      }
     }
-    if (comboHas(step, 'drones')){
-      bits.push(comboDronesText(step.drones, data));
-    }
-    if (bits.length) text += `, from ${step.from} ${bits.join(', ')}`;
   }
-  return `${text} / ${comboDronesText(row.drones, data)}`;
+  return bits.join(' \u00b7 ');
+}
+/* What the last decision put in force on the row in use, or null. */
+function comboNowText(data){
+  const now = data && data.now;
+  if (!now) return null;
+  const where = Number.isInteger(now.floor) ? `Floor ${now.floor}${now.exact ? '' : ' (not sure)'}` : 'Now';
+  if (!now.auto) return {text: now.why || '', backup: false};
+  const bits = [comboBombName(now.auto, data), now.pulse ? 'pulse' : 'no pulse'];
+  if (now.pulse && now.clicks > 0) bits.push(comboPartText('extra', {clicks: now.clicks}, data));
+  /* The row's own drones are already on the pills: name them only when others are wanted. */
+  const row = (Array.isArray(data.rows) ? data.rows : []).find(item => item.id === now.row);
+  const worn = Array.isArray(now.drones) ? now.drones : [];
+  if (data.switching && worn.length && !(row && comboSame(row.value.drones, worn))) bits.push(comboDronesText(worn, data));
+  return {text: `${where}: ${bits.join(' \u00b7 ')}`, backup: now.backup ? (now.why || 'the bomb of this row is not usable') : false};
 }
 
-/* ---------- floor steps and inherited values ---------- */
+/* ---------- floor steps ---------- */
 function comboStepsSorted(row){
   const steps = Array.isArray(row && row.steps) ? row.steps : [];
   return steps.map((step, index) => ({step, index}))
@@ -134,20 +145,20 @@ function comboResolve(row, floor){
   }
   return out;
 }
-/* Parts a step inherits from the base and the steps before it. The step is
-   named by {id: step._id}; a bare number used to mean a sorted index, which
-   collided with numeric step ids. */
-function comboInherited(row, ref){
-  const id = ref && typeof ref === 'object'
-    ? (comboHas(ref, 'id') ? ref.id : (comboHas(ref, '_id') ? ref._id : null)) : null;
-  if (id === null || id === undefined) throw new Error('comboInherited: pass {id}');
-  const steps = comboStepsSorted(row);
-  const out = comboPartValues(row);
-  for (const step of steps){
+/* One step per floor again, in floor order, as the API keeps them. A step
+   without a valid floor stays on its own. Internal ids are dropped. */
+function comboMergeSteps(steps){
+  const out = [], byFloor = new Map();
+  for (const step of comboStepsSorted({steps})){
     if (!step) continue;
-    if (step._id != null && String(step._id) === String(id)) break;
+    let target = Number.isInteger(step.from) ? byFloor.get(step.from) : null;
+    if (!target){
+      target = {from: Number.isInteger(step.from) ? step.from : null};
+      out.push(target);
+      if (target.from !== null) byFloor.set(target.from, target);
+    }
     for (const part of COMBO_PART_LIST){
-      if (comboHas(step, part)) out[part] = comboClone(step[part]);
+      if (comboHas(step, part) && !comboHas(target, part)) target[part] = comboClone(step[part]);
     }
   }
   return out;
@@ -178,6 +189,14 @@ function comboWarnings(value, opts){
     if (autoAt != null) out.push(`Veinmorpher only works up to floor ${last}: this row uses it from floor ${autoAt}.`);
     if (droneAt != null) out.push(`Veinseeker only works up to floor ${last}: this row wears it from floor ${droneAt}.`);
   }
+  /* Settings that do nothing on some floor: the bot's fixed rules 5 and 6. */
+  const floors = [1, ...steps.map(step => step && step.from).filter(from => Number.isInteger(from))];
+  const at = test => floors.find(floor => test(comboResolve(value, floor)));
+  const since = floor => floor > 1 ? ` from floor ${floor}` : '';
+  const idle = at(parts => parts.auto === 'transmuter' && parts.pulse === 'transmuter');
+  if (idle) out.push(`No pulse${since(idle)}: it stops while the Transmuter is the auto-fire bomb.`);
+  const unsent = at(parts => parts.pulse !== 'transmuter' && parts.extra.clicks > 0);
+  if (unsent) out.push(`No clicks${since(unsent)}: they only go out while the pulse is on.`);
   return out;
 }
 
@@ -232,16 +251,15 @@ function comboBuildPayload(draft, opts){
     drones: Array.isArray(source.drones) ? source.drones.slice() : source.drones,
   };
   const rawSteps = Array.isArray(source.steps) ? source.steps : [];
-  if (rawSteps.length > maxSteps) return {ok: false, error: `At most ${maxSteps} floor steps are allowed.`};
-  const steps = [], seen = new Set();
+  const seen = new Set();
   for (const step of rawSteps){
     if (!step || typeof step !== 'object' || Array.isArray(step)) return {ok: false, error: 'A floor step is not valid.'};
     if (!Number.isInteger(step.from) || step.from < 1 || step.from > 999){
-      return {ok: false, error: 'Every floor step needs a whole floor from 1 to 999.'};
+      return {ok: false, error: COMBO_FLOOR_ERROR};
     }
-    if (seen.has(step.from)) return {ok: false, error: `Floor ${step.from} is used by two steps.`};
-    seen.add(step.from);
-    const out = {from: step.from};
+    if (!COMBO_PART_LIST.some(part => comboHas(step, part))){
+      return {ok: false, error: `Floor ${step.from} changes nothing: pick at least one part.`};
+    }
     for (const part of COMBO_PART_LIST){
       if (!comboHas(step, part)) continue;
       const error = part === 'auto' ? checkAuto(step[part], `Floor ${step.from} bomb`)
@@ -249,15 +267,13 @@ function comboBuildPayload(draft, opts){
         : part === 'extra' ? checkExtra(step[part], `Floor ${step.from} clicks`)
         : checkDrones(step[part], `Floor ${step.from} drones`);
       if (error) return {ok: false, error};
-      out[part] = part === 'extra' ? {clicks: step.extra.clicks}
-        : part === 'drones' && Array.isArray(step.drones) ? step.drones.slice() : step[part];
+      const key = part + ':' + step.from;
+      if (seen.has(key)) return {ok: false, error: `${COMBO_PART_LABELS[part]}: floor ${step.from} is set twice.`};
+      seen.add(key);
     }
-    if (!COMBO_PART_LIST.some(part => comboHas(out, part))){
-      return {ok: false, error: `Floor ${step.from} changes nothing: pick at least one part.`};
-    }
-    steps.push(out);
   }
-  steps.sort((a, b) => a.from - b.from);
+  const steps = comboMergeSteps(rawSteps);
+  if (steps.length > maxSteps) return {ok: false, error: `Changes at no more than ${maxSteps} different floors are allowed.`};
   return {ok: true, value: {...base, steps}};
 }
 function comboNewStepFloor(steps, nowFloor){
@@ -270,25 +286,23 @@ function comboNewStepFloor(steps, nowFloor){
   for (let floor = 1; floor <= 999; floor++) if (!used.has(floor)) return floor;
   return 1;
 }
-function comboSetDrone(drones, index, suitId, maxSuits){
-  const limit = Number.isInteger(maxSuits) && maxSuits > 0 ? maxSuits : 3;
+/* The floor a new change of `part` starts at, or null when none is left: with
+   every step in use, a floor another part already changes at still counts. */
+function comboAddFloor(draft, part, nowFloor, maxSteps){
+  const merged = comboMergeSteps(draft.steps);
+  if (merged.length < maxSteps) return comboNewStepFloor(draft.steps.filter(step => comboHas(step, part)), nowFloor);
+  const free = merged.filter(step => step.from !== null && !comboHas(step, part)).map(step => step.from);
+  if (!free.length) return null;
+  return free.includes(nowFloor) ? nowFloor : free[0];
+}
+/* One tap on a drone: take it off, or put it on while there is a free slot.
+   None picked is the API's "leave": the suits stay as they are. */
+function comboToggleDrone(drones, suitId, maxSuits){
   const arr = Array.isArray(drones) ? drones.slice() : [];
-  if (index < 0 || index >= limit) return arr.length ? arr : 'leave';
-  if (!suitId){
-    if (index === 0) return 'leave';
-    arr.splice(index, 1);
-    return arr.length ? arr : 'leave';
-  }
-  if (index < arr.length){
-    if (arr[index] === suitId) return arr;
-    const other = arr.indexOf(suitId);
-    if (other >= 0) arr[other] = arr[index];
-    arr[index] = suitId;
-    return arr;
-  }
-  if (arr.length >= limit || arr.includes(suitId)) return arr;
-  arr.push(suitId);
-  return arr;
+  const at = arr.indexOf(suitId);
+  if (at >= 0) arr.splice(at, 1);
+  else if (arr.length < maxSuits) arr.push(suitId);
+  return arr.length ? arr : 'leave';
 }
 function comboCopySources(data, rowId){
   const out = [];
@@ -306,19 +320,6 @@ function comboCopySources(data, rowId){
   }
   return out;
 }
-/* Keyboard movement in the bomb listbox (pure, so the test can call it). */
-function comboListboxNext(index, key, count){
-  if (!count) return {index: 0, select: false, close: false};
-  const at = Math.max(0, Math.min(count - 1, index));
-  if (key === 'ArrowDown') return {index: (at + 1) % count, select: false, close: false};
-  if (key === 'ArrowUp') return {index: (at - 1 + count) % count, select: false, close: false};
-  if (key === 'Home') return {index: 0, select: false, close: false};
-  if (key === 'End') return {index: count - 1, select: false, close: false};
-  if (key === 'Enter' || key === ' ') return {index: at, select: true, close: false};
-  if (key === 'Escape') return {index: at, select: false, close: true};
-  return {index: at, select: false, close: false};
-}
-
 /* ---------- drafts ---------- */
 function comboComparable(value){
   const row = value || {};
@@ -329,35 +330,28 @@ function comboComparable(value){
     drones: Array.isArray(row.drones) ? row.drones.slice() : row.drones,
     steps: [],
   };
-  for (const step of comboStepsSorted(row)){
-    if (!step) continue;
-    const copy = {from: step.from};
-    for (const part of COMBO_PART_LIST){
-      if (comboHas(step, part)) copy[part] = comboClone(step[part]);
+  /* One entry per part and floor, so a floor set twice still counts as an edit. */
+  const steps = comboStepsSorted(row);
+  for (const part of COMBO_PART_LIST){
+    for (const step of steps){
+      if (step && comboHas(step, part)) out.steps.push([part, step.from, step[part]]);
     }
-    out.steps.push(copy);
   }
   return out;
 }
 function comboSame(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
-function comboSortDraft(draft){
-  if (!draft || !Array.isArray(draft.steps)) return draft;
-  draft.steps.sort((a, b) => {
-    const fa = Number.isInteger(a && a.from) ? a.from : 1e9;
-    const fb = Number.isInteger(b && b.from) ? b.from : 1e9;
-    return fa - fb || ((a && a._id) || 0) - ((b && b._id) || 0);
-  });
-  return draft;
-}
+/* A draft holds one part per floor step, so every part can list its own. */
 function comboDraftFrom(value){
   const draft = comboClone(value || {});
   draft.extra = draft.extra && Number.isInteger(draft.extra.clicks) ? {clicks: draft.extra.clicks} : {clicks: 0};
-  draft.steps = (Array.isArray(draft.steps) ? draft.steps : []).map(step => {
-    const out = comboClone(step);
-    out._id = ++cboIdSeq;
-    return out;
-  });
-  return comboSortDraft(draft);
+  const steps = [];
+  for (const step of comboStepsSorted(draft)){
+    for (const part of COMBO_PART_LIST){
+      if (step && comboHas(step, part)) steps.push({from: step.from, [part]: comboClone(step[part]), _id: ++cboIdSeq});
+    }
+  }
+  draft.steps = steps;
+  return draft;
 }
 function cboClicksMax(){
   return comboData && Number.isInteger(comboData.clicks_max) ? comboData.clicks_max : 12;
@@ -403,214 +397,180 @@ function comboDirty(id){
 }
 
 /* ---------- drawing ---------- */
+/* data-* attributes every control carries, so one listener serves the card. */
+function cboAttrs(act, rowId, stepKey, focusKey){
+  return `data-act="${act}" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-focus="${esc(focusKey)}"`;
+}
 function cboBombControl(rowId, stepKey, auto, readonly, focusKey){
-  const icon = comboBombIcon(auto);
-  const name = comboBombName(auto);
-  const dis = readonly ? ' disabled' : '';
-  return `<div class="cbo-lb-wrap">
-    <button class="cbo-lb-btn" type="button" data-act="open-lb" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-focus="${esc(focusKey)}"
-      aria-haspopup="listbox" aria-expanded="false" aria-label="Bomb: ${esc(name)}"${dis}>
-      <img class="cbo-bomb-icon" src="/static/images/game/${encodeURIComponent(icon)}.png" alt="">
-      <span class="cbo-lb-label">${esc(name)}</span>
-      <span class="cbo-lb-caret" aria-hidden="true">&#x25BE;</span>
-    </button>
-  </div>`;
+  return `<div class="cbo-tiles" role="radiogroup" aria-label="Bomb">${comboBombs().map(bomb => `<label class="cbo-tile">
+      <input type="radio" name="${esc(focusKey)}" value="${esc(bomb.id)}" ${cboAttrs('bomb', rowId, stepKey, focusKey + '-' + bomb.id)}${bomb.id === auto ? ' checked' : ''}${readonly ? ' disabled' : ''}>
+      <img class="cbo-bomb-icon" src="/static/images/game/${encodeURIComponent(bomb.icon || '')}.png" alt="">
+      <span>${esc(comboBombName(bomb.id))}</span></label>`).join('')}</div>`;
 }
 function cboPulseControl(rowId, stepKey, pulse, readonly, focusKey){
   const on = pulse === 'transmuter';
-  const dis = readonly ? ' disabled' : '';
-  return `<span class="cbo-toggle">
-    <button class="switch ${on ? 'on' : 'off'}" type="button" role="switch" aria-checked="${on ? 'true' : 'false'}"
-      aria-label="Transmuter pulse" data-act="pulse" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-focus="${esc(focusKey)}"${dis}></button>
-    <span class="cbo-state" aria-hidden="true">${on ? 'On' : 'Off'}</span>
-  </span>`;
+  return `<button class="switch ${on ? 'on' : 'off'}" type="button" role="switch" aria-checked="${on}"
+    aria-label="Transmuter pulse" ${cboAttrs('pulse', rowId, stepKey, focusKey)}${readonly ? ' disabled' : ''}></button>`;
 }
-function cboClicksControl(rowId, stepKey, clicks, enabled, readonly, focusKey){
-  const dis = readonly || !enabled ? ' disabled' : '';
-  const value = Number.isInteger(clicks) ? clicks : 0;
+function cboClicksControl(rowId, stepKey, extra, readonly, focusKey){
+  const dis = readonly ? ' disabled' : '';
+  const value = extra && Number.isInteger(extra.clicks) ? extra.clicks : 0;
   return `<span class="cbo-stepper">
-    <button class="run-step" type="button" data-act="clicks-minus" data-row="${esc(rowId)}" data-step="${esc(stepKey)}"
-      data-focus="${esc(focusKey + '-minus')}" aria-label="Fewer clicks"${dis}>&#x2212;</button>
+    <button class="run-step" type="button" ${cboAttrs('clicks-minus', rowId, stepKey, focusKey + '-minus')} aria-label="Fewer clicks"${dis}>&#x2212;</button>
     <input type="number" inputmode="numeric" min="0" max="${cboClicksMax()}" step="1" value="${esc(value)}"
-      data-act="clicks-input" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-focus="${esc(focusKey)}"
-      aria-label="Clicks"${dis}>
-    <button class="run-step" type="button" data-act="clicks-plus" data-row="${esc(rowId)}" data-step="${esc(stepKey)}"
-      data-focus="${esc(focusKey + '-plus')}" aria-label="More clicks"${dis}>+</button>
+      ${cboAttrs('clicks-input', rowId, stepKey, focusKey)} aria-label="Clicks"${dis}>
+    <button class="run-step" type="button" ${cboAttrs('clicks-plus', rowId, stepKey, focusKey + '-plus')} aria-label="More clicks"${dis}>+</button>
   </span>`;
 }
 function cboDronesControl(rowId, stepKey, drones, readonly, focusKey){
-  const leave = !Array.isArray(drones) || !drones.length;
-  const list = leave ? [] : drones;
-  const dis = readonly ? ' disabled' : '';
-  const limit = cboMaxSuits();
-  let html = `<div class="cbo-drones">
-    <div class="cbo-leave-row">
-      <span>Leave as they are</span>
-      <span class="cbo-toggle">
-        <button class="switch ${leave ? 'on' : 'off'}" type="button" role="switch" aria-checked="${leave ? 'true' : 'false'}"
-          aria-label="Leave drones as they are" data-act="leave-drones" data-row="${esc(rowId)}" data-step="${esc(stepKey)}"
-          data-focus="${esc(focusKey + '-leave')}"${dis}></button>
-        <span class="cbo-state" aria-hidden="true">${leave ? 'On' : 'Off'}</span>
-      </span>
-    </div>`;
-  if (!leave){
-    html += '<div class="cbo-slots">';
-    for (let i = 0; i < limit; i++){
-      const selected = list[i] || '';
-      const ord = i === 0 ? '1st' : i === 1 ? '2nd' : i === 2 ? '3rd' : `${i + 1}th`;
-      const options = (i === 0 ? '' : '<option value="">None</option>') + comboSuits().map(suit =>
-        `<option value="${esc(suit.id)}"${suit.id === selected ? ' selected' : ''}>${esc(suit.label || comboSuitName(suit.id))}</option>`).join('');
-      html += `<label class="cbo-slot"><span>${ord} drone</span>
-        <select data-act="drone-slot" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-index="${i}"
-          data-focus="${esc(focusKey + '-slot-' + i)}"${dis}>${options}</select></label>`;
-    }
-    html += '</div>';
-  }
-  return html + '</div>';
+  const list = Array.isArray(drones) ? drones : [], limit = cboMaxSuits();
+  const full = list.length >= limit;
+  const note = !list.length ? 'None picked: the suits stay as they are.'
+    : full ? `${list.length} of ${limit} picked. Tap one to take it off.` : `${list.length} of ${limit} picked.`;
+  return `<div class="cbo-chips" role="group" aria-label="Drones">${comboSuits().map(suit => {
+    const at = list.indexOf(suit.id);
+    return `<label class="cbo-chip">
+      <input type="checkbox" value="${esc(suit.id)}" ${cboAttrs('drone', rowId, stepKey, focusKey + '-' + suit.id)}${at >= 0 ? ' checked' : ''}${readonly || (full && at < 0) ? ' disabled' : ''}>
+      <span>${esc(suit.label || suit.id)}</span></label>`;
+  }).join('')}</div><p class="cbo-hint">${esc(note)}</p>`;
 }
-function cboStepHtml(row, draft, step, readonly){
-  const rowId = row.id, stepKey = String(step._id);
-  const inherited = comboInherited(draft, {id: step._id});
-  const floor = Number.isInteger(step.from) ? step.from : '';
-  const dis = readonly ? ' disabled' : '';
-  const parts = COMBO_PART_LIST.map(part => {
-    const changed = comboHas(step, part);
-    const label = COMBO_PART_LABELS[part];
-    const same = changed ? '' : ` <span class="cbo-step-same">- same: ${esc(comboPartValueText(part, inherited[part]))}</span>`;
-    const pick = `<label class="cbo-step-pick"><input type="checkbox" data-act="step-part" data-row="${esc(rowId)}"
-      data-step="${esc(stepKey)}" data-part="${part}" data-focus="${esc('step-part-' + rowId + '-' + stepKey + '-' + part)}"
-      ${changed ? 'checked' : ''}${dis}><span class="cbo-step-pick-text">${esc(label)}${same}</span></label>`;
-    let control = '';
-    if (changed){
-      if (part === 'auto'){
-        control = cboBombControl(rowId, stepKey, step.auto, readonly, 'step-auto-' + rowId + '-' + stepKey);
-      } else if (part === 'pulse'){
-        control = cboPulseControl(rowId, stepKey, step.pulse, readonly, 'step-pulse-' + rowId + '-' + stepKey);
-      } else if (part === 'extra'){
-        const pulse = comboHas(step, 'pulse') ? step.pulse : inherited.pulse;
-        const enabled = pulse === 'transmuter';
-        const clicks = step.extra && Number.isInteger(step.extra.clicks) ? step.extra.clicks : 0;
-        control = cboClicksControl(rowId, stepKey, clicks, enabled, readonly, 'step-clicks-' + rowId + '-' + stepKey)
-          + (enabled ? '' : '<span class="cbo-reason">Turn the Transmuter pulse on to set clicks.</span>');
-      } else if (part === 'drones'){
-        control = cboDronesControl(rowId, stepKey, step.drones, readonly, 'step-drones-' + rowId + '-' + stepKey);
-      }
-    }
-    return `<div class="cbo-step-part">${pick}${changed ? `<div class="cbo-step-ctl">${control}</div>` : ''}</div>`;
-  }).join('');
-  return `<div class="cbo-step" data-step="${esc(stepKey)}">
-    <div class="cbo-step-head">
+function cboPartControl(part, rowId, stepKey, value, readonly){
+  const focusKey = [part, rowId, stepKey].join('-');
+  const draw = {auto: cboBombControl, pulse: cboPulseControl, extra: cboClicksControl, drones: cboDronesControl}[part];
+  return draw(rowId, stepKey, value, readonly, focusKey);
+}
+/* One setting: its value, then the floors where it changes. */
+function cboPartHtml(rowId, draft, part, readonly){
+  const label = COMBO_PART_LABELS[part], line = part === 'pulse' || part === 'extra';
+  const steps = draft.steps.filter(step => comboHas(step, part));
+  const full = comboAddFloor(draft, part, null, cboMaxSteps()) === null;
+  const floors = steps.map(step => {
+    const key = String(step._id);
+    return `<div class="cbo-floor-change${line ? ' cbo-line' : ''}">
       <label class="cbo-floor"><span>From floor</span>
-        <input type="number" inputmode="numeric" min="1" max="999" step="1" value="${esc(floor)}"
-          data-act="floor" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-focus="${esc('floor-' + rowId + '-' + stepKey)}"
-          aria-label="Floor for this change"${dis}></label>
-      <button class="btn danger cbo-mini" type="button" data-act="remove-step" data-row="${esc(rowId)}" data-step="${esc(stepKey)}"
-        data-focus="${esc('remove-step-' + rowId + '-' + stepKey)}"${dis}>Remove step</button>
-    </div>
-    ${parts}
+        <input type="number" inputmode="numeric" min="1" max="999" step="1" value="${Number.isInteger(step.from) ? step.from : ''}"
+          ${cboAttrs('floor', rowId, key, 'floor-' + rowId + '-' + key)} aria-label="${esc(label)}: from floor"${readonly ? ' disabled' : ''}></label>
+      <div class="cbo-floor-ctl">${cboPartControl(part, rowId, key, step[part], readonly)}</div>
+      <button class="cbo-x" type="button" ${cboAttrs('remove-step', rowId, key, 'remove-' + rowId + '-' + key)} data-part="${part}"
+        aria-label="Remove this ${esc(label)} change"${readonly ? ' disabled' : ''}>&#x2715;</button>
+    </div>`;
+  }).join('');
+  return `<div class="cbo-part${line ? ' cbo-part-line' : ''}" data-part="${part}">
+    <div class="cbo-part-label">${esc(label)}</div>
+    <button class="cbo-add" type="button" ${cboAttrs('add-step', rowId, 'base', 'add-' + part + '-' + rowId)} data-part="${part}"
+      aria-label="Change ${esc(label)} at a floor"${readonly || full ? ' disabled' : ''}>+ at a floor</button>
+    <div class="cbo-part-ctl">${cboPartControl(part, rowId, 'base', draft[part], readonly)}</div>
+    ${floors}
   </div>`;
 }
-function cboStepsHtml(row, draft, readonly){
-  const steps = comboStepsSorted(draft);
-  const dis = readonly || steps.length >= cboMaxSteps() ? ' disabled' : '';
-  return `<div class="cbo-steps">
-    <div class="cbo-steps-head"><span>Floor changes</span>
-      <button class="btn" type="button" data-act="add-step" data-row="${esc(row.id)}" data-focus="${esc('add-step-' + row.id)}"${dis}>Change at a floor</button>
-    </div>
-    ${steps.length ? steps.map(step => cboStepHtml(row, draft, step, readonly)).join('')
-      : '<p class="cbo-hint">The combo above applies on every floor.</p>'}
-  </div>`;
+function cboWarningsHtml(rowId, draft){
+  return comboWarnings(draft, {rowId, vein_last_floor: comboData.vein_last_floor})
+    .map(text => `<p class="cbo-warn">${esc(text)}</p>`).join('');
+}
+/* The Undo of a saved change, while the rows still are what it left behind. */
+function cboUndoValid(undo){
+  return !!comboData && comboData.preset === undo.preset && undo.items.every(item => {
+    const row = cboRow(item.id);
+    return row && comboSame(comboComparable(row.value), comboComparable(item.after));
+  });
+}
+function cboUndoFor(at){
+  return cboUndo && cboUndo.at === at && cboUndo.items.length && cboUndoValid(cboUndo) ? cboUndo : null;
+}
+function cboUndoHtml(at){
+  const undo = comboData.actuate ? cboUndoFor(at) : null;
+  return undo ? `<div class="cbo-undo" role="status"><span>${esc(undo.text)}</span>
+    <button class="btn" type="button" data-act="undo" data-focus="undo-${esc(at)}">Undo</button></div>` : '';
+}
+/* Below the settings and always in view: Save and Discard, then Undo. */
+function cboActionsHtml(rowId){
+  const dirty = comboDirty(rowId), error = cboErrors[rowId] || '';
+  if (!dirty && !error) return cboUndoHtml(rowId);
+  return `${error ? `<div class="cbo-error" role="alert">${esc(error)}</div>` : ''}
+    <button class="btn" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}">Discard</button>
+    <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}"${comboData.actuate ? '' : ' disabled'}>Save</button>`;
+}
+function cboFold(key, label, html){
+  const open = cboMore.has(key);
+  return `<div class="cbo-fold"><button class="cbo-fold-btn" type="button" data-act="more" data-row="${esc(key)}" data-focus="more-${esc(key)}"
+    aria-expanded="${open}"><span>${esc(label)}</span><span aria-hidden="true">${open ? '\u2212' : '+'}</span></button>
+    ${open ? html : ''}</div>`;
 }
 function cboBodyHtml(row, draft, readonly){
-  const rowId = row.id;
-  const dirty = comboDirty(rowId);
-  const dis = readonly ? ' disabled' : '';
-  const warnings = comboWarnings(draft, {
-    rowId, vein_last_floor: comboData.vein_last_floor, drone_pause_below: comboData.drone_pause_below,
-  });
-  const pulseOn = draft.pulse === 'transmuter';
+  const rowId = row.id, dis = readonly ? ' disabled' : '';
   const sources = comboCopySources(comboData, rowId);
-  const copyOptions = sources.length
-    ? `<select data-act="copy" data-row="${esc(rowId)}" data-focus="copy-${esc(rowId)}" aria-label="Copy from"${dis}>
-        <option value="">Copy from&#x2026;</option>${sources.map(src => `<option value="${esc(src.key)}">${esc(src.label)}</option>`).join('')}
-      </select>`
-    : '<span class="cbo-hint">Nothing to copy from yet.</span>';
+  const preset = `${comboDronesText(row.preset_value.drones, comboData)} \u00b7 ${comboSummary(row.preset_value, comboData)}`;
   return `<div class="cbo-body" id="cbo-body-${esc(rowId)}">
-    <div class="cbo-copy-row"><label class="cbo-field"><span>Copy from</span>${copyOptions}</label></div>
-    ${warnings.length ? `<ul class="cbo-warnings">${warnings.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : ''}
-    <div class="cbo-part"><div class="cbo-part-label">Bomb</div>${cboBombControl(rowId, 'base', draft.auto, readonly, 'auto-' + rowId)}</div>
-    <div class="cbo-part cbo-part-line"><div class="cbo-part-label">Transmuter pulse</div>
-      <div class="cbo-part-ctl">${cboPulseControl(rowId, 'base', draft.pulse, readonly, 'pulse-' + rowId)}</div></div>
-    <div class="cbo-part cbo-part-line"><div class="cbo-part-label">Clicks</div>
-      <div class="cbo-part-ctl">${cboClicksControl(rowId, 'base', draft.extra.clicks, pulseOn, readonly, 'clicks-' + rowId)}</div>
-      ${pulseOn ? '' : '<span class="cbo-reason cbo-part-note">Turn the Transmuter pulse on to set clicks.</span>'}</div>
-    <div class="cbo-part"><div class="cbo-part-label">Drones</div>${cboDronesControl(rowId, 'base', draft.drones, readonly, 'drones-' + rowId)}</div>
-    ${cboStepsHtml(row, draft, readonly)}
-    <div class="cbo-actions${dirty ? ' cbo-actions-dirty' : ''}">
-      <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}"${readonly || !dirty ? ' disabled' : ''}>Save</button>
-      <button class="btn" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}"${readonly || !dirty ? ' disabled' : ''}>Cancel</button>
-      <button class="btn danger" type="button" data-act="reset" data-row="${esc(rowId)}" data-focus="reset-${esc(rowId)}"${readonly || !row.changed ? ' disabled' : ''}>Reset</button>
-    </div>
-    <div class="cbo-save-combo">
-      <label class="cbo-field"><span>Save as a combo</span>
-        <input type="text" maxlength="40" value="${esc(cboSavedNames[rowId] || '')}" placeholder="Name" data-act="combo-name" data-row="${esc(rowId)}"
+    <select class="cbo-copy" data-act="copy" data-row="${esc(rowId)}" data-focus="copy-${esc(rowId)}" aria-label="Copy from"${dis}>
+      <option value="">Copy from&#x2026;</option>${sources.map(src =>
+        `<option value="${esc(src.key)}">${esc(`${src.label}: ${comboBombName(src.value.auto)}, ${comboDronesText(src.value.drones)}`)}</option>`).join('')}
+    </select>
+    <div class="cbo-warnings">${cboWarningsHtml(rowId, draft)}</div>
+    ${COMBO_PART_LIST.map(part => cboPartHtml(rowId, draft, part, readonly)).join('')}
+    ${cboFold(rowId, 'Save as a combo, reset', `
+      <div class="cbo-save-combo">
+        <input type="text" maxlength="40" value="${esc(cboSavedNames[rowId] || '')}" placeholder="Name for this combo" data-act="combo-name" data-row="${esc(rowId)}"
           data-focus="combo-name-${esc(rowId)}" aria-label="Name for the saved combo"${dis}>
-      </label>
-      <button class="btn" type="button" data-act="save-combo" data-row="${esc(rowId)}" data-focus="save-combo-${esc(rowId)}"${dis}>Save as a combo</button>
-    </div>
+        <button class="btn" type="button" data-act="save-combo" data-row="${esc(rowId)}" data-focus="save-combo-${esc(rowId)}"${dis}>Save as a combo</button>
+      </div>
+      <p class="cbo-hint">Preset ${esc(comboData.preset)}: ${esc(preset)}</p>
+      <button class="btn" type="button" data-act="reset" data-row="${esc(rowId)}" data-focus="reset-${esc(rowId)}"${readonly || !row.changed ? ' disabled' : ''}>${
+        row.changed ? 'Reset this row to the preset' : 'Same as the preset'}</button>`)}
+    <div class="cbo-actions">${cboActionsHtml(rowId)}</div>
   </div>`;
 }
 function cboRowHtml(row){
   const id = row.id, open = cboOpen.has(id), readonly = !comboData.actuate;
-  const now = comboData.now && comboData.now.row === id;
-  const icon = comboBombIcon(row.value.auto);
-  const summary = comboSummary(row.value, comboData);
-  const floor = now && Number.isInteger(comboData.now.floor) ? ` on floor ${comboData.now.floor}` : '';
-  return `<div class="cbo-row${now ? ' cbo-now-row' : ''}" data-row="${esc(id)}" data-dirty="${open && comboDirty(id) ? '1' : '0'}">
+  const now = comboData.now && comboData.now.row === id ? comboNowText(comboData) : null;
+  const drones = Array.isArray(row.value.drones) ? row.value.drones : [];
+  const pills = drones.length ? drones.map(suit => `<span class="cbo-pill">${esc(comboSuitName(suit))}</span>`).join('')
+    : `<span class="cbo-pill cbo-pill-none">${esc(comboDronesText('leave'))}</span>`;
+  return `<div class="cbo-row${now ? ' cbo-now-row' : ''}" data-row="${esc(id)}" data-dirty="${comboDirty(id) ? '1' : '0'}">
     <button class="cbo-head" type="button" data-act="toggle" data-row="${esc(id)}" data-focus="head-${esc(id)}"
-      aria-expanded="${open}" aria-controls="cbo-body-${esc(id)}">
-      <img class="cbo-bomb-icon" src="/static/images/game/${encodeURIComponent(icon)}.png" alt="">
+      aria-expanded="${open}"${open ? ` aria-controls="cbo-body-${esc(id)}"` : ''}>
+      <img class="cbo-bomb-icon" src="/static/images/game/${encodeURIComponent(comboBombIcon(row.value.auto))}.png" alt="">
       <span class="cbo-headtext">
         <span class="cbo-name"><b>${esc(row.label)}</b>
-          ${now ? `<span class="cbo-badge-now" title="In use now${esc(floor)}">NOW</span>` : ''}
-          ${row.changed ? '<span class="cbo-changed">changed</span>' : ''}
-        </span>
-        <span class="cbo-summary">${esc(summary)}</span>
+          ${now ? '<span class="cbo-badge-now">NOW</span>' : ''}<span class="cbo-unsaved">not saved</span></span>
+        <span class="cbo-pills${comboData.switching ? '' : ' cbo-pills-off'}">${pills}</span>
+        <span class="cbo-summary">${esc(comboSummary(row.value, comboData))}</span>
+        ${now && now.text ? `<span class="cbo-now">${esc(now.text)}</span>` : ''}
+        ${now && now.backup ? `<span class="cbo-backup">Backup bomb: ${esc(now.backup)}</span>` : ''}
       </span>
       <span class="cbo-chev" aria-hidden="true">${open ? '\u2212' : '+'}</span>
     </button>
-    ${cboErrors[id] ? `<div class="cbo-error" role="alert">${esc(cboErrors[id])}</div>` : ''}
-    ${open ? cboBodyHtml(row, comboDraft(id), readonly) : ''}
+    ${open ? cboBodyHtml(row, comboDraft(id), readonly)
+      : cboErrors[id] ? `<div class="cbo-error" role="alert">${esc(cboErrors[id])}</div>` : ''}
   </div>`;
 }
 function cboTopHtml(){
   const data = comboData, readonly = !data.actuate;
-  const changed = Array.isArray(data.rows) ? data.rows.filter(row => row.changed).length : 0;
+  const pause = Number.isInteger(data.drone_pause_below) && data.drone_pause_below > 1
+    ? ` All drones pause below floor ${data.drone_pause_below}.` : '';
+  /* A forced bomb (prestige) belongs to no row. */
+  const forced = data.now && !data.now.row && data.now.why ? data.now.why : '';
   return (cboPresetNotice ? `<div class="cbo-preset-notice" role="status">${esc(cboPresetNotice)}</div>` : '')
     + (readonly ? '<div class="cbo-old" role="status">Old rules in use. The rows below are read-only until the new bomb and drone rules are switched on.</div>' : '')
+    + (forced ? `<div class="cbo-preset-notice" role="status">Now: ${esc(forced)}</div>` : '')
     + `<div class="cbo-switch-row">
       <div class="cbo-switch-text"><b>Drone swapping</b><span>${data.switching
-        ? 'On: the suits are swapped to match the row in use.' : 'Off: the suits are left as they are.'}</span></div>
+        ? 'On: the row in use picks the drones.' : 'Off: the drones below are not put on.'}${esc(pause)}</span></div>
       <button class="switch ${data.switching ? 'on' : 'off'}" type="button" role="switch" aria-checked="${data.switching ? 'true' : 'false'}"
         aria-label="Drone swapping" data-act="switching" data-focus="switching"${readonly || cboSwitchBusy ? ' disabled aria-disabled="true"' : ''}></button>
-    </div>`
-    + (Number.isInteger(data.drone_pause_below) && data.drone_pause_below > 1
-      ? `<div class="cbo-pause-note">All drones are paused below floor ${data.drone_pause_below}.</div>` : '')
-    + (changed ? `<div class="cbo-bar"><span>${changed} row${changed === 1 ? '' : 's'} changed from the preset</span>
-      <button class="btn" type="button" data-act="reset-all" data-focus="reset-all"${readonly ? ' disabled' : ''}>Reset all</button></div>` : '');
+    </div>`;
 }
 function cboSavedHtml(){
   const saved = Array.isArray(comboData.saved) ? comboData.saved : [];
-  if (!saved.length && !cboSavedError) return '';
-  const readonly = !comboData.actuate;
-  return `<div class="cbo-saved-block">
-    <div class="cbo-saved-head">Saved combos (${saved.length} of 20)</div>
-    ${cboSavedError ? `<div class="cbo-error" role="alert">${esc(cboSavedError)}</div>` : ''}
-    <div class="cbo-saved-list">${saved.map(item => `<div class="cbo-saved-row">
-      <span class="cbo-saved-name">${esc(item.name)}</span>
-      <button class="btn danger cbo-mini" type="button" data-act="delete-saved" data-name="${esc(item.name)}"${readonly ? ' disabled' : ''}>Delete</button>
-    </div>`).join('')}</div>
-  </div>`;
+  const dis = comboData.actuate ? '' : ' disabled';
+  const changed = (comboData.rows || []).some(row => row.changed);
+  return cboUndoHtml('all')
+    + (cboSavedError ? `<div class="cbo-error" role="alert">${esc(cboSavedError)}</div>` : '')
+    + cboFold('card', `Saved combos (${saved.length}), reset all`, `
+      ${saved.length ? saved.map(item => `<div class="cbo-saved-row">
+        <span class="cbo-saved-name"><b>${esc(item.name)}</b><span>${esc(`${comboDronesText(item.value.drones)} \u00b7 ${comboSummary(item.value)}`)}</span></span>
+        <button class="btn" type="button" data-act="delete-saved" data-name="${esc(item.name)}" aria-label="Delete ${esc(item.name)}"${dis}>Delete</button>
+      </div>`).join('') : '<p class="cbo-hint">None yet. Open a row to save its settings under a name.</p>'}
+      <button class="btn danger cbo-reset-all" type="button" data-act="reset-all" data-focus="reset-all"${changed ? dis : ' disabled'}>Reset all four rows to preset ${esc(comboData.preset)}</button>`);
 }
 function cboRender(focusKey){
   const top = document.getElementById('combo-top'), rows = document.getElementById('combo-rows'), saved = document.getElementById('combo-saved');
@@ -630,7 +590,6 @@ function cboRender(focusKey){
   if (top) top.innerHTML = banner + cboTopHtml();
   if (rows) rows.innerHTML = (comboData.rows || []).map(cboRowHtml).join('');
   if (saved) saved.innerHTML = cboSavedHtml();
-  cboUpdateSticky();
   if (!key || typeof document === 'undefined' || !document.querySelectorAll) return;
   const nodes = [...document.querySelectorAll('#card-combos [data-focus]')];
   const next = nodes.find(el => el.dataset && el.dataset.focus === key);
@@ -641,49 +600,6 @@ function cboRender(focusKey){
       next.setSelectionRange(selection[0], selection[1]);
     }
   } catch (error) { /* focus can be refused while the page is hidden */ }
-}
-/* Save and Cancel are sticky above the Pause bar only when that band covers no control. */
-function comboStickyFree(barRect, fieldRects, stickyBottom){
-  if (!barRect || !Array.isArray(fieldRects) || !barRect.height) return false;
-  if (barRect.bottom <= stickyBottom + 0.5) return false;
-  const pad = 4;
-  const band = {left: barRect.left, right: barRect.right, top: stickyBottom - barRect.height - pad, bottom: stickyBottom + pad};
-  return !fieldRects.some(rect => rect && rect.height > 0 && rect.right > band.left && rect.left < band.right
-    && rect.bottom > band.top && rect.top < band.bottom);
-}
-function cboStickyBottom(bar){
-  let inset = 0;
-  if (typeof getComputedStyle === 'function'){
-    const value = parseFloat(getComputedStyle(bar).bottom);
-    if (Number.isFinite(value)) inset = value;
-  }
-  const height = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 0;
-  return height - inset;
-}
-function cboUpdateSticky(){
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  const bars = [...document.querySelectorAll('#combo-rows .cbo-actions-dirty')];
-  for (const bar of bars){
-    const body = bar.closest && bar.closest('.cbo-body');
-    if (!body || typeof bar.getBoundingClientRect !== 'function') continue;
-    const fields = [...body.querySelectorAll('label, input, select, button')]
-      .filter(el => !(el.closest && el.closest('.cbo-actions')))
-      .map(el => el.getBoundingClientRect());
-    const stickyBottom = cboStickyBottom(bar);
-    const wasStuck = bar.classList.contains('cbo-actions-stuck');
-    if (wasStuck) bar.classList.remove('cbo-actions-stuck');
-    const free = comboStickyFree(bar.getBoundingClientRect(), fields, stickyBottom);
-    if (free) bar.classList.add('cbo-actions-stuck');
-  }
-}
-let cboStickyFrame = 0;
-function cboQueueSticky(){
-  if (typeof requestAnimationFrame !== 'function'){ cboUpdateSticky(); return; }
-  if (cboStickyFrame) return;
-  cboStickyFrame = requestAnimationFrame(() => {
-    cboStickyFrame = 0;
-    cboUpdateSticky();
-  });
 }
 function cboRedraw(focusKey){ cboRender(focusKey); }
 
@@ -698,7 +614,6 @@ function cboSetData(data, clear){
   const presetChanged = !!oldPreset && !!newPreset && oldPreset !== newPreset;
   if (presetChanged){
     const dropped = cboDropping || cboUnsaved();
-    cboCloseListbox(false);
     for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
     for (const id of Object.keys(cboDraftPresets)) delete cboDraftPresets[id];
     for (const id of Object.keys(cboErrors)) delete cboErrors[id];
@@ -742,11 +657,10 @@ function comboFieldOpen(){
   if (active.tagName === 'INPUT' && ['checkbox', 'radio', 'button', 'submit'].includes(active.type)) return false;
   try { return !!(active.closest && active.closest('#card-combos')); } catch (error) { return false; }
 }
+/* An unsaved draft does not hold a refresh up: cboSetData keeps it, and what
+   is in force now stays current while a row is edited. */
 function cboBusy(){
-  if (cboPointerDown || cboSaving > 0 || cboSwitchBusy || cboListbox) return true;
-  if (comboFieldOpen()) return true;
-  if (comboData && Object.keys(cboDrafts).some(id => comboDirty(id))) return true;
-  return false;
+  return cboPointerDown || cboSaving > 0 || cboSwitchBusy || comboFieldOpen();
 }
 function loadCombos(){
   if (cboBusy()) return Promise.resolve(false);
@@ -779,7 +693,6 @@ function loadCombos(){
 }
 function cboReloadFresh(){
   cboDropping = cboUnsaved();           /* the drafts are gone before the answer comes */
-  cboCloseListbox(false);
   for (const id of Object.keys(cboDrafts)) delete cboDrafts[id];
   for (const id of Object.keys(cboDraftPresets)) delete cboDraftPresets[id];
   for (const id of Object.keys(cboErrors)) delete cboErrors[id];
@@ -823,34 +736,70 @@ function cboRequest(method, url, body){
 function cboStale(reply){
   return reply && reply.status === 409 && reply.data && reply.data.stale;
 }
-function cboClearError(id){
-  delete cboErrors[id];
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  const rows = [...document.querySelectorAll('#card-combos .cbo-row')];
-  const rowEl = rows.find(el => el.dataset && el.dataset.row === id);
-  if (!rowEl || !rowEl.querySelector) return;
-  const error = rowEl.querySelector('.cbo-error');
-  if (error) error.remove();
-}
+function cboClearError(id){ delete cboErrors[id]; }
+/* After typing: the parts of an open row that depend on the draft, without
+   drawing the fields again. Buttons already in place stay the same nodes. */
 function cboRefreshActions(id){
-  if (typeof document === 'undefined' || !document.querySelectorAll) return;
-  const dirty = comboDirty(id), readonly = !comboData || !comboData.actuate;
-  const rows = [...document.querySelectorAll('#card-combos .cbo-row')];
-  const rowEl = rows.find(el => el.dataset && el.dataset.row === id);
-  if (!rowEl) return;
-  if (rowEl.dataset) rowEl.dataset.dirty = dirty ? '1' : '0';
-  const buttons = rowEl.querySelectorAll ? [...rowEl.querySelectorAll('[data-act]')] : [];
-  for (const button of buttons){
-    if (button.dataset.act === 'save' || button.dataset.act === 'cancel'){
-      button.disabled = dirty ? readonly : true;
+  if (typeof document === 'undefined' || !document.querySelectorAll || !cboDrafts[id]) return;
+  const rowEl = [...document.querySelectorAll('#card-combos .cbo-row')]
+    .find(el => el.dataset && el.dataset.row === id);
+  if (!rowEl || !rowEl.querySelector) return;
+  rowEl.dataset.dirty = comboDirty(id) ? '1' : '0';
+  const actions = rowEl.querySelector('.cbo-actions'), warnings = rowEl.querySelector('.cbo-warnings');
+  const html = cboActionsHtml(id);
+  if (actions && actions.cboHtml !== html){ actions.innerHTML = html; actions.cboHtml = html; }
+  if (warnings) warnings.innerHTML = cboWarningsHtml(id, cboDrafts[id]);
+}
+/* Remember what an answered change replaced. `shown` are the rows of the card
+   just before the answer; the value to go back to is the server's own
+   `previous`, which is right also after two quick saves or an edit elsewhere. */
+function cboKeepUndo(at, text, preset, shown){
+  const items = [];
+  for (const old of shown){
+    const row = cboRow(old.id);
+    if (!row || (at !== 'all' && at !== old.id)) continue;
+    if (comboSame(comboComparable(old.value), comboComparable(row.value))) continue;
+    items.push({id: old.id, before: comboClone(row.previous || old.value), after: comboClone(row.value)});
+  }
+  cboUndo = items.length ? {at, text, preset, items} : null;
+}
+function cboUndoRun(){
+  const undo = cboUndo && cboUndoFor(cboUndo.at);
+  if (!undo || cboUndoBusy || !comboData.actuate) return Promise.resolve(false);
+  cboUndoBusy = true;
+  const next = () => {
+    const item = undo.items[0];
+    if (!item){
+      cboUndo = null;
+      cboRedraw();
+      showToast('Undone');
+      return true;
     }
-  }
-  const actions = rowEl.querySelector ? rowEl.querySelector('.cbo-actions') : null;
-  if (actions && actions.classList){
-    actions.classList.toggle('cbo-actions-dirty', dirty);
-    if (!dirty) actions.classList.remove('cbo-actions-stuck');
-  }
-  if (dirty) cboUpdateSticky();
+    return cboRequest('PUT', '/api/combos/' + encodeURIComponent(item.id), {preset: undo.preset, value: item.before})
+      .then(reply => {
+        if (cboStale(reply)){
+          showToast('The strategy changed on the server; reloaded.', true);
+          return cboReloadFresh().then(() => false);
+        }
+        const data = reply.data;
+        if (reply.status >= 400 || !data || data.ok === false || !Array.isArray(data.rows)){
+          throw new Error((data && data.error) || 'not saved');
+        }
+        undo.items.shift();
+        cboSetData(data);
+        if (!cboUndoValid(undo)){          /* saved elsewhere meanwhile: that edit wins */
+          cboRedraw();
+          showToast('Undo stopped: a row was changed elsewhere.', true);
+          return false;
+        }
+        return next();
+      });
+  };
+  return next().catch(error => {
+    cboRedraw();
+    showToast(`Not undone: ${error && error.message || error}`, true);
+    return false;
+  }).finally(() => { cboUndoBusy = false; });
 }
 function cboSaveRow(rowId){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
@@ -877,6 +826,7 @@ function cboSaveRow(rowId){
         cboRedraw();
         return false;
       }
+      const shown = comboData.rows;
       const presetChanged = !!(comboData && data && comboData.preset != null &&
         data.preset != null && comboData.preset !== data.preset);
       const current = cboDrafts[rowId];
@@ -893,6 +843,7 @@ function cboSaveRow(rowId){
         delete cboErrors[rowId];
         cboSetData(data);
       }
+      cboKeepUndo(rowId, 'Saved.', data.preset, presetChanged ? [] : shown);
       cboRedraw();
       showToast(`${row.label}: saved`);
       return true;
@@ -920,6 +871,7 @@ function cboDeleteRow(rowId){
         cboRedraw();
         return false;
       }
+      const shown = comboData.rows;
       const presetChanged = !!(comboData && data && comboData.preset != null &&
         data.preset != null && comboData.preset !== data.preset);
       const current = cboDrafts[rowId];
@@ -937,6 +889,7 @@ function cboDeleteRow(rowId){
         delete cboErrors[rowId];
         cboSetData(data, [rowId]);
       }
+      cboKeepUndo(rowId, 'Reset to the preset.', data.preset, presetChanged ? [] : shown);
       cboRedraw();
       showToast(`${row.label}: back to the preset`);
       return true;
@@ -948,7 +901,7 @@ function cboDeleteRow(rowId){
 }
 function cboDeleteAll(){
   if (!comboData || !comboData.actuate) return Promise.resolve(false);
-  if (!confirm('Reset all four rows to the preset\'s values?')) return Promise.resolve(false);
+  if (!confirm(`Reset all four rows to preset ${comboData.preset}? Your bombs, drones, clicks and floor changes are replaced.`)) return Promise.resolve(false);
   const beforeDrafts = {};
   for (const id of Object.keys(cboDrafts)){
     beforeDrafts[id] = comboComparable(cboDrafts[id]);
@@ -964,6 +917,7 @@ function cboDeleteAll(){
         showToast(`Not reset: ${(data && data.error) || 'not saved'}`, true);
         return false;
       }
+      const shown = comboData.rows;
       const presetChanged = !!(comboData && data && comboData.preset != null &&
         data.preset != null && comboData.preset !== data.preset);
       const edited = {};
@@ -980,6 +934,7 @@ function cboDeleteAll(){
         cboDrafts[id] = edited[id];
         cboDraftPresets[id] = oldPreset;
       }
+      cboKeepUndo('all', 'All four rows were reset.', data.preset, presetChanged ? [] : shown);
       cboRedraw();
       showToast('All rows reset to the preset');
       return true;
@@ -1150,148 +1105,12 @@ function cboToggleSwitching(){
     });
 }
 
-/* ---------- bomb listbox ---------- */
-function cboOptionList(){
-  return comboBombs().map(bomb => ({
-    id: bomb.id,
-    label: bomb.label || comboBombName(bomb.id),
-    icon: bomb.icon || ('bomb_' + bomb.id),
-  }));
-}
-function cboOpenListbox(button){
-  if (!comboData || !comboData.actuate || cboListbox || typeof document === 'undefined') return;
-  const rowId = button.dataset.row, stepKey = button.dataset.step || 'base';
-  const draft = cboDrafts[rowId];
-  if (!draft) return;
-  let current;
-  if (stepKey === 'base') current = draft.auto;
-  else {
-    const step = cboFindStep(draft, stepKey);
-    if (!step) return;
-    current = step.auto;
-  }
-  const list = cboOptionList();
-  const menu = document.createElement('div');
-  menu.className = 'cbo-lb-menu';
-  menu.id = 'cbo-listbox';
-  menu.setAttribute('role', 'listbox');
-  menu.setAttribute('aria-label', 'Bomb');
-  menu.innerHTML = list.map((bomb, index) => `<div class="cbo-lb-opt" role="option" tabindex="-1"
-    id="cbo-opt-${index}" data-bomb="${esc(bomb.id)}" aria-selected="${bomb.id === current ? 'true' : 'false'}">
-    <img class="cbo-bomb-icon" src="/static/images/game/${encodeURIComponent(bomb.icon)}.png" alt="">
-    <span>${esc(bomb.label)}</span></div>`).join('');
-  document.body.appendChild(menu);
-  const rect = button.getBoundingClientRect();
-  const vw = window.innerWidth || 390, vh = window.innerHeight || 844;
-  const width = Math.min(Math.max(rect.width, 220), vw - 8);
-  const left = Math.min(Math.max(4, rect.left), Math.max(4, vw - width - 4));
-  const maxHeight = Math.min(320, vh - 16);
-  menu.style.position = 'fixed';
-  menu.style.zIndex = '200';
-  menu.style.left = left + 'px';
-  menu.style.width = width + 'px';
-  menu.style.overflowY = 'auto';
-  const below = vh - rect.bottom - 8, above = rect.top - 8;
-  const want = Math.min(maxHeight, list.length * 48 + 4);
-  let top, height;
-  if (below >= want || below >= above){
-    top = rect.bottom + 4;
-    height = Math.min(maxHeight, Math.max(0, below));
-    if (top + height > vh - 4) height = Math.max(0, vh - 4 - top);
-    if (height < 44 && above > height){
-      height = Math.min(maxHeight, Math.max(0, above));
-      top = Math.max(4, rect.top - 4 - height);
-    }
-  } else {
-    height = Math.min(maxHeight, Math.max(0, above));
-    top = Math.max(4, rect.top - 4 - height);
-    if (top === 4) height = Math.min(height, Math.max(0, rect.top - 8));
-  }
-  menu.style.top = Math.max(4, top) + 'px';
-  menu.style.maxHeight = Math.max(0, height) + 'px';
-  button.setAttribute('aria-expanded', 'true');
-  const options = [...menu.querySelectorAll('[role="option"]')];
-  const focusIndex = Math.max(0, list.findIndex(bomb => bomb.id === current));
-  cboListbox = {button, rowId, stepKey, menu, options, index: focusIndex};
-  menu.addEventListener('keydown', cboListboxKey);
-  menu.addEventListener('click', event => {
-    const option = event.target.closest && event.target.closest('[role="option"]');
-    if (option) cboListboxChoose(option.dataset.bomb);
-  });
-  document.addEventListener('pointerdown', cboOutsideTap, true);
-  window.addEventListener('resize', cboCloseOnViewport, true);
-  window.addEventListener('scroll', cboCloseOnViewport, true);
-  if (options[focusIndex]) options[focusIndex].focus();
-}
-function cboCloseListbox(refocus){
-  if (!cboListbox) return;
-  const {button, menu} = cboListbox;
-  if (typeof document !== 'undefined' && document.removeEventListener){
-    document.removeEventListener('pointerdown', cboOutsideTap, true);
-  }
-  if (typeof window !== 'undefined' && window.removeEventListener){
-    window.removeEventListener('resize', cboCloseOnViewport, true);
-    window.removeEventListener('scroll', cboCloseOnViewport, true);
-  }
-  if (menu && menu.parentNode) menu.parentNode.removeChild(menu);
-  if (button && button.setAttribute) button.setAttribute('aria-expanded', 'false');
-  cboListbox = null;
-  if (refocus && button && typeof button.focus === 'function'){
-    try { button.focus(); } catch (error) {}
-  }
-}
-function cboListboxKey(event){
-  if (!cboListbox) return;
-  if (event.key === 'Tab'){ cboCloseListbox(false); return; }
-  const action = comboListboxNext(cboListbox.index, event.key, cboListbox.options.length);
-  if (action.close){ event.preventDefault(); cboCloseListbox(true); return; }
-  if (action.select){
-    event.preventDefault();
-    const option = cboListbox.options[action.index];
-    if (option) cboListboxChoose(option.dataset.bomb);
-    return;
-  }
-  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)){
-    event.preventDefault();
-    cboListbox.index = action.index;
-    const option = cboListbox.options[action.index];
-    if (option){
-      cboListbox.options.forEach(item => item.setAttribute('aria-selected', item === option ? 'true' : 'false'));
-      option.focus();
-    }
-  }
-}
-function cboListboxChoose(bombId){
-  if (!cboListbox || !bombId) return;
-  const {rowId, stepKey, button} = cboListbox;
-  const focusKey = button && button.dataset ? button.dataset.focus : null;
-  const draft = cboDrafts[rowId];
-  if (draft){
-    if (stepKey === 'base') draft.auto = bombId;
-    else {
-      const step = cboFindStep(draft, stepKey);
-      if (step) step.auto = bombId;
-    }
-    cboClearError(rowId);
-  }
-  cboCloseListbox(false);
-  cboRedraw(focusKey);
-}
-function cboOutsideTap(event){
-  if (!cboListbox) return;
-  const {menu, button} = cboListbox;
-  const target = event.target;
-  if (menu && menu.contains && menu.contains(target)) return;
-  if (button && (target === button || (button.contains && button.contains(target)))) return;
-  cboCloseListbox(false);
-}
-function cboCloseOnViewport(event){
-  if (!cboListbox) return;
-  if (event && event.type === 'scroll' && cboListbox.menu && cboListbox.menu.contains(event.target)) return;
-  cboCloseListbox(false);
-}
-
 /* ---------- events ---------- */
+/* The draft itself, or the floor step a control belongs to. */
+function cboTarget(draft, el){
+  const stepKey = el.dataset.step || 'base';
+  return stepKey === 'base' ? draft : cboFindStep(draft, stepKey);
+}
 function cboClick(event){
   if (!comboData) return;
   const button = event.target.closest && event.target.closest('[data-act]');
@@ -1300,10 +1119,13 @@ function cboClick(event){
   if (act === 'toggle'){
     if (cboOpen.has(rowId)){
       cboOpen.delete(rowId);
-      delete cboDrafts[rowId];
-      delete cboDraftPresets[rowId];
-      delete cboErrors[rowId];
+      if (!comboDirty(rowId)){             /* unsaved edits wait in the closed row */
+        delete cboDrafts[rowId];
+        delete cboDraftPresets[rowId];
+        delete cboErrors[rowId];
+      }
       delete cboSavedNames[rowId];
+      if (cboUndo && cboUndo.at === rowId) cboUndo = null;
     } else {
       cboOpen.add(rowId);
       cboPresetNotice = '';               /* read by now: the next edit starts */
@@ -1312,69 +1134,37 @@ function cboClick(event){
     cboRedraw();
     return;
   }
-  if (act === 'open-lb'){
-    if (cboListbox){
-      if (cboListbox.button === button){ cboCloseListbox(true); return; }
-      cboCloseListbox(false);
-    }
-    cboOpenListbox(button);
+  if (act === 'more'){
+    if (!cboMore.delete(rowId)) cboMore.add(rowId);
+    cboRedraw(button.dataset.focus);
     return;
   }
   if (act === 'switching'){ cboToggleSwitching(); return; }
   if (!comboData.actuate) return;
   const draft = cboDrafts[rowId];
   if (act === 'pulse' && draft){
-    const stepKey = button.dataset.step || 'base';
-    if (stepKey === 'base') draft.pulse = draft.pulse === 'transmuter' ? 'off' : 'transmuter';
-    else {
-      const step = cboFindStep(draft, stepKey);
-      if (step) step.pulse = step.pulse === 'transmuter' ? 'off' : 'transmuter';
-    }
+    const target = cboTarget(draft, button);
+    if (target) target.pulse = target.pulse === 'transmuter' ? 'off' : 'transmuter';
     cboClearError(rowId);
     cboRedraw(button.dataset.focus);
     return;
   }
   if ((act === 'clicks-minus' || act === 'clicks-plus') && draft){
-    const stepKey = button.dataset.step || 'base';
-    let extra = draft.extra, step = null;
-    if (stepKey === 'base'){
-      if (draft.pulse !== 'transmuter') return;
-    } else {
-      step = cboFindStep(draft, stepKey);
-      if (!step || !comboHas(step, 'extra')) return;
-      const inherited = comboInherited(draft, {id: step._id});
-      const pulse = comboHas(step, 'pulse') ? step.pulse : inherited.pulse;
-      if (pulse !== 'transmuter') return;
-      extra = step.extra;
-    }
-    const current = extra && Number.isInteger(extra.clicks) ? extra.clicks : 0;
-    const next = Math.max(0, Math.min(cboClicksMax(), current + (act === 'clicks-plus' ? 1 : -1)));
-    if (stepKey === 'base') draft.extra = {clicks: next};
-    else step.extra = {clicks: next};
-    cboClearError(rowId);
-    cboRedraw(button.dataset.focus);
-    return;
-  }
-  if (act === 'leave-drones' && draft){
-    const stepKey = button.dataset.step || 'base';
-    const current = stepKey === 'base' ? draft.drones : (cboFindStep(draft, stepKey) || {}).drones;
-    const leave = !Array.isArray(current) || !current.length;
-    const first = comboSuits()[0] ? comboSuits()[0].id : null;
-    const next = leave ? (first ? [first] : 'leave') : 'leave';
-    if (stepKey === 'base') draft.drones = next;
-    else {
-      const step = cboFindStep(draft, stepKey);
-      if (step) step.drones = next;
-    }
+    const target = cboTarget(draft, button);
+    if (!target) return;
+    const current = target.extra && Number.isInteger(target.extra.clicks) ? target.extra.clicks : 0;
+    target.extra = {clicks: Math.max(0, Math.min(cboClicksMax(), current + (act === 'clicks-plus' ? 1 : -1)))};
     cboClearError(rowId);
     cboRedraw(button.dataset.focus);
     return;
   }
   if (act === 'add-step' && draft){
-    if (draft.steps.length >= cboMaxSteps()) return;
-    const step = {from: comboNewStepFloor(draft.steps, comboData.now && comboData.now.floor), _id: ++cboIdSeq};
+    const part = button.dataset.part;
+    if (!COMBO_PART_LIST.includes(part)) return;
+    const from = comboAddFloor(draft, part, comboData.now && comboData.now.floor, cboMaxSteps());
+    if (from === null) return;
+    const step = {from, [part]: comboResolve(draft, from)[part], _id: ++cboIdSeq};
     draft.steps.push(step);
-    comboSortDraft(draft);
     cboClearError(rowId);
     cboRedraw('floor-' + rowId + '-' + step._id);
     return;
@@ -1382,9 +1172,10 @@ function cboClick(event){
   if (act === 'remove-step' && draft){
     draft.steps = draft.steps.filter(step => String(step._id) !== String(button.dataset.step));
     cboClearError(rowId);
-    cboRedraw('add-step-' + rowId);
+    cboRedraw('add-' + button.dataset.part + '-' + rowId);
     return;
   }
+  if (act === 'undo'){ cboUndoRun(); return; }
   if (act === 'save'){ cboSaveRow(rowId); return; }
   if (act === 'cancel'){
     const row = cboRow(rowId);
@@ -1392,7 +1183,7 @@ function cboClick(event){
       cboDrafts[rowId] = comboDraftFrom(row.value);
       cboDraftPresets[rowId] = comboData.preset;
       cboClearError(rowId);
-      cboRedraw('head-' + rowId);
+      cboRedraw();
     }
     return;
   }
@@ -1408,15 +1199,11 @@ function cboChange(event){
   const act = field.dataset.act, rowId = field.dataset.row;
   if (!comboData.actuate) return;
   const draft = cboDrafts[rowId];
-  if (act === 'drone-slot' && draft){
-    const stepKey = field.dataset.step || 'base';
-    const index = Number(field.dataset.index);
-    const suit = field.value;
-    if (stepKey === 'base') draft.drones = comboSetDrone(draft.drones, index, suit, cboMaxSuits());
-    else {
-      const step = cboFindStep(draft, stepKey);
-      if (step) step.drones = comboSetDrone(step.drones, index, suit, cboMaxSuits());
-    }
+  if ((act === 'bomb' || act === 'drone') && draft){
+    const target = cboTarget(draft, field);
+    if (!target) return;
+    if (act === 'bomb') target.auto = field.value;
+    else target.drones = comboToggleDrone(target.drones, field.value, cboMaxSuits());
     cboClearError(rowId);
     cboRedraw(field.dataset.focus);
     return;
@@ -1435,48 +1222,26 @@ function cboChange(event){
     cboRedraw('copy-' + rowId);
     return;
   }
-  if (act === 'step-part' && draft){
-    const step = cboFindStep(draft, field.dataset.step);
-    if (!step) return;
-    const part = field.dataset.part, on = !!field.checked;
-    const inherited = comboInherited(draft, {id: step._id});
-    if (on){
-      if (part === 'extra') step.extra = {clicks: inherited.extra.clicks};
-      else if (part === 'drones') step.drones = Array.isArray(inherited.drones) ? inherited.drones.slice() : inherited.drones;
-      else step[part] = inherited[part];
-    } else delete step[part];
-    cboClearError(rowId);
-    cboRedraw(field.dataset.focus);
-    return;
-  }
+  /* Number fields: put the value right in place, never redraw (see the top). */
   if (act === 'floor' && draft){
     const step = cboFindStep(draft, field.dataset.step);
     if (!step) return;
     const raw = field.value.trim(), n = Number(raw);
-    if (raw === '' || !Number.isInteger(n) || n < 1 || n > 999){
-      step.from = null;
-      cboErrors[rowId] = 'Every floor step needs a whole floor from 1 to 999.';
-    } else {
-      step.from = n;
-      cboClearError(rowId);
-    }
-    comboSortDraft(draft);
-    cboRedraw(field.dataset.focus);
+    const valid = raw !== '' && Number.isInteger(n) && n >= 1 && n <= 999;
+    step.from = valid ? n : null;
+    if (valid) cboClearError(rowId); else cboErrors[rowId] = COMBO_FLOOR_ERROR;
+    cboRefreshActions(rowId);
     return;
   }
   if (act === 'clicks-input' && draft){
-    const stepKey = field.dataset.step || 'base';
-    const max = cboClicksMax();
-    let n = Number(field.value.trim());
-    if (field.value.trim() === '' || !Number.isFinite(n)) n = 0;
-    n = Math.max(0, Math.min(max, Math.round(n)));
-    if (stepKey === 'base') draft.extra = {clicks: n};
-    else {
-      const step = cboFindStep(draft, stepKey);
-      if (step && comboHas(step, 'extra')) step.extra = {clicks: n};
-    }
+    const target = cboTarget(draft, field);
+    if (!target) return;
+    const n = Number(field.value.trim());
+    const clicks = Number.isFinite(n) ? Math.max(0, Math.min(cboClicksMax(), Math.round(n))) : 0;
+    target.extra = {clicks};
+    field.value = String(clicks);
     cboClearError(rowId);
-    cboRedraw(field.dataset.focus);
+    cboRefreshActions(rowId);
   }
 }
 function cboInput(event){
@@ -1500,27 +1265,11 @@ function cboInput(event){
     return;
   }
   if (act === 'clicks-input'){
-    const stepKey = field.dataset.step || 'base';
-    const raw = field.value.trim();
-    if (raw === '') return;
-    const n = Number(raw);
-    if (!Number.isInteger(n) || n < 0 || n > cboClicksMax()) return;
-    if (stepKey === 'base') draft.extra = {clicks: n};
-    else {
-      const step = cboFindStep(draft, stepKey);
-      if (step && comboHas(step, 'extra')) step.extra = {clicks: n};
-    }
+    const raw = field.value.trim(), n = Number(raw), target = cboTarget(draft, field);
+    if (raw === '' || !target || !Number.isInteger(n) || n < 0 || n > cboClicksMax()) return;
+    target.extra = {clicks: n};
     cboClearError(rowId);
     cboRefreshActions(rowId);
-  }
-}
-function cboKeydown(event){
-  const button = event.target.closest && event.target.closest('[data-act="open-lb"]');
-  if (!button) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp'){
-    event.preventDefault();
-    if (cboListbox) cboCloseListbox(false);
-    cboOpenListbox(button);
   }
 }
 
@@ -1531,7 +1280,6 @@ if (typeof document !== 'undefined' && document.addEventListener){
       card.addEventListener('click', cboClick);
       card.addEventListener('change', cboChange);
       card.addEventListener('input', cboInput);
-      card.addEventListener('keydown', cboKeydown);
       card.addEventListener('pointerdown', () => { cboPointerDown = true; });
       card.addEventListener('focusout', () => setTimeout(() => {
         if (!document.hidden) loadCombos();
@@ -1541,8 +1289,6 @@ if (typeof document !== 'undefined' && document.addEventListener){
       for (const type of ['pointerup', 'pointercancel']){
         window.addEventListener(type, () => setTimeout(() => { cboPointerDown = false; }, 300));
       }
-      window.addEventListener('scroll', cboQueueSticky, {passive: true});
-      window.addEventListener('resize', cboQueueSticky);
     }
     if (typeof onViewChange === 'function') onViewChange(view => { if (view === 'home') loadCombos(); });
     loadCombos();
@@ -1551,8 +1297,5 @@ if (typeof document !== 'undefined' && document.addEventListener){
       if (typeof currentView === 'function' && currentView() !== 'home') return;
       loadCombos();
     }, COMBO_REFRESH_MS);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && cboListbox) cboCloseListbox(false);
-    });
   });
 }

@@ -199,13 +199,28 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
 "Plenty before Veinmorpher", "Megabomb by depth", "Megabomb from floor" and
 "Transmute hold".
 
-- Collapsed row: name, one summary line ("Plenty + Transmuter pulse, from 43
-  +4 clicks / Elixir, Bomb Bear, Void"), a NOW badge on the row in use.
-- Expanded row: a control per part, "Change at a floor" to add a step, Reset.
+Redesigned 2026-12-28 for quick edits on a phone; the card stands above
+Strategy on Home.
+
+- Closed row: bomb icon, name, the drones as pills, and one line for the rest
+  ("Plenty · pulse · 4 clicks from floor 43"). The row in use has a NOW badge
+  and says what the last decision put in force on this floor, with a backup
+  bomb and its reason. A forced bomb (prestige) belongs to no row and is named
+  at the top.
+- Open row: bombs are icon tiles, drones are chips tapped on and off (none
+  picked = `leave`), and each setting lists its own floor changes ("+ at a
+  floor"). A draft holds one part per step; saving merges them into one step
+  per floor, so the stored form is unchanged.
+- Save and Discard stay in view while there is something to save, then become
+  Undo until the row is closed. Closing a row keeps unsaved edits ("not
+  saved"). Leaving a number field never redraws: the redraw used to take the
+  Save button away under the finger, and the first tap was lost.
 - Inline warnings, never refusals: Veinseeker or Veinmorpher below the last
-  vein floor. The drone pause is one line for the whole card ("All drones are
-  paused below floor N"), not a warning per row: it would show nearly always.
-- "Copy from" (PR 4): another row, a saved combo, or what the row was before.
+  vein floor, a pulse while the Transmuter is the auto-fire bomb, clicks
+  without a pulse. The drone pause is one line for the whole card.
+- "Copy from": another row, a saved combo, or what the row was before.
+- Saved combos and "Reset all four rows" are folded away at the bottom. The
+  reset asks first and can be undone.
 - Follows the Targets view's rules: only the changed row is sent, and rows are
   not redrawn under a finger or an open field.
 - Checked with `tools/dashboard_preview.py` and `tools/dashboard_shots.mjs` at
@@ -530,10 +545,10 @@ preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
 ### 11.5 The card
 
 - New file `web/static/js/dashboard-combos.js`, styles in `dashboard.css`.
-- The bomb control is a button that opens a listbox with an icon and a name per
-  bomb: a native select cannot show images. Keyboard and screen-reader usable
-  (`aria-haspopup="listbox"`, arrows, Enter, Escape), touch targets at least 44 px.
-- The collapsed line shows the bomb icon as well.
+- The bombs are native radio inputs drawn as tiles with an icon and a name, the
+  drones native checkboxes drawn as chips: one tap each, arrow keys and screen
+  readers work without own code, touch targets at least 44 px. (Until
+  2026-12-28 the bomb was a hand-written listbox.)
 
 ## 12. Requirements checklist
 

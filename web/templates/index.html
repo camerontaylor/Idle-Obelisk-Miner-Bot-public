@@ -60,6 +60,19 @@
     </div>
   </div>
 
+  <!-- BOMBS & DRONES: one combo per situation (dashboard-combos.js) -->
+  <div class="card" id="card-combos">
+    <div class="card-hdr" onclick="toggleCard('combos')">
+      <div class="card-title">Bombs &amp; drones <span class="why-sub">per situation</span></div>
+      <span class="card-toggle" id="tog-combos">&#x2212;</span>
+    </div>
+    <div class="card-body" id="body-combos">
+      <div id="combo-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div id="combo-rows"></div>
+      <div id="combo-saved"></div>
+    </div>
+  </div>
+
   <!-- STRATEGY: the active preset and its fields (dashboard-strategy.js) -->
   <div class="card" id="card-strat">
     <div class="card-hdr" onclick="toggleCard('strat')">
@@ -69,19 +82,6 @@
     <div class="card-body" id="body-strat">
       <div id="strat-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
       <div id="strat-rows"></div>
-    </div>
-  </div>
-
-  <!-- BOMBS & DRONES: one combo per situation (dashboard-combos.js) -->
-  <div class="card" id="card-combos">
-    <div class="card-hdr" onclick="toggleCard('combos')">
-      <div class="card-title">Bombs &amp; drones <span class="why-sub">bombs and drones per situation</span></div>
-      <span class="card-toggle" id="tog-combos">&#x2212;</span>
-    </div>
-    <div class="card-body" id="body-combos">
-      <div id="combo-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
-      <div id="combo-rows"></div>
-      <div id="combo-saved"></div>
     </div>
   </div>
 
