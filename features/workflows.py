@@ -2062,7 +2062,9 @@ def _step_build_targets(step: dict, wf: dict) -> bool:
     states the wanted floor; the floor actuator moves the miner, and its
     workflow came by on a 30 s timer. A changed wish (another floor, or the
     floor given up) queues that workflow right behind this run."""
-    from features import buff_zone, target_queue
+    from features import buff_zone, target_queue, targets
+    if _current_run_origin(_run_top[0] or "target_upgrade", "timer") == "manual":
+        targets.forget_waits()      # Run now means now, not at the end of a back-off
     screen, tap_, sleep = _game_io()
     before = getattr(state, "target_floor", None)
     target_queue.run(screen, tap_, sleep, lambda m: _log_step(m, wf), cancelled=_cancelled, hit=_note_hit)

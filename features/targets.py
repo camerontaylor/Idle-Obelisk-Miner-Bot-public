@@ -58,6 +58,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from core import scrollbar
 from core.digit_reader import read_gold
 from core.poll import poll_frames
 from core.scroll import scroll
@@ -154,6 +155,15 @@ LAYOUTS = {
 MONUMENT_BUY_MAX_Y = 1330   # the tab bar starts at ~1365
 MONUMENT_SCROLL_AREA = (100, 300, 800, 1300)
 MONUMENT_SCROLL_TRIES = 3
+# Workshop: one long list that keeps its scroll, also after an agent job or the
+# owner scrolled it (2026-12-27: left ~7000 px down in the blank tail, so every
+# row read as missing). Drags run right of the Buy buttons (x 687-835).
+WORKSHOP_TRACK = (165, 1395)        # the scrollbar's track; the thumb starts at 165 at the top
+WORKSHOP_AT_TOP = 175
+WORKSHOP_SCROLL_AREA = (850, 250, 900, 1350)
+WORKSHOP_TOP_DRAGS = 12             # one drag moves the thumb ~146 px, the whole track is ~8
+WORKSHOP_SCAN_DRAGS = 6             # then down the rows, 650 px each
+WORKSHOP_ROW_Y = (220, 1378)        # label y with the level box and the Buy button both in view
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
 # Page `upgrades` (owner 2026-12-16, docs/UPGRADE_TARGETS.md): a run upgrade
@@ -383,6 +393,16 @@ def armed_name():
 def waiting_nonbar(name):
     """True while `name` waits for a veins/gems cost (no re-arm before then)."""
     return time.time() < _blocked_until.get(name, 0.0) or name in _collected
+
+
+def forget_waits(name=None):
+    """The owner asked for a look now (Run now, or a target switched on): the
+    back-off of `name`, or of every target, ends."""
+    for waits in (_blocked_until, _buy_only_next, _missing_lib_until, _on_done_retry):
+        if name is None:
+            waits.clear()
+        else:
+            waits.pop(name, None)
 
 
 def is_collected(name):
@@ -1294,6 +1314,51 @@ def _monument_view(screen, sleep, img, tpl, label_dy=0):
     return img
 
 
+def _workshop_view(screen, sleep, img, tpl, label_dy=0):
+    """Scroll the Workshop until the target's row is in view: to the top of the
+    list, then down its rows. Returns (frame, status): status "" when the row
+    is there and the list stands still, "row not found on the page" when the
+    rows were searched from the top, else SCAN_INCOMPLETE (the list position
+    is unknown, which says nothing about the row)."""
+    def row_y(frame):
+        row = read_row(frame, tpl, "workshop", label_dy)
+        return row["cy"] if row and WORKSHOP_ROW_Y[0] <= row["cy"] <= WORKSHOP_ROW_Y[1] else None
+
+    if row_y(img) is not None:
+        return img, ""
+    at_top, drags = False, 0
+    for _ in range(WORKSHOP_TOP_DRAGS + WORKSHOP_SCAN_DRAGS + 1):
+        thumb = scrollbar.thumb(img, WORKSHOP_TRACK)
+        if thumb is None:
+            return img, SCAN_INCOMPLETE       # covered, or not the list: no drag
+        if not at_top and thumb[0] <= WORKSHOP_AT_TOP:
+            at_top, drags = True, 0
+        if drags >= (WORKSHOP_SCAN_DRAGS if at_top else WORKSHOP_TOP_DRAGS):
+            break
+        if at_top:
+            scroll("up", area=WORKSHOP_SCROLL_AREA, distance=UPGRADES_SCROLL_DISTANCE,
+                   duration_ms=UPGRADES_SCROLL_MS)
+        else:
+            scroll("down", area=WORKSHOP_SCROLL_AREA, distance=1000, duration_ms=900)
+        drags += 1
+        sleep(UPGRADES_SCROLL_WAIT_S)
+        img = screen()
+        if img is None:
+            return None, SCAN_INCOMPLETE
+        seen = row_y(img)
+        for _ in range(UPGRADES_SETTLE_FRAMES if seen is not None else 0):
+            # Buy is tapped at this position: the list must have stopped moving.
+            sleep(0.2)
+            img = screen()
+            if img is None:
+                return None, SCAN_INCOMPLETE
+            now = row_y(img)
+            if now is not None and seen is not None and abs(now - seen) <= UPGRADES_SETTLE_PX:
+                return img, ""
+            seen = now
+    return img, "row not found on the page" if at_top else SCAN_INCOMPLETE
+
+
 def check_page(screen, tap, sleep, log, cfg):
     """Open the page, read (and buy) the row, close it. Returns
     (result, row or None, bought_now)."""
@@ -1308,6 +1373,12 @@ def check_page(screen, tap, sleep, log, cfg):
     if img is None:
         return "page did not open", None, False
     try:
+        if page == "workshop":
+            img, missing = _workshop_view(screen, sleep, img, tpl, cfg.get("label_dy", 0))
+            if missing:
+                if img is not None:
+                    _save_missing(name, img)
+                return missing, None, False
         row = read_row(img, tpl, page, cfg.get("label_dy", 0))
         if row is None:
             _save_missing(name, img)

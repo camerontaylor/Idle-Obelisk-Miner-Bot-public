@@ -704,6 +704,16 @@ class ApiTest(_Files):
         self.request_pass.side_effect = RuntimeError("engine not up")
         self.assertEqual(self.call("patch", "/api/targets/omega_crit", {"level": 8})[0], 200)   # saved all the same
 
+    def test_switching_a_target_on_ends_its_back_off(self):
+        self.addCleanup(targets.forget_waits)
+        soon = __import__("time").time() + 1800
+        targets._blocked_until.update({"omega_crit": soon, "gild_statues": soon})
+        self.assertEqual(self.call("patch", "/api/targets/omega_crit", {"enabled": False})[0], 200)
+        self.assertIn("omega_crit", targets._blocked_until)
+        self.assertEqual(self.call("patch", "/api/targets/omega_crit", {"enabled": True})[0], 200)
+        self.assertNotIn("omega_crit", targets._blocked_until)
+        self.assertIn("gild_statues", targets._blocked_until)
+
     def test_mark_as_done(self):
         self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"done": True})[0], 200)
         self.assertEqual(targets.level_of("gild_statues"), 9)

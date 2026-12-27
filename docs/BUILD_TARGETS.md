@@ -68,7 +68,8 @@ Only `upgrade` is required; leave out what should stay at its default.
 2. A target that only waits does not hold up the next ones. With only gems
    short, or with `collect_only` and everything collected, it lets go and only
    looks again every 5 minutes. Bars collected by then are still lost on a
-   prestige; veins and gems are kept.
+   prestige; veins and gems are kept. A manual run of `target_upgrade` ends
+   every wait; switching a target on ends its own.
 3. A later target never buys with what an earlier one still needs. An earlier
    `collect_only` target keeps its bars and veins that way, but not gems or
    gold.
