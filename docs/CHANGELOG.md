@@ -11,6 +11,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-27
+### Bombs: Mega and Infinity leave the bomb rotation
+
+- Problem (owner 2026-12-27): "Please disable mega and infinity on the bomb
+  rotation." The rotation's panel pass emptied Mega and Infinity on every run
+  whenever they were above `BOMB_EXCESS`, which spends them away from the
+  depths where the floor rules want them.
+- Change (commit pending): the two `bomb_count_gt` branches are removed from
+  `bomb_rotation_fire` in `config/config_workflows.py`. The pass is now
+  Battery, Gem, Cherry, Battery, D20, then Chain and Basic above the excess
+  count. The workflow description records why, so the next reader does not
+  put them back.
+- Not changed: the floor manager still puts Mega/Infinity on auto-fire from
+  `BOMB_DESTRUCT_FLOOR` (90) upward, which is where the owner wants them used.
+  Removing them here only stops the panel pass from emptying them; depth
+  clearing is unaffected. `BOMB_EXCESS` and `BOMB_EXCESS_CLEAR` are untouched.
+- Verified: `load_workflow_definitions()` parses and the gated bombs are now
+  `['chain', 'basic']`. `tests/test_workflow*.py` 89 OK,
+  `tests/test_config_workflows.py` + `test_bomb*.py` 7 OK. The old test
+  `test_basic_and_mega_fire_above_excess_without_the_clear_switch` specified
+  the removed behaviour and was split: one test keeps Chain and Basic pinned
+  at `excess`, a new `test_mega_and_infinity_are_not_in_the_rotation` asserts
+  both are gone and that no step selects their tiles. Mutation-checked: adding
+  a `mega` branch back makes the new test fail, and the file was restored to
+  the committed state afterwards (empty `git diff`).
+- Unverified: not yet seen in the live log; the rotation runs often (183 times
+  today), so the next runs should show no Mega/Infinity selection.
+
 ### Star floors: an incomplete sign read no longer hides Orion
 
 - Problem (owner 2026-12-27): "star park was recently on the wrong level."
