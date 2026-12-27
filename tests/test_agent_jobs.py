@@ -3297,6 +3297,61 @@ class ListRestore(JobTestCase):
         run._dragged()
         self.assertEqual(record["dragged"], ["cards", "archaeology"])
 
+    def restore_alone(self, game, page, dragged):
+        """Call `restore_list` at the teardown with the job ended on `page`
+        and `dragged` still owed a restore, on a game already showing the
+        cards frame. No step ran, so the fixture is the teardown's own choice
+        of page."""
+        record = aj._record("t", {"by": "test", "why": "a test", "max_s": 60,
+                                  "steps": []}, time.time())
+        record["dragged"] = list(dragged)
+        game.name = CARDS
+        self.game = game
+        self.logged = []
+        run = aj._Run(record, game.io(), self.logged.append)
+        run.page = page
+        run.deadline = time.monotonic() + 60.0
+        result = run.restore_list()
+        return record, run, result
+
+    def test_the_restore_picks_the_page_the_job_ended_on_when_it_is_owed_one(self):
+        """The job dragged cards, then dragged archaeology, then went back to
+        cards and ended there. The teardown chose pending[-1] (archaeology),
+        reported "the job ended on 'cards', not 'archaeology'" and restored
+        nothing while standing on a page it owed a restore for."""
+        game = self.slider(self.views(), at=0)        # cards, at its top
+        record, _run, result = self.restore_alone(
+            game, "cards", ["cards", "archaeology"])
+        self.assertIs(result, True)
+        self.assertEqual(record["restored_on"], "cards")
+        self.assertEqual(game.scrolls, ["down"])       # the drag reached the device
+        self.assertEqual(record["dragged"], ["archaeology"])
+        self.assertEqual(record["unrestored"], ["archaeology"])
+
+    def test_the_restore_prefers_the_current_page_over_the_last_of_three(self):
+        """Another input class: three dragged pages, the current one dragged
+        first. It is restored and the other two stay owed."""
+        game = self.slider(self.views(), at=0)
+        record, _run, result = self.restore_alone(
+            game, "cards", ["cards", "archaeology", "contracts"])
+        self.assertIs(result, True)
+        self.assertEqual(record["restored_on"], "cards")
+        self.assertEqual(game.scrolls, ["down"])
+        self.assertEqual(record["unrestored"], ["archaeology", "contracts"])
+
+    def test_the_restore_still_tries_the_last_page_when_the_job_ended_elsewhere(self):
+        """The other branch of the choice: the page the job ended on is not
+        owed a restore, so the last dragged page is still tried -- and skipped
+        because the job is not on it. Nothing is dragged on the page the job
+        is on."""
+        game = self.slider(self.views(), at=0)
+        record, _run, result = self.restore_alone(game, "archaeology", ["cards"])
+        self.assertEqual(result,
+                         "skipped: the job ended on 'archaeology', not 'cards'")
+        self.assertEqual(game.scrolls, [])
+        self.assertEqual(record["dragged"], ["cards"])
+        self.assertEqual(record["unrestored"], ["cards"])
+
     def test_a_page_left_unrestored_is_named_in_the_warning(self):
         """The other half: a job that restores the page it ended on still says
         which other page it left scrolled. `restored` is about the page the

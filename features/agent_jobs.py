@@ -2108,11 +2108,16 @@ class _Run:
             return True
         return bool(self.poll(up, SCROLL_MARKER_S)[1])
 
-    def restore_list(self, yielded=False):
+    def restore_list(self, page=None, yielded=False):
         """Put a list this job dragged back at its top before the job ends
         (docs/AGENT_JOBS_V2.md 9: a job leaves the list where a reader expects
         it). The top is the target, not the offset the job found (owner,
         2026-12-27).
+
+        `page` is the page owed the restore: `goto` passes the page it is
+        about to leave; the teardown passes none and prefers the page the job
+        is on when that page is still owed a restore, else the last page
+        dragged.
 
         Returns record["restored"]: "not needed" when the job issued no drag,
         True when the top was confirmed, False when the drags did not confirm
@@ -2140,9 +2145,13 @@ class _Run:
             # PR #252, r4).
             self.record["unrestored"] = []
             return "not needed"
-        # The last page dragged is the one the job is most likely still on; any
-        # other stays pending and is reported by `_warn_unrestored`.
-        page = pending[-1]
+        # The page the job is actually on wins when it is owed a restore: a job
+        # that dragged A, dragged B and ended back on A used to try B, report
+        # "the job ended on 'A', not 'B'" and restore nothing while standing on
+        # a page it owes. Any other pending page stays and is reported by
+        # `_warn_unrestored`.
+        if page is None:
+            page = self.page if self.page in pending else pending[-1]
         self.record["restored_on"] = page     # named in the warning `_finish` logs on a failure
         self.top_drags = 0
         try:
