@@ -34,8 +34,9 @@ The fixed rules are the ones in section 3:
    named bomb fire.
 3. Unknown stock, or paused: keep what is applied.
 4. On a guessed floor a part that is the same in every step is used; a part
-   that depends on the floor keeps what is applied (auto) or is off (pulse and
-   extra). Suits always change only on an exact floor.
+   that depends on the floor keeps what is applied (auto) or is off (pulse);
+   an extra that depends on it sends the most clicks any step names (owner
+   2026-12-27). Suits always change only on an exact floor.
 5. `pulse` is off while the auto-fire slot shows the Transmuter, and while
    the Transmuter's own count is unknown, below `stocks.start` without a
    running hold, or zero: `hold_bands.stocked` (the old rule; unread counts
@@ -264,7 +265,8 @@ def resolve(row, floor, exact):
         elif part == "pulse":
             out[part] = "off"
         elif part == "extra":
-            out[part] = {"clicks": 0}
+            # Owner 2026-12-27: "Do send pulse clicks if in doubt."
+            out[part] = max(values, key=lambda value: value["clicks"])
         else:
             out[part] = KEEP
     return out
