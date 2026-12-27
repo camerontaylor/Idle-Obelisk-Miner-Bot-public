@@ -37,6 +37,31 @@ Local, unversioned changes (`config/user_workflows.json`,
   the committed state afterwards (empty `git diff`).
 - Unverified: not yet seen in the live log; the rotation runs often (183 times
   today), so the next runs should show no Mega/Infinity selection.
+### A blocked floor move reads the panel instead of waiting for the picture
+
+- Problem (owner 2026-12-27): "There was a delay between when the bot thought
+  it was farming floor 85 for cognite and when it actually moved there."
+  15:57:23 the target claimed floor 85; 15:57:26 the picture of floor 73
+  stopped matching, so the tracked floor became a guess; the actuator held at
+  15:57:45 and 15:58:16 ("guessed floor: holding instead of moving to 85") and
+  moved at 15:58:47, only because a look had matched again at 15:58:36. 84 s.
+  Meanwhile the target reported "farming floor 85". `floor_confirm`, which
+  would have read the panel, waits for 60 s of staleness and runs after the
+  actuator, so even its read only served the next tick (31 s later). The same
+  hold is in `bot.log` 15 times between 13:30 and 15:58.
+- Change: when the claim wants a move and only the exact floor is missing, the
+  `star_floor` step reads the floor panel at once, decides again on the read
+  floor and moves in the same pass (`workflows._floor_for_move`). A guess still
+  never moves the miner; a failed read holds as before. Not on a drone-paused
+  rainbow floor, while paused, on a Smart Craft trip or in a resume re-read.
+- The target status says "waiting to move to floor 85 (miner on 73)" until the
+  miner is there, and `floor_confirm` no longer logs "floor known" for a stale
+  floor.
+- Not changed: from 15:50:57 to 15:57:14 the star buff kept the miner on floor
+  73. That is the owner rule (targets yield to a usable star floor).
+- Verified: `tests.test_star_parity`, `tests.test_detect_floor`,
+  `tests.test_floor_actuator`, `tests.test_targets`,
+  `tests.test_upgrade_targets`, `tests.test_challenges`.
 
 ### Star floors: an incomplete sign read no longer hides Orion
 
