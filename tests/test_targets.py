@@ -1178,6 +1178,17 @@ class BuyOnlyTest(unittest.TestCase):
         targets._buy_only_next["Plat 1"] = 0
         self.assertEqual(targets.idle_reason(self.cfg), "")
 
+    def test_run_now_ends_the_back_off(self):
+        soon = __import__("time").time() + 1800
+        for origin, waiting in (("timer", True), ("manual", False)):
+            targets._blocked_until["Plat 1"] = targets._buy_only_next["Plat 1"] = soon
+            with mock.patch.object(workflows, "_current_run_origin", return_value=origin), \
+                    mock.patch.object(workflows, "_game_io", return_value=(None, None, None)), \
+                    mock.patch.object(target_queue, "run"):
+                workflows._step_build_targets({}, {})
+            self.assertEqual("Plat 1" in targets._blocked_until, waiting, origin)
+            self.assertEqual("Plat 1" in targets._buy_only_next, waiting, origin)
+
     def test_off_the_mine_it_does_not_look(self):
         with mock.patch.object(floors, "on_mine", return_value=False):
             r, looks = self.tick()
@@ -1301,6 +1312,44 @@ class LastMissingResourceTest(unittest.TestCase):
         self.assertEqual((row["met"], row["buy"], bool(row["lit"])), ([True, False, False, False], (650, 1081), False))
         self.assertEqual([round(v) for v in targets.read_needs(img, row, "construct_monuments")],
                          [750000, 750000, 750000, 7500])
+
+    def workshop_check(self, frames, row="workshop_w3_morph_chance"):
+        """check_page on a Workshop list showing `frames` in turn (the last one stays)."""
+        frames, drags, taps = [_img(f) for f in frames], [], []
+        cfg = make_cfg(name="w3", page="workshop", row_template=f"workflows/targets/{row}_tpl.png")
+        with mock.patch.object(targets, "scroll", side_effect=lambda d, **k: drags.append(d)), \
+                mock.patch.object(targets, "_open_page", return_value=frames.pop(0)), \
+                mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_missing"):
+            result = targets.check_page(lambda: frames.pop(0) if len(frames) > 1 else frames[0],
+                                        lambda *a: taps.append(a), lambda s: None, lambda m: None, cfg)
+        self.assertEqual(taps, [])
+        return result, drags
+
+    def test_workshop_left_scrolled_into_its_blank_tail(self):
+        # 2026-12-27: an agent job left the list there; every W3 row read as missing.
+        blank, top = "workshop_scrolled_blank.png", "workshop_w3_pickaxe_damage_0_33.png"
+        for row in ("workshop_w3_morph_chance", "workshop_w3_bomb_damage", "workshop_w3_pickaxe_damage"):
+            (result, found, _), drags = self.workshop_check([blank, blank, top, top], row)
+            self.assertEqual((result, found["met"]), ("not affordable yet", [False] * 3), row)
+            self.assertEqual(drags, ["down", "down"], row)
+
+    def test_workshop_row_in_view_does_not_scroll(self):
+        (result, _, _), drags = self.workshop_check(["workshop_w3_pickaxe_damage_0_33.png"] * 2)
+        self.assertEqual((result, drags), ("not affordable yet", []))
+
+    def test_workshop_top_never_reached_is_no_missing_row(self):
+        (result, row, _), drags = self.workshop_check(["workshop_scrolled_blank.png"] * 2)
+        self.assertEqual((result, row), (targets.SCAN_INCOMPLETE, None))
+        self.assertEqual(drags, ["down"] * targets.WORKSHOP_TOP_DRAGS)
+
+    def test_workshop_row_missing_after_a_search_from_the_top(self):
+        (result, row, _), drags = self.workshop_check(["workshop_page.png"] * 2)      # World 1/2 rows only
+        self.assertEqual((result, row), ("row not found on the page", None))
+        self.assertEqual(drags, ["up"] * targets.WORKSHOP_SCAN_DRAGS)
+
+    def test_workshop_covered_list_is_not_dragged(self):
+        (result, _, _), drags = self.workshop_check(["mine_bombs_1029.png"] * 2)
+        self.assertEqual((result, drags), (targets.SCAN_INCOMPLETE, []))
 
     def test_monument_page_scrolls_the_build_button_into_view(self):
         tpl = "workflows/targets/monuments_build_cost_tpl.png"
@@ -1475,6 +1524,57 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         self.assertFalse(bought)
         self.assertIn(targets.TABS["stargazing_upgrades"], taps)
         self.assertEqual(cur[0], "mine")             # closed with the shared X
+
+class RomanJurassicAndWorkshopW3TargetsTest(unittest.TestCase):
+    """Owner 2026-12-27: Hamburger Bonus, Plenty Bomb Multi, Jurassic Vein Spawn
+    Rate and Unlock Roman Zone Veins. Frames captured 17:31 on saturn."""
+    SHOP = "workshop_w3_hamburger_plenty_0_35.png"
+    RESEARCH = "research_roman_veins_jurassic_spawn_unmet.png"
+    ROWS = {"workshop_w3_turns_ores_gold": (SHOP, 706), "workshop_w3_hamburger_bonus": (SHOP, 898), "workshop_w3_plenty_bomb_multi": (SHOP, 1090),
+            "unlock_roman_veins": (RESEARCH, 550), "jurassic_vein_spawn_rate": (RESEARCH, 850)}
+    NEEDS = {"unlock_roman_veins": [20.5e6, 7.5e12, 7.5e12],
+             "jurassic_vein_spawn_rate": [1500.0, 25.5e12, 25.5e12]}
+
+    def test_each_row_reads_with_its_own_buy_button(self):
+        for upgrade_id, (frame, buy_y) in self.ROWS.items():
+            with self.subTest(upgrade_id):
+                up, img = targets.catalog.BY_ID[upgrade_id], _img(frame)
+                row = targets.read_row(img, up.template, up.page, up.label_dy)
+                self.assertIsNotNone(row)
+                self.assertLess(abs(row["buy"][1] - buy_y), 6)
+                self.assertEqual(row["met"], [False] * 3)
+                self.assertFalse(row["lit"])
+                if upgrade_id in self.NEEDS:
+                    self.assertEqual(targets.read_needs(img, row, up.page), self.NEEDS[upgrade_id])
+
+    def test_a_label_is_not_found_on_the_other_pages(self):
+        for upgrade_id, (frame, _y) in self.ROWS.items():
+            up = targets.catalog.BY_ID[upgrade_id]
+            for other in ("workshop_page.png", "workshop_w3_bomb_damage_3_29.png", "workshop_w3_pickaxe_damage_0_33.png",
+                          "research_jurassic_veins_unmet.png", "research_volcano_spawn_rate_unmet.png",
+                          "research_jungle_spawn_rate_unmet.png", self.SHOP, self.RESEARCH):
+                if (upgrade_id, other) == ("workshop_w3_turns_ores_gold", "workshop_w3_bomb_damage_3_29.png"):
+                    row = targets.read_row(_img(other), up.template, up.page)     # that frame shows the row too
+                    self.assertLess(abs(row["buy"][1] - 1080), 6)
+                elif other != frame:
+                    with self.subTest(upgrade_id, other=other):
+                        self.assertIsNone(targets.read_row(_img(other), up.template, up.page))
+
+    def test_the_label_names_the_zone(self):
+        """The whole title "Unlock Roman Zone Veins" scored 0.92 on "Unlock Beach
+        Zone Veins" (same length), so the crop is the zone's name only."""
+        img = _img("research_after_deepsea.png")
+        for upgrade_id in ("unlock_roman_veins", "jurassic_vein_spawn_rate"):
+            up = targets.catalog.BY_ID[upgrade_id]
+            self.assertIsNone(targets.read_row(img, up.template, up.page), upgrade_id)
+        jurassic = targets.catalog.BY_ID["unlock_jurassic_veins"]
+        self.assertIsNone(targets.read_row(_img(self.RESEARCH), jurassic.template, jurassic.page))
+
+    def test_short_jurassic_veins_are_farmed_on_floor_78(self):
+        cfg = {"costs": list(targets.catalog.BY_ID["unlock_roman_veins"].costs)}
+        self.assertEqual(targets.pick_resource(cfg, [False, True, True]), ("veins", "Jurassic", 78))
+        self.assertEqual(targets.pick_resource(cfg, [False, False, False]), ("bar", "Arcusite"))
+
 
 if __name__ == "__main__":
     unittest.main()

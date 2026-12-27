@@ -102,20 +102,34 @@ Chain and the drone pause (`chain.*`, `drones.pause_below_floor`, unchanged).
 
 Fixed rules, not configurable:
 
-1. **Backup** (Exp, Plenty, Transmuter, Veinmorpher). The auto bomb has no
-   charges, or is the Veinmorpher below the last vein floor: Plenty. Plenty has none either: the fullest of Exp,
-   Veinmorpher and Transmuter. A bomb that ran out is used again from 50
-   charges. The floor part does not apply to `target_veins`: the export can
-   lag behind a zone just unlocked. The reason names the backup.
+1. **Backup** (Exp, Plenty, Transmuter, Veinmorpher). The row's bomb is not
+   usable when it is out of charges, or when it is the Veinmorpher below the
+   last vein floor. Then: Plenty, if usable; else the fullest usable one of
+   Exp, Veinmorpher and Transmuter. A bomb that is firing is usable down to its
+   last charge, any other from 50 charges, so that a bomb that ran out does not
+   come back for single charges. A backup from this fullest group stays until it
+   is empty or a bomb ranked before it is usable. If nothing is usable, the one
+   with the most charges fires, however few; if all are empty, keep what is
+   applied. So an empty bomb is never chosen while another has charges. The
+   Veinmorpher is never a backup below the last vein floor; the floor part does
+   not apply to the row `target_veins`: the export can lag behind a zone just
+   unlocked. The reason names the backup.
 2. **`mega` and `infinity`** each fire the bomb they name. When it is below
    `BOMB_DESTRUCT_MIN` the other of the two fires, and Founders when both are
    low. A bomb that ran low is used again from three times that minimum
    (`DESTRUCT_RESUME`). One of the three always fires, so rule 1 never applies.
    (Until now "Mega" meant whichever of the two had more.)
+   Unknown counts follow rule 3: with the named bomb's count unknown, or the
+   named one low and the other unknown, the applied bomb stays, whichever it is.
+   Only with nothing applied does the named bomb fire.
 3. **Unknown stock, or paused:** keep what is applied.
 4. **Guessed floor:** a part that is the same in every step is used; a part
-   that depends on the floor keeps what is applied (`auto`) or is off (`pulse`
-   and `extra`). Suits change only on an exact floor, as today. Mega no longer
+   that depends on the floor keeps what is applied (`auto`) or is off
+   (`pulse`). `extra` that depends on the floor sends the most clicks any step
+   names (owner 2026-12-27: "Do send pulse clicks if in doubt. (These are not
+   considered harmful.)"); they still need the pulse, rule 6. The worker does
+   the same while it does not know its floor: a pulse that is the same in every
+   step runs, with those clicks. Until now it sent nothing then. Suits change only on an exact floor, as today. Mega no longer
    needs an exact floor of its own: a row that names it everywhere means it.
 5. `pulse` starts only when the Transmuter's count is known and at least
    `stocks.start`; once running it goes on down to 0 (`hold_bands.stocked`, as
@@ -238,6 +252,11 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
   - prestige-family star parks on floors 19-21 fire Plenty, not the
     Veinmorpher;
   - Mega and Infinity by name, and Veinseeker no longer replaced by Frogger;
+  - a row bomb whose count is unknown keeps what is applied, while the old
+    rules fired it;
+  - the old rules left the drones alone while the slot was not read exactly;
+  - with `STAR_MAX_FLOOR` 0 ("no limit", the repo default) `leveling` used the
+    Veinmorpher on every floor; the rows stop it at the last vein floor, 78;
   - while the miner moves from one star floor to the next, the old star flag is
     still set: the old suits keep Starburst, the rows use "everything else".
 
@@ -449,6 +468,10 @@ Disputed, and accepted by the reviewer:
   written. Resetting every row leaves `{}`. Only an absent key makes the old
   settings be carried over (section 4). Loading, saving and every rebuild of a
   section keep an empty `rows`.
+- The carry-over always writes every row of every preset at once, whether the
+  first check or a first edit from the card triggers it. It never runs without
+  a strategy store that was really read: no store yet, or an unreadable one,
+  means the old rules decide.
 - While the key is absent, `effective_rows` and the API show the rows carried
   over from the old settings, so the read-only card shows what the bot would do.
 - `rows_from_legacy(settings, store, preset) -> {row: value}` lives in
@@ -494,10 +517,12 @@ preset, 409 `{"ok": false, "error"}` for a row change while `actuate` is false.
   (base or step) and the chosen auto bomb is not the Transmuter, even if the
   pulse is off at the decision's floor. A decision is up to 30 s old, and the
   worker decides for the floor it stands on.
+  The Transmuter's stock counts here (section 3, rule 5): no hand while it is
+  unknown or too low. A forced bomb or a pause: no hand.
 - The worker reads the row from its fresh decision, never the setting: with
   `actuated` true it resolves `pulse` and `extra` with `combos.resolve` on its
-  own exact floor. No decision, an old one or an unknown floor: nothing goes
-  out. With `actuated` false the old settings decide, as today. So one tick
+  own exact floor, or as for a guessed floor while it does not know it
+  (section 3, rule 4). No decision or an old one: nothing goes out. With `actuated` false the old settings decide, as today. So one tick
   never mixes both, and switching over takes effect with the next decision.
 - `COMBO_ROWS_ACTUATE`: bool, Tuning, default False, in `LIVE_KEYS`.
 

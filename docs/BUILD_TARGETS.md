@@ -11,8 +11,8 @@ minute; no restart or reload.
   "targets": [
     {"upgrade": "super_star_10x_chance", "level": 20},
     {"upgrade": "triple_contract_chance", "level": 17, "level_this_prestige": 20},
-    {"upgrade": "workshop_w3_bomb_damage", "level": 28, "take_turns": 5},
-    {"upgrade": "workshop_w3_morph_chance", "level": 33, "take_turns": 5},
+    {"upgrade": "workshop_w3_bomb_damage", "level": 30, "take_turns": 5},
+    {"upgrade": "workshop_w3_morph_chance", "level": 35, "take_turns": 5},
     {"upgrade": "platinize_statues", "level": 9, "mode": "collect_only"}
   ]
 }
@@ -68,7 +68,8 @@ Only `upgrade` is required; leave out what should stay at its default.
 2. A target that only waits does not hold up the next ones. With only gems
    short, or with `collect_only` and everything collected, it lets go and only
    looks again every 5 minutes. Bars collected by then are still lost on a
-   prestige; veins and gems are kept.
+   prestige; veins and gems are kept. A manual run of `target_upgrade` ends
+   every wait; switching a target on ends its own.
 3. A later target never buys with what an earlier one still needs. An earlier
    `collect_only` target keeps its bars and veins that way, but not gems or
    gold.

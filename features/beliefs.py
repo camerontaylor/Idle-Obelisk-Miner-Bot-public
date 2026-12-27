@@ -383,6 +383,80 @@ def strategy_belief():
         return Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
 
 
+_combo_cache = {}       # cache key -> ("ok", rows) | ("error", message)
+_combo_errors = set()   # distinct error messages already logged
+_MISSING = object()
+
+
+def _freeze(value):
+    """A hashable copy of a settings or strategy field value."""
+    if isinstance(value, dict):
+        return tuple(sorted((key, _freeze(item)) for key, item in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, set):
+        return tuple(sorted((_freeze(item) for item in value), key=repr))
+    return value
+
+
+def _combo_error(message):
+    if message not in _combo_errors:
+        _combo_errors.add(message)
+        try:
+            from core.file_logger import bot_log
+            bot_log(message, "TXT")
+        except Exception:
+            pass
+
+
+def combo_rows_belief():
+    """The combo rows for the active preset and where they came from.
+
+    PR 2 of docs/COMBO_ROWS_PLAN.md: the rows come from the live legacy
+    settings (`rows_from_legacy`). The builder probes every floor, so its
+    result is cached on the settings values it reads, the active preset and
+    that preset's overrides. An error yields no belief and one log line per
+    distinct error, never an exception."""
+    try:
+        from features.policy import combos_legacy, strategy
+        record = strategy.current()
+        section = strategy._store_section()
+        preset = record.name
+        overrides = section.get("overrides") if isinstance(section, dict) else None
+        if not isinstance(overrides, dict):
+            overrides = {}
+        settings = {}
+        frozen = []
+        for name in combos_legacy.SETTING_NAMES:
+            value = getattr(s, name, _MISSING)
+            if value is _MISSING:
+                frozen.append((name, False, None))
+            else:
+                settings[name] = value
+                frozen.append((name, True, _freeze(value)))
+        key = (preset, _freeze(overrides.get(preset)), tuple(frozen))
+        entry = _combo_cache.get(key)
+        if entry is None:
+            try:
+                rows = combos_legacy.rows_from_legacy(settings, section, preset)
+            except Exception as exc:
+                message = f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}"
+                _combo_cache.clear()
+                _combo_cache[key] = ("error", message)
+                _combo_error(message)
+                return None
+            _combo_cache.clear()
+            entry = ("ok", rows)
+            _combo_cache[key] = entry
+        if entry[0] == "error":
+            _combo_error(entry[1])
+            return None
+        return Belief(entry[1], "legacy settings", None)
+    except Exception as exc:
+        _combo_error(f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}")
+        return None
+
+
 def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False):
     """All beliefs as {key: Belief}. `step`: the exp_autofire step parameters
     (tiers, resource_bombs, resource_min). `memory_from`: an earlier snapshot
@@ -402,6 +476,9 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     out["strategy"] = strategy_belief()
     out["cfg"] = config_belief(step)
     out["saving"] = saving_belief(r, out["cfg"].value["resource_min"])
+    rows = combo_rows_belief()
+    if rows is not None:
+        out["combo_rows"] = rows
     if memory_from:
         for key in MEMORY_KEYS:
             if key in memory_from:
