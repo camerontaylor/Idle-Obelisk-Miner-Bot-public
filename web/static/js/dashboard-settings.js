@@ -442,7 +442,7 @@ function settingsApplied(patch){
    Uses settingsChanges(), so the marks are exactly what Save would post. */
 let unsavedCount=0, savesPending=0;
 function markUnsaved(){
-  if(typeof document==='undefined'||!document.querySelectorAll)return;
+  if(typeof document==='undefined'||!document.querySelectorAll||!document.getElementById)return;
   const changes=settingsChanges();
   const count=Object.values(changes).reduce((n,vals)=>n+Object.keys(vals).length,0);
   document.querySelectorAll('#cfg-container .cfg-val').forEach(inp=>{
