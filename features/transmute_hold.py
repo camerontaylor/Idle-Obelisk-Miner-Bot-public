@@ -36,6 +36,14 @@ legacy TRANSMUTE_HOLD from TRANSMUTE_HOLD_MIN_FLOOR), resolved by
 features/policy/hold_bands.py like the bomb table; TRANSMUTE_HOLD is the
 master switch.
 
+With an actuated combo row on the fresh decision (`Decision.combo`,
+docs/COMBO_ROWS_PLAN.md 11.4), the row decides instead: its `pulse` and
+`extra.clicks` are resolved on this worker's own exact floor with
+`combos.resolve(row, floor, True)`, so floor steps take effect on the next
+tick. The old TRANSMUTE_HOLD settings are then not read. A row that does not
+validate sends nothing out. Without an actuated row (no fresh decision, or
+`actuated` false) the old settings above decide.
+
 Owner 2026-12-11: a single Fire tap fires one charge; held in slow mode Fire
 fires one per 1.25 s, the same rate as auto-fire (so a hold doubles the
 marking: Plenty from auto-fire, the Transmuter from the hold); held in rapid
@@ -135,6 +143,9 @@ REPAUSE_RETRY_S = 2.0              # a failed re-pause (lock busy, toggle not co
 _status = "off"
 _ready_ts = 0.0                    # last inverted step that passed the frame gates (or pressed)
 _ready_seq = 0                     # counts those marks (step() tells a ready step by it)
+_ROW_MALFORMED = object()          # the decision actuates a row that does not validate
+_bad_row_msg = None                # the last malformed row logged (once per message)
+_UNSET = object()                  # argument omitted: read the fresh decision / known floor
 
 
 class _Host:
@@ -216,17 +227,84 @@ class _Host:
         self.click_refreshes = 0  # fresh frames taken mid-burst (the pulse frame aged out)
 
 
-def mode():
-    """TRANSMUTE_HOLD, the master switch (off or a mode)."""
+def _row(now=None):
+    """The combo row the fresh decision actuates, or None.
+
+    None when there is no fresh decision, no `combo` on it, `combo` is not a
+    dict or its `actuated` is not true (the old settings decide then). A row
+    that does not validate returns `_ROW_MALFORMED` and logs once: it reads as
+    nothing goes out, never as the old settings."""
+    global _bad_row_msg
+    decision = _decision(now)
+    if decision is None:
+        return None
+    combo = getattr(decision, "combo", None)
+    if not isinstance(combo, dict) or combo.get("actuated") is not True:
+        return None
+    from features.policy import combos
+    try:
+        row = combos.validate_row(combo.get("row_value"))
+    except Exception as exc:
+        msg = f"{type(exc).__name__}: {exc}"
+        if msg != _bad_row_msg:
+            _bad_row_msg = msg
+            try:
+                bot_log(f"[TRANSMUTE_HOLD] malformed combo row: {msg}", "TXT")
+            except Exception:
+                pass
+        return _ROW_MALFORMED
+    _bad_row_msg = None
+    return row
+
+
+def _row_mode(row):
+    """A combo row's mode: "pulse" when it uses the pulse at any floor
+    (base or a step), else "off". Malformed reads as "off"."""
+    if row is None or row is _ROW_MALFORMED:
+        return "off"
+    if row["pulse"] == "transmuter":
+        return "pulse"
+    if any(step.get("pulse") == "transmuter" for step in (row.get("steps") or ())):
+        return "pulse"
+    return "off"
+
+
+def _row_parts(row, floor):
+    """The row's exact parts on this floor, or None (no row, malformed row,
+    unknown floor)."""
+    if row is None or row is _ROW_MALFORMED or floor is None or isinstance(floor, bool):
+        return None
+    try:
+        number = int(floor)
+    except (TypeError, ValueError):
+        return None
+    from features.policy import combos
+    return combos.resolve(row, number, True)
+
+
+def mode(row=_UNSET, now=None):
+    """TRANSMUTE_HOLD, the master switch (off or a mode), or with an actuated
+    combo row "pulse" when the row uses the pulse at any floor else "off"."""
+    if row is _UNSET:
+        row = _row(now)
+    if row is not None:
+        return _row_mode(row)
     from features.policy import hold_bands
     m = hold_bands.canon(getattr(s, "TRANSMUTE_HOLD", "off"))
     return m if m in MODES else "off"
 
 
-def floor_mode(floor):
+def floor_mode(floor, row=_UNSET, now=None):
     """The hold mode on this read floor (TRANSMUTE_HOLD_BANDS, or the legacy
-    TRANSMUTE_HOLD from TRANSMUTE_HOLD_MIN_FLOOR): the same resolver as the
-    bomb table (features/policy/hold_bands.py via floors.transmute_hold_mode)."""
+    TRANSMUTE_HOLD from TRANSMUTE_HOLD_MIN_FLOOR), or with an actuated row
+    "pulse" / "off" from combos.resolve(row, floor, True)."""
+    if row is _UNSET:
+        row = _row(now)
+    if row is not None:
+        parts = _row_parts(row, floor)
+        if parts is None:
+            return "off"
+        return "pulse" if parts["pulse"] == "transmuter" else "off"
     from features import floors
     return floors.transmute_hold_mode(floor)
 
@@ -243,12 +321,14 @@ def status():
     return _status
 
 
-def _set_status(host, phase, tag=None):
+def _set_status(host, phase, tag=None, row=_UNSET, now=None):
     """`tag` replaces the mode part (the inverted hold names its hand bomb and
     interval so tools/resource_rates.py separates every sweep point)."""
     global _status
     host.phase = phase
-    m = mode()
+    if row is _UNSET:
+        row = _row(now)
+    m = mode(row)
     from features.policy import hold_bands
     _status = m if m == "off" else f"{tag or hold_bands.label(m)}:{phase}"
 
@@ -349,9 +429,13 @@ def busy(ignore_rainbow=False, waiters=True):
     return ""
 
 
-def blocked(floor=None):
+def blocked(floor=_UNSET, row=_UNSET, now=None):
     """Why nothing may go out now ("" when it may), before any capture."""
-    if mode() == "off":
+    if row is _UNSET:
+        row = _row(now)
+    if row is _ROW_MALFORMED:
+        return "the combo row is malformed"
+    if mode(row) == "off":
         return "off"
     if getattr(state, "emulator_restarting", False):
         return "emulator restarting"
@@ -362,18 +446,22 @@ def blocked(floor=None):
         return "no background input in the decision"
     if (hand.get("bomb"), hand.get("style")) not in HANDS:
         return f"hand {hand.get('style')} {hand.get('bomb')} not supported"
-    if floor is None:
+    if floor is _UNSET:
         floor = _known_floor()
     if floor is None:
         return "floor unknown"
-    fm = floor_mode(int(floor))
+    fm = floor_mode(int(floor), row)
     if fm == "off":
+        if row is not None:
+            return f"the row has no pulse on floor {int(floor)}"
         if str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or "").strip():
             return f"floor {int(floor)} has no TRANSMUTE_HOLD_BANDS band"
         lowest = int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0)
         return f"floor {int(floor)} below TRANSMUTE_HOLD_MIN_FLOOR {lowest}"
     style = "press" if fm == "inverted" else "hold"
     if hand.get("style") != style:
+        if row is not None:
+            return f"hand {hand.get('style')} {hand.get('bomb')} does not fit the row's pulse"
         return f"hand {hand.get('style')} {hand.get('bomb')} does not fit the {fm} band"
     return busy(ignore_rainbow=style == "press" and timing() == "phase", waiters=style != "press")
 
@@ -517,7 +605,7 @@ def _cherry_spend(host, view, now, log):
 _YIELDS = ("action lock busy", "a workflow waits for the lock", CHERRY_WAIT)
 
 
-def _note(host, reason, log):
+def _note(host, reason, log, row=_UNSET):
     """Log each change of reason (start, stop, what it waits for); giving
     way to another feature is counted in the summary, not logged."""
     host.step_why = reason                 # this step's reason, yields included (step())
@@ -525,13 +613,15 @@ def _note(host, reason, log):
         _trace(host, "refused", reason=reason)
     if reason in _YIELDS or reason == host.reason:
         return
+    if row is _UNSET:
+        row = _row()
     now = time.time()
     if not reason:
         if getattr(host, "pressing", None):
             log(f"[TRANSMUTE_HOLD] transmute+pulse: pressing {NAMES.get(host.pressing, host.pressing)} (slow) "
                 f"while the Transmuter auto-fires")
         else:
-            log(f"[TRANSMUTE_HOLD] {mode()}: firing the Transmuter (slow) while "
+            log(f"[TRANSMUTE_HOLD] {mode(row)}: firing the Transmuter (slow) while "
                 f"{NAMES.get(_slot_bomb(), _slot_bomb())} auto-fires")
     elif host.reason == "":
         log(f"[TRANSMUTE_HOLD] stopped: {reason}")
@@ -545,9 +635,11 @@ def _note(host, reason, log):
     host.reason = reason
 
 
-def _summary(host, now, log):
+def _summary(host, now, log, row=_UNSET):
     if now - host.summary_ts < SUMMARY_EVERY_S:
         return
+    if row is _UNSET:
+        row = _row(now)
     if (host.taps or host.presses or host.mine_holds or host.setups or host.skipped
             or host.phase_busy_skips or host.clicks_sent or host.click_bursts or host.clicks_skipped):
         spent = " ".join(f"{k} {host.counts_first[k]}->{host.counts_last[k]}"
@@ -558,7 +650,7 @@ def _summary(host, now, log):
                   f"(avg {(host.clicks_sent / host.click_bursts) if host.click_bursts else 0.0:.1f}/tick, "
                   f"{host.clicks_skipped} skipped, {host.click_refreshes} fresh frame(s))"
                   if host.clicks_sent or host.click_bursts or host.clicks_skipped else "")
-        log(f"[TRANSMUTE_HOLD] {mode()}: {host.taps} Fire tap(s), "
+        log(f"[TRANSMUTE_HOLD] {mode(row)}: {host.taps} Fire tap(s), "
             f"{host.presses} hand press(es)"
             + (f" ({host.presses_mark} on mark, {host.presses_fallback} fallback)"
                if host.presses_mark or host.presses_fallback else "")
@@ -822,7 +914,9 @@ def _hold_ended(why):
     (not a pause in it): mode off, no hand, a hand or floor band that does
     not fit."""
     return (why in ("off", "no background input in the decision")
-            or why.startswith("hand ") or (why.startswith("floor ") and why != "floor unknown"))
+            or why.startswith("hand ") or (why.startswith("floor ") and why != "floor unknown")
+            or why.startswith("the row has no pulse")
+            or why.startswith("the combo row is malformed"))
 
 
 def _left_held():
@@ -894,12 +988,14 @@ def _step(host, io, log, now):
     clock = io.get("clock", time.time)
     start = clock()                     # the cycle runs from here (capture included)
     now = start if now is None else now
-    _summary(host, now, log)
-    m = mode()
-    reason = blocked()
+    row = _row(now)                     # one row for this whole step
+    floor = _known_floor()
+    _summary(host, now, log, row=row)
+    m = mode(row)
+    reason = blocked(floor, row=row)
     if reason:
-        _note(host, reason, log)
-        _set_status(host, "off" if m == "off" else "blocked")
+        _note(host, reason, log, row=row)
+        _set_status(host, "off" if m == "off" else "blocked", row=row)
         return IDLE_S
     # Review follow-up 1 (B2): no frame is reused. The bomb rotation (Fire All
     # every 10 min) changes the fire mode and the selection with no input of
@@ -908,12 +1004,11 @@ def _step(host, io, log, now):
     # selected and the mode on slow.
     hand = _hand()                         # blocked() read it, but it can expire
     if not hand:                           # meanwhile: never fire on a stale one
-        _note(host, "no background input in the decision", log)
-        _set_status(host, "waiting")
+        _note(host, "no background input in the decision", log, row=row)
+        _set_status(host, "waiting", row=row)
         return IDLE_S
     bomb = hand["bomb"]
-    floor = _known_floor()
-    fm = floor_mode(int(floor)) if floor is not None else "off"
+    fm = floor_mode(int(floor), row) if floor is not None else "off"
     pressing = hand.get("style") == "press"
     host.pressing = bomb if pressing else None
     tag = _inverted_tag(bomb, floor) if pressing else (fm if fm != "off" else None)
@@ -964,17 +1059,20 @@ def _step(host, io, log, now):
         slot_want = _slot_bomb()
         if slot_want is None:                  # fail closed: no slot, no Fire
             why = "the decision names no auto-fire slot"
+        elif row is not None and view["slot"] == "transmuter":
+            # rule 5: the pulse is off while the auto-fire slot shows the Transmuter
+            why = "auto-fire shows transmuter, the pulse is off on its slot"
         elif not (view["auto"] and view["slot"] == slot_want):
             why = (f"auto-fire shows {view['slot'] or 'nothing'}, the decision put {slot_want} in the slot"
                    if view["auto"] else f"auto-fire is off, the decision put {slot_want} in the slot")
     if why:
-        _note(host, why, log)
-        _set_status(host, "waiting", tag)
+        _note(host, why, log, row=row)
+        _set_status(host, "waiting", tag, row=row)
         return IDLE_S
     cherry = _cherry_spend(host, view, now, log)
     if cherry:
-        _note(host, cherry, log)
-        _set_status(host, "waiting", tag)
+        _note(host, cherry, log, row=row)
+        _set_status(host, "waiting", tag, row=row)
         return IDLE_S
     # The press gate (coordinator 2026-12-12, hard gate): this frame, captured
     # for this press, must show the hand bomb selected and the slow icon (not
@@ -982,15 +1080,15 @@ def _step(host, io, log, now):
     ready = view["panel"] and view["selected"] and (view["fire_mode"] == "slow" if pressing else view["slow"])
     if not ready:
         if pressing and view["panel"] and view["selected"]:
-            _note(host, f"fire mode {view['fire_mode']}, not slow: no press", log)
+            _note(host, f"fire mode {view['fire_mode']}, not slow: no press", log, row=row)
         if now - host.setup_ts < SETUP_RETRY_S:
-            _set_status(host, "waiting", tag)
+            _set_status(host, "waiting", tag, row=row)
             return IDLE_S
         host.setup_ts = now
-        _set_status(host, "setup", tag)
+        _set_status(host, "setup", tag, row=row)
         result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log, hand=hand, floor=floor)
         if result != "ok":
-            _note(host, f"setup: {result}", log)
+            _note(host, f"setup: {result}", log, row=row)
         else:
             host.setups += 1
         return 0.3
@@ -1003,8 +1101,8 @@ def _step(host, io, log, now):
         # "inverted" (it would pause the drones below the pause floor while
         # nothing presses).
         if floors.hold_table_wants(floor, assume_ready=True)[0] != "paused":
-            _note(host, "Chain wanted running here (Chain table)", log)
-            _set_status(host, "waiting", tag)
+            _note(host, "Chain wanted running here (Chain table)", log, row=row)
+            _set_status(host, "waiting", tag, row=row)
             return IDLE_S
         # CodeRabbit F1 (PR #11): every frame gate passed, so the worker is
         # ready; floors keeps drones and Chain paused for the hold only while
@@ -1016,15 +1114,15 @@ def _step(host, io, log, now):
             # CodeRabbit F3: no press until the Chain is confirmed paused
             # (its toggle shows only with the Chain selected: setup reads and
             # pauses it, rate-limited like any setup).
-            _note(host, "Chain bomb not confirmed paused", log)
+            _note(host, "Chain bomb not confirmed paused", log, row=row)
             if now - host.setup_ts < SETUP_RETRY_S:
-                _set_status(host, "waiting", tag)
+                _set_status(host, "waiting", tag, row=row)
                 return IDLE_S
             host.setup_ts = now
-            _set_status(host, "setup", tag)
+            _set_status(host, "setup", tag, row=row)
             result = _setup(view, lambda: io["screen"]()[0], io["tap"], io["sleep"], log, hand=hand, floor=floor)
             if result != "ok":
-                _note(host, f"setup: {result}", log)
+                _note(host, f"setup: {result}", log, row=row)
             else:
                 host.setups += 1
             return 0.3
@@ -1037,10 +1135,10 @@ def _step(host, io, log, now):
             if _repause(host, io, img, log, now):
                 return 0.0
         if why:
-            _note(host, why, log)
-            _set_status(host, "waiting", tag)
+            _note(host, why, log, row=row)
+            _set_status(host, "waiting", tag, row=row)
             return IDLE_S
-        _note(host, "", log)
+        _note(host, "", log, row=row)
         # coordinator 2026-12-12: presses with the drones running on purpose
         # (e.g. floor 65) are marked so their resource-panel rows separate
         phase = "pressing:drones-running" if drones == "running" else "pressing"
@@ -1048,7 +1146,7 @@ def _step(host, io, log, now):
             host.last_press_ts = clock()       # the fallback clock starts when pressing may start
         kind = "interval"
         if effective_timing(floor) == "phase":
-            return _phase_sync(host, io, img, ts, floor, view)
+            return _phase_sync(host, io, img, ts, floor, view, row=row)
         if effective_timing(floor) == "mark":
             # Press on mark (coordinator 2026-12-12): this same fresh frame,
             # already checked for the selection, the slow icon and the slot,
@@ -1062,15 +1160,15 @@ def _step(host, io, log, now):
             elif clock() - host.last_press_ts >= _every_s():
                 kind = "fallback"
             else:
-                _set_status(host, phase, tag)
+                _set_status(host, phase, tag, row=row)
                 return MARK_POLL_S
-        return _press(host, io, ts, start, clock, tag, phase, kind)
-    _note(host, "", log)
+        return _press(host, io, ts, start, clock, tag, phase, kind, row=row)
+    _note(host, "", log, row=row)
     # the variant is the floor's band mode (TRANSMUTE_HOLD is then only "on")
     if fm == "pulse" and pulse_timing() == "phase":
-        return _pulse_phase(host, io, img, ts, start, clock)
+        return _pulse_phase(host, io, img, ts, start, clock, row=row, floor=floor)
     if fm in ("pulse", "alternate"):
-        return _fire(host, io, fm, ts, start, clock)
+        return _fire(host, io, fm, ts, start, clock, row=row)
     return 0.05
 
 
@@ -1135,14 +1233,14 @@ def _drone_gate(floor):
     return "", wanted
 
 
-def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval"):
+def _press(host, io, ts, start, clock, tag, phase="pressing", kind="interval", row=_UNSET):
     """One hand press of TRANSMUTE_HOLD_HAND_PRESS_MS on Fire, passive input
     checked against the frame captured at `ts` for this press. `kind`: "mark"
     or "fallback" (timing mark: the next step captures at once and waits for
     the next mark) or "interval" (the cycle of TRANSMUTE_HOLD_HAND_EVERY_MS
     runs from `start`, the beginning of the step, capture and checks
     included)."""
-    _set_status(host, phase, tag)
+    _set_status(host, phase, tag, row=row)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
     host.tap_start = clock()               # the phase timing's latency runs from here
     result = io["ptap"](FIRE[0], FIRE[1], ts, press_ms)
@@ -1479,7 +1577,7 @@ def _disarm(host):
     host.phase_gate_until = 0.0
 
 
-def _phase_sync(host, io, img, ts, floor, view):
+def _phase_sync(host, io, img, ts, floor, view, row=_UNSET):
     """TRANSMUTE_HOLD_HAND_TIMING phase, the sync half (owner 2026-12-12:
     "It should be using a screenshot to be aware of where in the cycle it is
     and sending the press accordingly"). Called only after every gate of
@@ -1519,8 +1617,8 @@ def _phase_sync(host, io, img, ts, floor, view):
         _phase_host = host
         fit = clk.fit_period
         anchor = (clk.anchor, clk.anchor_n, clk.anchor_spread, clk.anchor_full, fit, clk.fit_rms)
-    for row in landings:
-        _trace(host, "landing", **row)
+    for landed in landings:
+        _trace(host, "landing", **landed)
     if extras is not None:
         _trace(host, "sync", source=getattr(host, "frame_source", None), arrival=arrived,
                capture=host.frame_capture_s, fill=fill,
@@ -1529,11 +1627,11 @@ def _phase_sync(host, io, img, ts, floor, view):
                period_fit=fit, fit_rms=anchor[5],
                period_off=(fit is not None and abs(fit / clk.period - 1.0) > PERIOD_NOTE_FRAC),
                field=host.phase_field, marks=extras["marks"], bars=extras["bars"])
-    _set_status(host, "pressing", _inverted_tag(host.pressing, floor))
+    _set_status(host, "pressing", _inverted_tag(host.pressing, floor), row=row)
     return 0.0
 
 
-def _sched_block(host, now):
+def _sched_block(host, now, row=_UNSET):
     """Why the scheduler may not press now ("" when it may): the cheap
     checks with no frame (owner 2026-12-12). The worker's stop event, the
     TRANSMUTE_HOLD master switch, emulator / game, the owner's pause, the
@@ -1546,7 +1644,9 @@ def _sched_block(host, now):
     bot input went out after the arming frame's capture."""
     if _stop_evt.is_set():
         return "worker stopping"
-    if mode() == "off":
+    if row is _UNSET:
+        row = _row()
+    if mode(row) == "off":
         return "off"
     if getattr(state, "emulator_restarting", False) or not getattr(state, "game_running", False):
         return "game not available"
@@ -1585,7 +1685,8 @@ def _sched_tick(host, io, log=None):
     fallback."""
     mono = _mono(io)
     now = mono()
-    why = _sched_block(host, now)
+    row = _row()
+    why = _sched_block(host, now, row=row)
     if why:
         if why != getattr(host, "sched_reason", None):
             host.sched_reason = why
@@ -1628,7 +1729,7 @@ def _sched_tick(host, io, log=None):
         if free_at > now:
             return free_at - now                # the gap ends in time: press then (re-planned)
     pressed = host.presses
-    _press(host, io, since, now, mono, tag, "pressing", kind)
+    _press(host, io, since, now, mono, tag, "pressing", kind, row=row)
     if host.presses == pressed:
         _trace(host, "press-skipped", kind=kind, tap_at=target, tap_start=host.tap_start,
                tap_return=host.tap_return, tap_dur=host.tap_return - host.tap_start)
@@ -1644,8 +1745,8 @@ def _sched_tick(host, io, log=None):
     landings = []
     with _phase_lock:
         _after_phase_press(host, host.phase_clock, host.phase_fresh, landings)
-    for row in landings:                   # written after the lock (no file I/O on the press path's lock)
-        _trace(host, "landing", **row)
+    for landed in landings:                # written after the lock (no file I/O on the press path's lock)
+        _trace(host, "landing", **landed)
     _trace(host, "press", kind=kind, tap_at=target, late=host.tap_start - target, late_ctl=host.phase_late,
            rainbow=rainbow, landing=plan[1] if plan else None, tap_start=host.tap_start,
            tap_return=host.tap_return, tap_dur=host.tap_return - host.tap_start,
@@ -1793,15 +1894,38 @@ PULSE_RECAPTURE_S = 0.15   # ... the next step's capture starts this long before
 CLICK_MARKS = "marks"       # TRANSMUTE_HOLD_CLICKS_GATE values: off | marks
 
 
-def _clicks_n():
-    """TRANSMUTE_HOLD_CLICKS: presses per auto tick (0 = off)."""
+def _row_clicks(row, floor):
+    """Clicks per tick from the row's resolved extra on this floor (0 when
+    the pulse is off here or the row/floor does not resolve)."""
+    parts = _row_parts(row, floor)
+    if parts is None or parts["pulse"] != "transmuter":
+        return 0
+    try:
+        return max(0, int(parts["extra"]["clicks"]))
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def _clicks_n(floor=_UNSET, row=_UNSET, now=None):
+    """TRANSMUTE_HOLD_CLICKS: presses per auto tick (0 = off), or with an
+    actuated row the resolved extra's clicks on this floor."""
+    if row is _UNSET:
+        row = _row(now)
+    if row is not None:
+        if floor is _UNSET:
+            floor = _known_floor()
+        return _row_clicks(row, floor)
     try:
         return max(0, int(getattr(s, "TRANSMUTE_HOLD_CLICKS", 0) or 0))
     except (TypeError, ValueError):
         return 0
 
 
-def _clicks_min_floor():
+def _clicks_min_floor(row=_UNSET, now=None):
+    if row is _UNSET:
+        row = _row(now)
+    if row is not None:
+        return 0                    # rows decide per floor; the setting is not read
     return int(getattr(s, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", 73))
 
 
@@ -1848,24 +1972,35 @@ def _clicks_gate():
     return value if value in ("off", CLICK_MARKS) else "off"
 
 
-def _clicks_on(floor=None):
+def _clicks_on(floor=None, row=_UNSET, now=None):
     """Clicks configured (TRANSMUTE_HOLD_CLICKS > 0) and the read floor at
-    least TRANSMUTE_HOLD_CLICKS_MIN_FLOOR. The input backend is checked by
-    _click_burst (and the status tag)."""
-    if _clicks_n() <= 0:
+    least TRANSMUTE_HOLD_CLICKS_MIN_FLOOR, or with an actuated row the
+    resolved extra's clicks > 0 while the pulse is on here. The input backend
+    is checked by _click_burst (and the status tag)."""
+    if row is _UNSET:
+        row = _row(now)
+    if row is not None:
+        if floor is None:
+            floor = _known_floor()
+        return _row_clicks(row, floor) > 0
+    if _clicks_n(row=None) <= 0:
         return False
     if floor is None:
         floor = _known_floor()
-    return floor is not None and int(floor) >= _clicks_min_floor()
+    return floor is not None and int(floor) >= _clicks_min_floor(row=None)
 
 
-def _clicks_tag():
+def _clicks_tag(floor=None, row=_UNSET, now=None):
     """The status tag's click suffix "+c{n}d{delay}w{window}{g|x}" (g marks
     gate, x off) when clicks are configured here over gRPC, else ""."""
     from core import tapper
-    if not _clicks_on() or tapper.input_method() != "grpc":
+    if row is _UNSET:
+        row = _row(now)
+    if row is not None and floor is None:
+        floor = _known_floor()
+    if not _clicks_on(floor, row) or tapper.input_method() != "grpc":
         return ""
-    tag = (f"+c{_clicks_n()}d{_clicks_delay_ms()}w{_clicks_window_ms()}"
+    tag = (f"+c{_clicks_n(floor, row)}d{_clicks_delay_ms()}w{_clicks_window_ms()}"
            f"{'g' if _clicks_gate() == CLICK_MARKS else 'x'}")
     # the fast-click keys only when set (keeps the trial-1 tags unchanged)
     press = int(getattr(s, "TRANSMUTE_HOLD_CLICKS_PRESS_MS", 0) or 0)
@@ -1875,7 +2010,7 @@ def _clicks_tag():
     return tag + ("h" if _clicks_style() == "hold" else "")
 
 
-def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
+def _click_burst(host, io, ts, arrived, landing, clk, next_tap, row=_UNSET, floor=_UNSET):
     """Rapid manual mine presses after a phase pulse's auto landing
     (docs/PULSE_CLICKS.md). Called from _pulse_phase after the Transmuter tap
     returned "tapped": waits to landing + CLICKS_DELAY_MS, optionally gates
@@ -1889,8 +2024,11 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
     `clk` is the pulse's PhaseClock (kept in the signature for the trace)."""
     from core import tapper
     from features import mine_holds
-    floor = _known_floor()
-    if (_clicks_n() <= 0 or floor is None or int(floor) < _clicks_min_floor()
+    if row is _UNSET:
+        row = _row()
+    if floor is _UNSET:
+        floor = _known_floor()
+    if (floor is None or not _clicks_on(floor, row)
             or tapper.input_method() != "grpc"):
         return
     mono = _mono(io)
@@ -1924,10 +2062,10 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
                presses=[], reason="wait interrupted")
         return
     # after the wait: live re-checks, as the phase tap does before it fires
-    floor = _known_floor()
-    why = (blocked(floor) or ("not a pulse floor" if floor is None or floor_mode(int(floor)) != "pulse" else "")
+    why = (blocked(floor, row=row)
+           or ("not a pulse floor" if floor is None or floor_mode(int(floor), row) != "pulse" else "")
            or ("not phase timing" if pulse_timing() != "phase" else "")
-           or ("clicks off here" if not _clicks_on(floor) else "")
+           or ("clicks off here" if not _clicks_on(floor, row) else "")
            or ("input is " + tapper.input_method() if tapper.input_method() != "grpc" else ""))
     if why:
         host.clicks_skipped += 1
@@ -1950,7 +2088,7 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap):
                    presses=[], reason="unmarked")
             return
     style = _clicks_style()
-    n = 1 if style == "hold" else _clicks_n()
+    n = 1 if style == "hold" else _clicks_n(floor, row)
     point = mine_holds.HOLDS[0]
     cptap = io.get("cptap")
     if cptap is not None:
@@ -2041,7 +2179,7 @@ def _click_refresh(io):
     return ts, _mono(io)()
 
 
-def _pulse_phase(host, io, img, ts, start, clock):
+def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
     """One pulse on a verified frame (captured at `ts`, arrived at
     host.frame_arrival on the monotonic clock) with
     TRANSMUTE_HOLD_PULSE_TIMING phase (owner 2026-12-16). Plenty is on
@@ -2057,6 +2195,10 @@ def _pulse_phase(host, io, img, ts, start, clock):
     TRANSMUTE_HOLD_TAP_EVERY_MS rounded to whole ticks. An unreadable bar
     falls back to the interval tap."""
     from features import hold_phase
+    if row is _UNSET:
+        row = _row()
+    if floor is None:
+        floor = _known_floor()
     mono = _mono(io)
     arrived = host.frame_arrival if host.frame_arrival is not None else mono()
     clk = _pulse_clock(host)
@@ -2064,18 +2206,18 @@ def _pulse_phase(host, io, img, ts, start, clock):
         host.pulse_bar_at = arrived
     now = mono()
     offset = _pulse_offset_ms() / 1000.0
-    tag = f"pulse@phase{_pulse_offset_ms():+d}" + _clicks_tag()
+    tag = f"pulse@phase{_pulse_offset_ms():+d}" + _clicks_tag(floor, row)
     if clk.anchor is None or now - host.pulse_bar_at > GATE_VALID_S:
         host.pulse_fallback += 1
         _trace(host, "pulse-fallback", reason="no bar read")
-        return _fire(host, io, "pulse", ts, start, clock)
+        return _fire(host, io, "pulse", ts, start, clock, row=row)
     every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
     ticks = max(1, round(every / clk.period))
     not_before = host.pulse_last_landing + ticks * clk.period - clk.period / 2
     tap_at, landing = clk.plan(now + PULSE_LEAD_S + host.pulse_late, offset, not_before)
     due = tap_at - host.pulse_late          # the lateness correction: call this much earlier
     if due - arrived > GATE_VALID_S:
-        _set_status(host, "tapping", tag)
+        _set_status(host, "tapping", tag, row=row)
         return max(0.02, due - now - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
     wait = io.get("pulse_wait") or _pulse_wait
     if due > now and not wait(due - now):
@@ -2084,8 +2226,8 @@ def _pulse_phase(host, io, img, ts, start, clock):
     # after the wait (CodeRabbit, PR #97): the live switch, the decision and
     # the floor band must still authorise a phase pulse, and the tap must still
     # be on time and within GATE_VALID_S of its frame (a late wake-up skips it)
-    floor = _known_floor()
-    why = (blocked(floor) or ("not a pulse floor" if floor is None or floor_mode(int(floor)) != "pulse" else "")
+    why = (blocked(floor, row=row)
+           or ("not a pulse floor" if floor is None or floor_mode(int(floor), row) != "pulse" else "")
            or ("not phase timing" if pulse_timing() != "phase" else ""))
     free_at = (io.get("free_at") or (lambda: 0.0))()
     now = mono()
@@ -2097,7 +2239,7 @@ def _pulse_phase(host, io, img, ts, start, clock):
         host.pulse_skips += 1
         _trace(host, "pulse-skipped", reason=why, tap_at=tap_at, landing=landing, free_at=free_at)
         return 0.05
-    _set_status(host, "tapping", tag)
+    _set_status(host, "tapping", tag, row=row)
     press_ms = int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100))
     host.tap_start = mono()
     if io["ptap"](FIRE[0], FIRE[1], ts, press_ms) != "tapped":
@@ -2114,8 +2256,8 @@ def _pulse_phase(host, io, img, ts, start, clock):
            late_ctl=host.pulse_late, latency=clk.latency, period=clk.period,
            frame_age=host.tap_start - arrived, rainbow=host.rainbow_frame)
     nxt = landing + ticks * clk.period + offset - clk.latency - host.pulse_late
-    if _clicks_n() > 0:
-        _click_burst(host, io, ts, arrived, landing, clk, nxt)
+    if _clicks_n(floor, row) > 0:
+        _click_burst(host, io, ts, arrived, landing, clk, nxt, row=row, floor=floor)
     return max(0.02, nxt - mono() - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
 
 
@@ -2132,12 +2274,12 @@ def _pulse_wait(seconds):
             return False
 
 
-def _fire(host, io, m, ts, start, clock):
+def _fire(host, io, m, ts, start, clock, row=_UNSET):
     """One pulse / alternate cycle on a verified frame (captured at `ts`).
     The cycle (TRANSMUTE_HOLD_TAP_EVERY_MS / _CYCLE_MS) runs from `start`,
     the beginning of the step, so the capture and checks are inside it."""
     if m == "pulse":
-        _set_status(host, "tapping")
+        _set_status(host, "tapping", row=row)
         if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) == "tapped":
             host.taps += 1
             _note_fire(host, clock())
@@ -2147,7 +2289,7 @@ def _fire(host, io, m, ts, start, clock):
         every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
         return max(0.02, every - (clock() - start))
     # alternate: Fire tap, then a mine-field hold, once per cycle
-    _set_status(host, "alternating")
+    _set_status(host, "alternating", row=row)
     if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) != "tapped":
         host.skipped += 1
         return 0.3
