@@ -1557,6 +1557,18 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    Exp Mod Gain 0.1 per level of row 38). That reproduced all 21 comparable
    values at level 60 (2026-12-26); Atk Speed never matches (`atk_spd` is
    hard-coded 1.0 against the game's 2/sec) and is not a model error.
+4b. **Do not price an upgrade row with `check`.** It is hard-coded to 2,000
+   runs (`evaluate(CURRENT, 2000, 21, upg)`), which cannot separate a sub-1%
+   move from sampling noise: a build order built on it was wrong on
+   2026-12-28 (CodeRabbit on PR #262). To compare upgrade rows, call
+   `evaluate(CURRENT, 20000, 21, upgrades)` directly with the row overridden,
+   loading the module **by path from outside the repo checkout**: the bot's
+   own `core` package shadows the engine's `core.player`, so any `sys.path`
+   with the repo ahead of the engine fails with `No module named
+   'core.player'`. A row that does not touch combat then returns
+   bit-identical fragment rates, which is the check that the method is
+   measuring the row and not a different sample.
+
 5. **Search.** The cheap recipe, measured at level 60 against the exhaustive
    answer (same winners on three of four targets, see the 2026-12-26 section):
 
@@ -1640,30 +1652,54 @@ pays 3.4% of legendary for it.
 
 ### The build order, measured rather than argued
 
-Each remaining row was simulated at its cap on 12/3/25/0/25 by editing
-`engine_upgrades` in a copy of the read and re-running `check`:
+Each remaining row was simulated at its cap on 12/3/25/0/25, **20,000 runs
+each** (`evaluate(CURRENT, 20000, 21, upgrades)` with the row overridden).
+Do **not** use `check` for this: it is hard-coded to 2,000 runs, which is not
+enough to separate a sub-1% move from noise, and the first version of this
+table was wrong because of it (CodeRabbit on PR #262).
 
 | Buy | Legendary | Mythic | XP | Verdict |
 | --- | --- | --- | --- | --- |
-| *(nothing)* | 1.1746 | 0.3091 | 716 | |
-| **37 -> 20** | 1.2160 (+3.5%) | 0.3121 (+1.0%) | 734 | first: the only row that raises both |
-| **45 -> 1** | 1.1746 (0) | 0.3091 (0) | **1432 (+100%)** | second: Exp 2.00x and all caps +5 |
-| **39 -> 20** | 1.2711 (+8.2%) | 0.2939 (**-4.9%**) | 739 | third: it would delay row 45 |
-| **38 -> 20** | 1.1746 (0) | 0.3091 (0) | 757 (+5.7%) | last: XP only |
+| *(nothing)* | 1.17692 | 0.30983 | 717 | |
+| **37 -> 20** | 1.21987 (+3.65%) | 0.31169 (+0.60%) | 734 (+2.3%) | first: helps without costing mythic |
+| **45 -> 1** | 1.17692 (0.00%) | 0.30983 (0.00%) | **1434.9 (+100%)** | second: Exp 2.00x and all caps +5 |
+| **39 -> 20** | 1.27197 (+8.08%) | 0.29139 (**-5.95%**) | 739 (+3.0%) | third: it would delay row 45 |
+| **38 -> 20** | 1.17692 (0.00%) | 0.30983 (0.00%) | 758.8 (+5.8%) | last: XP only |
 
-Three things fall out that argument alone would not have given:
+At 2,000 runs the same table read +1.0% mythic for row 37 and -4.9% for row
+39. Ten times the runs moved both: **+0.60% and -5.95%**. The order survived
+but one of the reasons did not.
 
-- **Row 37 pays for the rest.** It is the only buy that raises mythic income
-  as well as legendary, so it shortens the wait for everything behind it.
-- **Row 39 is a trap in this position.** +8.2% legendary looks like the best
-  row on the list, but it *costs* 4.9% of mythic - longer runs change the
-  block mix - and mythic is what buys row 45. Bought first it would delay the
-  one upgrade that matters most.
+- **Row 37's mythic gain is not distinguishable from zero.** +0.60% is inside
+  the noise this document already treats as noise at 12,000 runs, and it
+  halved when the runs went up tenfold, which is what a sampling artefact
+  does. What is solid is the sign of the *other* rows: row 37 is the only buy
+  that helps at all (legendary +3.65%, XP +2.3%) **without costing mythic**.
+  It goes first because it is free in the currency that gates everything, not
+  because it earns more of it.
+- **Row 39 is a trap in this position**, and this one is real: -5.95% mythic
+  at 20,000 runs, larger than at 2,000, not smaller. +8.08% legendary looks
+  like the best row on the list, but longer runs change the block mix, and
+  mythic is what buys row 45. Bought first it would delay the one upgrade
+  that matters most, in exchange for more of the currency that has no sink.
+- **Rows 38 and 45 return bit-identical fragment rates**, not merely close
+  ones: 1.17692 and 0.30983 to five places. That is the method validating
+  itself. The seed is fixed, so a row that does not touch combat produces the
+  very same runs, and any difference elsewhere in the table is the row's
+  effect rather than a different sample. It also means their 0.00% is exact,
+  not rounded.
 - **Row 45's measured rates are unchanged and that is misleading.** The caps
   only pay off after a re-optimisation: Luck's cap goes 25 -> 30 and every
   split in this file assumes 25. `profile_from_game` reads row 45 and raises
   `CAP` itself, so a re-run on a fresh read picks the new bounds up - but it
-  has to actually be re-run.
+  has to actually be re-run, and the read has to have *seen* row 45. A read
+  that fails on another row does not infer the hidden row 45 as maxed, so
+  check the read's `failed` list and that `engine_upgrades["45"] == 1` before
+  trusting a post-purchase re-run (CodeRabbit on PR #262).
+
+One caveat the table cannot show: each row is measured against the **same
+base**, not against the others bought in sequence. The ordering argument only
+needs the signs, which are stable, but the percentages will not simply add.
 
 Costs are estimated from the documented base cost and the 1.2x ladder
 (37: ~1,382 from level 13; 45: 5,000; 39: ~3,535 from 6; 38: ~1,912 from 14),

@@ -56,10 +56,19 @@ change, so no deploy and no restart.
   surplus legendary only feeds Idols. Cost: 3.4% of legendary.
 - The buy order was measured, not argued: each row was simulated at its cap by
   editing `engine_upgrades` in a copy of the read. Row 37 is the only one that
-  raises both legendary (+3.5%) and mythic (+1.0%), so it accelerates
-  everything behind it. Row 39 is +8.2% legendary but **-4.9% mythic**, so
-  ahead of row 45 it would delay the one upgrade that matters most. Row 38 is
-  XP only. Details and the table in ARCHAEOLOGY.md.
+  helps at all **without costing mythic** (legendary +3.65%, XP +2.3%,
+  mythic +0.60% which is inside the noise), so it is free in the currency
+  that gates everything. Row 39 is +8.08% legendary but **-5.95% mythic**,
+  so ahead of row 45 it would delay the one upgrade that matters most. Row 38
+  is XP only. Details and the table in ARCHAEOLOGY.md.
+- CodeRabbit on PR #262 caught that the first version of that table came from
+  `check`, which is hard-coded to **2,000 runs** - not enough to call a
+  sub-1% move. Re-measured at 20,000: row 37's mythic gain halved from +1.0%
+  to +0.60% (so the claim that it accelerates mythic income is withdrawn),
+  and row 39's cost grew from -4.9% to -5.95%. The order is unchanged; one of
+  its reasons is. The same review also asked for a check that a post-purchase
+  read actually saw row 45, since a read that fails on another row does not
+  infer the hidden row as maxed - added to the docs.
 - The old buys were dead: row 36 is 20/20 and row 43 is 1/1, so every apply
   logged "row not found in the list" for both - the game hides a maxed row.
 - Also fixed on the way: the plan still targeted yesterday's farming split
