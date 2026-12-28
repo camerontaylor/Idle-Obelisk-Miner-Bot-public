@@ -155,6 +155,37 @@ class World3AndPickaxeRowTest(unittest.TestCase):
         self.assertEqual(ur.level_cap_at(img, 1217), (6, 50))
         self.assertEqual(ur.level_cap_at(img, 950), (12, 40))      # a World 2 box still reads
 
+    def test_the_galactic_rainbow_row_is_named_and_its_costs_read_whole(self):
+        # 2026-12-28: the coin hides the last digit of "7.382e12" (read as 73.8,
+        # so the row looked affordable); "661.7e15" was cut at the box edge
+        img = cv2.imread(str(DATA / "upgrades_w3_galactic_rainbow_19_50.png"))
+        crop = ur.Library().get("w3_galactic_rainbow_chance")
+        self.assertEqual(ur.named_row_top(img, crop), 823)
+        self.assertEqual(ur.level_cap_at(img, 823), (19, 50))
+        cost = ur.cost_at(img, 823)
+        for key, value in {"bar_have": 4.722e12, "bar_need": 7.382e12, "gold_need": 661.7e15}.items():
+            self.assertAlmostEqual(cost[key] / value, 1.0, places=9, msg=key)
+        other = cv2.imread(str(DATA / "upgrades_w3_costs_under_coin.png"))
+        self.assertIsNone(ur.named_row_top(other, crop))
+
+    def test_a_need_under_the_coin_follows_the_line_colour(self):
+        img = cv2.imread(str(DATA / "upgrades_w3_costs_under_coin.png"))
+        # Buy is lit on 973 and 1147 only
+        want = {187: 127.5e12, 360: 107.8e12, 627: 39.31e12, 800: 19.45e12, 973: 24.08e12, 1147: 19.85e12}
+        self.assertEqual(ur.find_rows(img), list(want))
+        for top, need in want.items():
+            cost = ur.cost_at(img, top)
+            self.assertAlmostEqual(cost["bar_need"] / need, 1.0, places=9, msg=top)
+            self.assertEqual(cost["bar_have"] >= cost["bar_need"], top in (973, 1147), top)
+
+    def test_a_need_under_the_coin_that_fits_nothing_is_unread(self):
+        white, grey = np.full((200, 900, 3), 255, np.uint8), np.full((200, 900, 3), 128, np.uint8)
+        self.assertIsNone(ur._bar_need(white, 50, "4.722e9/7.382e1"))      # met, yet above the have
+        self.assertAlmostEqual(ur._bar_need(grey, 50, "8.100e12/7.382e1") / 7.382e15, 1.0)
+        self.assertAlmostEqual(ur._bar_need(grey, 50, "900.1e18/1.200e2") / 1.2e21, 1.0)
+        self.assertEqual(ur._bar_need(grey, 50, "4.722e9/7.382e12"), 7.382e12)   # whole
+        self.assertIsNone(ur._bar_need(grey, 50, None))
+
     def test_the_upgrade_pickaxe_row_under_the_all_worlds_heading(self):
         img = cv2.imread(str(DATA / "upgrades_all_pickaxe_92_171.png"))
         top = ur.pickaxe_row_top(img)

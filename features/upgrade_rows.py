@@ -50,7 +50,12 @@ ICON_BOX = (74, 140, 12, 82)  # x1, x2, dy1, dy2 from the row top: the row icon
 BAR_BOX = (158, 208)          # x1, x2 of the bar-cost icon (same dy)
 LEVEL_X = (690, 815)
 COST_BAR_X = (210, 397)       # the bar cost line "3.04e6/101e3" right of the bar icon
-COST_GOLD_X = (450, 640)      # the gold cost line "1.33e9/350e6" right of the coin
+COST_GOLD_X = (450, 672)      # the gold cost line "1.33e9/350e6" right of the coin; "667.3e18/661.7e15" ends at 651
+COST_LIT = 190                # a met cost line is white (255), a short one grey (128); 2026-12-28 frames
+# The coin covers what the bar line has past 16 characters, which is the last
+# digit of the need's exponent: "4.722e12/7.382e12" shows as "4.722e12/7.382e1".
+# The game's exponents are multiples of 3, so "e1" and "e2" are never whole.
+CUT_EXPONENTS = {"e1": (12, 15, 18), "e2": (21, 24, 27)}
 COST_Y = (56, 90)             # from the row top: both cost lines sit at dy 60-83
 ICON_MATCH = 0.8            # same row >= 0.89, different rows <= 0.61 (2026-12-14 frames)
 ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "workflows" / "menu" / "this_prestige" / "upgrades" / "rows"
@@ -85,6 +90,7 @@ KNOWN_CAPS = {
     "w2_rainbow_floor_multi": 40,   # live 4/40 at level 200 (2026-12-18 21:28 scan)
     PICKAXE_ROW: 171,       # "92/171" on the 2026-12-20 list-top frame
     "w3_pickaxe_damage": 50,        # wiki Upgrades (read 2026-12-20); level 0 shows no box
+    "w3_galactic_rainbow_chance": 50,   # "19/50" in game 2026-12-28
 }
 
 
@@ -179,6 +185,25 @@ def _cost_amount(text, side):
     return parse_amount(have if side == "have" else need)
 
 
+def _bar_need(img, top, text):
+    """The need of the bar cost line `text`. When the coin hides the last digit
+    of its exponent, the line's colour decides: grey = short, so the smallest
+    amount above the have; white = met, so the largest one within it. None when
+    no amount fits (a wrong number is worse than a missing one)."""
+    need = _cost_amount(text, "need")
+    if need is None or text[-2:] not in CUT_EXPONENTS:
+        return need
+    have = _cost_amount(text, "have")
+    if have is None:
+        return None
+    mantissa = float(text.split("/")[1][:-2])
+    amounts = [mantissa * 10.0 ** exp for exp in CUT_EXPONENTS[text[-2:]]]
+    x1, y1, x2, y2 = cost_roi("bar", top)
+    if img[y1:y2, x1:x2].min(axis=2).max() >= COST_LIT:
+        return max((a for a in amounts if a <= have), default=None)
+    return min((a for a in amounts if a > have), default=None)
+
+
 def cost_at(img, top):
     """The cost lines of the row at `top`: {"bar_have", "bar_need",
     "gold_need"}, each a float or None (owner 2026-12-15, Dwarf quest data).
@@ -188,7 +213,7 @@ def cost_at(img, top):
     from core.digit_reader import read_cost_text
     bar = read_cost_text(img, cost_roi("bar", top))
     gold = read_cost_text(img, cost_roi("gold", top))
-    return {"bar_have": _cost_amount(bar, "have"), "bar_need": _cost_amount(bar, "need"),
+    return {"bar_have": _cost_amount(bar, "have"), "bar_need": _bar_need(img, top, bar),
             "gold_need": _cost_amount(gold, "need")}
 
 
