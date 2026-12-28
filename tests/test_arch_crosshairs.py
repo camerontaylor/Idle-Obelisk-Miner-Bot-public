@@ -206,20 +206,19 @@ class SessionTests(unittest.TestCase):
         self.assertGreaterEqual(out["seconds"], ch.MAX_MINUTES * 60)
         self.assertLessEqual(out["seconds"], ch.MAX_MINUTES * 60 + 10)
 
-    def test_a_cell_that_keeps_its_crosshair_is_dropped(self):
-        """So a press that changes nothing cannot repeat: that is what earns
-        the stuck-guard exclusion."""
+    def test_a_cell_that_keeps_its_crosshair_is_tapped_ever_more_slowly(self):
+        """No cell is given up, but a press that changes nothing slows down to
+        once a second: that is what earns the stuck-guard exclusion."""
         game = FakeGame([self.digsite()] * 40)
         out = game.run(minutes=5)
         per_cell = {}
         for x, y, _ in game.taps:
             per_cell[(x, y)] = per_cell.get((x, y), 0) + 1
-        self.assertEqual(set(per_cell.values()), {ch.MAX_CELL_MISSES})
-        self.assertEqual(len(out["blacklisted"]), 4)
-        # One initial tap plus MAX_CELL_MISSES - 1 retries per cell. The
-        # detection that trips the blacklist sends no tap, so it must not
-        # count as a retry (CodeRabbit #241): that would read 12 here.
-        self.assertEqual(out["retapped"], 4 * (ch.MAX_CELL_MISSES - 1))
+        self.assertEqual(len(per_cell), 4)
+        for n in per_cell.values():
+            self.assertGreater(n, 10)
+            self.assertLessEqual(n, 24)          # ~20 s of frames
+        self.assertEqual((out["seen"], out["retapped"]), (4, out["taps"] - 4))
 
     def test_navigation_failure_still_ends_on_the_mine(self):
         def boom(*a, **k):
@@ -245,18 +244,17 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(stuck_guard.current_scope(), "MainThread")
 
     def test_a_crosshair_that_comes_back_later_is_not_a_miss(self):
-        """A cell clear after its cooldown forgets the tap, so a new crosshair
-        there is tapped again instead of counting towards the blacklist."""
+        """A cell seen clear forgets the tap, so a new crosshair
+        there is tapped again at once, as a new one."""
         full = self.digsite()
         other = frame(DATA / "digsite_3red.png").copy()
         dirt = other[710 - 45:710 + 45, 183 - 45:183 + 45].copy()   # a cell with nothing on it
         for x, y in ((717, 710), (717, 817), (503, 924)):           # clear its own crosshairs
             other[y - 45:y + 45, x - 45:x + 45] = dirt
         self.assertEqual(ch.find(other), [])
-        game = FakeGame([full, other, other, full, other, other, full])
+        game = FakeGame([full, other, full, other, full])
         out = game.run(minutes=5)
         self.assertEqual(out["retapped"], 0)
-        self.assertEqual(out["blacklisted"], [])
         self.assertEqual(len([t for t in game.taps if t[:2] == (503, 1031)]), 3)
 
 

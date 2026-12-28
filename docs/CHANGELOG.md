@@ -27,6 +27,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   the source of the floor panel glyph). Live since 17:17; a purchase of a
   Hercules level is not seen yet.
 
+### Archaeology: the basic crosshair mode gets the instant mode's savings
+
+- Owner: "if you found any optimisations for this version that also apply for the
+  basic version, backport them", after a test in practice.
+- The instant mode was confirmed in game first (18:23, 214 taps while spending):
+  100-200 ms after a tap 2 of 47 crosshairs still showed. See DEVELOPMENT_NOTES.
+- Change in `arch_crosshairs`: ~1 ms per frame instead of ~22; a cell is free as
+  soon as a frame shows it clear (was 0.6 s after the tap); a crosshair that stays
+  is retried at growing intervals, at most once a second (was: given up after 3);
+  new and gold crosshairs first; 25 ms press and gap over gRPC. Still slices,
+  still the shared 0.43 s frames.
+- Verified: tests. Not yet run in game.
+
+
 ### Archaeology: an instant crosshair mode for spending banked seconds
 
 - Owner: "Create an alternate version of the crosshair target clicking that uses

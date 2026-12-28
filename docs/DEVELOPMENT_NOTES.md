@@ -168,30 +168,25 @@ them. What was learned about the tiles:
   mean 515; the rule gives 505), and `scroll_capture` measures each frame pair and
   reports `complete`.
 
-### Spending banked seconds (2026-12-28, from the frames of a live run at 14:15)
+### Spending banked seconds (2026-12-28, frames of live runs at 14:15 and 18:23)
 
-- **60 banked seconds are spent per second** (43385 -> 42613 in 13 s of
-  spending; 25-26 per 0.43 s frame). The stage went 1 -> 52 in 10 s.
-- Crosshairs turn over within about one 0.43 s frame; most frames show 1-3,
-  one showed 10. Detector limits measured at normal speed still hold.
+- **In turtle mode 60 banked seconds are spent per second** (25-26 per 0.43 s
+  frame; turtle mode per the owner). The faster mode is not measured.
+- Untapped crosshairs turn over within about one 0.43 s frame; one frame showed
+  10. Detector limits measured at normal speed still hold.
 - The word "Stage:" proves the tab as well as the two numbers do and is ~70
   times cheaper (0.1 ms against 7 ms): `arch_crosshairs.shows_stage_label`.
-- `streamScreenshot` with the bot running: 60 fps, 3.7 ms after the frame (p95
-  4.3), none dropped in 4 s.
-- **Not checked in game:** the instant mode's hit rate; whether the game takes
-  two fingers at once (one finger taps 20 times a second at most).
-- **Open: backport to the basic mode** (`arch_crosshairs`; owner 2026-12-28: "It
-  may as well be efficient, even if it isn't running at max speed"), once the
-  instant mode has shown in game that they work:
-  1. `find_fast` instead of `on_digsite` + `find_all`: ~1 ms a frame, not ~22.
-  2. A tapped cell is free as soon as a later frame shows it clear, not after
-     `CELL_COOLDOWN_S`.
-  3. A crosshair that stays is retried ever more slowly; no cell is given up
-     for the session (`MAX_CELL_MISSES`), as the crosshair is often a new one.
-  4. New crosshairs before retries, gold before red (`_pick`).
-  5. The shorter press and gap (`HOLD_MS`, `GAP_MS`) on gRPC input.
-  Not for the basic mode: the frame stream, and holding the lock. Tapping only
-  once per frame would slow it down at 0.43 s a frame.
+- **The instant mode's taps land (18:22:59, 25 s of spending, 214 taps, 8.5 a
+  second).** Crosshairs still shown in the next saved frame, by time since the
+  tap: 0-30 ms 9/12, 30-60 7/15, 60-100 7/18, **100-200 2/47**, 200-450 6/106
+  (some of those are new ones). Crosshairs on screen per frame: 0.76, against
+  1.68 with the basic mode at 14:15 (3.3 taps a second).
+- Its reaction, frame drawn to tap: median 11 ms, p95 28 (18:18 run).
+- One finger taps 20 times a second at most. Not checked: whether the faster
+  spending needs more, and whether the game takes two fingers at once.
+- The basic mode shares what does not need the frame stream since the same day:
+  the "Stage:" check, `due` (free when seen clear, growing retry intervals, new
+  and gold first) and the 25 ms press and gap.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 

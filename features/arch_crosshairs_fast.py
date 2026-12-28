@@ -15,26 +15,18 @@ reasons and the way back to the mine are the session's. Differences:
 - every tap has its own frame. After a tap the newest frame is read again, so
   no tap rests on a tab check made before another tap;
 - a tapped cell is free again as soon as a later frame shows it clear. While
-  its crosshair stays, the tap is repeated after RETRY_S, then at growing
-  intervals. No cell is given up: at this speed the crosshair that is "still
-  there" is often a new one.
+  its crosshair stays, the tap is repeated at growing intervals (`xh.due`,
+  shared with the basic mode).
 
 What remains is not ours to remove: the emulator delivers a frame ~4 ms after
 it was drawn, and the game reads touches once per frame. One finger can tap
-once per HOLD_MS + GAP_MS, which only matters with several crosshairs at once.
+once per `xh.HOLD_MS` + `xh.GAP_MS`, which only matters with several crosshairs at once.
 """
 import time
 
 from core import emu_grpc, tapper
 from features import arch_crosshairs as xh
 
-# The game samples touches once per 16.7 ms frame. 25 ms down and 25 ms up
-# registered 60 of 60, 20 ms lost up to 6 % (docs/DEVELOPMENT_NOTES.md "Touch
-# timing is per frame"). Neither delays the first tap on a frame.
-HOLD_MS = 25
-GAP_MS = 25
-RETRY_S = 0.1                  # a hit shows 33-47 ms after the touch
-RETRY_MAX_S = 1.0
 POLL_S = 0.25                  # how often a stop is noticed without a frame
 # Off the Digsite this long: somebody left. In 2,207 recorded frames the label
 # dropped out 7 times while the tab was open, each time for one frame (< 0.9 s).
@@ -56,17 +48,6 @@ def _active_device():
 
 def _open_stream():
     return emu_grpc.get_client(_active_device()).screenshot_stream()
-
-
-def _pick(hits, tapped, ts):
-    """The crosshair to tap now, or None: new ones before retries, gold (worth
-    more) before red."""
-    due = []
-    for hit in hits:
-        at, tries = tapped.get((hit.col, hit.row), (0.0, 0))
-        if not tries or ts - at >= min(RETRY_MAX_S, RETRY_S * 2 ** (tries - 1)):
-            due.append((tries, hit.kind != "gold", hit.row, hit.col, hit))
-    return min(due)[-1] if due else None
 
 
 def _ms(values, q):
@@ -105,12 +86,10 @@ def watch(out, why_stop, tap, log, open_stream=_open_stream, now=time.time):
                         return "the screen left the Digsite"
                     continue
                 proven_at = last_frame
-                here = {(h.col, h.row) for h in hits}
-                for cell in [c for c, (at, _n) in tapped.items() if c not in here and ts > at]:
-                    del tapped[cell]
-                hit = _pick(hits, tapped, ts)
-                if hit is None:
+                ready = xh.due(hits, tapped, ts)
+                if not ready:
                     continue
+                hit = ready[0]
                 at = now()
                 if at - ts > xh.TAP_WINDOW_S:
                     stale += 1
