@@ -35,6 +35,7 @@ frames.
 
 import json
 import time
+import re
 from pathlib import Path
 
 import cv2
@@ -57,7 +58,9 @@ COST_LIT = 190                # a met cost line is white (255), a short one grey
 # The game's exponents are multiples of 3, so "e1" and "e2" are never whole.
 CUT_EXPONENTS = {"e1": (12, 15, 18), "e2": (21, 24, 27)}
 COST_Y = (56, 90)             # from the row top: both cost lines sit at dy 60-83
-ICON_MATCH = 0.8            # same row >= 0.89, different rows <= 0.61 (2026-12-14 frames)
+ICON_MATCH = 0.8            # icon_score: same row >= 0.88, different rows <= 0.58 (102 rows, 2026-12-28)
+ICON_SPLIT = 66             # crop x: the row icon left of it, the bar icon right of it
+BAR_PART = (71, 31)         # crop x, y where the bar icon's part starts: right of the frame, below the title
 ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "workflows" / "menu" / "this_prestige" / "upgrades" / "rows"
 LOG_NAME = "upgrade_rows.jsonl"
 HEADING_TPL = ICON_DIR.parent / "world2_heading_tpl.png"   # "World 2 Upgrades" (pink text)
@@ -150,21 +153,68 @@ def level_cap_at(img, top):
     box (level 0) or it did not read."""
     if not has_level_box(img, top):
         return (None if top - 50 < HEADER_BOTTOM else 0), None
-    from core.digit_reader import read_text
+    from core.digit_reader import read_cost_text, read_text
+    # The cost font first: at these 8-9 px widths the hud templates read an
+    # "8" as a "0" ("48/50" read 40, and the caps 18 read 10, 2026-12-15), and
+    # the cost reader is the one built for that confusion (one template per
+    # glyph height, brightness normalised, a pixel of shift allowed). It reads
+    # the box border as a leading point, and on many rows it reads nothing at
+    # all, so the hud reader stays as the fallback.
+    for min_score in LEVEL_COST_SCORES:
+        for dy in LEVEL_DY:
+            found = _level_text(read_cost_text(img, box_at(top, dy), min_score))
+            if found:
+                return found
     for min_score in (0.8, 0.6):
-        for dy in (41, 38, 44, 35, 47):
-            text = read_text(img, (LEVEL_X[0], top - dy, LEVEL_X[1], top - dy + 32), "hud", min_score=min_score)
-            if text and text.count("/") == 1:
-                level, cap = text.split("/")
-                if level.isdigit() and cap.isdigit():
-                    return int(level), int(cap)
+        for dy in LEVEL_DY:
+            found = _level_text(read_text(img, box_at(top, dy), "hud", min_score=min_score))
+            if found:
+                return found
     return None, None
+
+
+LEVEL_DY = (41, 38, 44, 35, 47)   # the box sits this far above the row top
+# The cost font's own 0.85 leaves the odd box unread ("48/50" on one frame of
+# the 2026-12-28 scan, where the border reads as a glyph); 0.80 reads it, and
+# is what features/star_levels.py uses on the same font.
+LEVEL_COST_SCORES = (0.85, 0.80)
+
+
+def box_at(top, dy):
+    """The ROI of the row's level box, dy above the row top."""
+    return (LEVEL_X[0], top - dy, LEVEL_X[1], top - dy + 32)
+
+
+def _level_text(text):
+    """(level, cap) of a box text such as "48/50" or the cost font's ".48/50"
+    (the box border reads as a point or a slash of its own, at either end), or
+    None. A level above its cap is a misread, not a row."""
+    m = re.fullmatch(r"[./]?(\d{1,3})/(\d{1,4})[./]?", text or "")
+    if not m or not int(m[2]):
+        return None
+    return (int(m[1]), int(m[2])) if int(m[1]) <= int(m[2]) else None
 
 
 def icon_crop(img, top):
     """The row's identity: its icon beside its bar-cost icon."""
     x1, x2, dy1, dy2 = ICON_BOX
     return np.hstack([img[top + dy1:top + dy2, x1:x2], img[top + dy1:top + dy2, BAR_BOX[0]:BAR_BOX[1]]]).copy()
+
+
+def icon_score(icon, crop):
+    """How well two row crops (icon_crop) show the same row: the worse of the
+    row icon's and the bar icon's match. The crop also holds the first letters
+    of the centred row title, which move when its text changes: on 2026-12-28
+    they took Galactic Rainbow Chance from 1.0 at level 19 to 0.79-0.83 from
+    level 21, and its row was missed. They are left out here."""
+    if icon is None or crop is None or icon.shape != crop.shape:
+        return 0.0
+    x, y = BAR_PART
+
+    def match(a, b):
+        big = cv2.copyMakeBorder(a, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+        return float(cv2.matchTemplate(big, b, cv2.TM_CCOEFF_NORMED).max())
+    return min(match(icon[:, :ICON_SPLIT], crop[:, :ICON_SPLIT]), match(icon[y:, x:], crop[y:, x:]))
 
 
 def cost_roi(side, top):
@@ -267,12 +317,10 @@ class Library:
         return None
 
     @staticmethod
-    def _best(big, crop, icons):
+    def _best(crop, icons):
         best, best_score = None, ICON_MATCH
         for name, icon in icons:
-            if icon.shape != crop.shape:
-                continue
-            score = float(cv2.matchTemplate(big, icon, cv2.TM_CCOEFF_NORMED).max())
+            score = icon_score(icon, crop)
             if score >= best_score:
                 best, best_score = name, score
         return best
@@ -281,8 +329,7 @@ class Library:
         """The library name of the icon: a tracked name first (CodeRabbit: a
         learned row_<n> kept after its icon was named must not shadow the
         name), then a learned one; a new icon is saved as row_<n>."""
-        big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
-        best = self._best(big, crop, self.named) or self._best(big, crop, self.learned)
+        best = self._best(crop, self.named) or self._best(crop, self.learned)
         if best is not None or not learn:
             return best
         taken = {n for n, _ in self.icons}
@@ -418,15 +465,10 @@ def named_row_top(img, crop, below=None):
     ICON_MATCH, or None. Only rows below y `below` when given."""
     if img is None or crop is None:
         return None
-    big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
     for top in find_rows(img):
         if below is not None and top <= below:
             continue
-        candidate = icon_crop(img, top)
-        if candidate.shape != crop.shape:
-            continue
-        score = float(cv2.matchTemplate(big, candidate, cv2.TM_CCOEFF_NORMED).max())
-        if score >= ICON_MATCH:
+        if icon_score(crop, icon_crop(img, top)) >= ICON_MATCH:
             return top
     return None
 

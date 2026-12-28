@@ -409,9 +409,13 @@ def floor_waiter():
     park, or the Veinmorpher in excess wants a star floor. A running hold is
     not cut (contracts_delve checks this before it jumps)."""
     from features import targets
-    if getattr(state, "target_hold", "") or targets._armed:
+    from features.policy.activities import STAR_ACTIVITIES
+    # An activity that is switched off never takes the floor, so nothing waits
+    # for it (the same rule as activities._higher_claim_waiting).
+    active = policy.current().activities
+    if "target_farm" in active and (getattr(state, "target_hold", "") or targets._armed):
         return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
-    if star_buff_active():
+    if STAR_ACTIVITIES & active and star_buff_active():
         return "the star buff waits for a star floor"
     if not policy.combo_rows_actuate() and _vein_excess():
         return "the Veinmorpher in excess waits for a star floor"

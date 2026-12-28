@@ -157,12 +157,15 @@ ALL = (
                ("Lapis", "Quartz", "Glacialite"), cap=24),
     _permanent("transmuter_applies_plenty", "Transmuter applies Plenty", "workshop",
                "workshop_transmuter_plenty_chance", ("Thunderstone", "Crabrock", "Hailstone"), label_dy=20),
+    # workshop_array, checked 2026-12-28 against the rows: 4.45x = 1 + 0.15 x 23,
+    # +1.30 % = 13 x 0.10 %, 1.16x = 1 + 0.08 x 2. The other World 3 rows were all
+    # at 0, so their index is not known yet.
     _permanent("workshop_w3_bomb_damage", "Workshop W3 Bomb Damage", "workshop", "workshop_w3_bomb_damage",
-               ("Omeletite", "Resinite", "Impactium"), cap=30),
+               ("Omeletite", "Resinite", "Impactium"), cap=30, export=("workshop_array[21]", 1)),
     _permanent("workshop_w3_morph_chance", "Workshop W3 Morph Chance", "workshop", "workshop_w3_morph_chance",
-               ("Resinite", "Impactium", "Tricerastone"), cap=35),
+               ("Resinite", "Impactium", "Tricerastone"), cap=35, export=("workshop_array[18]", 1)),
     _permanent("workshop_w3_pickaxe_damage", "Workshop W3 Pickaxe Damage", "workshop", "workshop_w3_pickaxe_damage",
-               ("Arcusite", "Phalanxite", "Guardium"), cap=35),
+               ("Arcusite", "Phalanxite", "Guardium"), cap=35, export=("workshop_array[19]", 1)),
     _permanent("workshop_w3_turns_ores_gold", "Workshop W3 Turns Ores Gold", "workshop",
                "workshop_w3_turns_ores_gold", ("Telophite", "Steamstone", "Equinine"), cap=35),
     _permanent("workshop_w3_hamburger_bonus", "Workshop W3 Hamburger Bonus", "workshop",
@@ -173,7 +176,8 @@ ALL = (
     # --- Upgrades page: lost on every prestige; each level also costs gold ---
     # The pickaxe's bar changes with the level: it is read off the row's icon and
     # the bar here only stands until the first read. It costs no gold.
-    _run("upgrade_pickaxe", "Upgrade Pickaxe", "all_upgrade_pickaxe", "Tricerastone", 171, start_at_floor=73),
+    _run("upgrade_pickaxe", "Upgrade Pickaxe", "all_upgrade_pickaxe", "Tricerastone", 171, start_at_floor=73,
+         export=("regular_upgrades_array[0]", 1)),
     _run("bomb_damage_w2", "Bomb Damage (World 2)", "w2_bomb_damage", "Lapis", 47),
     _run("pickaxe_damage_per_statue", "P.Dmg Per Statue Owned", "w2_pdmg_per_statue", "Twinklestone", 97),
     _run("exp_gain", "Exp Gain", "w2_exp_gain", "Sandcasium", 97),
@@ -189,10 +193,11 @@ ALL = (
          start_at_floor=72, farm_floor=70),
     _run("rainbow_floor_multi", "Rainbow Floor Multi", "w2_rainbow_floor_multi", "Pinnaclite", 40,
          start_at_floor=72),
-    _run("pickaxe_damage_w3", "Pickaxe Damage (World 3)", "w3_pickaxe_damage", "Omeletite", 50, start_at_floor=73),
+    _run("pickaxe_damage_w3", "Pickaxe Damage (World 3)", "w3_pickaxe_damage", "Omeletite", 50, start_at_floor=73,
+         export=("regular_upgrades_array[53]", 1)),       # 2.36x = 1 + 0.04 x 34 (2026-12-28)
     # Unlocks at player level 240; Guardium drops on floors 83-84.
     _run("galactic_rainbow_chance", "Galactic Rainbow Chance", "w3_galactic_rainbow_chance", "Guardium", 50,
-         start_at_floor=84),
+         start_at_floor=84, export=("regular_upgrades_array[60]", 1)),    # 0 until it unlocked (2026-12-28)
 
     # --- A challenge that counts mined ore; the target names the ore ---
     Upgrade(CHALLENGE, "Challenge: mine an ore", CHALLENGE_PAGE, ()),

@@ -152,6 +152,7 @@ LAYOUTS = {
                             "costs": [(625, 121, 745, 186)],
                             "crop": (110, -100, 790, 200)},
 }
+COST_WIDEN_PX = 100         # read_needs tries the cost boxes up to this much wider
 MONUMENT_BUY_MAX_Y = 1330   # the tab bar starts at ~1365
 MONUMENT_SCROLL_AREA = (100, 300, 800, 1300)
 MONUMENT_SCROLL_TRIES = 3
@@ -179,6 +180,8 @@ UPGRADES_CROP = (40, -60, 860, 110)   # includes the level box above the row
 # 2026-12-16 live: two lit-button taps (09:07, 10:15) saw no level rise in
 # 1.2 s although the 10:15 one probably bought; wait longer for the level box.
 UPGRADES_BUY_WAIT_S = 2.5
+UPGRADES_BUYS_PER_VISIT = 10
+SEEK_DRAGS = 4           # drags towards a row's last place before a full scan
 # Before the tap the row top must read the same on two fresh frames (the list
 # can still drift after the 600 ms scan swipe); at most this many extra frames.
 UPGRADES_SETTLE_FRAMES = 3
@@ -214,6 +217,7 @@ _levels = {}           # name -> last level read on the Upgrades page this run
 _missing_lib_until = {}   # name -> time: the named row crop is not in the library
 _caps = {}             # name -> highest cap read on the Upgrades page this run
 _last_page = {}        # name -> time of the last page visit (the data backstop)
+_row_thumb = {}        # Upgrades row name -> the scrollbar thumb's top when the row was last seen
 _open_fails = {}       # name -> page opens that failed in a row (kept armed meanwhile)
 PAGE_OPEN_TRIES = 5    # then the old release and back-off
 
@@ -465,6 +469,18 @@ def _export_level(name):
     return 0 if value is None else min(upgrade.cap, max(0, int(value) - first + 1))
 
 
+def _export_run_level(name):
+    """A run upgrade's level in the stats export of this run, or None: no
+    export since the last prestige, or no known place in it."""
+    upgrade = catalog.BY_ID.get(name)
+    if upgrade is None or not upgrade.export or not upgrade.resets:
+        return None
+    from features import game_data
+    key, first = upgrade.export
+    value = game_data.export_value(key)
+    return None if value is None else min(upgrade.cap, max(0, int(value) - first + 1))
+
+
 def current_level(cfg):
     """The target's level now; None for a run upgrade not read this run."""
     return level_read(cfg["name"]) if cfg["page"] == UPGRADES_PAGE else level_of(cfg["name"])
@@ -487,8 +503,16 @@ def set_level(name, level):
 
 
 def level_read(name):
-    """The last level read from the Upgrades page for target `name` this run
-    (memory, then temp/targets.json so a restart mid-run keeps it), or None."""
+    """The level of run upgrade `name` this run, or None: the last one read on
+    the Upgrades page, or the stats export's when that is higher (Buy All, the
+    owner). Levels only rise within a run."""
+    known = [lv for lv in (_page_level(name), _export_run_level(name)) if lv is not None]
+    return max(known) if known else None
+
+
+def _page_level(name):
+    """The last level read on the page this run (memory, then temp/targets.json
+    so a restart mid-run keeps it), or None."""
     if name in _levels:
         return _levels[name]
     levels = _load().get(UPGRADE_LEVELS_KEY)
@@ -834,22 +858,35 @@ def read_needs(img_bgr, row, page):
     LAYOUTS[page]["costs"] order; None where the text is unread or does not
     agree with the box colour (have >= need must be what the colour says: a
     misread amount is worse than none, the page is then checked again)."""
-    from core.digit_reader import parse_amount, read_cost_text
+    from core.digit_reader import is_clipped, parse_amount, read_cost_text
     out = []
     cy = row["cy"]
     met = row.get("met") or []
     for i, (x1, y1, x2, y2) in enumerate(LAYOUTS[page]["costs"]):
-        best = None
+        if page == "workshop":
+            # First, because a wide box reaches into the next cost of the two lines.
+            amount = _two_line_need(img_bgr, (x1, cy + y1, x2, cy + y2), met[i] if i < len(met) else None)
+            if amount:
+                out.append(amount)
+                continue
+        best, cut = None, 0
         # 2026-12-19: the laid-out box can clip the last character ("3.47e12"
         # read as "3.47e1" = 34.7 on Platinize 9), and a wider box can take in
         # the next column. Every width is tried and the longest read that
         # parses and agrees with the box colour wins: a clipped read is a
         # prefix of the full one.
-        for dx2 in (0, 20, 40, 60):
+        # 2026-12-28: with four significant digits "70.16e9/52.50e12" ends 86 px
+        # past the Research box and touches the "(0.13%)" after it, so only a
+        # few widths read it whole: small steps, and no clipped amounts. A
+        # longer clipped read shows that a need of bare digits ("52") is cut too.
+        for dx2 in range(0, COST_WIDEN_PX + 1, 2):
             text = read_cost_text(img_bgr, (x1, cy + y1, x2 + dx2, cy + y2))
             if not text or text.count("/") != 1:
                 continue
             have_s, need_s = text.split("/")
+            if is_clipped(have_s) or is_clipped(need_s):
+                cut = max(cut, len(text))
+                continue
             have, amount = parse_amount(have_s), parse_amount(need_s)
             if have is None or amount is None or amount <= 0:
                 continue
@@ -857,9 +894,30 @@ def read_needs(img_bgr, row, page):
             if colour is not None and (have >= amount) != bool(colour):
                 continue
             if best is None or len(text) > best[0]:
-                best = (len(text), amount)
-        out.append(best[1] if best else None)
+                best = (len(text), amount, need_s.isdigit())
+        out.append(best[1] if best and not (best[2] and best[0] < cut) else None)
     return out
+
+
+def _two_line_need(img_bgr, box, colour):
+    """The amount of a Workshop cost drawn as two lines, "11.96e12/" over
+    "31.31e12" (long amounts, since the game shows four significant digits,
+    2026-12-28), or None. The box can take in the next cost's icon or cut the
+    last character, so a few widths are tried and the longest whole read counts."""
+    from core.digit_reader import is_clipped, parse_amount, read_cost_text
+    x1, y1, x2, _y2 = box
+
+    def amount(dy):
+        best = ("", None)
+        for dx in (-10, -6, 0):
+            text = (read_cost_text(img_bgr, (x1, y1 + dy, x2 + dx, y1 + dy + 28)) or "").rstrip("./")
+            if len(text) > len(best[0]) and not is_clipped(text) and parse_amount(text) is not None:
+                best = (text, parse_amount(text))
+        return best[1]
+    have, need = amount(1), amount(31)
+    if have is None or not need or (colour is not None and (have >= need) != bool(colour)):
+        return None
+    return need
 
 
 def _note_entry(key, name, entry):
@@ -914,6 +972,15 @@ def data_progress(cfg, max_age_s, now=None):
     return met, detail
 
 
+def _page_age_s(name, entry):
+    """Seconds since the page was last read; after a restart, since the stored
+    amounts were."""
+    try:
+        return time.time() - float(_last_page.get(name, (entry or {}).get("ts") or 0.0))
+    except (TypeError, ValueError):
+        return time.time()
+
+
 def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     """Decide from the shared data whether the page needs opening. Returns
     (result, row) when every required cost is known and one is short (the
@@ -926,7 +993,7 @@ def _data_check(screen, tap, sleep, log, cfg, cancelled=None):
     name = cfg["name"]
     if cfg.get("page") not in LAYOUTS or not stored_needs(name):
         return None
-    if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
+    if _page_age_s(name, (_load().get(NEEDS_KEY) or {}).get(name)) >= PAGE_RECHECK_S:
         return None
     max_age = float(cfg["check_every_s"])
     tabs = game_data.tabs_for(cfg["costs"])
@@ -955,18 +1022,22 @@ def _note_upgrade_needs(name, level, bar_need, gold_need):
 def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
     """Page `upgrades` from the shared data (owner 2026-12-19: gold is on the
     mine HUD, read with the level; the bar on the Currencies panel): with the
-    costs stored for the level known now, read after the last prestige, a
+    costs stored for the level known now (or a lower one: the next level never
+    costs less, so what is short of that is short), read after the last prestige, a
     visit within PAGE_RECHECK_S and the bar or gold known short, returns
     (result, info) and the page stays closed. None = open the page (to buy,
     or because the data cannot tell)."""
-    from features import game_data
+    from features import game_data, upgrade_rows
     name = cfg["name"]
     entry = ((_load().get(NEEDS_KEY) or {}) if isinstance(_load().get(NEEDS_KEY), dict) else {}).get(name)
     level = level_read(name)
-    if not isinstance(entry, dict) or level is None or entry.get("level") != level \
+    if not isinstance(entry, dict) or level is None or not isinstance(entry.get("level"), int) \
             or not game_data.after_prestige(entry.get("ts")):
         return None
-    if time.time() - _last_page.get(name, 0.0) >= PAGE_RECHECK_S:
+    # The Upgrade Pickaxe costs another bar at another level.
+    if entry["level"] > level or (entry["level"] < level and cfg.get("row") == upgrade_rows.PICKAXE_ROW):
+        return None
+    if _page_age_s(name, entry) >= PAGE_RECHECK_S:
         return None
     bar = cfg["costs"][0] if cfg["costs"] else ""
     max_age = float(cfg["check_every_s"])
@@ -1446,6 +1517,12 @@ def check_page(screen, tap, sleep, log, cfg):
         if not changed:
             return "Buy tapped, no visible change", row, False
         count = _add_bought(name)
+        if after is not None:
+            # The row shows the next level's costs: no visit is needed to read them.
+            try:
+                _note_needs(name, read_needs(after_img, after, page))
+            except Exception:
+                pass
         log(f"[TARGET] bought {name} ({count}/{cfg['final_level']})")
         return "bought", row, True
     finally:
@@ -1485,6 +1562,37 @@ def _save_upgrades_crop(name, img, top):
     _write_crop(name, img, top, UPGRADES_CROP)
 
 
+def _past_the_rows(img):
+    """The Upgrades list (its scrollbar shows) is below its last unlocked row."""
+    from features import upgrade_rows
+    return img is not None and upgrade_rows.scroll_thumb(img) is not None \
+        and upgrade_rows.find_heading(img) is None and not upgrade_rows.find_rows(img)
+
+
+def _seek_upgrades_row(screen, sleep, library, name, cancelled):
+    """(frame, top) of the row without a scan, or (None, None). The list keeps
+    its place between visits, so the row is often in view already; else drag
+    towards where it was last seen (the scrollbar tells both places)."""
+    from features import upgrade_rows, upgrades_nav
+    for step in range(SEEK_DRAGS + 1):
+        img = screen()
+        if img is None:
+            break
+        top = _upgrades_row_top(img, library, name)
+        thumb = upgrade_rows.scroll_thumb(img)
+        if top is not None and top - 50 >= upgrade_rows.HEADER_BOTTOM:      # its level box shows too
+            return img, top
+        if thumb is None or name not in _row_thumb or step == SEEK_DRAGS or cancelled():
+            break
+        distance = int((_row_thumb[name] - thumb[0]) * upgrades_nav.LIST_PX_PER_THUMB_PX)
+        if abs(distance) < upgrade_rows.ROW_MIN_H:
+            break                 # there, and the row is not
+        scroll("up" if distance > 0 else "down", area=upgrades_nav.SCROLL_AREA,
+               distance=min(1000, abs(distance)), duration_ms=upgrades_nav.TOP_SWIPE_MS)
+        sleep(0.6)
+    return None, None
+
+
 def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
     """Scroll the Upgrades list to its top / World 2 heading, then down the
     list until the row `name` is matched by its library icon crop. Returns
@@ -1492,12 +1600,20 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
     "scan incomplete" (no frame, top unconfirmed, heading never seen or the
     list end not reached) or "cancelled". Only a scan that confirmed the list
     top, saw the World 2 heading and reached the end of the rows counts as
-    "row not found on the page"."""
+    "row not found on the page". Rows unlock from the top down by player level,
+    so a frame below the heading without an unlocked row is their end; before
+    2026-12-28 the scan went on through the blank tail (11 swipes, ~18 s)."""
     from features import upgrade_rows, upgrades_nav
     cancelled = cancelled or (lambda: False)
     if cancelled():
         return None, None, "cancelled"
-    ok, why = upgrades_nav.to_top(screen, scroll, sleep, cancelled=cancelled, detailed=True)
+    img, top = _seek_upgrades_row(screen, sleep, library, name, cancelled)
+    if top is not None:
+        return img, top, "found"
+    if cancelled():
+        return None, None, "cancelled"
+    ok, why = upgrades_nav.to_top(screen, scroll, sleep, cancelled=cancelled, detailed=True,
+                                  stop_at_heading=name != upgrade_rows.PICKAXE_ROW)
     if not ok:
         return None, None, ("cancelled" if why == "cancelled" else SCAN_INCOMPLETE)
     previous, still, have_heading = None, 0, False
@@ -1521,6 +1637,10 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
             top = _upgrades_row_top(img, library, name, below=below)
             if top is not None:
                 return img, top, "found"
+        if have_heading and _past_the_rows(img):
+            sleep(0.3)           # one frame can be a transition: look again, no swipe
+            if _past_the_rows(screen()):
+                return None, None, "row not found on the page"
         if i + 1 >= UPGRADES_SCAN_FRAMES:
             return None, None, SCAN_INCOMPLETE
         if previous is not None and upgrades_nav.same_list_view(img, previous):
@@ -1578,6 +1698,159 @@ def upgrades_progress_line(cfg, info, suffix=""):
     return f"[TARGET] {cfg['name']}: {', '.join(parts)}{suffix}"
 
 
+def _read_upgrade(frame, top, cfg, log):
+    """What the row at `top` shows (level, cap, both costs) as the `info` of
+    check_upgrades_page; the amounts are kept for the checks between visits."""
+    from features import upgrade_rows
+    name, row = cfg["name"], str(cfg.get("row") or "")
+    _save_upgrades_crop(name, frame, top)
+    level, cap = upgrade_rows.level_cap_at(frame, top)
+    cost = (upgrade_rows.pickaxe_cost_at(frame, top) if row == upgrade_rows.PICKAXE_ROW
+            else upgrade_rows.cost_at(frame, top))
+    try:
+        gold_have = read_gold(frame)
+    except Exception:
+        gold_have = None
+    bar_have, bar_need = cost.get("bar_have"), cost.get("bar_need")
+    gold_need = cost.get("gold_need")
+    bar_met = _cost_met(bar_have, bar_need)
+    # The Upgrade Pickaxe row has no gold cost (gold_need 0).
+    gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
+    bar = cfg["costs"][0] if cfg["costs"] else ""
+    if row == upgrade_rows.PICKAXE_ROW:
+        seen = upgrade_rows.pickaxe_cost_bar(frame, top)
+        if seen:
+            if seen != bar:
+                log(f"[TARGET] {name}: the row costs {seen} now (was {bar or 'unknown'})")
+            bar = seen
+            cfg["costs"] = [seen]        # this run farms the bar on the row
+            _note_read_bar(name, seen, level)
+        else:
+            # An unread icon (crq, PR #135): only a read at this level still
+            # names the cost; otherwise the bar is unknown and nothing is
+            # farmed on an old guess ("bar cost unread" unless already met).
+            bar = (read_bar(name, level) if level is not None else None) or ""
+            if not bar and bar_met is not True:
+                bar_met = None
+    info = {"top": top, "level": level, "cap": cap, "bar": bar,
+            "bar_have": bar_have, "bar_need": bar_need,
+            "gold_have": gold_have, "gold_need": gold_need,
+            "bar_met": bar_met, "gold_met": gold_met,
+            "unmet": [] if bar_met is True else ([bar] if bar else []),
+            "new_level": None}
+    if level is not None and bar_need:
+        _last_page[cfg["name"]] = time.time()
+        _note_upgrade_needs(cfg["name"], level, bar_need, gold_need)
+    return info
+
+
+def _no_buy(cfg, info, allow_buy):
+    """Why the row's Buy is not tapped, or ""."""
+    if info["level"] is None:
+        return "level unread"
+    if cfg["level"] > 0 and info["level"] >= cfg["level"]:
+        return "level reached"
+    if info["bar_met"] is not True:
+        return "bar short" if info["bar_met"] is False else "bar cost unread"
+    if info["gold_met"] is not True:
+        return "gold short" if info["gold_met"] is False else "gold cost unread"
+    if not (allow_buy and cfg["buy"]):
+        return "costs met"
+    return purchase_held(cfg)     # owner 2026-12-19: an earlier target with the same resource goes first
+
+
+def _buy_upgrade(screen, tap, sleep, log, cfg, library, info, cancelled):
+    """Tap the row's own Buy once and confirm the level rose. Returns (result,
+    new level or None, frame, row top); no top when the row is gone (maxed)."""
+    from features import upgrade_rows
+    name, row, wanted = cfg["name"], str(cfg.get("row") or ""), cfg["level"]
+    top, level, cap, bar, gold_need = (info[k] for k in ("top", "level", "cap", "bar", "gold_need"))
+    # The row must be still: re-find it on fresh frames until its top
+    # repeats (2026-12-16: the tap came ~1 s after a 600 ms fling).
+    settled = False
+    for _ in range(UPGRADES_SETTLE_FRAMES):
+        if cancelled():
+            return "cancelled", None, None, None
+        sleep(0.3)
+        again = screen()
+        if again is None:
+            continue
+        t2 = _upgrades_row_top(again, library, row)
+        if t2 is None:
+            continue
+        if abs(t2 - top) <= UPGRADES_SETTLE_PX:
+            top, settled = t2, True
+            break
+        top = t2
+    info["top"] = top
+    if not settled:
+        return "row not still before Buy (no tap)", None, None, None
+    if cancelled():
+        return "cancelled", None, None, None
+    bx, bdy = UPGRADES_BUY_OFFSET
+    info["tap"] = (bx, top + bdy)
+    log(f"[TARGET] {name}: Buy tap at ({bx},{top + bdy}) on level {level}")
+    tap(bx, top + bdy)
+    # The tap may have spent the bar and the gold: no reader (purchase_held
+    # included) may share a balance read before it (CodeRabbit, PR #122).
+    from features import game_data
+    game_data.invalidate(game_data.tabs_for([bar]) if bar else [])
+    if gold_need:
+        game_data.forget_hud("gold")
+
+    def after_read(im):
+        if im is None:
+            return None
+        t = _upgrades_row_top(im, library, row)
+        if t is None:
+            return "gone"
+        lv, _ = upgrade_rows.level_cap_at(im, t)
+        if lv is not None and lv > level:
+            return lv
+        return None
+
+    # Wait the whole window for a level rise: right after a buy the row
+    # is briefly not found (2026-12-16 11:20:50 live: "row gone" ~1 s
+    # after the tap, yet the recheck read 16/17), so a missing row is
+    # "not yet", never an early answer.
+    after, _ = poll_frames(screen, lambda im: isinstance(after_read(im), int),
+                           UPGRADES_BUY_WAIT_S, sleep=sleep)
+    if after is None:
+        return "no screenshot after Buy", None, None, None
+    seen = after_read(after)
+    new_level = None
+    if isinstance(seen, int):
+        new_level = seen
+    elif seen == "gone":
+        # One unreadable frame (a dialog or transition) is no evidence of
+        # a purchase: a later fresh frame must still miss the row.
+        later = screen()
+        if later is None:
+            _save_after_buy(name, after)
+            return "Buy tapped, no frame to confirm the row is gone", None, None, None
+        again = after_read(later)
+        if again == "gone":
+            # Only a maxed row is hidden: the wanted level must be the
+            # row's cap (read now, or the known cap), not below it.
+            row_cap = _row_cap(cfg, cap)
+            if wanted > 0 and level >= wanted - 1 and row_cap and wanted >= row_cap:
+                new_level = wanted
+            else:
+                _save_after_buy(name, later)
+                return "Buy tapped, row gone (not confirmed)", None, None, None
+        elif isinstance(again, int):
+            new_level = again
+        else:
+            _save_after_buy(name, later)
+            return "Buy tapped, no visible change", None, None, None
+    else:
+        _save_after_buy(name, after)
+        return "Buy tapped, no visible change", None, None, None
+    if isinstance(seen, int):
+        return "bought", new_level, after, _upgrades_row_top(after, library, row)
+    return "bought", new_level, later, _upgrades_row_top(later, library, row)
+
+
 def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
     """Page `upgrades` check: open Upgrades, scroll to the World 2 heading
     and find the row by its library crop. Read the level and both cost
@@ -1608,141 +1881,36 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
             return "cancelled", None, False
         if status != "found" or frame is None or top is None:
             return (status if status != "found" else SCAN_INCOMPLETE), None, False
-        _save_upgrades_crop(name, frame, top)
-        level, cap = upgrade_rows.level_cap_at(frame, top)
-        cost = (upgrade_rows.pickaxe_cost_at(frame, top) if row == upgrade_rows.PICKAXE_ROW
-                else upgrade_rows.cost_at(frame, top))
-        try:
-            gold_have = read_gold(frame)
-        except Exception:
-            gold_have = None
-        bar_have, bar_need = cost.get("bar_have"), cost.get("bar_need")
-        gold_need = cost.get("gold_need")
-        bar_met = _cost_met(bar_have, bar_need)
-        # The Upgrade Pickaxe row has no gold cost (gold_need 0).
-        gold_met = True if gold_need == 0 else _cost_met(gold_have, gold_need)
-        bar = cfg["costs"][0] if cfg["costs"] else ""
-        if row == upgrade_rows.PICKAXE_ROW:
-            seen = upgrade_rows.pickaxe_cost_bar(frame, top)
-            if seen:
-                if seen != bar:
-                    log(f"[TARGET] {name}: the row costs {seen} now (was {bar or 'unknown'})")
-                bar = seen
-                cfg["costs"] = [seen]        # this run farms the bar on the row
-                _note_read_bar(name, seen, level)
+        thumb = upgrade_rows.scroll_thumb(frame)
+        if thumb is not None:
+            _row_thumb[row] = thumb[0]
+        first, bought = None, None
+        # Every level the stock covers is bought in this visit (2026-12-28: one
+        # level per visit, and one more visit to read the next level's costs).
+        for _ in range(UPGRADES_BUYS_PER_VISIT):
+            info = _read_upgrade(frame, top, cfg, log)
+            if bought is not None and info["level"] != bought:
+                break                 # not the next level's costs: the next look reads them
+            if first is None:
+                first = info
             else:
-                # An unread icon (crq, PR #135): only a read at this level still
-                # names the cost; otherwise the bar is unknown and nothing is
-                # farmed on an old guess ("bar cost unread" unless already met).
-                bar = (read_bar(name, level) if level is not None else None) or ""
-                if not bar and bar_met is not True:
-                    bar_met = None
-        info = {"top": top, "level": level, "cap": cap, "bar": bar,
-                "bar_have": bar_have, "bar_need": bar_need,
-                "gold_have": gold_have, "gold_need": gold_need,
-                "bar_met": bar_met, "gold_met": gold_met,
-                "unmet": [] if bar_met is True else ([bar] if bar else []),
-                "new_level": None}
-        if level is not None and bar_need:
-            _last_page[cfg["name"]] = time.time()
-            _note_upgrade_needs(cfg["name"], level, bar_need, gold_need)
-        if level is None:
-            return "level unread", info, False
-        if wanted > 0 and level >= wanted:
-            return "level reached", info, False
-        if bar_met is not True:
-            return ("bar short" if bar_met is False else "bar cost unread"), info, False
-        if gold_met is not True:
-            return ("gold short" if gold_met is False else "gold cost unread"), info, False
-        if not (allow_buy and cfg["buy"]):
-            return "costs met", info, False
-        held = purchase_held(cfg)
-        if held:
-            # Owner 2026-12-19: an earlier target with the same resource goes first.
-            return held, info, False
-        # The row must be still: re-find it on fresh frames until its top
-        # repeats (2026-12-16: the tap came ~1 s after a 600 ms fling).
-        settled = False
-        for _ in range(UPGRADES_SETTLE_FRAMES):
-            if cancelled():
-                return "cancelled", info, False
-            sleep(0.3)
-            again = screen()
-            if again is None:
-                continue
-            t2 = _upgrades_row_top(again, library, row)
-            if t2 is None:
-                continue
-            if abs(t2 - top) <= UPGRADES_SETTLE_PX:
-                top, settled = t2, True
+                first.update({k: info[k] for k in ("bar", "unmet")}, next_read=info["bar_met"] is not None)
+            why = _no_buy(cfg, info, allow_buy)
+            if why:
+                if bought is None:
+                    return why, info, False
                 break
-            top = t2
-        info["top"] = top
-        if not settled:
-            return "row not still before Buy (no tap)", info, False
-        if cancelled():
-            return "cancelled", info, False
-        bx, bdy = UPGRADES_BUY_OFFSET
-        info["tap"] = (bx, top + bdy)
-        log(f"[TARGET] {name}: Buy tap at ({bx},{top + bdy}) on level {level}")
-        tap(bx, top + bdy)
-        # The tap may have spent the bar and the gold: no reader (purchase_held
-        # included) may share a balance read before it (CodeRabbit, PR #122).
-        from features import game_data
-        game_data.invalidate(game_data.tabs_for([bar]) if bar else [])
-        if gold_need:
-            game_data.forget_hud("gold")
-
-        def after_read(im):
-            if im is None:
-                return None
-            t = _upgrades_row_top(im, library, row)
-            if t is None:
-                return "gone"
-            lv, _ = upgrade_rows.level_cap_at(im, t)
-            if lv is not None and lv > level:
-                return lv
-            return None
-
-        # Wait the whole window for a level rise: right after a buy the row
-        # is briefly not found (2026-12-16 11:20:50 live: "row gone" ~1 s
-        # after the tap, yet the recheck read 16/17), so a missing row is
-        # "not yet", never an early answer.
-        after, _ = poll_frames(screen, lambda im: isinstance(after_read(im), int),
-                               UPGRADES_BUY_WAIT_S, sleep=sleep)
-        if after is None:
-            return "no screenshot after Buy", info, False
-        seen = after_read(after)
-        new_level = None
-        if isinstance(seen, int):
-            new_level = seen
-        elif seen == "gone":
-            # One unreadable frame (a dialog or transition) is no evidence of
-            # a purchase: a later fresh frame must still miss the row.
-            later = screen()
-            if later is None:
-                _save_after_buy(name, after)
-                return "Buy tapped, no frame to confirm the row is gone", info, False
-            again = after_read(later)
-            if again == "gone":
-                # Only a maxed row is hidden: the wanted level must be the
-                # row's cap (read now, or the known cap), not below it.
-                row_cap = _row_cap(cfg, cap)
-                if wanted > 0 and level >= wanted - 1 and row_cap and wanted >= row_cap:
-                    new_level = wanted
-                else:
-                    _save_after_buy(name, later)
-                    return "Buy tapped, row gone (not confirmed)", info, False
-            elif isinstance(again, int):
-                new_level = again
-            else:
-                _save_after_buy(name, later)
-                return "Buy tapped, no visible change", info, False
-        else:
-            _save_after_buy(name, after)
-            return "Buy tapped, no visible change", info, False
-        info["new_level"] = new_level
-        return "bought", info, True
+            first["next_read"] = False      # the costs read so far end with this tap
+            result, level, frame, top = _buy_upgrade(screen, tap, sleep, log, cfg, library, info, cancelled)
+            if level is None:
+                if bought is None:
+                    return result, info, False
+                log(f"[TARGET] {name}: {result} (after level {bought})")
+                break
+            bought = first["new_level"] = level
+            if top is None or level >= wanted:
+                break
+        return "bought", first, True
     finally:
         _close_page(screen, tap, sleep)
 
@@ -2112,10 +2280,14 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         apply_on_done(cfg, log)
         return f"done ({name})"
 
+    visit = None
     if not _armed:
-        # Arming needs the row present/unlocked: read the page once without
-        # buying, before holding prestige.
-        result, info, _ = check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=False, cancelled=cancelled)
+        # Arming needs the row present/unlocked: known from the data, else read
+        # on the page. That one visit also buys (before 2026-12-28 the page was
+        # opened to arm and then again to buy).
+        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
+        visit = result, info, bought_now = (*shortcut, False) if shortcut is not None else \
+            check_upgrades_page(screen, tap, sleep, log, cfg, cancelled=cancelled)
         if info is not None:
             _note_info(name, info)
         if info is None or result in ("level unread", "bar cost unread"):
@@ -2128,7 +2300,8 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
                                                       else cfg["check_every_s"])
             return result
         if target_done(cfg):
-            log(upgrades_progress_line(cfg, info, f" -> level {wanted} reached"))
+            log(upgrades_progress_line(cfg, info, f" -> bought {info['new_level']}" if bought_now
+                                       else f" -> level {wanted} reached"))
             apply_on_done(cfg, log)
             return f"done ({name})"
         _arm(name, log)
@@ -2138,9 +2311,11 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     bought_level = None
     if time.time() - _last_check >= cfg["check_every_s"]:
         _last_check = time.time()
-        shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
-        result, info, bought_now = (*shortcut, False) if shortcut is not None else \
-            check_upgrades_page(screen, tap, sleep, log, cfg, cancelled=cancelled)
+        if visit is None:
+            shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
+            visit = (*shortcut, False) if shortcut is not None else \
+                check_upgrades_page(screen, tap, sleep, log, cfg, cancelled=cancelled)
+        result, info, bought_now = visit
         if info is None or result in ("level unread", "bar cost unread"):
             if info is not None:
                 _note_info(name, info)
@@ -2166,7 +2341,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
         if result == "costs met" or (not cfg["buy"] and info.get("bar_met") is True):
             # (Collect only never pays the gold, so a short gold is no reason to stay.)
             return _stop_collecting(cfg, log, "buying is off")
-        if bought_now or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
+        if (bought_now and not info.get("next_read")) or str(result).startswith(("Buy tapped", "no screenshot after Buy", "row not still")):
             # A tap whose rise was not seen may still have bought: look again soon.
             _last_check = time.time() - cfg["check_every_s"] + RECHECK_AFTER_BUY_S
         bar = info.get("bar") or bar         # the Upgrade Pickaxe row's icon read

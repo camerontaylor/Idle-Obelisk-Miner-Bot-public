@@ -301,6 +301,9 @@ function renderSettings(data){
   const sections=Object.entries(data).sort((a,b)=>Number(hasLive(b[0]))-Number(hasLive(a[0])));
   for(const[section,vals]of sections){
     if(typeof vals!=='object'||vals===null)continue;
+    /* The strategy store (nested rows and overrides) is edited on the Home cards; the
+       settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
+    if(section==='strategy')continue;
     const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     const sch=settingsSchema[section];
     const label=sch?esc(sch.label):sectionLabel;

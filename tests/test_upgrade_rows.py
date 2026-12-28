@@ -39,6 +39,14 @@ class FrameTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_level_box_with_an_eight_reads_as_eight(self):
+        # 2026-12-15 .. 2026-12-28: the hud templates took the "8" of "48/50"
+        # for a "0" (and the caps 18 for 10), so the cost font reads the box.
+        img = cv2.imread(str(DATA / "upgrades_w3_fuel_save_48_50.png"))
+        tops = ur.find_rows(img)
+        self.assertEqual([ur.level_cap_at(img, top) for top in tops],
+                         [(92, 100), (92, 100), (88, 100), (48, 50)])
+
     def test_rows_are_found_by_their_red_frame(self):
         # the clipped top row and the greyed locked row are skipped
         self.assertEqual(ur.find_rows(self.a), [318, 492, 665, 838, 1012, 1185])
@@ -167,6 +175,27 @@ class World3AndPickaxeRowTest(unittest.TestCase):
             self.assertAlmostEqual(cost[key] / value, 1.0, places=9, msg=key)
         other = cv2.imread(str(DATA / "upgrades_w3_costs_under_coin.png"))
         self.assertIsNone(ur.named_row_top(other, crop))
+
+    def test_a_moved_title_does_not_hide_the_row(self):
+        # 2026-12-28 19:11: from +2.10% the title starts further right; the whole
+        # crop scored 0.793 and the visible row was "not found"
+        img = cv2.imread(str(DATA / "upgrades_w3_galactic_rainbow_21_50.png"))
+        library = ur.Library(learned_dir=DATA / "none")
+        crop = library.get("w3_galactic_rainbow_chance")
+        self.assertEqual(ur.named_row_top(img, crop), 1207)
+        self.assertEqual(library.name(ur.icon_crop(img, 1207), learn=False), "w3_galactic_rainbow_chance")
+
+    def test_every_library_icon_is_told_from_every_other_row(self):
+        library = ur.Library(learned_dir=DATA / "none")
+        for path in sorted(DATA.glob("upgrades_*.png")):
+            img = cv2.imread(str(path))
+            if img.shape[:2] != (1600, 900):
+                continue
+            for top in ur.find_rows(img):
+                crop = ur.icon_crop(img, top)
+                scores = sorted((ur.icon_score(icon, crop) for _name, icon in library.named), reverse=True)
+                self.assertFalse(0.65 < scores[0] < 0.85, (path.name, top, scores[0]))
+                self.assertLess(scores[1], 0.65, (path.name, top))
 
     def test_a_need_under_the_coin_follows_the_line_colour(self):
         img = cv2.imread(str(DATA / "upgrades_w3_costs_under_coin.png"))

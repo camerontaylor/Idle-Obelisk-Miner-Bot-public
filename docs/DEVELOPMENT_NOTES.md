@@ -400,7 +400,7 @@ them. What was learned about the tiles:
   x 110-296 in the same white as the numbers. The game draws a slot for every
   entry of the tab, empty ones without text (2026-12-23: chests 18 of
   27 filled, stars 13 of 24, World 1 ores 26 of 26, World 2 ores 20 of 20,
-  World 3 ores 12 of 20). Numbers: one column at
+  World 3 ores 16 of 20 on 2026-12-28). Numbers: one column at
   x 328-470 for chests and stars; ore at x 328-470 and bars at x 512-700 for
   the ore tabs. `core.digit_reader.read_cost_text` reads them unchanged.
 - `features/currency_panel.py` names each row by comparing the binarised
@@ -1290,7 +1290,7 @@ screen):
 ### World 2 row caps and hidden maxed rows (2026-12-15, saturn `temp/upgrade_rows.jsonl` 2026-12-14 15:40 to 2026-12-15 14:00)
 
 - Caps this game shows (`upgrade_rows.KNOWN_CAPS`): Bomb Damage 47; P.Dmg Per Statue, P.Dmg Per Statue 2 and Exp Gain 97; Golden Vein Chance, Pickaxe Ultra Crit, Omega Crit and Bar Output 13 (no level above 12 was ever read; the wiki's 16 for Golden Vein Chance and Bar Output does not match); Pickaxe Super Crit, Bomb Ultra Crit and Lootbug Loot Multi 18. Increase Upgrade Caps (+1 per level, never bought yet) can raise them.
-- The cap reader takes an 8 for a 0: "16/10" Bomb Ultra Crit and "13/10" Lootbug Loot Multi are 18 (the cost-font finding above).
+- The cap reader took an 8 for a 0: "16/10" Bomb Ultra Crit and "13/10" Lootbug Loot Multi are 18 (the cost-font finding above). Fixed 2026-12-28: `upgrade_rows.level_cap_at` reads the box with the cost font first (min score 0.85, then 0.80; the box border reads as a leading point or slash) and falls back to the hud font. Verified on the 29 level boxes of the 2026-12-28 19:07 Upgrades scan, transcribed by eye at 3x.
 - One Buy All pass takes a 13- or 18-cap row from 0 to its cap; the game hides it before its level box (drawn from level 1) was ever read, so `maxed_rows` credited 0. Per finished run the stored `w2_total` had a median 87 against 142 rebuilt with the known caps (57 runs, 5086 vs 7862 levels).
 - A row missing from a "complete" scan far below its cap is a missed read, not a maxed row (Exp Gain and P.Dmg Per Statue dropped out of the 15:40-16:20 scans on 2026-12-14, before the heading-anchored scan): `maxed_level` credits the cap only within 20 levels (`MAX_MAXED_JUMP`).
 - Per-run report: `python tools/w2_upgrade_report.py [--rows]` (run splits from the level drops in `temp/metrics.csv`).

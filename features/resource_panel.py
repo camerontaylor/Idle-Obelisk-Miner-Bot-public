@@ -82,15 +82,21 @@ class Row:
     gain: Optional[float]       # None when unreadable
     per_min: bool               # "+X/m" (rate) rather than "+X" (since the row appeared)
     total: Optional[float]
-    raw: str                    # "+284e3/m 143e3"; "?" for an unreadable part, "(fading)"
+    raw: str                    # "+284e3/m 143e3"; "?" for an unreadable part,
+                                # "-" for a gain the row does not show, "(fading)"
     icon: str                   # library name ("ore_red_flower") or "u<signature>"
     kind: str                   # ore | bar | vein | star, "ore?" (inferred from the order), unknown
     known_icon: bool = False    # icon matched the library (or a learned icon)
+    gain_shown: bool = True     # the row draws a gain at all (see read_text)
     crop: Any = field(default=None, repr=False, compare=False)   # icon crop (BGR)
 
     @property
     def ok(self) -> bool:
-        return self.gain is not None and self.total is not None
+        """Everything the row shows was read. Since 2026-12-28 the rows carry
+        no gain, only the total, and a row that shows none is read in full
+        without one (otherwise no icon is ever learned again: every live row
+        read "unknown" from that day)."""
+        return self.total is not None and (self.gain is not None or not self.gain_shown)
 
 
 # ------------------------------------------------------------------ templates
@@ -302,8 +308,13 @@ def _classify(colour, canvas, sets):
     return labels[i], float(diff[i]) / max(1, int(canvas.sum()) + int(stack[i].sum()))
 
 
+NO_GAIN = ""      # read_text: the row draws no gain, as against None (unread)
+
+
 def read_text(img, box, sets=None):
-    """(gain text, total text) of one box; a part is None when unreadable."""
+    """(gain text, total text) of one box; a part is None when unreadable, and
+    the gain is NO_GAIN when the row draws no green text at all (2026-12-28:
+    the rows show the total alone)."""
     if sets is None:
         sets = _templates()[0]
     glyphs = segment(img, box)
@@ -326,7 +337,7 @@ def read_text(img, box, sets=None):
             texts[colour] += "?"
         else:
             texts[colour] += ch
-    gain = None if bad["g"] or not texts["g"] else texts["g"]
+    gain = None if bad["g"] else (texts["g"] or NO_GAIN)
     total = None if bad["w"] or not texts["w"] else texts["w"]
     return gain, total
 
@@ -425,12 +436,14 @@ def read_panel(img, icons=None):
             crop = icon_crop(img, box)
             name, kind, known = match_icon(crop, icons)
             if not solid(img, box):
-                rows.append(Row(i, box[1], box[0], None, False, None, "(fading)", name, kind, known, crop))
+                rows.append(Row(i, box[1], box[0], None, False, None, "(fading)", name, kind, known, crop=crop))
                 continue
             gain_t, total_t = read_text(img, box, sets)
             g = parse_gain(gain_t)
+            shown = gain_t != NO_GAIN
             rows.append(Row(i, box[1], box[0], g[0] if g else None, bool(g and g[1]), parse_total(total_t),
-                            f"{gain_t or '?'} {total_t or '?'}", name, kind, known, crop))
+                            f"{'-' if not shown else (gain_t or '?')} {total_t or '?'}",
+                            name, kind, known, crop=crop, gain_shown=shown))
         for row, kind in zip(rows, infer_kinds([r.kind for r in rows])):
             row.kind = kind
         return rows

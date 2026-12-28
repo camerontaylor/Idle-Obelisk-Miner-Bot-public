@@ -1682,7 +1682,10 @@ journal as the legacy reverse-shadow value.
   `contracts_delve` queued once per hold). An active contract hold is not
   cut: the `delve` claim stays at the top of the order (below `prestige`)
   until its 45 s expiry, and no next hold starts while a `star_park`,
-  `target_farm` or `vein_spend` claim waits (owner C1, 2026-12-12).
+  `target_farm` or `vein_spend` claim waits (owner C1, 2026-12-12). An armed
+  target waits only while `target_farm` is switched on, and a star buff only
+  while `star_park` or `star_follow` is (2026-12-28). The floor step advances
+  the Deep Delve latch (`floors.delve_on()`) before the snapshot.
   `reconcile()` runs inside the
   `floor_manager` workflow under the action lock, publishes
   `state.floor_claim` / `floor_claim_activity` / `floor_claim_hold`, and
@@ -1708,7 +1711,9 @@ journal as the legacy reverse-shadow value.
   user workflows keep validating, but they read the claim now. `floor_free`
   is `not state.floor_claim_hold`; `delve_active` is the `delve` claim while
   Deep Delve is live and either the claim-owned run (`state.delve_claim_run`)
-  or the elapsed contract hold allows it.
+  or the elapsed contract hold allows it. A refusal logs its reason once
+  (`[WF] delve_active: no contract jump (...)`); the Run button does not
+  bypass it.
 - **Presets**: `config/strategies.py` gains `activities` per preset, derived
   from the transitional `floor_mode`; a saved `floor_mode` override becomes
   matching activity overrides in the store migration.
