@@ -11,6 +11,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### The remainder stat is set live, and the two builds are seeded (local config)
+
+- The bug was firing in game. `arch_apply` at 20:03:07 logged `before Str 13,
+  unspent 0` -> `after Str 12, unspent 1, taps 1`: the point the owner placed by
+  hand after a level-up was tapped straight back out, which is what they asked
+  to stop ("That shouldn't be removed. And if another appears it should be set
+  somewhere."). It would have repeated on every tick.
+- The fix did not need the Archaeology tab deploy. The remainder field is PR
+  #263's code, live since the 19:08 boot; only the tab (#271) was waiting. The
+  running process was already filling in `remainder: null` in
+  `GET /api/arch/plan`, which is proof the code it runs validates the field - so
+  the deploy-ordering trap recorded with #263 no longer applied.
+- Change, applied live at 20:44 with no restart (local config, git does not
+  track it): `config/arch_plan.json` gains `"remainder": "Str"`, through
+  `PATCH /api/arch/plan` so the running process's own validator arbitrated and
+  wrote it atomically. The split is unchanged (12/3/25/0/25) and so are the buys
+  (rows 37, 45, 39, 38). The plan is now due ("the plan changed"), so the next
+  accrual tick enacts it instead of waiting out the 680 min interval.
+- `config/arch_builds.json` seeded (local config, also untracked): farming
+  12/3/25/0/25 (target `mythic`) and depth 27/13/0/0/25 (target `reach`), both
+  from the 20,000-run search of 15:05, `source: "agent"`. Written through
+  `arch_builds.save()` at a temp path first and round-trip checked, then moved
+  in. Inert until the restart - the running code has never heard of the file -
+  after which the tab's two build buttons come up enabled instead of greyed out.
+- Verified: the plan re-validates clean through `config.arch_plan.load()`
+  (`error()` empty) and `config.arch_builds.load()` likewise;
+  `with_remainder(target, 66, "Str")` returns Str 13 and `(target, 65, "Str")`
+  returns Str 12, so a spare point is spent and no spare means no change. The
+  plan file was backed up before the patch.
+- Not verified in game: no `arch_apply` has run since the field was set. The
+  next one should log Str 12 -> 13 with `unspent_after` 0.
+
 ### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
 
 - Owner: "No timer after fire all, if it is just run when cherry charges exist.
