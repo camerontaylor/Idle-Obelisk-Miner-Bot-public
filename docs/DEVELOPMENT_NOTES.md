@@ -406,6 +406,42 @@ them. What was learned about the tiles:
 - Archaeology upgrade rows 37-45, read in game 2026-12-26 at highest stage 47 and now in `features/archaeology.py` `ROWS` with exact wording: **37** "Super Crit Chance +0.35%, Ultra Crit Chance +1%" (9/20), **39** "Ability Instacharge Ch. +0.30%, Maximum Stamina +4" (3/20, which settles the earlier doubt - row 39 is 3, and its +12 max stamina matches the game), **42** "Fragment Gain 1.25x", **43** "Stamina Mod Gain +2", **44** "All Mod Chances +1.50%", **45** "Exp Gain 2.00x, All Stat Point Caps +5". Rows 42-45 are **one cap-1 "mega" upgrade per fragment tier** (owner's observation, confirmed from the cost icons): 42 costs 9,000 rare, 43 8,000 epic, 44 7,000 legendary, 45 5,000 mythic, and row 41 is the common one at 10,000, already bought. **Row 44 is the first cap-1 legendary purchase**, and legendary's only other sink, row 30 (Crit Damage / Super Crit Damage, ~140 per level near the top), is maxed at 20/20 - which is why 1,739 had accumulated. **Row 45 raises every stat point cap by 5**, so buying it makes every calculated split stale (Luck 25 -> 30). The engine numbering is confirmed one-to-one against the optimizer's `UPGRADE_DEF`; the unlock stages are still the unverified every-second-stage guess, and the one datum is that all four cap-1 rows were on screen at stage 44.
 - **Five unnamed rows cost about twenty named ones.** Until the entry above, every `arch_read` past stage 36 returned `complete: false`, and most of the damage was indirect: `engine_upgrades` (`features/archaeology.py:450`) will not assume *any* hidden row is maxed while an unidentified row is on screen, because the unseen row could be that one (PR #123 review). The rule is right - the cost of being wrong is a profile with invented levels - but it means **the marginal cost of one unreadable row is the whole inference**, not one row. Name new rows promptly.
 - Archaeology cards (read in game 2026-12-26, agent job `look cards --scroll` plus three `tap_seen` taps): the section holds **15 cards in uneven groups** - Dirt, Common and Rare have tiers I-III, Epic, Legendary and Mythic only I-II - so a card's POSITION still does not give its name (it did not on 2026-12-24 either, when there were 7). Levels that day: dirt 3/3/3, common 3/2/2, rare 3/1/1, epic 3/1, legendary 3/1, mythic 2/1. Tooltips confirming the mapping: position 12 "Polychrome Tier 1 Legendary Arch Card", 13 "Standard Tier 2 Legendary", 15 "Standard Tier 2 Mythic"; `archaeology.card_level` (frame colour) agreed with all three. A card's **badge is its tier, its frame colour is its level**: standard -10%/+10%, gilded -20%/+20%, polychrome `0.35 + row 41` which is -50%/+50% once row 41 is bought (engine `core/player.py:270`, matching the game tooltip exactly).
+- Archaeology cards, the **16th** (read in game 2026-12-28, level 65, highest
+  stage 53): Epic III appeared, the first new card since the templates were
+  cut, so the row is now Dirt I-III, Common I-III, Rare I-III, **Epic I-III**,
+  Legendary I-II, Mythic I-II. The reader did exactly what it was built to do:
+  tile 12 matched nothing (nearest `com3` 0.46, then `epic1` 0.45) and was
+  reported in `failed` instead of being given a wrong name. `epic3` is the
+  right name because the game groups the row by tier (tiles 10-12 are the epic
+  tier) and because `epic3` is an engine block id with its own idol influence
+  (`public/core/player.py:345`, `(0.05, 4)`), feeding the damage multiplier at
+  line 409. Its sprite is a purple-and-green crystal axe with the numeral III;
+  first seen gold (level 2).
+- **A missing card is not a small error.** On the current split the 15-card
+  profile gave 1.15% of runs past stage 53 and the 16-card profile gives
+  **2.25%** - the depth tail nearly doubled - with epic/min 0.876 -> 0.938 and
+  mean stage 50.98 -> 51.22. `profile_from_game` treats a card absent from the
+  read as absent in game, so an unidentified tile silently understates block
+  kill speed, exactly as the 7-card profile did before 2026-12-26. Any
+  optimizer run whose `check` output mentions a card that was not identified
+  is on a wrong profile and has to be re-run.
+- Cutting a template from **one** occurrence is weaker than it looks, and the
+  weakness is the opposite of the obvious one. A card's mask is the
+  intersection over its occurrences minus its level's background colours, so a
+  single occurrence (epic3: 1014 sprite pixels, against 342-640 for cards with
+  8-11) keeps pixels that *change when the card is gilded*. It will likely stop
+  matching when epic3 reaches another level, and that failure is graceful
+  (reported, not misnamed). Re-cut then.
+- More occurrences make a mask **smaller**, which can make a sprite *less*
+  distinctive, not more. Adding the 16-card frame improved every aggregate
+  number (lowest right 0.935 -> 1.000, highest wrong 0.826 -> 0.795, smallest
+  margin 0.132 -> 0.205) and yet made the Leg I / Leg II resemblance
+  **symmetric**: leg1 now scores 0.795 as leg2, over `CARD_MIN_SCORE` 0.79,
+  where before only leg2 scored high as leg1. Neither is misread, because the
+  duplicate rule reports both tiles and keeps neither, but the pair is now the
+  binding constraint on `CARD_MIN_SCORE` in both directions. The resemblance is
+  also **level-dependent**: leg1 at level 3 reads as leg2 once its own template
+  is gone, leg1 at level 2 stays under the floor.
 - Agent jobs, first heavy use (2026-12-26, reading the card list): `tap_seen` does what it promises - frame a rectangle in a capture you already hold, including **one from an earlier job** (`<job id>/<name>`), and the bot re-finds it in a fresh frame and taps it; three taps matched at 0.999-1.00 and cost 10-11 s of action lock each, with the bot mining throughout. Two traps: `--seen` prints as two arguments in `--help` but takes **one** string with the reason inside it, and `--why` must come **before** the subcommand or the job records "not said". The real limit is that **a rectangle must be unique on screen**: tapping every cell of a uniform grid is refused ("the rectangle matches in two places (1.00 and 0.98)"), which is correct but means an N-cell sweep needs an anchor-plus-offset step that does not exist yet. `agent_job.py run FILE` takes an arbitrary step list and the engine already supports `wait` and `wait_stable`, neither of which the `look` CLI exposes.
 - The floor panel's tab content animates in (2026-12-25, from crops the bot saved): the world tab button turns green before its list is drawn, and a frame caught in between shows a sign box overlapped by another element (the glyph still matches its own sign best, 0.61-0.76, against >= 0.97 settled), clipped to a 9-15 px sliver, or missing, so the floor is left out of the star floor list. The Currencies panel does the same (`currency_panel.settled_frame`). Any reader of either panel must wait for two frames that draw the same thing; `floors.settled_sign_frame` does it for the sign columns.
 - Buying star levels (in game 2026-12-25): the Stars tab row of a star below its cap has its balance and a red button with the cost of the next level, in stars of that sign only; one tap buys one level, the surplus stays, the level text changes at once and the row flashes for under a second. At the cap the row disappears and the rows below move up (rows are 407 px apart, the list drifts after a swipe and scrolls past its end). The header above the list is fixed and its "Discover New Star" button (3,500 gems that day) is in the same column as the Buy buttons. Costs grow by a fixed factor per level (Aries 1.25, Scorpio 1.15, Aquarius 1.4, Pisces 1.69, Ophiuchus 1.8, Leo 3) and match the wiki's Stars table (read 2026-12-25; `game/star_costs.py`). Above base cap + 2 the wiki's costs jump by orders of magnitude for most signs.

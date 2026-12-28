@@ -1557,6 +1557,18 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    Exp Mod Gain 0.1 per level of row 38). That reproduced all 21 comparable
    values at level 60 (2026-12-26); Atk Speed never matches (`atk_spd` is
    hard-coded 1.0 against the game's 2/sec) and is not a model error.
+4b. **Do not price an upgrade row with `check`.** It is hard-coded to 2,000
+   runs (`evaluate(CURRENT, 2000, 21, upg)`), which cannot separate a sub-1%
+   move from sampling noise: a build order built on it was wrong on
+   2026-12-28 (CodeRabbit on PR #262). To compare upgrade rows, call
+   `evaluate(CURRENT, 20000, 21, upgrades)` directly with the row overridden,
+   loading the module **by path from outside the repo checkout**: the bot's
+   own `core` package shadows the engine's `core.player`, so any `sys.path`
+   with the repo ahead of the engine fails with `No module named
+   'core.player'`. A row that does not touch combat then returns
+   bit-identical fragment rates, which is the check that the method is
+   measuring the row and not a different sample.
+
 5. **Search.** The cheap recipe, measured at level 60 against the exhaustive
    answer (same winners on three of four targets, see the 2026-12-26 section):
 
@@ -1589,6 +1601,111 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    hits to 1 (Str 26 vs 27 on 2026-12-11), so check the neighbours of a
    winner and, after a respec, the in-game damage. Record the run in a
    dated "Re-run" section above and in the changelog.
+
+## Level 65, Stage 53: Mythic Is the Only Currency Left (2026-12-28)
+
+Read `arch_20261228_140816`: level 65, highest stage 53, max stamina 739,
+fragment gain 2.67x, exp gain 3.15x, split 24/16/0/0/25 (the depth build).
+Rows 42, 43 and 44 are now bought, so **row 45 is the last cap-1 mega
+upgrade left**, and rows 41-44 are off the table.
+
+**Run this on the 16-card profile or not at all.** This read first came back
+with `card 12: not identified` - Epic III had appeared and no template matched
+it (PR #262). A card missing from the read is treated as not owned, and on the
+current split that understated the depth tail by about half: 1.15% of runs past
+stage 53 against 2.25% with the card, epic/min 0.876 -> 0.938, mean stage
+50.98 -> 51.22. The numbers below are all from the corrected profile.
+
+### Depth, 3,000-run finalists then 20,000-run confirmation
+
+| Split | Mean stage | >53 | Legendary/min | Mythic/min | XP/min |
+| --- | --- | --- | --- | --- | --- |
+| 27/13/0/0/25 | 51.37 | **3.37%** | 0.7780 | 0.2264 | 1089.8 |
+| 24/16/0/0/25 (was current) | 51.23 | 2.19% | 0.7459 | 0.2151 | 1039.6 |
+
+Same story as level 60: mean stage is nearly flat (0.14 apart) and the tail is
+where the points go - 27/13 reaches past 53 half again as often. The depth
+ridge has drifted on from 24/15 to **Str 27 / Agi 13**, Luck still pinned at
+25, Perception and Intellect still zero.
+
+### Farming (20,000 runs each, per minute)
+
+| Split | Legendary | Mythic | Rare | Epic | XP | Mean stage |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12/6/22/0/25 | **1.2178** | 0.2885 | 1.6418 | 1.6420 | 768 | 44.66 |
+| 12/5/23/0/25 | 1.2106 | 0.2960 | 1.6973 | 1.6899 | 752 | 44.33 |
+| **12/3/25/0/25** | 1.1769 | **0.3098** | 1.7989 | 1.7695 | 718 | 43.66 |
+| 11/4/25/0/25 | 1.1607 | 0.3075 | 1.7791 | 1.7570 | 709 | 43.63 |
+| 15/0/25/0/25 | 1.1318 | 0.3086 | 1.8095 | 1.7522 | 697 | 43.15 |
+| 14/4/21/0/25 (the 2026-12-27 plan) | 1.1528 | 0.2844 | 1.6299 | 1.6245 | 755 | 44.25 |
+
+Legendary and mythic **peak at different splits**, so there is a real choice:
+12/6/22/0/25 for legendary, 12/3/25/0/25 for mythic, 3.4% and 6.9% apart
+respectively.
+
+**What settles it is that mythic is the only currency with anywhere to go.**
+Every remaining fragment purchase - rows 37, 38, 39 and 45 - is mythic.
+Legendary's rows are finished: row 30 is 20/20 and row 44 is bought, which is
+why the balance hit 6,991 before row 44 took 7,000 of it. Surplus legendary
+now only feeds Idols. So the plan takes the mythic peak, **12/3/25/0/25**, and
+pays 3.4% of legendary for it.
+
+### The build order, measured rather than argued
+
+Each remaining row was simulated at its cap on 12/3/25/0/25, **20,000 runs
+each** (`evaluate(CURRENT, 20000, 21, upgrades)` with the row overridden).
+Do **not** use `check` for this: it is hard-coded to 2,000 runs, which is not
+enough to separate a sub-1% move from noise, and the first version of this
+table was wrong because of it (CodeRabbit on PR #262).
+
+| Buy | Legendary | Mythic | XP | Verdict |
+| --- | --- | --- | --- | --- |
+| *(nothing)* | 1.17692 | 0.30983 | 717 | |
+| **37 -> 20** | 1.21987 (+3.65%) | 0.31169 (+0.60%) | 734 (+2.3%) | first: helps without costing mythic |
+| **45 -> 1** | 1.17692 (0.00%) | 0.30983 (0.00%) | **1434.9 (+100%)** | second: Exp 2.00x and all caps +5 |
+| **39 -> 20** | 1.27197 (+8.08%) | 0.29139 (**-5.95%**) | 739 (+3.0%) | third: it would delay row 45 |
+| **38 -> 20** | 1.17692 (0.00%) | 0.30983 (0.00%) | 758.8 (+5.8%) | last: XP only |
+
+At 2,000 runs the same table read +1.0% mythic for row 37 and -4.9% for row
+39. Ten times the runs moved both: **+0.60% and -5.95%**. The order survived
+but one of the reasons did not.
+
+- **Row 37's mythic gain is not distinguishable from zero.** +0.60% is inside
+  the noise this document already treats as noise at 12,000 runs, and it
+  halved when the runs went up tenfold, which is what a sampling artefact
+  does. What is solid is the sign of the *other* rows: row 37 is the only buy
+  that helps at all (legendary +3.65%, XP +2.3%) **without costing mythic**.
+  It goes first because it is free in the currency that gates everything, not
+  because it earns more of it.
+- **Row 39 is a trap in this position**, and this one is real: -5.95% mythic
+  at 20,000 runs, larger than at 2,000, not smaller. +8.08% legendary looks
+  like the best row on the list, but longer runs change the block mix, and
+  mythic is what buys row 45. Bought first it would delay the one upgrade
+  that matters most, in exchange for more of the currency that has no sink.
+- **Rows 38 and 45 return bit-identical fragment rates**, not merely close
+  ones: 1.17692 and 0.30983 to five places. That is the method validating
+  itself. The seed is fixed, so a row that does not touch combat produces the
+  very same runs, and any difference elsewhere in the table is the row's
+  effect rather than a different sample. It also means their 0.00% is exact,
+  not rounded.
+- **Row 45's measured rates are unchanged and that is misleading.** The caps
+  only pay off after a re-optimisation: Luck's cap goes 25 -> 30 and every
+  split in this file assumes 25. `profile_from_game` reads row 45 and raises
+  `CAP` itself, so a re-run on a fresh read picks the new bounds up - but it
+  has to actually be re-run, and the read has to have *seen* row 45. A read
+  that fails on another row does not infer the hidden row 45 as maxed, so
+  check the read's `failed` list and that `engine_upgrades["45"] == 1` before
+  trusting a post-purchase re-run (CodeRabbit on PR #262).
+
+One caveat the table cannot show: each row is measured against the **same
+base**, not against the others bought in sequence. The ordering argument only
+needs the signs, which are stable, but the percentages will not simply add.
+
+Costs are estimated from the documented base cost and the 1.2x ladder
+(37: ~1,382 from level 13; 45: 5,000; 39: ~3,535 from 6; 38: ~1,912 from 14),
+roughly **11,800 mythic in total, about 26 days at 18.6/h**. The plan never
+pays from these numbers - the game's buy button does - they only time the
+accrual tick and reserve currency in plan order.
 
 ## Open Points
 

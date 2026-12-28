@@ -56,6 +56,20 @@ CARD_13 = (
     ("myth1", 2),
 )
 CARD_4 = (("dirt1", 3), ("com1", 2), ("rare1", 3), ("epic1", 2))
+# Epic III appeared on 2026-12-28 (level 65, highest stage 53): the first 16-card
+# row. Tiles 10-12 are the epic tier, so the new one is epic3, which is also an
+# engine block id. Its sprite is a purple-and-green crystal axe with the numeral
+# III. Only this one occurrence exists, and only in gold, so its mask cannot yet
+# drop the pixels that change when it is gilded: re-cut when it reaches another
+# level. Every other card gains an occurrence here, which only tightens them.
+CARD_16 = (
+    ("dirt1", 3), ("dirt2", 3), ("dirt3", 3),
+    ("com1", 3), ("com2", 2), ("com3", 2),
+    ("rare1", 3), ("rare2", 2), ("rare3", 2),
+    ("epic1", 3), ("epic2", 2), ("epic3", 2),
+    ("leg1", 3), ("leg2", 2),
+    ("myth1", 3), ("myth2", 2),
+)
 
 LABELS = {
     "tests/data/agent_jobs/cards_arch_section.png": CARD_15,
@@ -66,6 +80,7 @@ LABELS = {
     "tests/data/agent_jobs/cards_tooltip_leg1_polychrome.png": CARD_15,
     "tests/data/agent_jobs/cards_tooltip_leg2_standard.png": CARD_15,
     "tests/data/agent_jobs/cards_tooltip_myth2_standard.png": CARD_15,
+    "tests/data/agent_jobs/cards_arch_16_cards.png": CARD_16,
     "tests/data/archaeology/cards_bottom.png": CARD_4,
     "tests/data/archaeology/cards_gold_stray.png": CARD_4,
 }

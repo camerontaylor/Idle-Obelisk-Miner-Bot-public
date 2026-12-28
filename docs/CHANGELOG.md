@@ -88,6 +88,96 @@ Local, unversioned changes (`config/user_workflows.json`,
   unseen rows, and their costs, which are from the wiki. A label that fails
   costs one "row not found" and a 30 min back-off; the next target goes on.
 
+### Archaeology plan: the farming split and a measured build order (local)
+
+Owner 2026-12-28: "set the settings to the new farming spec. Also put in a
+build order." `config/arch_plan.json` only, which git ignores; re-read on
+change, so no deploy and no restart.
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/arch_plan.json` | `plan.split` | `{Str 24, Agi 16, Per 0, Int 0, Luck 25}` | `{Str 12, Agi 3, Per 25, Int 0, Luck 25}` |
+| `config/arch_plan.json` | `plan.buys` | rows 36 -> 20, 43 -> 1 (both already complete) | rows 37 -> 20, 45 -> 1, 39 -> 20, 38 -> 20 |
+
+- The split is the farming optimum at level 65 / highest stage 53 on the
+  16-card profile, from a 39,126-split search confirmed at 20,000 runs.
+  Legendary peaks at 12/6/22/0/25 and mythic at 12/3/25/0/25; the mythic peak
+  wins because every remaining fragment sink (rows 37, 38, 39, 45) is mythic
+  while legendary has no row left - row 30 is maxed and row 44 is bought - so
+  surplus legendary only feeds Idols. Cost: 3.4% of legendary.
+- The buy order was measured, not argued: each row was simulated at its cap by
+  editing `engine_upgrades` in a copy of the read. Row 37 is the only one that
+  helps at all **without costing mythic** (legendary +3.65%, XP +2.3%,
+  mythic +0.60% which is inside the noise), so it is free in the currency
+  that gates everything. Row 39 is +8.08% legendary but **-5.95% mythic**,
+  so ahead of row 45 it would delay the one upgrade that matters most. Row 38
+  is XP only. Details and the table in ARCHAEOLOGY.md.
+- CodeRabbit on PR #262 caught that the first version of that table came from
+  `check`, which is hard-coded to **2,000 runs** - not enough to call a
+  sub-1% move. Re-measured at 20,000: row 37's mythic gain halved from +1.0%
+  to +0.60% (so the claim that it accelerates mythic income is withdrawn),
+  and row 39's cost grew from -4.9% to -5.95%. The order is unchanged; one of
+  its reasons is. The same review also asked for a check that a post-purchase
+  read actually saw row 45, since a read that fails on another row does not
+  infer the hidden row as maxed - added to the docs.
+- The old buys were dead: row 36 is 20/20 and row 43 is 1/1, so every apply
+  logged "row not found in the list" for both - the game hides a maxed row.
+- Also fixed on the way: the plan still targeted yesterday's farming split
+  `14/4/21/0/25` and had applied it at 03:51 over the game's `11/4/25/0/25`.
+  The owner respecced to depth afterwards, so the next tick (due ~15:51) would
+  have reverted it - the third time a stale target has been one apply from
+  undoing a hand respec. The plan falls through to `max_interval_s` (12 h)
+  when nothing is affordable, so a hand respec can look safe for half a day.
+  Backups in `/tmp/arch_plan_backup_*.json`.
+- Verified: `config.arch_plan.load()` accepts it, `reload_cfg` issued, and
+  `/api/arch/plan` shows the new split and buys with `error: ''` and
+  `due: "the plan changed"`. Not verified: no apply has run yet, so the respec
+  and the reservation order are unproven in game.
+
+### Archaeology cards: Epic III, the 16th card, is detected
+
+- Problem: the 2026-12-28 read (level 65, highest stage 53) reported
+  `card 12: not identified (nearest com3 0.46, then epic1 0.45)`. A new card,
+  Epic III, had appeared between `epic2` and `leg1`; the template set had 15.
+  The reader behaved correctly - a tile that matches nothing is reported in
+  `failed`, never given a wrong name - but the profile it produced was wrong
+  in a way nothing flagged: `profile_from_game` treats a card missing from the
+  read as not owned.
+- What that cost: on the current split the 15-card profile gives 1.15% of runs
+  past stage 53 and the 16-card profile gives **2.25%**. Mean stage 50.98 ->
+  51.22, epic/min 0.876 -> 0.938, max stage reached 55 -> 56. The depth tail,
+  which is the whole point of a depth build, was understated by about half.
+- Change: the read's own frame is saved as
+  `tests/data/agent_jobs/cards_arch_16_cards.png` and labelled `CARD_16` in
+  `tools/cut_arch_cards.py`; all 16 templates re-cut; `epic3` added to the
+  hand-set `CARDS` in `tools/arch_optimizer.py`. `epic3` is the right name:
+  the row groups by tier (tiles 10-12 are epic) and `epic3` is an engine block
+  id with its own idol influence (`public/core/player.py:345`).
+- The re-cut improved every separation number, because each card gained an
+  occurrence: lowest right score 0.935 -> 1.000, highest wrong 0.826 -> 0.795,
+  smallest margin 0.132 -> 0.205, and `epic3` never appears as a wrong answer
+  anywhere in the labelled set.
+- It also made the Leg I / Leg II resemblance symmetric (leg1 now scores 0.795
+  as leg2, over `CARD_MIN_SCORE` 0.79), because a mask is the intersection over
+  its occurrences and a ninth occurrence can only remove pixels. Neither card
+  is misread - the duplicate rule reports both tiles and keeps neither - but
+  `test_cards_leave_one_template_out_reports_only_that_card` had encoded the
+  resemblance as one-directional. It now asserts the property instead of the
+  exact set: never a wrong name, the dropped card never invented from another
+  tile, nothing lost but the dropped card and at most its lookalike partner,
+  and one reported failure per card lost. The partner is lost only at some
+  levels (leg1 at 3 reads as leg2, leg1 at 2 does not), which a flat map
+  could not express.
+- `epic3`'s mask comes from a single occurrence, in gold only, so it still
+  holds pixels that change when the card is gilded: 1014 sprite pixels against
+  342-640 for cards with 8-11 occurrences. Expect it to stop matching when
+  epic3 reaches another level, and re-cut then. That failure is graceful.
+- Verified: `tools/cut_arch_cards.py --check` all labels read back exactly;
+  `tests.test_archaeology` 65 OK; `discover -p "test_arch*.py"` 245 OK. The
+  rewritten leave-one-out test was revert-tested twice - dropping
+  `CARD_MIN_SCORE` to 0.10 and disabling the duplicate rule each fail it.
+- Not verified: not deployed, and Epic III has been seen at one level only.
+
 ### Lootbug: re-tap the critter when the Buy dialog never opened
 
 - Problem (watcher escalation, 06:00/08:00 on 2026-12-28, two exhausted bursts
