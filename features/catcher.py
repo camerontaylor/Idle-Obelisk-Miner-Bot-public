@@ -126,6 +126,12 @@ _rainbow_reported = False
 RAINBOW_FLOOR_S = 8.0        # rainbow in every frame this long = a rainbow floor?
 RAINBOW_RECENT_S = 3.0       # the three frames must span at most this
 BURST_ROI = (115, 269, 813, 1041)   # the Rainbow-Floor Bombs workflow's ROI
+GALACTIC_CRIMSON_MIN = 9000  # px in BURST_ROI; see galactic_burst()
+GALACTIC_TEAL_MIN = 2500
+GALACTIC_GAP_S = 1.5         # shorter misses (a bomb flash) do not end the floor
+GALACTIC_KEEP = 60           # saved frames kept, one per floor
+_galactic_since = None       # capture time of the floor's first galactic frame
+_galactic_seen = 0.0         # capture time of its newest galactic frame
 _last = None                 # (frames, capture times) of the latest observe()
 
 
@@ -514,7 +520,10 @@ def rainbow_burst(img, roi=BURST_ROI):
     30-45) and a Founders crate's parachute is blue and orange (both 700 px
     or less). Floor 40 alone is already near the thresholds (6 buckets,
     entropy 1.2-1.4); a Founders crate on it read as rainbow (7 buckets,
-    entropy 1.8), so two Grainbow runs chased it for 60 s (05:05, 08:44)."""
+    entropy 1.8), so two Grainbow runs chased it for 60 s (05:05, 08:44).
+
+    A Galactic Rainbow floor is a rainbow floor too (owner 2026-12-28), but
+    its stars have no green stripe: galactic_burst() finds it."""
     x1, y1, x2, y2 = roi
     hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     mask = (hsv[..., 1] >= 180) & (hsv[..., 2] >= 150)
@@ -526,6 +535,7 @@ def rainbow_burst(img, roi=BURST_ROI):
         p = counts[counts > 0] / total
         entropy = float(-(p * np.log2(p)).sum())
     found = total >= 40000 and active >= 5 and entropy >= 1.5 and counts[RAINBOW_GREEN_BUCKET] >= RAINBOW_GREEN_MIN
+    found = found or galactic_burst(img, roi)[0]
     return bool(found), total, active, round(entropy, 2)
 
 
@@ -577,6 +587,56 @@ def rainbow_detect(frame):
 def rainbow_lasting():
     """Seconds the newest three frames have been rainbow (0 when not now)."""
     return 0.0 if _rainbow_since is None else time.time() - _rainbow_since
+
+
+def galactic_burst(img, roi=BURST_ROI):
+    """(found, crimson px, teal px): does this mine frame show a Galactic
+    Rainbow floor? Its backdrop has solid crimson, yellow and teal stars at a
+    fixed place on the screen, not the striped stars of a plain rainbow.
+    rainbow_burst() counts these floors as rainbow through this check.
+
+    Both colours are needed. 12,700 saved frames, 2026-12-28: galactic floors
+    in three biomes 21000+ crimson and 4400+ teal (13948 / 4936 while fading
+    in or out); the nearest other frame 7586 / 1340. Alone each is common:
+    golden rainbow floors reach 11757 crimson (teal 0), gold screens 15171
+    teal (crimson 148). The violet rings around ore nodes are no sign of it:
+    plain floors have them too. The overlay pulses, so the saturation limits
+    stay well below its colours."""
+    x1, y1, x2, y2 = roi
+    hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    crimson = cv2.countNonZero(cv2.inRange(hsv, (168, 150, 190), (179, 255, 255)))
+    teal = cv2.countNonZero(cv2.inRange(hsv, (76, 100, 140), (89, 255, 255)))
+    return crimson >= GALACTIC_CRIMSON_MIN and teal >= GALACTIC_TEAL_MIN, crimson, teal
+
+
+def galactic_detect(frame):
+    """Watcher check, every mine frame: "galactic rainbow floor" once when a
+    floor starts, else None. Only records, logs and saves the first frame;
+    a workflow can name the watcher in its triggers. Two galactic floors
+    within GALACTIC_GAP_S of each other count as one. Frames off the mine do
+    not get here, so a longer menu visit ends the floor too: coming back to
+    the same one hits again, which beats missing a new one."""
+    global _galactic_since, _galactic_seen
+    found, crimson, teal = galactic_burst(frame.img)
+    if _galactic_since is not None and frame.ts - _galactic_seen > GALACTIC_GAP_S:
+        bot_log(f"[CATCH] galactic rainbow floor over after {_galactic_seen - _galactic_since:.1f}s", "TXT")
+        _galactic_since = None
+    if not found:
+        return None
+    _galactic_seen = frame.ts
+    if _galactic_since is not None:
+        return None
+    _galactic_since = frame.ts
+    name = _save_set("galactic_", [frame.img], keep=GALACTIC_KEEP)
+    bot_log(f"[CATCH] galactic rainbow floor (crimson {crimson} px, teal {teal} px)"
+            + (f" -> saved temp/catch_debug/{name}_0.png" if name else ""), "TXT")
+    return "galactic rainbow floor"
+
+
+def galactic_lasting():
+    """Seconds the floor has been galactic, as of the newest mine frame that
+    showed it (at least 0.001 while one is on); 0 when not on one."""
+    return 0.0 if _galactic_since is None else max(0.001, _galactic_seen - _galactic_since)
 
 
 def _rim(img, x, y, rim=SUPER_RIM):

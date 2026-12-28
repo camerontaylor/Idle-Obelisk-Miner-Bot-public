@@ -11,6 +11,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Galactic Rainbow floors are detected
+
+- Owner: "Use the screenshot to create a mechanism to detect galactic rainbow
+  floors." The rainbow detector missed them (3 of 5 frames of floor 113).
+- Change: `catcher.galactic_burst(img)`, `catcher.galactic_lasting()` and the
+  watcher `galactic_rainbow`, which hits when a floor starts (again after a menu visit), logs `[CATCH] galactic
+  rainbow floor` and saves one frame (`temp/catch_debug/galactic_*`, newest 60).
+  It can be named in a workflow's triggers; none does.
+- Owner: "Add to rainbow detector." `catcher.rainbow_burst` now counts a
+  galactic floor as rainbow. Behaviour change: `mine_holds` stops holding on
+  galactic floors, as on plain rainbow floors; the Transmuter hold only records
+  the rainbow. The look and the open points: DEVELOPMENT_NOTES.md, "How a Galactic
+  Rainbow floor looks".
+- Verified: `tests/test_galactic.py` and a run over about 12,700 saved frames.
+  Not yet run in the live bot.
+
 ### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
 
 - Owner: "Why is Contracts: Deep Dive not doing anything when run?" Every run,
