@@ -95,16 +95,21 @@ def _is_ours(pid):
     matters twice over: a recycled pid reads as a search that never ends, and
     cancel() would SIGTERM that process's whole group, which on the bot's own
     Mac could be the emulator.
+
+    Being unsure answers "not ours", which is the safe direction: the worst of
+    it is an orphaned search reported as finished, where the other way round
+    signals a process group that is not ours.
     """
+    # POSIX only, and asked before anything is run rather than caught after.
+    # The bot runs on macOS; CI runs on Windows, where there is no `ps` and
+    # the call does not fail - it hangs inside subprocess waiting on a reader
+    # thread that never starts, which no `except` can rescue.
+    if os.name != "posix":
+        return False
     try:
         out = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
                              capture_output=True, text=True, timeout=5)
-    except Exception:
-        # Deliberately everything. There is no `ps` on Windows, where the test
-        # suite runs, and the failure is not an OSError the whole way down.
-        # Answering "not ours" is the safe way to be unsure: the worst of it
-        # is an orphaned search reported as finished, where the other way
-        # round would let cancel() signal a process group that is not ours.
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return False
     return "arch_optimizer.py" in (out.stdout or "")
 

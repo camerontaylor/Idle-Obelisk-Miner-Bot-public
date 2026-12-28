@@ -78,7 +78,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   so a recycled pid would read as a search that never ends and `cancel()`
   would SIGTERM that process's whole group - on this Mac possibly the
   emulator. The pid is now checked against `ps` on that path, and "cannot
-  tell" counts as not ours. There is no `ps` on Windows, where CI runs.
+  tell" counts as not ours. The check is POSIX-only and asked before
+  anything runs: there is no `ps` on Windows, where CI runs, and the call does
+  not fail there but hangs inside `subprocess` waiting on a reader thread that
+  never starts, which no `except` can rescue.
 - CodeRabbit (four findings, all taken): `set_build` would overwrite a
   `config/arch_builds.json` the owner had broken mid-edit, because `load()`
   hands back the last good copy - a finished search would have done it

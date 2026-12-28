@@ -171,6 +171,14 @@ class RunTests(_Fake):
                 arch_search.cancel()
         self.assertIn("no search is running", str(caught.exception))
 
+    def test_an_unknowable_pid_is_not_ours(self):
+        """Off POSIX there is nothing to ask, and the answer must be "not
+        ours" rather than a hang: CI runs on Windows, where the `ps` call does
+        not fail but waits inside subprocess for a reader thread that never
+        starts."""
+        with mock.patch.object(arch_search.os, "name", "nt"):
+            self.assertFalse(arch_search._is_ours(os.getpid()))
+
     def test_radius_must_be_in_range(self):
         """Nothing else bounds the run time: each step widens the
         neighbourhood of every refine leader, and `nice` lowers the priority
