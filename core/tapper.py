@@ -437,16 +437,17 @@ def _gate():
         _input_lock.release()
 
 
-def send_input(*args) -> None:
+def send_input(*args, gap_ms=None) -> None:
     """Send one `adb shell input <args>` command (raises on ADB failure).
 
-    The command counts as active input: it may change what is on screen."""
+    The command counts as active input: it may change what is on screen.
+    `gap_ms` replaces INPUT_MIN_GAP_MS before it, as in passive_tap."""
     global _last_active_input_ts, _active_inputs
     _lock_for_input()
     _before_input()
     with _gate():
         result = "failed"
-        _pace()
+        _pace(gap_ms)
         try:
             if _input_sink is not None:
                 _input_sink("input", args)
@@ -580,8 +581,10 @@ def _before_tap(x, y):
         _in_leave_hook.on = False
 
 
-def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = None) -> bool:
-    """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms.
+def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = None,
+        gap_ms: int = None) -> bool:
+    """Tap at (x, y) with +/- jitter px, held for `hold_ms` ms, at least
+    `gap_ms` (default INPUT_MIN_GAP_MS) after the last lift.
 
     `name` (template, button or feature label) identifies the target for the
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
@@ -594,7 +597,7 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = Non
     _before_input()
     _before_tap(x, y)
     try:
-        send_input(*_tap_args(x, y, jitter, hold_ms))
+        send_input(*_tap_args(x, y, jitter, hold_ms), **({} if gap_ms is None else {"gap_ms": gap_ms}))
     except Exception:
         return False
     stuck_guard.note_tap(x, y, name)

@@ -898,6 +898,23 @@ WORKFLOWS = {
              'note': 'parks on the Digsite for 10 min (15 max); the bot does not mine meanwhile'},
         ],
     },
+    # Owner 2026-12-28: the same mode at frame rate, for spending banked
+    # seconds (60 a second), where crosshairs come and go within the 0.43 s
+    # between two frames of the shared loop (features/arch_crosshairs_fast.py).
+    'arch_crosshairs_fast': {
+        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. Otherwise like "tap the crosshairs": the bot does not mine while a slice runs, it steps aside for a waiting workflow and resumes until its time is up, and it ends on a pause, a cancel, a due prestige or a failed tap',
+        'enabled_default': False,
+        'triggers': [],
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Archaeology: tap the crosshairs (instant)',
+        'order': 99,
+        'steps': [
+            {'type': 'arch_crosshairs_fast', 'minutes': 10,
+             'note': 'parks on the Digsite for 10 min (15 max); the bot does not mine meanwhile'},
+        ],
+    },
     'currency_panel': {
         'description': 'Read the "Currencies" panel (cart button, top right): the chests and vein counts, the ores of World 1 to 3 (ore and bars each) and the stars, into state.currency_panel (/api/state "currency_panel"). Opens the panel, taps only the tabs asked for and closes it again',
         'enabled_default': False,
@@ -2291,7 +2308,8 @@ WORKER_AUTO_SEEDS = {
 #   1. The bot's own plumbing. `agent_jobs`, `star_levels` and `arch_apply` are
 #      machinery that other code and other agents submit work to, so an install
 #      missing them has a broken mechanism rather than a changed strategy.
-#   2. Shipped after a collection was last saved. `arch_crosshairs` is run only
+#   2. Shipped after a collection was last saved. `arch_crosshairs` (and its
+#      `_fast` version) is run only
 #      by hand, so by (1) alone it would not qualify - but an install that never
 #      receives it cannot offer the owner the choice at all.
 # What does NOT qualify is an owner's play choice: somebody who deletes
@@ -2303,7 +2321,7 @@ WORKER_AUTO_SEEDS = {
 # does not exist, so the restore path never runs and all 35 workflows come from
 # the shipped defaults: the fault was latent there, and would have appeared the
 # first time anyone saved a workflow collection from the dashboard.
-RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs",
+RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs", "arch_crosshairs_fast",
                                                  "agent_jobs", "star_levels")
 
 

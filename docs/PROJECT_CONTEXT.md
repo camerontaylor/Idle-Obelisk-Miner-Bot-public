@@ -145,6 +145,14 @@ conditions read these values.
   One frame authorises taps for at most `TAP_WINDOW_S` (0.25 s), so the last
   tap of a busy frame cannot rest on a much older check. Gold crosshairs are
   not detected yet. Details in DEVELOPMENT_NOTES "Digsite crosshairs".
+- **Archaeology crosshairs, instant** (2026-12-28, on demand only): workflow
+  "Archaeology: tap the crosshairs (instant)" (`arch_crosshairs_fast`,
+  `features/arch_crosshairs_fast.py`) is the same mode for spending banked
+  seconds. It subscribes to the emulator's frames
+  (`emu_grpc.ScreenshotStream`, open only while a slice runs) and taps on the
+  frame that shows a crosshair. Every tap has its own proven frame. It needs
+  `INPUT_METHOD` grpc, and it never presses the play or rabbit button.
+  Starting one crosshair mode ends the other.
 - **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the

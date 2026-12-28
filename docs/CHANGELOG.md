@@ -12,6 +12,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-28
 
+### Archaeology: an instant crosshair mode for spending banked seconds
+
+- Owner: "Create an alternate version of the crosshair target clicking that uses
+  the grpc screenshot subscription to get rapid screenshots on change and
+  immediately sends clicks, no delay."
+- Problem: `arch_crosshairs` looks at the shared loop's frame every 0.43 s, needs
+  ~15 ms to check it and leaves a tapped cell alone for 0.6 s. Spending runs 60
+  banked seconds a second, so most crosshairs were gone before they were seen.
+- Change: new workflow `arch_crosshairs_fast` ("Archaeology: tap the crosshairs
+  (instant)"), off, no triggers, 10 min (15 max). See PROJECT_CONTEXT.
+  `arch_crosshairs` behaves as before, except that starting one mode ends the
+  other's waiting continuation.
+- `tapper.tap` and `send_input` take `gap_ms`, as `passive_tap` does.
+- Verified: new `tests/test_arch_crosshairs_fast.py`, with two frames of a real
+  spending run; the "Stage:" check on 3,334 saved frames; the stream read-only on
+  the live emulator. **Not verified: taps in the game.**
+
+
 ### Archaeology plan: a remainder stat, so no point is left unspent
 
 - Problem (owner 2026-12-28, having just put a level's point into Strength):

@@ -300,6 +300,32 @@ def find_endpoint(device) -> Endpoint:
 
 # ---------------------------------------------------------------- client
 
+def _bgr_frame(data, what) -> tuple:
+    """(BGR uint8 array with rows top-down, Unix time the emulator produced
+    it) of one encoded Image; GrpcCallError unless it is a whole portrait
+    900 x 1600 RGB888 frame."""
+    import cv2
+    import numpy as np
+    try:
+        image = decode_image(data)
+    except ValueError as exc:
+        raise GrpcCallError(f"{what}: undecodable response ({exc})") from None
+    w, h = image["width"], image["height"]
+    if not w or not h:
+        raise GrpcCallError("empty frame (display not visible?)")
+    if image["format"] != _IMG_RGB888:
+        raise GrpcCallError(f"frame format {image['format']} is not RGB888")
+    if image["rotation"] != _ROTATION_PORTRAIT:
+        raise GrpcCallError(f"frame rotation {image['rotation']} is not PORTRAIT")
+    if (w, h) != EXPECTED_FRAME_SIZE:
+        raise GrpcCallError(f"frame size {w}x{h} != {EXPECTED_FRAME_SIZE[0]}x{EXPECTED_FRAME_SIZE[1]}")
+    pixels = image["pixels"]
+    if len(pixels) != w * h * 3:
+        raise GrpcCallError(f"frame has {len(pixels)} bytes, expected {w * h * 3}")
+    rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 3)
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), image["timestamp_us"] / 1e6
+
+
 class Client:
     """One channel to one emulator (thread-safe, like grpcio channels)."""
 
@@ -354,27 +380,12 @@ class Client:
 
     def screenshot(self):
         """A fresh frame as a BGR uint8 array (rows top-down), validated."""
-        import cv2
-        import numpy as np
-        data = self.call("getScreenshot", encode_image_format_rgb888(), FRAME_DEADLINE_S)
-        try:
-            image = decode_image(data)
-        except ValueError as exc:
-            raise GrpcCallError(f"getScreenshot: undecodable response ({exc})") from None
-        w, h = image["width"], image["height"]
-        if not w or not h:
-            raise GrpcCallError("empty frame (display not visible?)")
-        if image["format"] != _IMG_RGB888:
-            raise GrpcCallError(f"frame format {image['format']} is not RGB888")
-        if image["rotation"] != _ROTATION_PORTRAIT:
-            raise GrpcCallError(f"frame rotation {image['rotation']} is not PORTRAIT")
-        if (w, h) != EXPECTED_FRAME_SIZE:
-            raise GrpcCallError(f"frame size {w}x{h} != {EXPECTED_FRAME_SIZE[0]}x{EXPECTED_FRAME_SIZE[1]}")
-        pixels = image["pixels"]
-        if len(pixels) != w * h * 3:
-            raise GrpcCallError(f"frame has {len(pixels)} bytes, expected {w * h * 3}")
-        rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 3)
-        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        return _bgr_frame(self.call("getScreenshot", encode_image_format_rgb888(), FRAME_DEADLINE_S),
+                          "getScreenshot")[0]
+
+    def screenshot_stream(self):
+        """A ScreenshotStream of this emulator (a context manager)."""
+        return ScreenshotStream(self)
 
     def get_clipboard(self) -> str:
         """The guest's primary clipboard text ("" when empty). Android 14
@@ -394,6 +405,94 @@ class Client:
         event was scheduled on the emulator, not that the guest received it."""
         self.call("sendTouch", encode_touch(int(x), int(y), TOUCH_PRESSURE if down else 0,
                                             identifier), CALL_DEADLINE_S)
+
+
+class ScreenshotStream:
+    """The emulator's `streamScreenshot` subscription: it pushes a frame each
+    time the guest draws one (60 fps, 3.7 ms after the frame; saturn
+    2026-12-28), where `screenshot()` has to ask.
+
+    Only the newest frame is kept. A reader that is busy (a press blocks for
+    its whole hold) must find the screen as it is now, not a queue of old
+    ones, so skipped frames are dropped undecoded. It uses its own connection:
+    ~260 MB/s of pixels must not sit in front of the touches' replies.
+
+        with client.screenshot_stream() as stream:
+            got = stream.next(after=n, timeout=0.25)    # (n, img or None, ts) or None
+    """
+
+    def __init__(self, client: Client):
+        self._client = client
+        self._cond = threading.Condition()
+        self._newest = None         # (count, encoded Image, receive time)
+        self._channel = self._call = self._thread = None
+        self._closing = False
+        self.error = None           # why the stream ended by itself
+
+    def __enter__(self):
+        if _blocked():
+            raise RuntimeError("OBELISK_NO_DEVICE is set")
+        client = self._client
+        self._channel = client._grpc.insecure_channel(
+            client.endpoint.address, options=[("grpc.max_receive_message_length", MAX_RECEIVE_BYTES),
+                                              ("grpc.enable_http_proxy", 0),
+                                              ("grpc.use_local_subchannel_pool", 1)])
+        try:
+            self._call = self._channel.unary_stream(SERVICE + "streamScreenshot")(
+                encode_image_format_rgb888(), metadata=client._metadata)
+            self._thread = threading.Thread(target=self._read, daemon=True, name="screenshot-stream")
+            self._thread.start()
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+    def _read(self):
+        count, error = 0, "the emulator ended the stream"
+        try:
+            for data in self._call:
+                count += 1
+                with self._cond:
+                    self._newest = (count, data, time.time())
+                    self._cond.notify_all()
+        except Exception as exc:        # also the cancel of close()
+            code = exc.code() if hasattr(exc, "code") else None
+            error = getattr(code, "name", None) or f"{type(exc).__name__}: {exc}"
+        with self._cond:
+            if not self._closing:
+                self.error = error
+            self._cond.notify_all()
+
+    def next(self, after: int = 0, timeout: float = 1.0):
+        """The newest frame if its number is above `after`, waiting up to
+        `timeout` s for one: (number, BGR image, time produced). The image is
+        None for a frame that is empty or not the expected format. None when
+        no newer frame came, or the stream ended (see `error`)."""
+        def ready():
+            return self.error or (self._newest is not None and self._newest[0] > after)
+        with self._cond:
+            self._cond.wait_for(ready, timeout)
+            newest = self._newest
+        if newest is None or newest[0] <= after:
+            return None
+        count, data, received = newest
+        try:
+            img, ts = _bgr_frame(data, "streamScreenshot")
+        except GrpcCallError:
+            return count, None, received
+        return count, img, ts or received
+
+    def close(self):
+        self._closing = True
+        if self._call is not None:
+            self._call.cancel()
+        if self._thread is not None:
+            self._thread.join(1.0)
+        if self._channel is not None:
+            self._channel.close()
 
 
 _lock = threading.Lock()

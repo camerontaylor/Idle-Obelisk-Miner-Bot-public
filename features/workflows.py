@@ -1439,7 +1439,27 @@ def _step_arch_apply(step: dict, wf: dict) -> bool:
 XHAIR_RESUME_SOURCE = "the crosshair mode resuming"    # the trigger source of a continuation
 
 
-def _crosshair_continuation() -> bool:
+# The two crosshair modes. Each keeps its deadline in state.<slug>_until_ts.
+XHAIR_SLUGS = ("arch_crosshairs", "arch_crosshairs_fast")
+
+
+def _end_crosshair_mode(slug: str, why: str, queued_runs: bool):
+    """Clear the mode's deadline and drop its waiting continuation, so that
+    it cannot resume; with `queued_runs` also a Run click that still waits."""
+    setattr(state, f"{slug}_until_ts", None)
+    with _manual_lock:
+        entry = _triggers.get(slug)
+        dropped = bool(entry) and ((queued_runs and entry["state"] == "queued")
+                                   or (entry["source"] == XHAIR_RESUME_SOURCE
+                                       and _queue_executing[0] != slug))
+        if dropped:
+            _triggers.pop(slug, None)
+    if dropped:
+        _log(f"[WORKFLOWS] trigger '{slug}' dropped ({why}, so the crosshair mode is over)")
+        _sync_waiting()
+
+
+def _crosshair_continuation(slug: str = "arch_crosshairs") -> bool:
     """The running queue entry continues the crosshair mode instead of
     starting it. Read from the entry, not from a flag the step consumes: the
     engine takes the action lock at the first tap, so a step that waited for
@@ -1447,7 +1467,7 @@ def _crosshair_continuation() -> bool:
     a consumed flag made the continuation look like a new Run (2026-12-27).
     A Run click on a waiting continuation makes the entry manual: a new Run."""
     with _manual_lock:
-        entry = _triggers.get("arch_crosshairs")
+        entry = _triggers.get(slug)
         return (entry is not None and entry["state"] == "running"
                 and entry["source"] == XHAIR_RESUME_SOURCE)
 
@@ -1460,7 +1480,29 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     mode, not a background watcher. It ends early on a pause, a cancel or a due
     prestige, and it ends the session rather than skipping a tap whenever a
     frame does not prove the Digsite tab."""
-    global _last_click_template_missed
+    return _crosshair_mode(step, wf, "arch_crosshairs")
+
+
+def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
+    """The same mode on the emulator's frame stream, for spending banked
+    seconds (features/arch_crosshairs_fast.py). Without gRPC input it ends
+    before it leaves the mine."""
+    from features import arch_crosshairs_fast as fast
+    log = lambda m: _log_step(m, wf)     # noqa: E731
+    why = fast.unavailable()
+    if why:
+        state.arch_crosshairs_fast_until_ts = None
+        log(f"[XHAIR] instant crosshair mode not started: {why}")
+        return False
+
+    def tap_(x, y, name=None):
+        return tap(int(x), int(y), jitter=3, hold_ms=fast.HOLD_MS, name=name, gap_ms=fast.GAP_MS)
+    return _crosshair_mode(step, wf, "arch_crosshairs_fast",
+                           watch=lambda out, why_stop: fast.watch(out, why_stop, tap_, log))
+
+
+def _crosshair_mode(step: dict, wf: dict, slug: str, **session_kw) -> bool:
+    """One slice of the crosshair mode `slug`, and the queueing of the next."""
     from features import arch_crosshairs
     screen, _tap, sleep = _game_io()
 
@@ -1493,13 +1535,14 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     # instead of starting a fresh window (CodeRabbit #240).
     minutes = float(step.get("minutes") or arch_crosshairs.DEFAULT_MINUTES)
     minutes = max(0.0, min(minutes, arch_crosshairs.MAX_MINUTES))
-    resuming = _crosshair_continuation()
-    until = getattr(state, "arch_crosshairs_until_ts", None)
+    until_attr = f"{slug}_until_ts"
+    resuming = _crosshair_continuation(slug)
+    until = getattr(state, until_attr, None)
     now = time.time()
     if resuming and (not until or now >= until):
         # Late continuation: the deadline passed while it waited for the lock,
         # or a pause cleared it. Either way the mode is over.
-        state.arch_crosshairs_until_ts = None
+        setattr(state, until_attr, None)
         _log_step("[XHAIR] crosshair mode done: "
                   + ("the time was up while the next slice waited for the lock" if until
                      else "a pause ended it while the next slice waited"), wf)
@@ -1507,12 +1550,16 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     if state.automation_paused:
         # "Pause after current" ends the mode outright. A continuation must
         # never come back to life after the unpause.
-        state.arch_crosshairs_until_ts = None
+        setattr(state, until_attr, None)
         _log_step("[XHAIR] crosshair mode not started: the bot is paused", wf)
         return True
+    if not resuming:
+        for other in XHAIR_SLUGS:        # they would only take turns re-opening the page
+            if other != slug:
+                _end_crosshair_mode(other, "the other crosshair mode was started", queued_runs=False)
     if not until or now >= until:
         until = now + minutes * 60.0
-        state.arch_crosshairs_until_ts = until
+        setattr(state, until_attr, until)
         _log_step(f"[XHAIR] crosshair mode for {minutes:.0f} min, in slices: "
                   f"it steps aside for other workflows and resumes", wf)
     left = max(0.0, until - now)
@@ -1520,17 +1567,17 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     out = arch_crosshairs.session(
         screen, tap_, sleep, lambda m: _log_step(m, wf),
         minutes=left / 60.0,
-        cancelled=_cancelled, prestige_due=prestige_due, yield_when=yield_when)
+        cancelled=_cancelled, prestige_due=prestige_due, yield_when=yield_when, **session_kw)
     if out["taps"]:
         _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
     if out.get("ended_on") not in (None, "mine"):
         # Left in a menu: the run failed, whatever the session managed to tap.
-        state.arch_crosshairs_until_ts = None
+        setattr(state, until_attr, None)
         _log_step(f"[XHAIR] ended on {out['ended_on']}, not the mine", wf)
         return False
 
     def _left():
-        return (getattr(state, "arch_crosshairs_until_ts", None) or 0) - time.time()
+        return (getattr(state, until_attr, None) or 0) - time.time()
 
     if out.get("resumable") and _left() > 1.0:
         # Pace a slice that achieved nothing, so a Digsite that will not open
@@ -1545,9 +1592,9 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     if out.get("resumable") and remaining > 1.0:
         _log_step(f"[XHAIR] slice ended ({out['ended']}); {remaining:.0f}s of the "
                   f"mode left, queueing the next slice", wf)
-        queue_run("arch_crosshairs", source=XHAIR_RESUME_SOURCE)
+        queue_run(slug, source=XHAIR_RESUME_SOURCE)
     else:
-        state.arch_crosshairs_until_ts = None
+        setattr(state, until_attr, None)
         if out.get("resumable"):
             _log_step("[XHAIR] crosshair mode done: the time was up", wf)
     return True
@@ -3334,6 +3381,7 @@ _STEP_EXECUTORS = {
     "arch_read": _step_arch_read,
     "arch_apply": _step_arch_apply,
     "arch_crosshairs": _step_arch_crosshairs,
+    "arch_crosshairs_fast": _step_arch_crosshairs_fast,
     "star_levels": _step_star_levels,
     "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,
@@ -4643,18 +4691,8 @@ def note_pause_change(now: float = None):
     a continuation without a deadline (`_crosshair_continuation`)."""
     _track_pause(time.time() if now is None else now)
     if state.automation_paused:
-        state.arch_crosshairs_until_ts = None
-        with _manual_lock:
-            entry = _triggers.get("arch_crosshairs")
-            dropped = bool(entry) and (entry["state"] == "queued"
-                                       or (entry["source"] == XHAIR_RESUME_SOURCE
-                                           and _queue_executing[0] != "arch_crosshairs"))
-            if dropped:
-                _triggers.pop("arch_crosshairs", None)
-        if dropped:
-            _log("[WORKFLOWS] trigger 'arch_crosshairs' dropped "
-                 "(the bot was paused, so the crosshair mode is over)")
-            _sync_waiting()
+        for slug in XHAIR_SLUGS:
+            _end_crosshair_mode(slug, "the bot was paused", queued_runs=True)
 
 
 def _trigger_age(entry: dict, now: float) -> float:

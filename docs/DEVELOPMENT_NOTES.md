@@ -168,6 +168,21 @@ them. What was learned about the tiles:
   mean 515; the rule gives 505), and `scroll_capture` measures each frame pair and
   reports `complete`.
 
+### Spending banked seconds (2026-12-28, from the frames of a live run at 14:15)
+
+- **60 banked seconds are spent per second** (43385 -> 42613 in 13 s of
+  spending; 25-26 per 0.43 s frame). The stage went 1 -> 52 in 10 s.
+- Crosshairs turn over within about one 0.43 s frame; most frames show 1-3,
+  one showed 10. Detector limits measured at normal speed still hold.
+- The word "Stage:" proves the tab as well as the two numbers do and is ~70
+  times cheaper (0.1 ms against 7 ms): `arch_crosshairs.shows_stage_label`.
+- `streamScreenshot` with the bot running: 60 fps, 3.7 ms after the frame (p95
+  4.3), none dropped in 4 s.
+- **Not checked in game:** the instant mode's hit rate; whether the game takes
+  two fingers at once (one finger taps 20 times a second at most); whether
+  spending goes on while the page is closed, which is what a slice that steps
+  aside for a workflow does.
+
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
 - **The 15 live runs of 2026-12-27 (13:22-13:52), and what they taught.** One
