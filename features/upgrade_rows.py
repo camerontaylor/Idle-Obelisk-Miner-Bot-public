@@ -35,6 +35,7 @@ frames.
 
 import json
 import time
+import re
 from pathlib import Path
 
 import cv2
@@ -150,15 +151,46 @@ def level_cap_at(img, top):
     box (level 0) or it did not read."""
     if not has_level_box(img, top):
         return (None if top - 50 < HEADER_BOTTOM else 0), None
-    from core.digit_reader import read_text
+    from core.digit_reader import read_cost_text, read_text
+    # The cost font first: at these 8-9 px widths the hud templates read an
+    # "8" as a "0" ("48/50" read 40, and the caps 18 read 10, 2026-12-15), and
+    # the cost reader is the one built for that confusion (one template per
+    # glyph height, brightness normalised, a pixel of shift allowed). It reads
+    # the box border as a leading point, and on many rows it reads nothing at
+    # all, so the hud reader stays as the fallback.
+    for min_score in LEVEL_COST_SCORES:
+        for dy in LEVEL_DY:
+            found = _level_text(read_cost_text(img, box_at(top, dy), min_score))
+            if found:
+                return found
     for min_score in (0.8, 0.6):
-        for dy in (41, 38, 44, 35, 47):
-            text = read_text(img, (LEVEL_X[0], top - dy, LEVEL_X[1], top - dy + 32), "hud", min_score=min_score)
-            if text and text.count("/") == 1:
-                level, cap = text.split("/")
-                if level.isdigit() and cap.isdigit():
-                    return int(level), int(cap)
+        for dy in LEVEL_DY:
+            found = _level_text(read_text(img, box_at(top, dy), "hud", min_score=min_score))
+            if found:
+                return found
     return None, None
+
+
+LEVEL_DY = (41, 38, 44, 35, 47)   # the box sits this far above the row top
+# The cost font's own 0.85 leaves the odd box unread ("48/50" on one frame of
+# the 2026-12-28 scan, where the border reads as a glyph); 0.80 reads it, and
+# is what features/star_levels.py uses on the same font.
+LEVEL_COST_SCORES = (0.85, 0.80)
+
+
+def box_at(top, dy):
+    """The ROI of the row's level box, dy above the row top."""
+    return (LEVEL_X[0], top - dy, LEVEL_X[1], top - dy + 32)
+
+
+def _level_text(text):
+    """(level, cap) of a box text such as "48/50" or the cost font's ".48/50"
+    (the box border reads as a point or a slash of its own, at either end), or
+    None. A level above its cap is a misread, not a row."""
+    m = re.fullmatch(r"[./]?(\d{1,3})/(\d{1,4})[./]?", text or "")
+    if not m or not int(m[2]):
+        return None
+    return (int(m[1]), int(m[2])) if int(m[1]) <= int(m[2]) else None
 
 
 def icon_crop(img, top):

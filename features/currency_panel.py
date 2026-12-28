@@ -118,6 +118,7 @@ TAB_ROWS = {
         ("valley_veins", "Valley Veins"), ("jungle_veins", "Jungle Veins"),
         ("volcano_veins", "Volcano Veins"),     # shown since the Volcano unlock (2026-12-19)
         ("jurassic_veins", "Jurassic Veins"),   # World 3, seen 2026-12-23
+        ("roman_veins", "Roman Veins"),         # unlocked 2026-12-28
     ],
     "ores_w1": [
         ("tin", "Tin"), ("copper", "Copper"), ("mithril", "Mithril"), ("adamant", "Adamant"),

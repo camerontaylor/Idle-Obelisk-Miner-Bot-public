@@ -63,6 +63,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   Research cost of 17 characters, whose last digit the percentage may cover
   (it then reads None).
 
+### Three older reader defects: level boxes with an 8, Roman Veins, panel gains
+
+- Found while checking the readers against the new display option.
+- **Level box "48/50" read 40** (and the caps 18 read 10, known since
+  2026-12-15): at 8-9 px wide the hud templates take an "8" for a "0".
+  `upgrade_rows.level_cap_at` now reads the box with the cost font first, which
+  was built for that confusion, and keeps the hud reader as the fallback. All
+  29 level boxes of the 19:07 scan read their true value (they were 28 of 29).
+- **Roman Veins** had no label template, so the Currencies chests tab read it
+  as `row18` and `unlock_industrial_veins` could not see its own cost resource.
+  Added to `TAB_ROWS` with a template cut from a frame of 19:09, which is the
+  new chests fixture (it reproduces the other 18 templates exactly).
+- **The resource panel stopped showing the green "+X/m" gain** (every row since
+  at least 03:00, probably a game display option; the Options page cannot be
+  scrolled by a job, so this is unconfirmed). A row read as unfinished never
+  learns its icon, which is why every live row read `unknown`. A row that draws
+  no gain now counts as read in full: `Row.gain_shown`, raw "- 332.8e6". A gain
+  that is drawn but unreadable is still "?".
+
 ### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
 
 - Owner: "No timer after fire all, if it is just run when cherry charges exist.

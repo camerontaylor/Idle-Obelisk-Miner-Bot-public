@@ -39,6 +39,14 @@ class FrameTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_level_box_with_an_eight_reads_as_eight(self):
+        # 2026-12-15 .. 2026-12-28: the hud templates took the "8" of "48/50"
+        # for a "0" (and the caps 18 for 10), so the cost font reads the box.
+        img = cv2.imread(str(DATA / "upgrades_w3_fuel_save_48_50.png"))
+        tops = ur.find_rows(img)
+        self.assertEqual([ur.level_cap_at(img, top) for top in tops],
+                         [(92, 100), (92, 100), (88, 100), (48, 50)])
+
     def test_rows_are_found_by_their_red_frame(self):
         # the clipped top row and the greyed locked row are skipped
         self.assertEqual(ur.find_rows(self.a), [318, 492, 665, 838, 1012, 1185])
