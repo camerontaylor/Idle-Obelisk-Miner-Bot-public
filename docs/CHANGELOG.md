@@ -61,6 +61,48 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified in game: no `arch_apply` has run since the field was set. The
   next one should log Str 12 -> 13 with `unspent_after` 0.
 
+### Four significant digits: XP and Construct costs read whole again
+
+- Owner: the game has a new option that shows more significant digits (on since
+  about 17:51); check which number readers it breaks.
+- Broken: the HUD XP box cut "2.443e21/2.519e21" to "2.519e2", so `xp_needed`
+  was 251.9 and the XP-bar prestige hold and the XP predictor had no usable
+  threshold. The Construct Research costs ("70.16e9/52.50e12") outgrew the
+  widest box: unmet costs read None, and a met one would have read 52.5.
+- Change: a wider XP box; `targets.read_needs` tries widths up to +100 px in
+  2 px steps; `digit_reader.is_clipped` rejects an amount whose exponent is not
+  a multiple of 3 or that has a point but no unit, and a longer
+  clipped read voids a need of bare digits ("52" of "52.50e12").
+- Read right as they are, on frames from agent jobs 19:07-19:10: HUD gold and
+  gems, Upgrades levels and costs, Currencies tabs, Archaeology upgrades and
+  header, the mine resource panel's totals.
+- `temp/metrics.csv` holds wrong `xp_needed` rows from 17:51 until the deploy.
+- Not checked: Stargazing star costs and the Statues page (no frame), and a
+  Research cost of 17 characters, whose last digit the percentage may cover
+  (it then reads None).
+
+### Three older reader defects: level boxes with an 8, Roman Veins, panel gains
+
+- Found while checking the readers against the new display option.
+- **Level box "48/50" read 40** (and the caps 18 read 10, known since
+  2026-12-15): at 8-9 px wide the hud templates take an "8" for a "0".
+  `upgrade_rows.level_cap_at` now reads the box with the cost font first, which
+  was built for that confusion, and keeps the hud reader as the fallback. All
+  29 level boxes of the 19:07 scan read their true value (they were 28 of 29).
+- **Roman Veins** had no label template, so the Currencies chests tab read it
+  as `row18` and `unlock_industrial_veins` could not see its own cost resource.
+  Added to `TAB_ROWS` with a template cut from a frame of 19:09, which is the
+  new chests fixture (it reproduces the other 18 templates exactly). A slug in
+  `TAB_ROWS` is also a contract on the dashboard's Resources tab, so the icon
+  comes with it (`tools/cut_resource_icons.py`, which reproduces the other 165
+  icons exactly); `tests/test_resources.py` checks the two sets match.
+- **The resource panel stopped showing the green "+X/m" gain** (every row since
+  at least 03:00, probably a game display option; the Options page cannot be
+  scrolled by a job, so this is unconfirmed). A row read as unfinished never
+  learns its icon, which is why every live row read `unknown`. A row that draws
+  no gain now counts as read in full: `Row.gain_shown`, raw "- 332.8e6". A gain
+  that is drawn but unreadable is still "?".
+
 ### Build targets: judged from the data first, the Upgrades page opens to buy
 
 - Owner: "It is supposed to get the needed information from the stats export."

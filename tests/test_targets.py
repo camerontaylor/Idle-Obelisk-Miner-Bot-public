@@ -1502,6 +1502,17 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         for other in ("research_jurassic_veins_unmet.png", "main_menu_stargazing.png", "mine_w3_floor.png"):
             self.assertIsNone(targets.read_row(_img(other), self.STAR_TPL, "stargazing_upgrades"), other)
 
+    def test_research_costs_with_four_digits(self):
+        img = _img("research_industrial_veins_four_digits.png")
+        row = {"cy": 469, "met": [False] * 3}
+        want = [92.5e6, 52.5e12, 52.5e12]
+        self.assertEqual(targets.read_needs(img, row, "construct_research"), want)
+        # with the colour unknown a clipped "52" or "52.50" must not pass for the need
+        row["met"] = [None] * 3
+        self.assertEqual(targets.read_needs(img, row, "construct_research"), want)
+        with mock.patch.object(targets, "COST_WIDEN_PX", 60):
+            self.assertEqual(targets.read_needs(img, row, "construct_research"), [None] * 3)
+
     def test_jurassic_research_row(self):
         img = _img("research_jurassic_veins_unmet.png")
         row = targets.read_row(img, self.JUR_TPL, "construct_research")

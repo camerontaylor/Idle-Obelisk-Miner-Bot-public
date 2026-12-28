@@ -80,6 +80,18 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual((rows[2].gain, rows[2].total), (2.9e6, 1.4e9))
         self.assertEqual([r.kind for r in rows], ["ore", "ore", "bar", "bar", "vein"])
 
+    def test_rows_that_show_only_a_total_are_read_in_full(self):
+        # 2026-12-28: the game stopped drawing the green "+X/m" gain, and a row
+        # read as unfinished learned no icon (every live row read "unknown").
+        rows = rp.read_panel(frame("total_only_2rows.png"))
+        self.assertEqual([r.raw for r in rows], ["- 332.8e6", "- 675.7e6"])
+        self.assertEqual([r.total for r in rows], [332.8e6, 675.7e6])
+        self.assertTrue(all(r.ok and not r.gain_shown and r.gain is None for r in rows))
+        # a gain that is drawn but unreadable stays a "?" and an unfinished row
+        with mock.patch.object(rp, "read_text", return_value=(None, "123")):
+            row = rp.read_panel(frame("total_only_2rows.png"))[0]
+        self.assertEqual((row.raw, row.ok, row.gain_shown), ("? 123", False, True))
+
     def test_a_fading_row_is_found_but_not_read(self):
         rows = rp.read_panel(frame("snow_fading_row.png"))
         self.assertEqual([r.raw for r in rows], ["+669e3/m 162e3", "+142e3/m 34950", "+1097/m 101e3", "(fading)"])
