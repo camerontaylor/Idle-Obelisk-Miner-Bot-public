@@ -242,6 +242,10 @@ One run at a time.
   is idempotent (`applied_at`).
 * A result file older than the run that was started is **not** that run's
   result; a failed search must not report the previous winners.
+* A pid alone does not prove a search. After a restart there is no `Popen`
+  left, so the pid is checked against `ps` before it is believed: a recycled
+  pid would otherwise read as a search that never ends, and `cancel()` would
+  SIGTERM that process's whole group.
 * A search is refused on a read that did not name every card, unless
   `force`. At level 65 the missing 16th card understated the depth tail by
   about half.

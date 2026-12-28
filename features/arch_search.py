@@ -42,6 +42,7 @@ TARGETS = ("mythic", "reach")
 DEFAULT_JOBS = 2                # the emulator has the rest of the cores
 MAX_JOBS = 8
 DEFAULT_RADIUS = 2              # refine within 2 moves of the coarse leaders
+MAX_RUNS = 10000                # runs per split in the coarse pass
 LOG_TAIL = 12                   # lines of the log the dashboard shows
 
 _lock = threading.RLock()
@@ -81,6 +82,22 @@ def _write_state(state):
     os.replace(tmp, _state_path())
 
 
+def _is_ours(pid):
+    """Is that pid really the optimizer, and not a pid the system handed out
+    again? Only asked on the orphan path - after a bot restart there is no
+    Popen left, and a bare pid is then somebody else's as easily as ours. It
+    matters twice over: a recycled pid reads as a search that never ends, and
+    cancel() would SIGTERM that process's whole group, which on the bot's own
+    Mac could be the emulator.
+    """
+    try:
+        out = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
+                             capture_output=True, text=True, timeout=5)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return False                      # cannot tell: treat it as not ours
+    return "arch_optimizer.py" in (out.stdout or "")
+
+
 def _alive(pid):
     """Is that process still running? `kill 0` only asks; it sends nothing."""
     if not pid:
@@ -91,7 +108,7 @@ def _alive(pid):
         os.kill(int(pid), 0)
     except (OSError, ValueError, TypeError):
         return False
-    return True
+    return _is_ours(pid)
 
 
 def _exit_code(pid):
@@ -241,6 +258,8 @@ def start(jobs=DEFAULT_JOBS, radius=DEFAULT_RADIUS, runs=None, force=False):
         raise ValueError(f"jobs: expected a whole number from 1 to {MAX_JOBS}")
     if int(radius) < 0:
         raise ValueError("radius: expected 0 or more")
+    if runs is not None and not 1 <= int(runs) <= MAX_RUNS:
+        raise ValueError(f"runs: expected a whole number from 1 to {MAX_RUNS}")
     with _lock:
         now = status()
         if now.get("state") == "running":

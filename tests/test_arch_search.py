@@ -155,6 +155,28 @@ class RunTests(_Fake):
         state = self.wait("failed")
         self.assertIn("halfway there", "\n".join(state["log"]))
 
+    def test_a_recycled_pid_is_not_a_running_search(self):
+        """After a bot restart there is no Popen left and a bare pid proves
+        nothing. Reading some unrelated process as the search would hang the
+        card on "Running" - and cancel() would SIGTERM that process's whole
+        group, which on the bot's own Mac could be the emulator."""
+        arch_search.start(jobs=1)
+        self.wait()
+        state = arch_search._read_state()
+        state.update(pid=os.getpid(), applied_at=None)   # this test process: alive, not ours
+        arch_search._write_state(state)
+        with mock.patch.object(arch_search, "_proc", None):
+            self.assertFalse(arch_search._alive(os.getpid()))
+            with self.assertRaises(ValueError) as caught:
+                arch_search.cancel()
+        self.assertIn("no search is running", str(caught.exception))
+
+    def test_runs_must_be_in_range(self):
+        for runs in (0, arch_search.MAX_RUNS + 1):
+            with self.assertRaises(ValueError) as caught:
+                arch_search.start(jobs=1, runs=runs)
+            self.assertIn("runs", str(caught.exception))
+
     def test_cancel_needs_something_to_cancel(self):
         with self.assertRaises(ValueError) as caught:
             arch_search.cancel()

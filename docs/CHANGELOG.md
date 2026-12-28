@@ -73,6 +73,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   stayed a zombie and `kill(pid, 0)` reported it running for as long as the bot
   lived - the card would have stuck on "Running" forever. `status()` now polls
   the `Popen` it holds, which is the wait.
+- Found on a self-review, because both review bots were out of quota: after a
+  restart there is no `Popen` and the bare pid in the state file was trusted,
+  so a recycled pid would read as a search that never ends and `cancel()`
+  would SIGTERM that process's whole group - on this Mac possibly the
+  emulator. The pid is now checked against `ps` on that path. `runs` is
+  bounded too.
 - Not verified in game: no build button or crosshair run has been pressed
   against the live bot from this branch.
 
