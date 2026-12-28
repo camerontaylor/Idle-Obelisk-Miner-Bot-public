@@ -11,6 +11,22 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Galactic Rainbow Chance as a build target; bar costs under the coin read right
+
+- Owner: "Add the galactic rainbow chance upgrade to the targets list."
+- Change: new upgrade `galactic_rainbow_chance` (Upgrades page, World 3, +0.10 %
+  per level, cap 50, unlocks at player level 240, Guardium + gold, farmed on
+  floor 84). Row crop `w3_galactic_rainbow_chance.png`.
+- Fix it needed: on long amounts the coin hides the last digit of the bar need,
+  so "4.722e12/7.382e12" read as a need of 73.8 and every such row looked
+  affordable (a target would tap a grey Buy and never farm). The line's colour
+  now settles the digit (grey = short, white = met). The gold box was too
+  narrow for "667.3e18/661.7e15" and is wider. This holds for every World 2 and
+  3 row of the Upgrades page.
+- Verified on frames an agent job took 2026-12-28 18:10
+  (`tests/test_upgrade_rows.py`). Not seen in game yet: this target arming and
+  buying.
+
 
 ### Archaeology: an instant crosshair mode for spending banked seconds
 

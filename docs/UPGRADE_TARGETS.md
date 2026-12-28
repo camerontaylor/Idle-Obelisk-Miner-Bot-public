@@ -259,3 +259,25 @@ modifier is **Game speed -25 %**, so the owner asked for **floor 70**
   (`test_farm_floor_override_beats_the_best_ore_floor`).
 - Not verified in game: the target arming and Buy tap on this row (same code
   path as Triple Contract Chance).
+
+## 6. Galactic Rainbow Chance (owner 2026-12-28)
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Row | "Galactic Rainbow Ch.", +0.10 % per level, max 50, unlocks at player level 240, costs Guardium Bar + gold | wiki [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) (read 2026-12-28); in game 19/50 at level 240 |
+| Level 20 price | 7.382e12 Guardium, 661.7e15 gold (667.3e18 held) | agent job frame 2026-12-28 18:10 |
+| Farm floor | 84 (50 % Guardium) | `ore_map.best_floor` |
+| Guardium income | about 1.2e14 bars/h (54.1e12 at 17:20, 142.9e12 at 18:03) | the `roman_vein_spawn_rate` crops of 2026-12-28 |
+
+With the wiki cost formula fitted to the level 20 price, from level 19:
+
+| To level | Guardium Bars | Time on floor 84 |
+| ---: | ---: | ---: |
+| 25 | 1.1e14 | ~1 h |
+| 30 | 5.7e14 | ~5 h |
+| 35 | 2.6e15 | ~21 h |
+| 40 | 1.1e16 | ~4 days |
+| 50 | 2.0e17 | ~68 days |
+
+The levels are lost on every prestige; 0 to 19 adds about 2e13 bars. The chance
+only counts when a floor is already a Rainbow floor.
