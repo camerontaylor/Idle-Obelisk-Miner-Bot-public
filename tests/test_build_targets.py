@@ -27,6 +27,7 @@ class _Files(unittest.TestCase):
         for patcher in (mock.patch.object(store, "PATH", self.file),
                         mock.patch.object(targets, "_PROGRESS", self.dir / "targets.json"),
                         mock.patch.object(floors, "target_yield", return_value=""),
+                        mock.patch.object(game_data, "_EXPORT_PATH", self.dir / "no_export.json"),
                         mock.patch.object(game_data, "prestiged_at", return_value=0.0)):
             patcher.start()
             self.addCleanup(patcher.stop)

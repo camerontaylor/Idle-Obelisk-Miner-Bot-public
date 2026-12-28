@@ -89,7 +89,8 @@ def compose(label, title, skip=()):
 
 def main():
     for name, (label, title) in LABELS.items():
-        cv2.imwrite(str(OUT / name), compose(label, title))
+        if not cv2.imwrite(str(OUT / name), compose(label, title)):
+            raise OSError(f"could not write {OUT / name}")
         print(f"{name}: {label!r}")
     return 0
 
