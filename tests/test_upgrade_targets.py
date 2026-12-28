@@ -172,7 +172,8 @@ class UpgradesPageCheckTest(_Base):
         self.assertEqual((info["level"], info["new_level"]), (13, 14))
         self.assertEqual(self.taps, [(targets.UPGRADES_BUY_OFFSET[0],
                                      top + targets.UPGRADES_BUY_OFFSET[1])])
-        self.assertEqual(len(list((Path(self.tmp.name) / "crops").glob("*.png"))), 1)
+        # before and after the buy; the names have whole seconds, so one or two files
+        self.assertIn(len(list((Path(self.tmp.name) / "crops").glob("*.png"))), (1, 2))
 
     def test_the_upgrade_pickaxe_row_is_found_by_its_heading_and_has_no_gold_cost(self):
         # owner 2026-12-20: the All Worlds Upgrade Pickaxe row (grey frame, above
