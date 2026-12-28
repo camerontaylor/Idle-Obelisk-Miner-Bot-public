@@ -176,6 +176,27 @@ class World3AndPickaxeRowTest(unittest.TestCase):
         other = cv2.imread(str(DATA / "upgrades_w3_costs_under_coin.png"))
         self.assertIsNone(ur.named_row_top(other, crop))
 
+    def test_a_moved_title_does_not_hide_the_row(self):
+        # 2026-12-28 19:11: from +2.10% the title starts further right; the whole
+        # crop scored 0.793 and the visible row was "not found"
+        img = cv2.imread(str(DATA / "upgrades_w3_galactic_rainbow_21_50.png"))
+        library = ur.Library(learned_dir=DATA / "none")
+        crop = library.get("w3_galactic_rainbow_chance")
+        self.assertEqual(ur.named_row_top(img, crop), 1207)
+        self.assertEqual(library.name(ur.icon_crop(img, 1207), learn=False), "w3_galactic_rainbow_chance")
+
+    def test_every_library_icon_is_told_from_every_other_row(self):
+        library = ur.Library(learned_dir=DATA / "none")
+        for path in sorted(DATA.glob("upgrades_*.png")):
+            img = cv2.imread(str(path))
+            if img.shape[:2] != (1600, 900):
+                continue
+            for top in ur.find_rows(img):
+                crop = ur.icon_crop(img, top)
+                scores = sorted((ur.icon_score(icon, crop) for _name, icon in library.named), reverse=True)
+                self.assertFalse(0.65 < scores[0] < 0.85, (path.name, top, scores[0]))
+                self.assertLess(scores[1], 0.65, (path.name, top))
+
     def test_a_need_under_the_coin_follows_the_line_colour(self):
         img = cv2.imread(str(DATA / "upgrades_w3_costs_under_coin.png"))
         # Buy is lit on 973 and 1147 only

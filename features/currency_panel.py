@@ -8,7 +8,7 @@ numbers. Measured live 2026-12-18 (fixtures in tests/data/currency_panel/):
                      (27 slots, one number each)
     tab 2  ores_w1   the 26 World 1 ores: ore count and bar count
     tab 3  ores_w2   the 20 World 2 ores: ore count and bar count
-    tab 4  ores_w3   the World 3 ores found so far (12 of 20 on 2026-12-23):
+    tab 4  ores_w3   the World 3 ores found so far (16 of 20 on 2026-12-28):
                      ore count and bar count. Locked before World 3
     tab 5            locked: a dark button, a tap selects nothing
     tab 6  stars     Super Stars and the 14 signs found so far (24 slots)
@@ -139,11 +139,13 @@ TAB_ROWS = {
         ("carnivorian", "Carnivorian"), ("infernite", "Infernite"), ("blood_onyx", "Blood-Onyx"),
         ("cyrogem", "Cyrogem"), ("pinnaclite", "Pinnaclite"),
     ],
-    "ores_w3": [         # found by 2026-12-23; the Dynamite to MVPD-1988 rows are still empty
+    "ores_w3": [         # found by 2026-12-28; the Vaporium to MVPD-1988 rows are still empty
         ("omeletite", "Omeletite"), ("resinite", "Resinite"), ("impactium", "Impactium"),
         ("tricerastone", "Tricerastone"), ("duelysium", "Duelysium"), ("arcusite", "Arcusite"),
         ("phalanxite", "Phalanxite"), ("guardium", "Guardium"), ("cognite", "Cognite"),
         ("telophite", "Telophite"), ("steamstone", "Steamstone"), ("equinine", "Equinine"),
+        ("dynamite", "Dynamite"), ("genevium", "Genevium"), ("manhattite", "Manhattite"),
+        ("rationium", "Rationium"),
     ],
     "stars": [
         ("super_stars", "Super Stars"), ("aries", "Aries"), ("taurus", "Taurus"),

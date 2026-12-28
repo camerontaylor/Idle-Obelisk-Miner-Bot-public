@@ -58,7 +58,9 @@ COST_LIT = 190                # a met cost line is white (255), a short one grey
 # The game's exponents are multiples of 3, so "e1" and "e2" are never whole.
 CUT_EXPONENTS = {"e1": (12, 15, 18), "e2": (21, 24, 27)}
 COST_Y = (56, 90)             # from the row top: both cost lines sit at dy 60-83
-ICON_MATCH = 0.8            # same row >= 0.89, different rows <= 0.61 (2026-12-14 frames)
+ICON_MATCH = 0.8            # icon_score: same row >= 0.88, different rows <= 0.58 (102 rows, 2026-12-28)
+ICON_SPLIT = 66             # crop x: the row icon left of it, the bar icon right of it
+BAR_PART = (71, 31)         # crop x, y where the bar icon's part starts: right of the frame, below the title
 ICON_DIR = Path(__file__).resolve().parent.parent / "images" / "workflows" / "menu" / "this_prestige" / "upgrades" / "rows"
 LOG_NAME = "upgrade_rows.jsonl"
 HEADING_TPL = ICON_DIR.parent / "world2_heading_tpl.png"   # "World 2 Upgrades" (pink text)
@@ -199,6 +201,22 @@ def icon_crop(img, top):
     return np.hstack([img[top + dy1:top + dy2, x1:x2], img[top + dy1:top + dy2, BAR_BOX[0]:BAR_BOX[1]]]).copy()
 
 
+def icon_score(icon, crop):
+    """How well two row crops (icon_crop) show the same row: the worse of the
+    row icon's and the bar icon's match. The crop also holds the first letters
+    of the centred row title, which move when its text changes: on 2026-12-28
+    they took Galactic Rainbow Chance from 1.0 at level 19 to 0.79-0.83 from
+    level 21, and its row was missed. They are left out here."""
+    if icon is None or crop is None or icon.shape != crop.shape:
+        return 0.0
+    x, y = BAR_PART
+
+    def match(a, b):
+        big = cv2.copyMakeBorder(a, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+        return float(cv2.matchTemplate(big, b, cv2.TM_CCOEFF_NORMED).max())
+    return min(match(icon[:, :ICON_SPLIT], crop[:, :ICON_SPLIT]), match(icon[y:, x:], crop[y:, x:]))
+
+
 def cost_roi(side, top):
     """The box of a row's cost line, side "bar" (the resource cost) or "gold".
     The bar icon ends at x 208 and the coin starts at x 400 with the gold text
@@ -299,12 +317,10 @@ class Library:
         return None
 
     @staticmethod
-    def _best(big, crop, icons):
+    def _best(crop, icons):
         best, best_score = None, ICON_MATCH
         for name, icon in icons:
-            if icon.shape != crop.shape:
-                continue
-            score = float(cv2.matchTemplate(big, icon, cv2.TM_CCOEFF_NORMED).max())
+            score = icon_score(icon, crop)
             if score >= best_score:
                 best, best_score = name, score
         return best
@@ -313,8 +329,7 @@ class Library:
         """The library name of the icon: a tracked name first (CodeRabbit: a
         learned row_<n> kept after its icon was named must not shadow the
         name), then a learned one; a new icon is saved as row_<n>."""
-        big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
-        best = self._best(big, crop, self.named) or self._best(big, crop, self.learned)
+        best = self._best(crop, self.named) or self._best(crop, self.learned)
         if best is not None or not learn:
             return best
         taken = {n for n, _ in self.icons}
@@ -450,15 +465,10 @@ def named_row_top(img, crop, below=None):
     ICON_MATCH, or None. Only rows below y `below` when given."""
     if img is None or crop is None:
         return None
-    big = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
     for top in find_rows(img):
         if below is not None and top <= below:
             continue
-        candidate = icon_crop(img, top)
-        if candidate.shape != crop.shape:
-            continue
-        score = float(cv2.matchTemplate(big, candidate, cv2.TM_CCOEFF_NORMED).max())
-        if score >= ICON_MATCH:
+        if icon_score(crop, icon_crop(img, top)) >= ICON_MATCH:
             return top
     return None
 

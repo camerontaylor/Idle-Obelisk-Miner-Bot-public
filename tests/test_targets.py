@@ -970,6 +970,19 @@ class WorkflowAutoPersistTest(unittest.TestCase):
 
 
 class MegabombRowTest(unittest.TestCase):
+    def test_workshop_costs_on_two_lines_are_read(self):
+        # 2026-12-28: "11.96e12/" over "31.31e12" since the game shows four digits
+        x1, y1, x2, y2 = targets.LAYOUTS["workshop"]["crop"]
+        for name, met, needs in (("bomb_damage", [False, False, True], [31.31e12] * 3),
+                                 ("hamburger", [False, False, False], [40.10e12, 30.10e12, 20.10e12]),
+                                 ("morph_chance", [False, True, False], [22.46e12, 33.16e12, 43.86e12])):
+            img = np.zeros((1600, 900, 3), np.uint8)
+            img[800 + y1:800 + y2, x1:x2] = cv2.imread(str(DATA / f"workshop_w3_two_line_{name}.png"))
+            read = targets.read_needs(img, {"cy": 800, "met": met}, "workshop")
+            self.assertEqual([round(v / 1e10) for v in read], [round(v / 1e10) for v in needs], name)
+            # an amount that disagrees with the box colour is not kept
+            self.assertIsNone(targets.read_needs(img, {"cy": 800, "met": [not met[0]] + met[1:]}, "workshop")[0])
+
     def test_megabomb_row_reads_its_costs(self):
         import cv2
         from pathlib import Path

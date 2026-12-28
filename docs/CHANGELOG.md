@@ -103,6 +103,55 @@ Local, unversioned changes (`config/user_workflows.json`,
   no gain now counts as read in full: `Row.gain_shown`, raw "- 332.8e6". A gain
   that is drawn but unreadable is still "?".
 
+### Build targets: judged from the data first, the Upgrades page opens to buy
+
+- Owner: "It is supposed to get the needed information from the stats export."
+- Levels: `upgrade_pickaxe`, `pickaxe_damage_w3`, `galactic_rainbow_chance`
+  (`regular_upgrades_array` 0, 53, 60) and the Workshop World 3 Bomb Damage,
+  Morph Chance and Pickaxe Damage (`workshop_array` 21, 18, 19) are read from the
+  stats export; the higher of export and page counts. **Behaviour change:** the
+  bot had counted 12 levels of Workshop W3 Bomb Damage, the game has 23, so with
+  `take_turns` Morph Chance (13) now goes first until it catches up.
+- Starting a target needs no page visit when the stored costs and the balances
+  show it short. Otherwise one visit reads, arms and buys (before: two).
+- A visit buys every level the stock covers (at most 10) and stores the next
+  level's costs; a Workshop buy stores them too.
+- Costs stored at a lower level still show "short" (the next level never costs
+  less), so Buy All raising a level does not open the page. Not for the Upgrade
+  Pickaxe, whose bar changes with the level.
+- Workshop costs on two lines (four significant digits) are read again; they were
+  stored as unknown, which opened the page at every check.
+- The row is looked for where the list stands, then where it was last seen
+  (scrollbar), and only then with a scan from the top.
+- The Currencies reader knows Dynamite, Genevium, Manhattite and Rationium (found
+  since 2026-12-23). Without a Dynamite balance the Upgrade Pickaxe target opened
+  its page about every 6 minutes. The Vaporium to MVPD-1988 rows need the same
+  once they are found.
+- After a restart the age of the stored costs decides about the 30 min backstop
+  visit, so a restart alone opens no page.
+- Verified on saved frames and mocked screens only. Not seen in game yet. The
+  export index of the other three Workshop World 3 rows is open (all at level 0).
+
+### Build targets: a visible row is found, and a missing one ends the scan early
+
+- Owner: the build targets workflow "scrolls up and down the upgrades page when
+  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
+  in three scans that found no row (19:24, twice at 20:10).
+- Cause 1: the row crop holds the first letters of the centred title. From
+  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
+  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
+  compares the row icon and the bar icon without the title; the worse one counts.
+  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
+  of the `read_upgrade_rows` scan.
+- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
+  the World 2 heading without an unlocked row, seen twice ("row not found on the
+  page", so the target waits 30 min instead of retrying every minute).
+- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
+  above the World 2 heading, where the way to the top stopped. For that row it
+  goes on to the real top.
+- Verified on saved frames only (`tests.test_upgrade_rows`,
+  `tests.test_upgrade_targets`). Not seen in game yet.
+
 ### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
 
 - Owner: "No timer after fire all, if it is just run when cherry charges exist.
@@ -385,6 +434,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   path is reasoned from the existing dark-button handling, not exercised:
   the test harness models a plus button as lit whenever a point is unspent,
   so it has no cap to hit.
+### Settings page: no more "[object Object]" rows
+
+- Problem: the Settings form also drew the `strategy` section of
+  `/api/config/settings`. Its nested values (`overrides`, `rows`,
+  `rows_previous`, `saved_combos`) showed as "[object Object]" and never equalled
+  their baseline, so the page always counted unsaved changes and did not reload
+  on opening. The server ignores that section in a settings save, so nothing in
+  the strategy store was damaged.
+- Change: the form leaves the section out. It is edited on the Home cards.
+- Verified: a new JavaScript test (it fails without the fix).
 
 ### Targets: the rest of the vein research (Roman rate, Industrial, Warfront, Neon)
 
