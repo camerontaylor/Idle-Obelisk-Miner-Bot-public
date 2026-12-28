@@ -23,9 +23,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   `veins_unlocked_to`) moves from 75 to 83, now the deepest star floor.
 - With `veins_unlocked_to` 78 the bot does not chase it while it sits on 83.
 - Verified on frames taken in game 2026-12-28 17:14 by agent jobs (Stars page,
-  Currencies panel).
-
-### Settings page: no more "[object Object]" rows
+  Currencies panel) and 17:19 (World 3 tab with Hercules on 73, which is also
+  the source of the floor panel glyph). Live since 17:17; a purchase of a
+  Hercules level is not seen yet.
 
 ### Archaeology plan: a remainder stat, so no point is left unspent
 

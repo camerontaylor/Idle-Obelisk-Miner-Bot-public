@@ -361,6 +361,16 @@ class MaxedSignTest(unittest.TestCase):
         self.assertTrue(floors._floor_maxed(46, maxed))
         self.assertFalse(floors._floor_maxed(69, maxed))
 
+    def test_hercules_on_the_world3_floor_panel(self):
+        panel = frame("floors/floor_panel_world3_hercules_73.png")
+        self.assertEqual(floors.sign_map(panel, 72), {73: "hercules"})
+
+    def test_hercules_differs_from_every_other_sign(self):
+        crop = zodiac.templates()["hercules"]
+        for name, tpl in zodiac.templates().items():
+            if name != "hercules":
+                self.assertLess(float(cv2.matchTemplate(crop, tpl, cv2.TM_CCOEFF_NORMED)[0][0]), 0.6, name)
+
     def test_an_unread_glyph_may_be_hercules_only_on_its_own_floors(self):
         floors._sign_names = {46: None, 73: None, 83: None}
         self.addCleanup(setattr, floors, "_sign_names", {})
