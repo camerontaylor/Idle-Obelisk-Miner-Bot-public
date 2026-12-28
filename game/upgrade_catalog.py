@@ -34,7 +34,7 @@ class Upgrade:
     # Only for keys whose meaning was checked in game.
     export: tuple = ()
     export_max_age_s: float = 0.0   # run the export when older than this; 0 = never
-    needs: tuple = ()         # (upgrade id, level) that must be bought first
+    needs: tuple = ()         # ((upgrade id, level), ...) that must all be bought first
     start_at_floor: int = 0   # default for the target option of the same name
     farm_floor: int = 0       # default for the target option of the same name
 
@@ -92,6 +92,37 @@ ALL = (
                export=("vein_2x_spawn_array", 12), export_max_age_s=3600),
     _permanent("unlock_roman_veins", "Unlock Roman Zone Veins", "construct_research", "research_roman_veins",
                ("Jurassic veins", "Duelysium", "Arcusite"), export=("vein_researched_array", 13)),
+    # The page shows one row of each chain, the next one. A rate row reads
+    # "Requires <Zone> Vein To Unlock" until its zone is unlocked, and comes only
+    # after the rate before it. World 4's zones (Wonderland on) are not here:
+    # features/ore_map.py ends at floor 102.
+    _permanent("roman_vein_spawn_rate", "Roman Vein Spawn Rate 2x", "construct_research",
+               "research_roman_spawn_rate", (GEMS, "Phalanxite", "Guardium"),
+               export=("vein_2x_spawn_array", 13), export_max_age_s=3600,
+               needs=(("unlock_roman_veins", 1), ("jurassic_vein_spawn_rate", 1))),
+    _permanent("unlock_industrial_veins", "Unlock Industrial Zone Veins", "construct_research",
+               "research_industrial_veins", ("Roman veins", "Cognite", "Telophite"),
+               export=("vein_researched_array", 14), needs=(("unlock_roman_veins", 1),)),
+    # Not seen in game yet: costs from the wiki (Construct, read 2026-12-28), labels
+    # put together from the page's own glyphs (tools/compose_research_labels.py).
+    _permanent("industrial_vein_spawn_rate", "Industrial Vein Spawn Rate 2x", "construct_research",
+               "research_industrial_spawn_rate", (GEMS, "Steamstone", "Equinine"),
+               export=("vein_2x_spawn_array", 14), export_max_age_s=3600,
+               needs=(("unlock_industrial_veins", 1), ("roman_vein_spawn_rate", 1))),
+    _permanent("unlock_warfront_veins", "Unlock Warfront Zone Veins", "construct_research",
+               "research_warfront_veins", ("Industrial veins", "Dynamite", "Genevium"),
+               export=("vein_researched_array", 15), needs=(("unlock_industrial_veins", 1),)),
+    _permanent("warfront_vein_spawn_rate", "Warfront Vein Spawn Rate 2x", "construct_research",
+               "research_warfront_spawn_rate", (GEMS, "Manhattite", "Rationium"),
+               export=("vein_2x_spawn_array", 15), export_max_age_s=3600,
+               needs=(("unlock_warfront_veins", 1), ("industrial_vein_spawn_rate", 1))),
+    _permanent("unlock_neon_veins", "Unlock Neon Zone Veins", "construct_research", "research_neon_veins",
+               ("Warfront veins", "Vaporium", "Palmite"),
+               export=("vein_researched_array", 16), needs=(("unlock_warfront_veins", 1),)),
+    _permanent("neon_vein_spawn_rate", "Neon Vein Spawn Rate 2x", "construct_research",
+               "research_neon_spawn_rate", (GEMS, "Ransomite", "MVPD-1988"),
+               export=("vein_2x_spawn_array", 16), export_max_age_s=3600,
+               needs=(("unlock_neon_veins", 1), ("warfront_vein_spawn_rate", 1))),
 
     # --- Construct -> Statues. The tab shows only the next statue, so the level
     # is the number of statues done (wiki "Gilded Statue Costs" and platinized order).
@@ -111,7 +142,7 @@ ALL = (
         7: ("Deepsea veins", "Lapis", "Quartz", "Glacialite", "Twinklestone", GEMS),
         8: ("Beach veins", "Sandcasium", "Clamite", "Thunderstone", "Crabrock", GEMS),
         9: ("Valley veins", "Tin", "Frostbite", "Icebloom", "Pinguinus", GEMS)},
-        cap=9, needs=("gild_statues", 9)),     # same tab and row template as the gilds
+        cap=9, needs=(("gild_statues", 9),)),     # same tab and row template as the gilds
 
     # --- Construct -> Monuments ---
     _permanent("world_3_monument", "World 3 Monument", "construct_monuments", "monuments_build_cost",

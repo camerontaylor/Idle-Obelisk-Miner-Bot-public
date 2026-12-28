@@ -75,7 +75,9 @@ Only `upgrade` is required; leave out what should stay at its default.
    gold.
 4. The target being farmed keeps its place until it is done, unless you put
    another one in front of it, switch it off or set it to `buy_only`.
-5. `platinize_statues` waits until all 9 `gild_statues` are done.
+5. `platinize_statues` waits until all 9 `gild_statues` are done. The vein
+   research from Roman on waits the same way: an unlock for the zone before it,
+   a spawn rate for its own zone and for the rate before it.
 
 Moves are made when they are needed, not on the next timer (owner 2026-12-27).
 A pass only states the floor it wants (`state.target_floor`); the floor
@@ -128,7 +130,12 @@ This one needs a code change:
 2. Add an entry to `game/upgrade_catalog.py`: page, costs in the order of the
    row's cost boxes (`"Tin"`, `"Volcano veins"`, `"gems"`), highest level; a
    `{level: costs}` table when they change with the level.
+   `needs` lists the upgrades that must be bought before the row shows.
 3. Run `tools/run_tests.sh tests.test_build_targets`; it checks every entry.
+
+A Construct Research row that has not been seen yet can get its label from
+`tools/compose_research_labels.py`, which puts it together from the letters of
+known titles. Replace it by a real crop once the row has been seen.
 
 ## Where things are
 

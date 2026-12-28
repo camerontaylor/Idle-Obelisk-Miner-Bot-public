@@ -27,6 +27,7 @@ class _Files(unittest.TestCase):
         for patcher in (mock.patch.object(store, "PATH", self.file),
                         mock.patch.object(targets, "_PROGRESS", self.dir / "targets.json"),
                         mock.patch.object(floors, "target_yield", return_value=""),
+                        mock.patch.object(game_data, "_EXPORT_PATH", self.dir / "no_export.json"),
                         mock.patch.object(game_data, "prestiged_at", return_value=0.0)):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -272,6 +273,18 @@ class QueueTest(_Files):
         self.assertIn("needs gild_statues 9", target_queue.waits_for(cfgs[0], cfgs, ""))
         self.assertEqual(target_queue.waits_for(cfgs[1], cfgs, ""), "")
         targets.set_level("gild_statues", 9)
+        self.assertEqual(target_queue.waits_for(cfgs[0], cfgs, ""), "")
+
+    def test_a_vein_rate_waits_for_its_zone_and_for_the_rate_before_it(self):
+        # The page shows neither row before both are bought.
+        self.listed({"upgrade": "industrial_vein_spawn_rate"}, {"upgrade": "omega_crit"})
+        targets.set_level("unlock_industrial_veins", 0)
+        cfgs = target_queue.queue()
+        self.assertIn("needs unlock_industrial_veins 1", target_queue.waits_for(cfgs[0], cfgs, ""))
+        targets.set_level("unlock_industrial_veins", 1)      # bought while the Roman rate waits for gems
+        self.assertIn("needs roman_vein_spawn_rate 1", target_queue.waits_for(cfgs[0], cfgs, ""))
+        self.assertEqual(target_queue.waits_for(cfgs[1], cfgs, ""), "")
+        targets.set_level("roman_vein_spawn_rate", 1)
         self.assertEqual(target_queue.waits_for(cfgs[0], cfgs, ""), "")
 
     def arm(self, name):
