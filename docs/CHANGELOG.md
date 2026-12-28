@@ -150,6 +150,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified by `tests.test_arbiter_cutover` and `tests.test_transmute_hold`. What
   opened some of the menus is not known (no bot tap in the log).
 
+### Build targets: the World 3 statue count comes from the stats export
+
+- Owner: "Fix the resource target info for W3 statues". The first statue was built
+  outside the bot (2026-12-28, between 22:31 and 23:56), the bot still counted 0:
+  it showed the amounts of statue 2 (20e6 veins, 125e12, 100e12, 85e12, 65e12,
+  4500 gems) beside the bars of statue 1, and farmed Resinite for a Tricerastone cost.
+- `build_w3_statues` now reads its level from the export: the number of
+  `statue_<n>_set2` values of 1 or more (`game_data.export_value` takes
+  `"statue_*_set2>=1"`), exported again when older than an hour.
+- Verified: `tests.test_game_data` and the live export (one statue). The bars of
+  row 2 match the page crop of 2026-12-29 00:49. Rows 3-9 are still the wiki's.
+
 ## 2026-12-28
 ### Transmuter pulse timing trial: no offset works with clicks on (docs only)
 
