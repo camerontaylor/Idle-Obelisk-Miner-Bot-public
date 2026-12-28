@@ -258,6 +258,7 @@ SETTINGS = {
     "strategy": {"active": choice(*strategies.PRESET_NAMES), "overrides": _strategy_overrides,
                  "rows": _strategy_store_part(dict), "rows_previous": _strategy_store_part(dict),
                  "saved_combos": _strategy_store_part(list),
+                 "combo_defaults": _strategy_store_part(dict),
                  "version": optional(number(1, strategies.STORE_VERSION, integer=True))},
     "tapping": {"TAP_HUMANIZE_ENABLED": boolean,
                 "TAP_HOLD_MS": number(0, 2000, integer=True),

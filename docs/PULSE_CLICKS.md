@@ -129,6 +129,13 @@ the trial arms without new plumbing.
 
 ### Settings
 
+With the combo rows in charge (`COMBO_ROWS_ACTUATE` on), how many clicks go out
+and from which floor comes from the Bombs & drones card, not from
+`TRANSMUTE_HOLD_CLICKS` and `_MIN_FLOOR`: one card setting
+(`strategy.combo_defaults`, 4 from floor 43 by default) that a row may override
+with its own `extra` (owner 2026-12-28, docs/COMBO_ROWS_PLAN.md sections 3
+and 5). The keys below still shape every press.
+
 All live keys (`LIVE_KEYS`, read with `getattr(s, KEY)` at call time), in the
 `transmute_hold` group, with WebUI fields through the registry:
 

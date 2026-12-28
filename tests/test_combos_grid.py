@@ -391,7 +391,10 @@ class RowsFromLegacyTest(unittest.TestCase):
             got = cl.rows_from_legacy(clicks, {}, preset)
             expected = strategies.COMBO_ROWS[preset]
             for row in combos.ROWS:
-                a, b = got[row], expected[row]
+                # The committed rows name no clicks of their own: the card's
+                # defaults supply them (owner 2026-12-28), and those are the
+                # same 4 from floor 43 the old settings above hold.
+                a, b = got[row], combos.with_defaults(expected[row])
                 self.assertEqual(set(a), set(b), (preset, row))
                 diff = {k for k in a if a[k] != b[k]}
                 self.assertLessEqual(diff, {"pulse"}, (preset, row, diff))

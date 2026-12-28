@@ -669,14 +669,25 @@ _COMBO_ALWAYS_SUITS = ("elixir", "void", "veinseeker")
 # clicks from the first floor where a set outlives one bomb round.
 COMBO_CLICKS = 4
 COMBO_CLICKS_FROM = 43
+# Owner 2026-12-28: the two settings that are "almost always the same for all
+# roles" belong to the card, not to a row. The clicks every row uses that names
+# no `extra` of its own, and the bomb that replaces the Veinmorpher past the
+# last vein floor. Stored as `strategy.combo_defaults`; the model, the
+# validation and `with_defaults` live in features/policy/combos.py.
+COMBO_DEFAULTS = {
+    "clicks": COMBO_CLICKS,
+    "clicks_from": COMBO_CLICKS_FROM,
+    "vein_swap": "plenty",
+}
 
 
 def _combo_row(auto, drones, steps=()):
     """Build one COMBO_ROWS row with its own dict and list objects."""
+    # No `extra`: every preset row takes the card's clicks default
+    # (COMBO_DEFAULTS, owner 2026-12-28). A row names its own only to override.
     row = {
         "auto": auto,
         "pulse": "transmuter",
-        "extra": {"clicks": 0},
         "drones": list(drones),
         "steps": [],
     }
@@ -690,12 +701,7 @@ def _combo_row(auto, drones, steps=()):
         if "drones" in step:
             clean["drones"] = list(step["drones"])
         row["steps"].append(clean)
-    clicks = next((step for step in row["steps"] if step["from"] == COMBO_CLICKS_FROM), None)
-    if clicks is None:
-        clicks = {"from": COMBO_CLICKS_FROM}
-        row["steps"].append(clicks)
-        row["steps"].sort(key=lambda step: step["from"])
-    clicks["extra"] = {"clicks": COMBO_CLICKS}
+    row["steps"].sort(key=lambda step: step["from"])
     return row
 
 
@@ -744,9 +750,11 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # rows, 3 added drones.pause_below_floor, 4 replaces drones.suit /
 # drones.plenty_suit / drones.chain_restore with drones.protocol and its pair
 # rows, 5 adds the combo rows, their previous values and the saved combos:
-# `rows`, `rows_previous` and `saved_combos`). The old keys stay in the
-# settings file until phase 6.
-STORE_VERSION = 5
+# `rows`, `rows_previous` and `saved_combos`; 6 adds the card's own settings
+# `combo_defaults` and takes the clicks each row repeated out of the stored
+# rows where they match it). The old keys stay in the settings file until
+# phase 6.
+STORE_VERSION = 6
 
 
 def preset(name):
@@ -969,6 +977,23 @@ def _validated_combo_rows(value, key, warnings, strict):
     return clean
 
 
+def _validated_combo_defaults(value, warnings, strict):
+    """The card's own settings (`combo_defaults`, store version 6).
+
+    Lenient: anything invalid is dropped with a warning and reads as absent,
+    which is the repo defaults, so a hand-edited file never leaves the card
+    without clicks."""
+    model = _combo_model()
+    try:
+        return model.validate_defaults(value)
+    except ValueError as exc:
+        message = f"strategy.combo_defaults: {exc}"
+        if strict:
+            raise ValueError(message) from exc
+        warnings.append(message + "; the defaults apply")
+        return None
+
+
 def _validated_saved_combos(value, warnings, strict):
     """The saved combos: [{name, value}] in their display order."""
     path = "strategy.saved_combos"
@@ -1036,7 +1061,8 @@ def validate_section(value):
     if not isinstance(value, dict):
         raise ValueError("strategy: expected object")
     unknown = set(value) - {"active", "overrides", "version",
-                            "rows", "rows_previous", "saved_combos"}
+                            "rows", "rows_previous", "saved_combos",
+                            "combo_defaults"}
     if unknown:
         raise ValueError(f"strategy: unknown field {sorted(unknown)[0]}")
     active = value.get("active")
@@ -1081,6 +1107,9 @@ def validate_section(value):
         saved_clean = _validated_saved_combos(value["saved_combos"], [], strict=True)
         if saved_clean:
             clean["saved_combos"] = saved_clean
+    if "combo_defaults" in value:
+        clean["combo_defaults"] = _validated_combo_defaults(
+            value["combo_defaults"], [], strict=True)
     return clean
 
 
@@ -1093,7 +1122,8 @@ def normalize_section(value):
     if not isinstance(value, dict):
         return dict(EMPTY_SECTION), ["strategy: expected an object; using deep with prestige never"]
     unknown = set(value) - {"active", "overrides", "version",
-                            "rows", "rows_previous", "saved_combos"}
+                            "rows", "rows_previous", "saved_combos",
+                            "combo_defaults"}
     for key in sorted(unknown):
         warnings.append(f"strategy.{key}: unknown field dropped")
     version = value.get("version")
@@ -1184,6 +1214,11 @@ def normalize_section(value):
         saved_clean = _validated_saved_combos(value["saved_combos"], warnings, strict=False)
         if saved_clean:
             clean["saved_combos"] = saved_clean
+    if "combo_defaults" in value:
+        defaults_clean = _validated_combo_defaults(
+            value["combo_defaults"], warnings, strict=False)
+        if defaults_clean is not None:
+            clean["combo_defaults"] = defaults_clean
     if force_never:
         # An explicit never wins over any marker (resolve() applies the same
         # order), so the fallback and a malformed store cannot arm prestige

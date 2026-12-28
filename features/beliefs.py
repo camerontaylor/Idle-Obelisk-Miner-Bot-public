@@ -322,6 +322,14 @@ def config_belief(step=None):
         cfg["star_max_floor"], cfg["star_prefer"] = None, None
         cfg["star_zone"], cfg["vein_excess"] = None, None
     cfg["veins_last_floor"] = veins_last_floor(cfg["star_max_floor"])
+    try:   # owner 2026-12-28: the card's replacement for the Veinmorpher past
+        # the last vein floor (combos fixed rule 1); the repo default on any
+        # store trouble, which is what the rule did before it was settable.
+        from features.policy import strategy as _strategy
+        cfg["vein_swap"] = _strategy.combo_defaults()["vein_swap"]
+    except Exception:
+        from config import strategies as _strategies
+        cfg["vein_swap"] = _strategies.COMBO_DEFAULTS["vein_swap"]
     # The Deep Delve hold: one source for the claim's expiry, the actuator's
     # `floor_hold_until` and its landed-jump tolerance (audit B8). Phase 4b
     # removed the click_template `hold_floor_s` side effect, so the workflow
@@ -463,6 +471,15 @@ def legacy_rows_cached(section, preset):
     return copy.deepcopy(entry)
 
 
+def _rows_with_defaults(rows, section):
+    """Every row with the card's clicks default written in where the row names
+    no `extra` of its own (docs/COMBO_ROWS_PLAN.md section 4). Done once here,
+    so the decision, the journal and the worker all see whole rows."""
+    from features.policy import combos, strategy
+    defaults = strategy.combo_defaults(section)
+    return {name: combos.with_defaults(row, defaults) for name, row in rows.items()}
+
+
 def combo_rows_belief(actuate=None, migrate=False, record=_MISSING, section=_MISSING,
                       genuine=_MISSING):
     """The combo rows for the active preset and where they came from.
@@ -495,8 +512,9 @@ def combo_rows_belief(actuate=None, migrate=False, record=_MISSING, section=_MIS
         if preset not in strategies.COMBO_ROWS:
             raise ValueError(f"unknown combo row preset {preset!r}")
         if strategy.rows_stored(section):
-            return Belief(strategy.effective_rows(preset, section),
-                          "stored rows", None)
+            return Belief(_rows_with_defaults(
+                strategy.effective_rows(preset, section), section),
+                "stored rows", None)
         if actuate and not genuine:
             return None
         rows = legacy_rows_cached(section, preset)
@@ -512,8 +530,8 @@ def combo_rows_belief(actuate=None, migrate=False, record=_MISSING, section=_MIS
                 _combo_error(message)
                 return None
             _combo_cache.clear()
-            return Belief(rows, "stored rows", None)
-        return Belief(rows, "legacy settings", None)
+            return Belief(_rows_with_defaults(rows, section), "stored rows", None)
+        return Belief(_rows_with_defaults(rows, section), "legacy settings", None)
     except Exception as exc:
         _combo_error(f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}")
         return None

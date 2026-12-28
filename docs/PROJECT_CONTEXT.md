@@ -1204,8 +1204,8 @@ decision cannot combine two presets.
   owner had selected and reject the edit if the active preset changed in the
   meantime: `strategy.StalePreset` answers 409 `stale: true` and the card
   reloads, so a stale click does not land on another preset.
-- **Combo rows (PR 3)**: the same section holds `rows`, `rows_previous` and
-  `saved_combos` beside `overrides`; `strategy.rows_stored()` treats a present
+- **Combo rows (PR 3)**: the same section holds `rows`, `rows_previous`,
+  `saved_combos` and `combo_defaults` beside `overrides`; `strategy.rows_stored()` treats a present
   `rows` object (even `{}`) as set up and an absent key as never written. While
   `COMBO_ROWS_ACTUATE` (live Tuning bool, default off) is on, only the floor
   check's own `beliefs.snapshot(..., carry_rows=True)` derives every preset's
@@ -1254,6 +1254,21 @@ decision cannot combine two presets.
   switch is on (the API still accepts them). When `rows` is absent,
   `effective_rows()` and the read-only Bombs & drones card show the legacy
   carry-over; `payload_rows()` reports `changed` only once rows are stored.
+- **The card's own settings (owner 2026-12-28)**: `strategy.combo_defaults`
+  (store version 6) holds the clicks every row without its own `extra` takes
+  (`clicks` 4 from `clicks_from` 43) and `vein_swap` (Plenty), the bomb that
+  replaces a row's Veinmorpher past the last vein floor; one value for the whole
+  card, not per preset, and the repo values (`strategies.COMBO_DEFAULTS`) apply
+  while the key is absent or unreadable. `extra` is optional in a row and
+  `combos.with_defaults` writes the default in inside `beliefs.combo_rows_belief`,
+  so the decision, the journal and the hold worker all see whole rows; the
+  replacement bomb reaches the decision as `cfg["vein_swap"]` and is then
+  treated as the row's own bomb. `PUT`/`DELETE /api/combos/defaults` save and
+  reset it behind the same switch and stale-preset check as a row; the card
+  shows it above the rows and again beside the bomb of a row set to the
+  Veinmorpher. The version-6 upgrade and the legacy carry-over drop a row's
+  clicks when they only repeat the default (`strategy.strip_default_clicks`) and
+  leave a real override alone.
 - **Migration**: `web.app.run_server` calls `strategy.ensure_store()` before
   the bot thread. With no section it derives the nearest preset from the old
   settings and `temp/workflow_auto.json` (the phase 1 adapter), stores one

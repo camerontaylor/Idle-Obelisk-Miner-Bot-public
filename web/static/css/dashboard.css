@@ -191,6 +191,19 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .cbo-switch-text{min-width:0}
 .cbo-switch-text b{display:block;font-size:.92rem;color:var(--text-hi)}
 .cbo-switch-text span{display:block;font-size:.74rem;line-height:1.35;color:var(--text-dim)}
+/* The card's own settings: clicks for every row and the bomb that replaces
+   the Veinmorpher past the last vein floor (owner 2026-12-28). */
+.cbo-defaults{padding:8px 0;border-bottom:1px solid var(--border)}
+.cbo-defaults .cbo-part-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.cbo-defaults .cbo-hint{margin:0;font-weight:400}
+.cbo-def-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;font-size:.8rem;color:var(--text)}
+.cbo-def-line .cbo-floor{margin-left:2px}
+.cbo-swap{min-width:0;max-width:170px;height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);font-size:16px}
+.cbo-def-actions:empty{display:none}
+.cbo-swap-row{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;padding:6px 0 6px 10px;border-left:2px solid var(--border-hi);font-size:.78rem;color:var(--text-dim)}
+.cbo-swap-row .cbo-hint{margin:0}
+.cbo-part-back{grid-column:1/-1;justify-self:start}
+.cbo-default-text{grid-column:1/-1;margin:0 0 6px;font-size:.78rem;line-height:1.4;color:var(--text-dim);overflow-wrap:anywhere}
 /* Closed row */
 .cbo-row{border-top:1px solid var(--border);min-width:0}
 .cbo-row:first-child{border-top:0}
