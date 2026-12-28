@@ -77,7 +77,8 @@ Only `upgrade` is required; leave out what should stay at its default.
    another one in front of it, switch it off or set it to `buy_only`.
 5. `platinize_statues` waits until all 9 `gild_statues` are done. The vein
    research from Roman on waits the same way: an unlock for the zone before it,
-   a spawn rate for its own zone and for the rate before it.
+   a spawn rate for its own zone and for the rate before it. `build_w3_statues`
+   waits for the World 3 monument and all 9 platinized statues.
 
 Moves are made when they are needed, not on the next timer (owner 2026-12-27).
 A pass only states the floor it wants (`state.target_floor`); the floor
