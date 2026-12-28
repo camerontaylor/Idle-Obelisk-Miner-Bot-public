@@ -10,12 +10,12 @@ Usage:
       the fast-test driver); for every press the last frame before it is
       classified as marked / unmarked (the set that press cleared).
   python tools/mark_detector.py labels FRAME.png [...]
-      the zone-independent count (count_labels: Transmuter value labels).
+      the zone-independent count (count_icons: rocks with the Transmuter icon).
   python tools/mark_detector.py track grpc SECS [--save DIR]
   python tools/mark_detector.py track video CLIP.mp4 [--save DIR]
       per auto-fire clear (timer-bar reset, features/hold_phase.read_fill):
-      the label count on the last frame before it (marked at >=
-      LABELS_MARKED_MIN) and whether the Fire button showed a press during
+      the icon count on the last frame before it (marked at >=
+      ICONS_MARKED_MIN) and whether the Fire button showed a press during
       that tick. grpc reads the emulator's screenshot stream (read only; run
       from the bot checkout with its venv); --save keeps each scored field.
 """
@@ -30,11 +30,11 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from features.transmute_marks import (  # noqa: E402  (after the path fix)
-    AREA, HUE, LABEL_ROI, LABELS_MARKED_MIN, MARKED_MIN, ROI, SAT_MIN, TWICE_MIN, VAL_MIN, classify,
-    count_labels, count_marks, labels_marked)
+    AREA, HUE, ICON_ROI, ICONS_MARKED_MIN, MARKED_MIN, ROI, SAT_MIN, TWICE_MIN, VAL_MIN, classify,
+    count_icons, count_marks, icons_marked)
 
-__all__ = ["AREA", "HUE", "LABELS_MARKED_MIN", "MARKED_MIN", "ROI", "SAT_MIN", "TWICE_MIN", "VAL_MIN", "classify", "count_marks",
-           "count_labels", "presses", "track", "main"]
+__all__ = ["AREA", "HUE", "ICONS_MARKED_MIN", "MARKED_MIN", "ROI", "SAT_MIN", "TWICE_MIN", "VAL_MIN", "classify", "count_marks",
+           "count_icons", "presses", "track", "main"]
 
 FIRE_ROI = (605, 1385, 715, 1450)    # the bomb panel's Fire button (a press shows ~160 ms)
 FIRE_DIFF = 15                       # mean abs difference from the idle button that counts as pressed
@@ -79,8 +79,8 @@ def frames_video(path):
 
 
 def track(frames, save=None, out=print):
-    """[(clear ts, labels, marked, tap seen)] for every auto-fire clear in
-    `frames` ((ts, 900x1600 frame) pairs): the label count on the last frame
+    """[(clear ts, icons, marked, tap seen)] for every auto-fire clear in
+    `frames` ((ts, 900x1600 frame) pairs): the icon count on the last frame
     before the bar reset, and whether the Fire button looked pressed during
     that tick (None until FIRE_REF_FRAMES frames have set the idle button)."""
     import numpy as np
@@ -99,13 +99,13 @@ def track(frames, save=None, out=print):
             pressed = True
         fill = hold_phase.read_fill(img)
         if prev is not None and fill is not None and prev[1] is not None and fill < prev[1] - 0.5:
-            n = count_labels(prev[2])
+            n = count_icons(prev[2])
             tap = pressed if ref is not None else None
-            rows.append((prev[0], n, labels_marked(n), tap))
-            out(f"{prev[0]:12.3f} clear {len(rows) - 1:4d}: {n:2d} label(s) "
-                f"{'marked  ' if labels_marked(n) else 'unmarked'} tap {'-' if tap is None else 'yes' if tap else 'no'}")
+            rows.append((prev[0], n, icons_marked(n), tap))
+            out(f"{prev[0]:12.3f} clear {len(rows) - 1:4d}: {n:2d} icon(s) "
+                f"{'marked  ' if icons_marked(n) else 'unmarked'} tap {'-' if tap is None else 'yes' if tap else 'no'}")
             if save:
-                x1, y1, x2, y2 = LABEL_ROI
+                x1, y1, x2, y2 = ICON_ROI
                 cv2.imwrite(os.path.join(save, f"clear{len(rows) - 1:04d}_{n}.png"), prev[2][y1:y2, x1:x2])
             pressed = False
         prev = (ts, fill, img)
@@ -137,8 +137,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "labels":
         for f in args.frames:
-            n = count_labels(cv2.imread(f))
-            print(f"{n:3d} {'marked' if labels_marked(n) else 'unmarked':9s} {f}")
+            n = count_icons(cv2.imread(f))
+            print(f"{n:3d} {'marked' if icons_marked(n) else 'unmarked':9s} {f}")
         return
     if args.cmd == "track":
         if args.save:

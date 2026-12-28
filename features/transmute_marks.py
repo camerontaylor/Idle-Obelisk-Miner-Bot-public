@@ -100,92 +100,61 @@ def mark_state(img, floor):
     return "marked" if marked(count_marks(img)) else "unmarked"
 
 
-# --- Zone-independent detector: the Transmuter value labels (2026-12-16) ---
+# --- Zone-independent detector: the bomb icons (2026-12-28) ---
 #
-# The blob count above is calibrated for Stone only. Every Transmuter mark also
-# puts a value label above its rock ("25", "33.9e9", "1.61e15"): near-white
-# glyphs with a dark one-pixel drop shadow, and the mark icon (saturated blue
-# and pink/maroon) under the label's left end. Neither depends on the rock art
-# or the floor background, so counting labels that have the icon under them works on
-# every zone tried (tests/data/mark_detector: Stone, Jungle flowers and robot
-# heads, Valley ice; also checked on desert and lava screenshots). Unmarked
-# sets score 0, marked sets 9-16 (one per visible marked rock, a label under
-# the floor banner is lost). The icon check rejects the floor banner and the
-# Modifiers strip; menus with bomb icons beside white numbers (the stats
-# panel) do score, so callers score mine frames only.
-LABEL_ROI = (125, 180, 715, 1000)    # rock field without the left HUD edge, right counters and bomb panel
-LABEL_WHITE_MIN, LABEL_WHITE_SPREAD = 200, 30   # glyph: every channel >= 200, channels within 30
-LABEL_SHADOW_MAX = 70                # shadow pixel (below / right / diagonal): max channel <= 70
-LABEL_GLUE = (15, 3)                 # dilation that joins the glyphs of one label ("1" + ".61e15")
-LABEL_W, LABEL_H, LABEL_PX_MIN = (8, 120), (8, 28), 15
-ICON_BOX = (-36, 22, 0, 20)          # icon search below the box: x-36..x+22, y+h..y+h+20 (starting
-                                     # higher accepts the Modifiers gem beside "20%")
-ICON_SAT_MIN, ICON_VAL_MIN, ICON_PX_MIN = 110, 90, 3   # the icon's maroon is V ~119
-LABELS_MARKED_MIN = 3                # >= 3 labels: the set carries Transmuter marks
+# Every bomb that marks a rock puts its own small icon at the rock's upper left;
+# the icons stack downwards (gold, Plenty, Transmuter). They are fixed pixel art
+# drawn without blending, so a few exact palette colours close together name the
+# icon, whatever the rock art or the floor. The rarest colour is looked for
+# first: a field without marks costs one colour test.
+#
+# This replaces count_labels (2026-12-16), which took any white value label with
+# blue and pink pixels below it. Plenty's icon has both, so Plenty hits counted
+# as Transmuter marks, and the four-digit notation ("37.69e21") splits the label,
+# so real marks were missed (floor 84: 9 for a set only Plenty had marked, 2 for
+# a set with the Transmuter icon on 12 rocks).
+ICON_ROI = (125, 180, 715, 1000)     # rock field without the left HUD edge, right counters and bomb panel
+ICON_TOL = 6                         # per channel; PNG and gRPC frames carry the same colours
+ICON_REACH = 16                      # px around the key colour's centre that hold the rest of the icon
+ICONS_MARKED_MIN = 3                 # >= 3 icons: the set carries Transmuter marks
+ICON_KEY = (132, 141, 246)           # BGR: salmon, on no other bomb's icon
+ICON_NEAR = (((167, 236, 179), 1), ((97, 158, 61), 4), ((223, 135, 67), 3))   # and least pixels around it
 
 
-def _label_mask(field):
-    px = field.astype(np.int16)
-    lo, hi = px.min(axis=2), px.max(axis=2)
-    white = (lo >= LABEL_WHITE_MIN) & (hi - lo <= LABEL_WHITE_SPREAD)
-    dark = hi <= LABEL_SHADOW_MAX
-    shadow = np.zeros_like(white)
-    shadow[:-1, :] |= dark[1:, :]
-    shadow[:, :-1] |= dark[:, 1:]
-    shadow[:-1, :-1] |= dark[1:, 1:]
-    return (white & shadow).astype(np.uint8)
+def _colour(field, bgr):
+    return cv2.inRange(field, tuple(max(0, c - ICON_TOL) for c in bgr), tuple(min(255, c + ICON_TOL) for c in bgr))
 
 
-def _has_icon(field, x, y, h):
-    """The Transmuter icon (saturated blue and pink/red) under the label's left end."""
-    height, width = field.shape[:2]
-    dx0, dx1, dy0, dy1 = ICON_BOX
-    box = field[max(0, y + h + dy0):min(height, y + h + dy1), max(0, x + dx0):min(width, x + dx1)]
-    if box.size == 0:
-        return False
-    hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
-    hue = hsv[..., 0]
-    sat = (hsv[..., 1] >= ICON_SAT_MIN) & (hsv[..., 2] >= ICON_VAL_MIN)
-    blue = int((sat & (hue >= 95) & (hue <= 130)).sum())
-    pink = int((sat & ((hue >= 140) | (hue <= 8))).sum())
-    return blue >= ICON_PX_MIN and pink >= ICON_PX_MIN
-
-
-def label_boxes(img, roi=LABEL_ROI):
-    """[(x, y, w, h)] of the Transmuter value labels in the rock field, in
-    field coordinates. A full 900x1600 frame is cropped to `roi`; any other
-    size is taken as the field itself. None gives []."""
+def icon_points(img, roi=ICON_ROI):
+    """[(x, y)] of the Transmuter icons on the rocks, in field coordinates. A full
+    900x1600 BGR frame is cropped to `roi`; any other size is taken as the
+    field itself. None gives []."""
     if img is None:
         return []
     if roi is not None and img.shape[:2] == (1600, 900):
         x1, y1, x2, y2 = roi
         img = img[y1:y2, x1:x2]
-    mask = _label_mask(img)
-    glued = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_RECT, LABEL_GLUE))
-    n, labels, stats, _c = cv2.connectedComponentsWithStats(glued, 8)
+    mask = _colour(img, ICON_KEY)
+    if not cv2.countNonZero(mask):
+        return []
+    n, _labels, _stats, centres = cv2.connectedComponentsWithStats(cv2.dilate(mask, np.ones((5, 5), np.uint8)), 8)
+    near = [(_colour(img, colour), least) for colour, least in ICON_NEAR]
     out = []
-    for i in range(1, n):
-        x, y, w, h = (int(v) for v in stats[i, :4])
-        if not (LABEL_W[0] <= w <= LABEL_W[1] and LABEL_H[0] <= h <= LABEL_H[1]):
-            continue
-        if int(mask[labels == i].sum()) < LABEL_PX_MIN:
-            continue
-        if _has_icon(img, x, y, h):
-            out.append((x, y, w, h))
-    # one label split into two components ("1" beside "1.61e15"): keep the wider box
-    out.sort(key=lambda b: -b[2])
-    kept = []
-    for x, y, w, h in out:
-        if not any(x < kx + kw and kx < x + w and y < ky + kh and ky < y + h for kx, ky, kw, kh in kept):
-            kept.append((x, y, w, h))
-    return sorted(kept, key=lambda b: (b[1], b[0]))
+    for cx, cy in centres[1:n]:
+        x, y = int(cx), int(cy)
+        if any(abs(x - px) < ICON_REACH and abs(y - py) < ICON_REACH for px, py in out):
+            continue                     # another spot of the same icon
+        box = np.s_[max(0, y - ICON_REACH):y + ICON_REACH + 1, max(0, x - ICON_REACH):x + ICON_REACH + 1]
+        if all(cv2.countNonZero(m[box]) >= least for m, least in near):
+            out.append((x, y))
+    return out
 
 
-def count_labels(img, roi=LABEL_ROI):
-    """Transmuter value labels on the rock field (any zone; see above)."""
-    return len(label_boxes(img, roi))
+def count_icons(img, roi=ICON_ROI):
+    """Rocks that carry the Transmuter icon (any zone; see above)."""
+    return len(icon_points(img, roi))
 
 
-def labels_marked(count):
-    """The set carries Transmuter marks (count_labels >= LABELS_MARKED_MIN)."""
-    return count >= LABELS_MARKED_MIN
+def icons_marked(count):
+    """The set carries Transmuter marks (count_icons >= ICONS_MARKED_MIN)."""
+    return count >= ICONS_MARKED_MIN

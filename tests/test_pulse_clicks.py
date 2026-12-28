@@ -333,7 +333,7 @@ class InterruptTest(unittest.TestCase):
 
 class GateTest(unittest.TestCase):
     def _run(self, labels):
-        with mock.patch("features.transmute_marks.count_labels", return_value=labels):
+        with mock.patch("features.transmute_marks.count_icons", return_value=labels):
             return _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5,
                         TRANSMUTE_HOLD_CLICKS_GATE="marks",
                         TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()

@@ -2122,8 +2122,8 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap, row=_UNSET, floo
         except Exception:
             img2 = None
         from features import transmute_marks
-        labels = transmute_marks.count_labels(img2)
-        if not transmute_marks.labels_marked(labels):
+        labels = transmute_marks.count_icons(img2)
+        if not transmute_marks.icons_marked(labels):
             host.clicks_skipped += 1
             host.click_gate_off += 1
             _trace(host, "clicks", landing=landing, start=start, end=end, gate=gate, labels=labels,

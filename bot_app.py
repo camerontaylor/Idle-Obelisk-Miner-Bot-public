@@ -75,6 +75,7 @@ def run():
     from features import stars as stars_feature
     from features import mine_holds as mine_holds_feature
     from features import transmute_hold as transmute_hold_feature
+    from features import transmute_stats as transmute_stats_feature
     from features import overlay_guard as overlay_guard_feature
     # detect_level/detect_floor only load templates and profiles now; their
     # checks, like game_state.check, are rows of the frame-loop watch list.
@@ -88,6 +89,7 @@ def run():
     watch_loop_feature.start()
     mine_holds_feature.start()
     transmute_hold_feature.start()
+    transmute_stats_feature.start()
     overlay_guard_feature.start()
     from features.policy import strategy as strategy_policy
     strategy_policy.current()   # [STRATEGY] line at start (phase 1)

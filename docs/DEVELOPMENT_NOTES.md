@@ -754,21 +754,20 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   every rock of the set.
 - The pulse trial's results: CHANGELOG 2026-12-16.
 
-### Transmuter marks on any zone: the value labels (2026-12-16)
+### Transmuter marks on any zone: the bomb icons (2026-12-28)
 
-- Every Transmuter mark puts a value label above its rock ("25", "33.9e9",
-  "1.61e15"): near-white glyphs with a 1 px dark drop shadow, ~20 px tall on
-  the 900x1600 frame, with the small mark icon (blue and maroon, V ~119)
-  just below the label's left end. Fresh sets have no labels. Neither depends on the
-  rock art, unlike the blue-blob count (Stone only).
-- `features/transmute_marks.count_labels` counts them (icon required, which
-  rejects the floor banner; the icon is searched below the label only,
-  because the Modifiers gem beside "20%" has the same colours).
-- Method: `tools/mark_detector.py track grpc SECS` on the live stream (read
-  only) prints one row per auto-fire clear: labels, marked, tap seen (the
-  Fire button shows a press for ~160 ms). The Transmuter stock is not a fire
-  counter: it regenerates between ticks, craft_and_buy restocks it, and
-  about 1 in 5 fires does not lower it.
+- Every bomb that marks a rock draws its own small icon at the rock's upper left;
+  icons stack downwards (gold, Plenty, Transmuter). They are fixed pixel art in
+  exact colours, on every zone. `transmute_marks.count_icons` counts the
+  Transmuter's.
+- The white number on a damaged rock is not a mark: it also shows on sets no
+  bomb icon is on. The value-label detector of 2026-12-16 (`count_labels`) is
+  gone; why it was wrong: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
+- The Fire button darkens (~160 ms) on the frame the hand bomb lands.
+- The Transmuter stock is not a fire counter: it regenerates between ticks,
+  craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
+- **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
+  it, at a ~546 ms auto-fire period. A set finished late comes back late.
 
 ### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
 
