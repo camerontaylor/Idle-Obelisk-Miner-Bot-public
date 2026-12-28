@@ -532,6 +532,48 @@ class StrategySwitchClaimTest(unittest.TestCase):
         self.assertNotIn(claim["activity"], ("star_park", "star_follow", "vein_spend"))
 
 
+class DelveLatchTest(unittest.TestCase):
+    """Live 2026-12-28: with the combo rows on nothing advanced the Deep Delve
+    latch before the claim that needs it, so `delve` never got the floor."""
+
+    def _claim(self, plenty):
+        """The claim of one real floor step after a restart, real snapshot."""
+        from features import targets
+        strategy = deep({"delve"}, floor_mode="delve_stars")
+        _record, section, genuine = floors.policy.current_snapshot_context()
+        seen = []
+        with mock.patch.object(workflows, "_game_io",
+                               return_value=(_mine_frame, lambda *a: None, lambda _s: None)), \
+                mock.patch.object(floors.policy, "current", return_value=strategy), \
+                mock.patch.object(floors.policy, "current_snapshot_context",
+                                  return_value=(strategy, section, genuine)), \
+                mock.patch.object(floors.policy, "combo_rows_actuate", return_value=True), \
+                mock.patch.object(floors, "excess", return_value=(10000, 300)), \
+                mock.patch.object(floors, "_last_early", {"plenty": plenty, "transmuter": 5}), \
+                mock.patch.object(floors, "_delve_live", False), \
+                mock.patch.object(targets, "_armed", False), \
+                mock.patch.object(state, "target_hold", "", create=True), \
+                mock.patch.object(state, "policy_claims", {}, create=True), \
+                mock.patch.object(state, "floor_hold_until", 0.0, create=True), \
+                mock.patch.object(state, "star_buff_seen_ts", 0.0, create=True), \
+                mock.patch.object(arbiter, "shadow_star"), \
+                mock.patch.object(workflows, "_star_signs_due", return_value=False), \
+                mock.patch.object(workflows, "_log_step"), \
+                mock.patch.object(workflows.state, "workflows_running", None, create=True), \
+                mock.patch("features.floor_auto.restore_target_once"), \
+                mock.patch("features.actuators.floor.reconcile",
+                           side_effect=lambda claim, *a, **k: seen.append(claim) or "ok"):
+            self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
+        self.assertEqual(len(seen), 1)
+        return seen[0]["activity"]
+
+    def test_excess_stocks_give_delve_the_floor_with_combo_rows_on(self):
+        self.assertEqual(self._claim(34103), "delve")
+
+    def test_stocks_below_the_excess_leave_the_floor_free(self):
+        self.assertEqual(self._claim(900), "climb")
+
+
 class ResumeAfterExternalMoveTest(unittest.TestCase):
     """A pause can hide a hand move (live 2026-12-13 06:05: 60 -> 2). The
     resume marks the floor stale; no claim may move or hold on the old belief

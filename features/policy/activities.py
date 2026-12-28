@@ -502,14 +502,21 @@ def _active_contract_hold(beliefs, p):
     return 0.0, None, False
 
 
+STAR_ACTIVITIES = frozenset({"star_park", "star_follow"})   # those that use a star buff
+
+
 def _higher_claim_waiting(beliefs, p):
     """The live `floors.floor_waiter()` waiters, in the same order: an armed
     target (also while it climbs), the star buff, the Veinmorpher in excess.
     This is deliberately not "a claim exists": the live gate blocks the next
-    jump before the waiting activity can claim a floor."""
-    if _v(beliefs, "target_hold", "") or _v(beliefs, "target_armed", ""):
+    jump before the waiting activity can claim a floor. But an activity that
+    is switched off never claims one, so nothing waits for it (2026-12-28: a
+    target left armed and a star buff blocked Deep Delve with target farming
+    and both star activities off)."""
+    if "target_farm" in p.activities \
+            and (_v(beliefs, "target_hold", "") or _v(beliefs, "target_armed", "")):
         return True
-    if _v(beliefs, "star_buff", False):
+    if STAR_ACTIVITIES & p.activities and _v(beliefs, "star_buff", False):
         return True
     return p.vein_excess is True and not facts.combo_actuate_on(beliefs)
 

@@ -617,9 +617,16 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
     cut, but no NEXT contract jump while a target, a star park or a
     Veinmorpher spend waits for the floor."""
 
-    def active(self, until=0.0, **kw):
+    @staticmethod
+    def strategy(*activities):
+        from features.policy import strategy
+        return mock.patch.object(floors.policy, "current", return_value=strategy.Strategy(
+            activities=frozenset(activities)))
+
+    def active(self, until=0.0, on=("delve", "target_farm", "star_park"), **kw):
         from features import targets, workflows
         with mock.patch.object(floors, "active_priority", return_value="contracts"), \
+                self.strategy(*on), \
                 mock.patch.object(floors, "delve_on", return_value=True), \
                 mock.patch.object(workflows, "_floor_held", return_value=False), \
                 mock.patch.object(targets, "_armed", kw.get("armed", False)), \
@@ -638,6 +645,22 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         self.assertFalse(self.active(buff=True))
         self.assertFalse(self.active(vein=True))
 
+    def test_a_switched_off_activity_does_not_wait(self):
+        waiting = dict(armed=True, hold="upgrade_pickaxe", buff=True)
+        self.assertTrue(self.active(on=("delve",), **waiting))
+        self.assertFalse(self.active(on=("delve", "target_farm"), **waiting))
+        self.assertFalse(self.active(on=("delve", "star_follow"), **waiting))
+
+    def test_a_refusal_says_who_owns_the_floor_once(self):
+        from features import workflows
+        with mock.patch.object(floors.state, "floor_claim_activity", "climb", create=True), \
+                mock.patch.object(workflows, "_delve_waiter", ""), \
+                mock.patch.object(workflows, "_log_step") as log:
+            for _ in range(2):
+                self.assertFalse(workflows._cond_delve_active({}, "delve_active", {})[0])
+        log.assert_called_once()
+        self.assertIn("the floor belongs to climb", log.call_args.args[0])
+
     def test_running_hold_finishes(self):
         """The waiter only gates the next jump: floor_hold_until is left alone."""
         from features import targets
@@ -646,6 +669,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
             self.assertFalse(self.active(until=until, armed=True))
             self.assertEqual(floors.state.floor_hold_until, until)
         with mock.patch.object(targets, "_armed", True), \
+                self.strategy("delve", "target_farm"), \
                 mock.patch.object(floors.state, "target_hold", "X", create=True):
             self.assertIn("waits for its floor", floors.floor_waiter())
 

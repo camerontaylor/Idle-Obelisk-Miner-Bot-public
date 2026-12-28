@@ -2307,6 +2307,14 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     # the first claim on a restart is `climb`, which switches Auto on and lets
     # the miner climb off a target floor (2026-12-03 21:25).
     floor_auto.restore_target_once()
+    # The Deep Delve latch moves here, once per check and before the snapshot
+    # that reads it. `active_priority` returns before its own `delve_on()` call
+    # with the combo rows on, and `delve_active` asks only once delve owns the
+    # floor, so the latch stayed off and delve never claimed (2026-12-28).
+    try:
+        floors.delve_on()
+    except Exception as exc:
+        _log_step(f"[WF] Deep Delve state not updated ({type(exc).__name__}: {exc})", wf)
     # Review follow-up 1 (CR F7): a failed snapshot must not leave `pre`
     # unbound when the claim path runs. There is no strategy or cfg without
     # it, so the step leaves the floor exactly as it is and says why.
@@ -3616,10 +3624,15 @@ def _cond_delve_active(cond, kind, ctx):
     # Veinmorpher spend waits; a running hold is left alone.
     from features import floors
     activity = getattr(state, "floor_claim_activity", "") or ""
-    if activity != "delve" or not floors.delve_on():
-        return False, False
     global _delve_waiter
-    waiter = floors.floor_waiter()
+    # Every refusal says why, once per reason: a silent one looked like a
+    # workflow that does nothing (owner 2026-12-28).
+    if activity != "delve":
+        waiter = f"the floor belongs to {activity or 'no activity yet'}"
+    elif not floors.delve_on():
+        waiter = "Deep Delve is off or the resource bombs are not in excess"
+    else:
+        waiter = floors.floor_waiter()
     if waiter != _delve_waiter and waiter:
         _log_step(f"[WF] delve_active: no contract jump ({waiter})")
     _delve_waiter = waiter
