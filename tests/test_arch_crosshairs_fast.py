@@ -111,7 +111,7 @@ class Game:
 
     def tap(self, x, y, name=None):
         self.taps.append((round(self.t - self.t0, 4), x, y))
-        self.t += (fast.HOLD_MS + fast.GAP_MS) / 1000
+        self.t += (xh.HOLD_MS + xh.GAP_MS) / 1000
         return self.tap_ok
 
     def run(self):
@@ -132,7 +132,7 @@ class WatchTests(unittest.TestCase):
 
     def test_all_crosshairs_of_a_busy_frame_go_out_back_to_back(self):
         game = Game((0.21, FOUR), (0.1, CLEAR))
-        with mock.patch.object(fast, "RETRY_S", 9.0), mock.patch.object(fast, "RETRY_MAX_S", 9.0):
+        with mock.patch.object(xh, "RETRY_S", 9.0), mock.patch.object(xh, "RETRY_MAX_S", 9.0):
             game.run()
         self.assertEqual([t[1:] for t in game.taps], [(183, 817), (610, 924), (717, 924), (503, 1031)])
         self.assertLess(game.taps[-1][0], 0.2)
@@ -157,11 +157,16 @@ class WatchTests(unittest.TestCase):
     def test_new_before_retry_and_gold_before_red(self):
         def hit(col, kind="red"):
             return xh.Crosshair(xh.COLUMNS[col], 710, col, 0, 1000, kind)
-        tapped = {(0, 0): (10.0, 1)}
-        self.assertEqual(fast._pick([hit(0), hit(1), hit(2, "gold")], tapped, 20.0).col, 2)
-        self.assertEqual(fast._pick([hit(0), hit(1)], tapped, 20.0).col, 1)
-        self.assertEqual(fast._pick([hit(0)], tapped, 20.0).col, 0)
-        self.assertIsNone(fast._pick([hit(0)], tapped, 10.05))
+        def cols(hits, ts):
+            return [h.col for h in xh.due(hits, {(0, 0): (10.0, 1)}, ts)]
+        self.assertEqual(cols([hit(0), hit(1), hit(2, "gold")], 20.0), [2, 1, 0])
+        self.assertEqual(cols([hit(0)], 10.05), [])
+
+    def test_both_modes_tap_with_the_short_press_and_gap(self):
+        from features import workflows
+        with mock.patch.object(workflows, "tap", return_value=True) as tap:
+            self.assertTrue(workflows._tap_crosshair(10, 20, name="arch_crosshair"))
+        self.assertEqual((tap.call_args.kwargs["hold_ms"], tap.call_args.kwargs["gap_ms"]), (xh.HOLD_MS, xh.GAP_MS))
 
     def test_no_tap_off_the_tab_and_the_slice_ends(self):
         pasted = OTHER.copy()
