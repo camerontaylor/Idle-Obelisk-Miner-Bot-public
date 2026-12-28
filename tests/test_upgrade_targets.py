@@ -388,6 +388,38 @@ class UpgradesPageCheckTest(_Base):
         self.assertIsNone(info)
         self.assertFalse(bought_now)
 
+    def test_the_scan_ends_below_the_last_unlocked_row(self):
+        # 2026-12-28 19:24 and 20:10: 11 swipes through the blank tail, "scan incomplete"
+        top, end = _frame("upgrades_top_world2_heading.png"), _frame("upgrades_bottom_world3_divider.png")
+        library = upgrade_rows.Library(learned_dir=self.tmp.name)       # the real row icons
+        with mock.patch.object(targets, "scroll") as swipe:
+            frame, row, status = targets._scan_upgrades_row(
+                _seq_hold([top, top, end]), lambda sec: None, library, "w3_galactic_rainbow_chance")
+        self.assertEqual(status, "row not found on the page")
+        self.assertIsNone(frame)
+        self.assertIsNone(row)
+        self.assertEqual(swipe.call_count, 2)         # one to the top, one down
+
+    def test_one_rowless_frame_is_not_the_end_of_the_list(self):
+        top, end = _frame("upgrades_top_world2_heading.png"), _frame("upgrades_bottom_world3_divider.png")
+        scan = _frame("upgrades_w3_galactic_rainbow_21_50.png")
+        library = upgrade_rows.Library(learned_dir=self.tmp.name)
+        with mock.patch.object(targets, "scroll") as swipe:
+            _img, row, status = targets._scan_upgrades_row(
+                _seq_hold([top, top, end, scan]), lambda sec: None, library, "w3_galactic_rainbow_chance")
+        self.assertEqual((row, status), (1207, "found"))
+        self.assertEqual(swipe.call_count, 3)
+
+    def test_the_pickaxe_scan_goes_to_the_real_top(self):
+        # its row is above the World 2 heading, where the scan for the others starts
+        low = _frame("upgrades_early_world2_heading_dimmed.png")     # heading in view, thumb not at the top
+        top = _frame("upgrades_all_pickaxe_92_171.png")
+        with mock.patch.object(targets, "scroll") as swipe:
+            _frame_, row, status = targets._scan_upgrades_row(
+                _seq_hold([low, top]), lambda sec: None, self.library, upgrade_rows.PICKAXE_ROW)
+        self.assertEqual((row, status), (352, "found"))
+        self.assertEqual([c.args[0] for c in swipe.call_args_list], ["down", "down"])
+
     def test_a_complete_scan_with_the_row_absent_is_row_not_found(self):
         scan, _top = self.frame_and_top()
         with mock.patch.object(targets, "_upgrades_row_top", return_value=None):

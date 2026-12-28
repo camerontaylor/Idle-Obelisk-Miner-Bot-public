@@ -11,6 +11,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Build targets: a visible row is found, and a missing one ends the scan early
+
+- Owner: the build targets workflow "scrolls up and down the upgrades page when
+  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
+  in three scans that found no row (19:24, twice at 20:10).
+- Cause 1: the row crop holds the first letters of the centred title. From
+  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
+  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
+  compares the row icon and the bar icon without the title; the worse one counts.
+  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
+  of the `read_upgrade_rows` scan.
+- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
+  the World 2 heading without an unlocked row, seen twice ("row not found on the
+  page", so the target waits 30 min instead of retrying every minute).
+- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
+  above the World 2 heading, where the way to the top stopped. For that row it
+  goes on to the real top.
+- Verified on saved frames only (`tests.test_upgrade_rows`,
+  `tests.test_upgrade_targets`). Not seen in game yet.
+
 ### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
 
 - Owner: "No timer after fire all, if it is just run when cherry charges exist.

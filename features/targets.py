@@ -1485,6 +1485,13 @@ def _save_upgrades_crop(name, img, top):
     _write_crop(name, img, top, UPGRADES_CROP)
 
 
+def _past_the_rows(img):
+    """The Upgrades list (its scrollbar shows) is below its last unlocked row."""
+    from features import upgrade_rows
+    return img is not None and upgrade_rows.scroll_thumb(img) is not None \
+        and upgrade_rows.find_heading(img) is None and not upgrade_rows.find_rows(img)
+
+
 def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
     """Scroll the Upgrades list to its top / World 2 heading, then down the
     list until the row `name` is matched by its library icon crop. Returns
@@ -1492,12 +1499,15 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
     "scan incomplete" (no frame, top unconfirmed, heading never seen or the
     list end not reached) or "cancelled". Only a scan that confirmed the list
     top, saw the World 2 heading and reached the end of the rows counts as
-    "row not found on the page"."""
+    "row not found on the page". Rows unlock from the top down by player level,
+    so a frame below the heading without an unlocked row is their end; before
+    2026-12-28 the scan went on through the blank tail (11 swipes, ~18 s)."""
     from features import upgrade_rows, upgrades_nav
     cancelled = cancelled or (lambda: False)
     if cancelled():
         return None, None, "cancelled"
-    ok, why = upgrades_nav.to_top(screen, scroll, sleep, cancelled=cancelled, detailed=True)
+    ok, why = upgrades_nav.to_top(screen, scroll, sleep, cancelled=cancelled, detailed=True,
+                                  stop_at_heading=name != upgrade_rows.PICKAXE_ROW)
     if not ok:
         return None, None, ("cancelled" if why == "cancelled" else SCAN_INCOMPLETE)
     previous, still, have_heading = None, 0, False
@@ -1521,6 +1531,10 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
             top = _upgrades_row_top(img, library, name, below=below)
             if top is not None:
                 return img, top, "found"
+        if have_heading and _past_the_rows(img):
+            sleep(0.3)           # one frame can be a transition: look again, no swipe
+            if _past_the_rows(screen()):
+                return None, None, "row not found on the page"
         if i + 1 >= UPGRADES_SCAN_FRAMES:
             return None, None, SCAN_INCOMPLETE
         if previous is not None and upgrades_nav.same_list_view(img, previous):
