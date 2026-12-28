@@ -11,6 +11,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Galactic Rainbow floors are detected
+
+- Owner: "Use the screenshot to create a mechanism to detect galactic rainbow
+  floors." The rainbow detector missed them (3 of 5 frames of floor 113).
+- Change: `catcher.galactic_burst(img)`, `catcher.galactic_lasting()` and the
+  watcher `galactic_rainbow`, which hits once per floor, logs `[CATCH] galactic
+  rainbow floor` and saves one frame (`temp/catch_debug/galactic_*`, newest 60).
+  It can be named in a workflow's triggers; none does, so nothing the bot does
+  changes. The look and the open points: DEVELOPMENT_NOTES.md, "How a Galactic
+  Rainbow floor looks".
+- Verified: `tests/test_galactic.py` and a run over about 12,700 saved frames.
+  Not yet run in the live bot.
+
 ### The remainder stat is set live, and the two builds are seeded (local config)
 
 - The bug was firing in game. `arch_apply` at 20:03:07 logged `before Str 13,
