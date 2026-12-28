@@ -84,14 +84,14 @@ EXPECTED = {
         ("cognite", ("492", "15.2e9")), ("telophite", ("87", "13.0e9")),
         ("steamstone", ("35", "5.76e9")), ("equinine", ("167", "753e6")),
     ],
-    "stars": [    # frame of 2026-12-25 16:26, the first with Orion
-        ("super_stars", "1115"), ("aries", "18539"), ("taurus", "25133"), ("gemini", "14881"),
-        ("cancer", "20843"), ("leo", "22759"), ("virgo", "14170"), ("libra", "22507"),
-        ("scorpio", "339e3"), ("sagittarius", "43321"), ("capricorn", "35699"),
-        ("aquarius", "8261"), ("pisces", "128e3"), ("ophiuchus", "90573"), ("orion", "0"),
+    "stars": [    # frame of 2026-12-28 17:14, the first with Hercules
+        ("super_stars", "3621"), ("aries", "22685"), ("taurus", "27387"), ("gemini", "28393"),
+        ("cancer", "34565"), ("leo", "40219"), ("virgo", "34835"), ("libra", "27581"),
+        ("scorpio", "408e3"), ("sagittarius", "71892"), ("capricorn", "54880"), ("aquarius", "29220"),
+        ("pisces", "208e3"), ("ophiuchus", "115e3"), ("orion", "142e3"), ("hercules", "0"),
     ],
 }
-SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 15)}
+SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 16)}
 
 
 class ReadRowsTests(unittest.TestCase):
@@ -322,7 +322,7 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(state.currency_panel_tabs, list(cp.READABLE))
         self.assertGreater(state.currency_panel_ts, 0.0)
         self.assertEqual(state.currency_panel_last_error, "")
-        self.assertEqual(cp.value("stars", "leo"), num("22759"))
+        self.assertEqual(cp.value("stars", "leo"), num("40219"))
         self.assertEqual(cp.value("ores_w2", "rafflenium", "ore"), num("128"))
 
     def test_the_logged_duration_is_the_scan_time(self):

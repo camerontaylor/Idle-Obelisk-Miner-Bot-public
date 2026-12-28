@@ -394,10 +394,11 @@ SETTINGS = (
                  'labelled yet (images/floors/signs) is never found; unread glyphs are kept in '
                  'temp/zodiac_unknown. Star floors whose sign is at its level cap (stats export) are skipped '
                  'unless they carry this sign',
-            # Keep in step with features/zodiac.py SIGNS (Ophiuchus discovered 2026-12-24, Orion 2026-12-25).
+            # Keep in step with features/zodiac.py SIGNS (Ophiuchus discovered 2026-12-24, Orion 2026-12-25,
+            # Hercules 2026-12-28).
             choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
                      "sagittarius", "capricorn", "aquarius", "pisces", "ophiuchus",
-                     "orion")),
+                     "orion", "hercules")),
     # Owner 2026-12-27: super stars also come from maxed stars, so hunt on.
     Setting("STAR_CHASE_MAXED", "stars", False, "bool",
             hint='on: when every known star floor is at its level cap, star chasing still goes to the best of '

@@ -11,6 +11,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Hercules, the fifteenth star (branch `feat/star-hercules`)
+
+- Owner: "New star is added. Add to lists please."
+- Change: Hercules joins the signs: *Star sign* choice (`STAR_SIGN`), base cap 20
+  ("Lvl 1/21" with one cap bonus), level costs (from 175e3, wiki table),
+  Currencies panel row and Resources icon. Star chasing and Star Levels use it
+  without further settings.
+- Its floors are 68, 73, 76, 78 and 83 (Stars page), so an unread glyph counts as
+  a possible Hercules only there. `MAXED_FOLLOW_FLOOR` (used only without a
+  `veins_unlocked_to`) moves from 75 to 83, now the deepest star floor.
+- With `veins_unlocked_to` 78 the bot does not chase it while it sits on 83.
+- Verified on frames taken in game 2026-12-28 17:14 by agent jobs (Stars page,
+  Currencies panel) and 17:19 (World 3 tab with Hercules on 73, which is also
+  the source of the floor panel glyph). Live since 17:17; a purchase of a
+  Hercules level is not seen yet.
 
 ### Archaeology: an instant crosshair mode for spending banked seconds
 

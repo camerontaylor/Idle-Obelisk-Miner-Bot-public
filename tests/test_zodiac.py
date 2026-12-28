@@ -338,7 +338,7 @@ class MaxedSignTest(unittest.TestCase):
             {"stats": {"stars_super_star_upgrades_array": {str(i): 1 for i in range(8)}}}), 0)
 
     def test_every_sign_is_labelled_priced_capped_and_selectable(self):
-        """What a newly discovered star needs (last: Orion, 2026-12-25)."""
+        """What a newly discovered star needs (last: Hercules, 2026-12-28)."""
         from config import registry
         from features import currency_panel
         from game import star_costs
@@ -360,6 +360,25 @@ class MaxedSignTest(unittest.TestCase):
         maxed = set(zodiac.SIGNS) - {"orion"}
         self.assertTrue(floors._floor_maxed(46, maxed))
         self.assertFalse(floors._floor_maxed(69, maxed))
+
+    def test_hercules_on_the_world3_floor_panel(self):
+        panel = frame("floors/floor_panel_world3_hercules_73.png")
+        self.assertEqual(floors.sign_map(panel, 72), {73: "hercules"})
+
+    def test_hercules_differs_from_every_other_sign(self):
+        crop = zodiac.templates()["hercules"]
+        for name, tpl in zodiac.templates().items():
+            if name != "hercules":
+                self.assertLess(float(cv2.matchTemplate(crop, tpl, cv2.TM_CCOEFF_NORMED)[0][0]), 0.6, name)
+
+    def test_an_unread_glyph_may_be_hercules_only_on_its_own_floors(self):
+        floors._sign_names = {46: None, 73: None, 83: None}
+        self.addCleanup(setattr, floors, "_sign_names", {})
+        maxed = set(zodiac.SIGNS) - {"hercules"}
+        self.assertEqual(zodiac.SIGNS[14], "hercules")
+        self.assertTrue(floors._floor_maxed(46, maxed))
+        self.assertFalse(floors._floor_maxed(73, maxed))
+        self.assertFalse(floors._floor_maxed(83, maxed))
 
     def test_a_frame_caught_while_the_tab_draws_loses_signs(self):
         """The defect, from two crops the live bot saved on 2026-12-25: an
@@ -483,8 +502,9 @@ class PreviousRunsExportTest(unittest.TestCase):
         self.assertEqual(zodiac.permanent_levels(), zodiac.levels())
         self.assertEqual(zodiac.permanent_cap_bonus(), zodiac.cap_bonus())
 
-    def test_every_sign_but_the_new_one_is_maxed(self):
-        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion"})
+    def test_every_sign_but_the_new_ones_is_maxed(self):
+        # Hercules was not discovered yet in this export (level 0)
+        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion", "hercules"})
 
     def test_star_chasing_skips_the_maxed_floors_and_takes_orions(self):
         floors._sign_names = {8: "aries", 28: "cancer", 41: "cancer", 67: "orion"}
