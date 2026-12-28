@@ -11,6 +11,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### The Currencies reader knows Vaporium and Palmite
+
+- Both were found this evening. Without a balance a target that needs them opens
+  its page at every check (Workshop Hamburger Bonus and Plenty Bomb Multi).
+  Ransomite and MVPD-1988 are still to come: take a frame of the World 3 tab,
+  replace `panel_ores_w3.png`, extend `TAB_ROWS`, then run
+  `tools/cut_currency_names.py` and `tools/cut_resource_icons.py`.
+- Live check of the data-first build targets (PR #273), 21:53-22:18: two cost
+  checks, 2-3 s each, no swipe and no visit to the Upgrades page. A purchase of
+  several levels in one visit has not been seen in game yet.
+
 ### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
 
 - Owner: "Why is Contracts: Deep Dive not doing anything when run?" Every run,

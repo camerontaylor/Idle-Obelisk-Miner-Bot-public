@@ -399,7 +399,7 @@ them. What was learned about the tiles:
   x 110-296 in the same white as the numbers. The game draws a slot for every
   entry of the tab, empty ones without text (2026-12-23: chests 18 of
   27 filled, stars 13 of 24, World 1 ores 26 of 26, World 2 ores 20 of 20,
-  World 3 ores 16 of 20 on 2026-12-28). Numbers: one column at
+  World 3 ores 18 of 20 on 2026-12-28). Numbers: one column at
   x 328-470 for chests and stars; ore at x 328-470 and bars at x 512-700 for
   the ore tabs. `core.digit_reader.read_cost_text` reads them unchanged.
 - `features/currency_panel.py` names each row by comparing the binarised
