@@ -497,15 +497,15 @@ SETTINGS = (
     # the auto-fire period is 1250 ms / speed (hold_phase.auto_fire_period_s).
     # Fixed, not fitted live; the period the frames imply is only logged.
     Setting("GAME_SPEED", "transmute_hold", 2.08, "float",
-            hint='inverted and pulse, timing phase: the game speed shown in game (e.g. 2.12 for 2.12x). The '
-                 'auto-fire period the taps are planned on is 1250 ms / speed (measured: 2.08x 600 ms, 2.06x '
-                 '607 ms, 2.03x 617 ms). Change it when the game speed changes (contracts, skins, speed '
-                 'upgrades)',
+            hint='inverted and pulse, timing phase: the overall game speed, as shown in game on a World 1 or 2 '
+                 'floor (e.g. 3.29). World 3 (0.70x) and floors with "Game speed -25%" (0.75x) are worked out from '
+                 'the floor. The auto-fire period the taps are planned on is 1250 ms / the speed on the floor. '
+                 'Change it when the overall speed changes (contracts, skins, speed upgrades)',
             unit="x", min=1.0, max=10.0),
     # Owner 2026-12-17: after each stats export, GAME_SPEED is set from the measured auto-fire period.
     Setting("STATS_EXPORT_GAME_SPEED", "transmute_hold", True, "bool",
             hint='Stats export (workflow "Stats: export JSON"): after each export, watch ~12 s of auto-fire '
-                 'ticks on the mine (read only) and set GAME_SPEED to 1250 ms / the measured period '
+                 'ticks on the mine (read only) and set GAME_SPEED to the overall speed they show, without the floor\'s modifiers '
                  '(saved and applied at once). The export\'s own game_speed_multi is logged beside it but '
                  'not used: it can lag (2026-12-17: 1.6% low at 13:43, matched at 18:18). Off: GAME_SPEED stays as set by hand'),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
@@ -582,7 +582,7 @@ SETTINGS = (
             choices=("taps", "hold")),
     Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
             hint='pulse clicks: off = click after every phase pulse; marks = click only when a fresh '
-                 'frame shows the set Transmuter-marked (count_labels)',
+                 'frame shows the set Transmuter-marked (count_icons)',
             choices=("off", "marks")),
     Setting("TRANSMUTE_HOLD_CYCLE_MS", "transmute_hold", 1250, "int",
             hint='alternate: total time of one Fire tap + mine-field hold cycle',
@@ -613,6 +613,13 @@ SETTINGS = (
     Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
             hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
             unit="s", min=0.5, max=60.0),
+    # Do the Transmuter pulses land? (features/transmute_stats.py, docs/TRANSMUTE_STATS.md)
+    Setting("TRANSMUTE_STATS", "resource_panel", "off", "choice",
+            hint='on: watch every frame the emulator draws and count which Transmuter pulses mark the rocks, '
+                 'and why the others do not, to temp/transmute_stats.jsonl and every 5 minutes to the log '
+                 '(gRPC only, about 25 % of one core, no taps); read it with tools/transmute_stats.py report. '
+                 'off (default): nothing',
+            choices=("off", "on")),
     # Phase 4d (docs/DRONE_SUIT_PROTOCOL.md): the whole-grid read makes the
     # actuator safe, but shadow before control (ARCHITECTURE_IMPLEMENTATION_PLAN
     # section 1) keeps the live bot's interim pair switcher authoritative until
@@ -659,7 +666,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
-    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
+    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "TRANSMUTE_STATS", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE", "COMBO_ROWS_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 }) | {key for key, _name in LOOTBUG_REWARDS}
 

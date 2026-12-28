@@ -19,6 +19,8 @@ floor, its 50/50 split is better.
 # table and re-exports the zone helpers for the existing callers. Stone 1-8
 # and Magma 9-18 also match the 2026-12-03 zone-art sweep; Jungle and Volcano
 # came with the Jungle unlock and the World 3 monument.
+import re
+
 from game.zones import VEIN_ZONES, zone_floors  # noqa: F401 (re-exported)
 
 # First floor of each pair -> (first ore, second ore)
@@ -118,6 +120,29 @@ def floor_mods(floor):
     """The modifiers of a floor's ores, e.g. ["Super crit+ only", "Damage -50%"]."""
     by = {_key(k): v for k, v in ORES.items()}
     return [by[_key(o)][2] for o in floor_ores(floor) if _key(o) in by and by[_key(o)][2]]
+
+
+WORLD_SPEED = {3: 0.70}           # wiki Floors (oldid 36838, read 2026-12-28): "Game Speed is reduced by 30%"
+_SPEED_MOD = re.compile(r"game speed -(\d+)%", re.I)
+
+
+def speed_factor(floor):
+    """What the floor makes of the overall game speed: the world's trait times
+    its ores' "Game speed -25%". Owner 2026-12-28 reads 3.30x in World 1 and 2,
+    2.31x in World 3 and 1.73x on floor 92: they multiply. None: unknown floor."""
+    if floor is None or not floor_ores(floor):
+        return None
+    from game.zones import world_of
+    factor = WORLD_SPEED.get(world_of(floor), 1.0)
+    for mod in floor_mods(floor):
+        m = _SPEED_MOD.search(mod)
+        if m:
+            factor *= 1 - int(m.group(1)) / 100
+    return round(factor, 4)
+
+
+# Every factor a floor of the table can have.
+SPEED_FACTORS = (1.0, 0.75, 0.70, 0.525)
 
 
 def floor_ores(floor):

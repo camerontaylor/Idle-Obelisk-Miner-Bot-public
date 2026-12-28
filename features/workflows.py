@@ -1337,7 +1337,9 @@ def _step_stats_export(step: dict, wf: dict) -> bool:
         try:    # owner 2026-12-17: GAME_SPEED from the period measured on the mine (both logged)
             measured = (None, "not on the mine") if result.get("ended_on") != "mine" else \
                 stats_export.measure_period(screen, cancelled=_cancelled)
-            stats_export.sync_game_speed(summary, measured, lambda m: _log_step(m, wf))
+            from features import detect_floor
+            stats_export.sync_game_speed(summary, measured, lambda m: _log_step(m, wf),
+                                         floor=detect_floor.known_floor())
         except Exception as exc:
             _log_step(f"[STATS] GAME_SPEED not updated: {type(exc).__name__}: {exc}", wf)
         return True

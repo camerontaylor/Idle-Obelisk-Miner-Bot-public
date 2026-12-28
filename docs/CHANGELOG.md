@@ -11,6 +11,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### The pulse timing follows the game speed of the floor (branch `feat/floor-speed`)
+
+- Owner: "I notice game is at 2.31x on W3 usually, 1.73x on floor 92, 3.30x on
+  W1/W2. [...] Grab the floor modifiers from the wiki. Also the overall W3 speed
+  penalty."
+- Problem: `GAME_SPEED` was one number for every floor, and the hourly stats
+  export set it from whatever floor it ran on: it went between 2.3 and 3.28 six
+  times in a day, and the pulse was planned on the wrong period in between.
+- Change: `GAME_SPEED` is now the **overall** speed (World 1 and 2). The period
+  uses it times `ore_map.speed_factor(floor)`: World 3 0.70x, "Game speed -25%"
+  0.75x (floors 71-72, 89-92, 97-98). The export takes the factor out again.
+- The floor can be misread, so when the timer bar clearly runs at another
+  factor, that one is used and logged once.
+- **On deploy set `GAME_SPEED` to 3.29** (2.3 is saved, the World 3 value).
+- The trial on floor 84 is in [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md); no timing
+  offset was changed.
+- Verified: unit tests with the owner's three speeds; the bar on three recorded
+  World 3 clips reads 2.303-2.308x. Not yet run live. World 4 is not covered.
+
 ### Galactic Rainbow Chance as a build target; bar costs under the coin read right
 
 - Owner: "Add the galactic rainbow chance upgrade to the targets list."
@@ -95,6 +114,25 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_policy_chain_drones`, `tests.test_strategy_store`,
   `tests.test_settings_patch_api`, `tests.test_arbiter`, and
   `node --test tests/*.cjs` (6 new card tests). Not yet seen in the live game.
+### Transmute stats: which Transmuter pulses mark the rocks (branch `feat/transmute-stats`)
+
+- Owner: "see how many transmute pulses land and result in the ores being marked.
+  Create a reusable mechanism that can be turned on and collect stats."
+- New: the live setting `TRANSMUTE_STATS` (off by default) and
+  `tools/transmute_stats.py run/report`. They follow every frame the emulator
+  pushes and say for each Transmuter tap whether it marked rocks, hit an empty
+  field (and how many ms too early) or missed. [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
+- Fix: the mark detector counted Plenty's icon as a Transmuter mark and missed
+  real marks with four-digit numbers. `count_icons` replaces `count_labels`, also
+  for the click gate `marks` (off live).
+- Fix: unknown resource panel icons are learned again. That needed a readable
+  "+X", which the panel no longer shows. Five Roman Arena icons are labelled.
+- Found (short samples): floor 84 marks 6 % of the taps, floor 78 61-78 %. The
+  set comes back 433 ms after its last rock died, and the clicks make that late.
+  No timing setting was changed.
+- Verified: unit tests, two recorded clips checked frame by frame, and read-only
+  runs beside the live bot. Not yet run inside the bot.
+
 
 ### Archaeology: an instant crosshair mode for spending banked seconds
 

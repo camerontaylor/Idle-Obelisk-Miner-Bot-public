@@ -3,7 +3,9 @@
 Status: built and merged (PR #127), live since 2026-12-20 with
 `TRANSMUTE_HOLD_CLICKS` 4 from floor 77. Trial run the same day on floor 84;
 results in "Trial results (2026-12-20, floor 84)". Implementation notes and
-deviations are at the end.
+deviations are at the end. Measured 2026-12-28: on floor 84 the clicks delay the
+refill past the Transmuter pulse, so most pulses mark nothing
+([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
 ## Problem and requirement
 
@@ -93,8 +95,8 @@ landing `L` (`_pulse_phase` in `features/transmute_hold.py`):
    owner's pause, the action lock or a waiting workflow, and then the burst is
    skipped.
 3. **Gate (optional, `CLICKS_GATE=marks`).** Capture one fresh frame (gRPC,
-   about 7 ms) and click only if `transmute_marks.count_labels` reads the set
-   as marked (`labels_marked`). Otherwise skip the burst. Record the label
+   about 7 ms) and click only if `transmute_marks.count_icons` reads the set
+   as marked (`icons_marked`). Otherwise skip the burst. Record the label
    count either way.
 4. **Presses.** Repeat while fewer than `CLICKS` presses were sent and
    `now + press <= end`: `io["ptap"](430, 810, ts, press_ms)`, with press_ms
@@ -203,7 +205,7 @@ speed (Q1) and the phase-shift harm (Q3).
 3. **Frames (optional `--grab`, read-only gRPC `getScreenshot`, as in
    `~/scratch/pulse-trial/grab.py`):** per frame, the monotonic stamp, the
    bar fill (`hold_phase.read_fill`), the field dark share and
-   `transmute_marks.count_labels`. Half-size field crops are kept only for the
+   `transmute_marks.count_icons`. Half-size field crops are kept only for the
    3 frames before and 2 after each detected clear, plus 1 frame in 50. From
    these:
    - clears per minute and **ticks per set** (from the set's return to its
@@ -430,7 +432,7 @@ left out, which is also why pulses/min stays below the ~76 ticks per minute.
    - `busy` or `input_wanted` mid-burst: the burst stops;
    - a `"skipped"` ptap ends the burst;
    - gate `marks` with an unmarked frame: no presses (use a frame from
-     `tests/data`, or a stub `count_labels`);
+     `tests/data`, or a stub `count_icons`);
    - the status tag;
    - a fallback or skipped pulse never clicks.
 4. `tools/click_trial.py` (run + analyze), as specified, with
@@ -451,7 +453,7 @@ branch. No PR, merge or deploy. Not yet seen live; the trial has not been run.
   `_pulse_phase` only after a phase tap returned `"tapped"`. It waits to
   `landing + CLICKS_DELAY_MS` with `_pulse_wait`, re-checks `blocked()`, pulse
   floor/phase timing and gRPC after the wait, optionally captures one frame
-  through `io["screen"]` and skips when `transmute_marks.labels_marked` is
+  through `io["screen"]` and skips when `transmute_marks.icons_marked` is
   false, then presses `mine_holds.HOLDS[0]` through `io["ptap"]` until the
   count, the window end, `next_tap - reserve` (see Window), `arrived +
   GATE_VALID_S`, `_stop_evt`, `busy()`, `tapper.input_wanted()` or a
@@ -488,7 +490,7 @@ branch. No PR, merge or deploy. Not yet seen live; the trial has not been run.
   Otsu threshold of the dark share (landings from a fill drop > 0.5, clears
   from the upward crossing, bomb kill if the clear frame is 0-40 ms after the
   nearest landing midpoint, ticks/set from landings after the last return up
-  to the clear with a fallback of 1, marked at death from `labels_marked` on
+  to the clear with a fallback of 1, marked at death from `icons_marked` on
   the frame before the clear, refill = clear to the next frame below the
   threshold); trace from `pulse` and `clicks` events in the arm window
   (presses/tick sent, skips by reason excluding `count`). Grid images

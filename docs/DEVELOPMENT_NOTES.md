@@ -28,6 +28,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [Guides/Platinize Statues](https://shminer.miraheze.org/wiki/Guides/Platinize_Statues) (oldid 32984, edited 2026-11-28) and [Construct](https://shminer.miraheze.org/wiki/Construct) (read 2026-12-18) | "Complete Resource Checklist" (verbatim): the World 2 bars of Platinize Statues 7-9 (Lapis 3.6e12, Quartz 3.19e12, Glacialite 2.85e12, Twinklestone 2.58e12, Sandcasium 3.18e12, Clamite 2.92e12, Thunderstone 2.66e12, Crabrock 2.48e12, Frostbite 3.47e12, Icebloom 3.33e12, Pinguinus 3.08e12) are the default `SELL_BAR_TARGETS`. Statue 9 also needs 1e16 Tin bars (World 1, out of scope). The per-statue split comes from the Construct page via a summary (not verbatim); the guide says 32.5k gems in one place and 31,500 in its checklist. |
 | [Update:V2.2.61](https://shminer.miraheze.org/wiki/Update:V2.2.61) and the official [patch notes](https://idleobeliskminer.com/patchnotes/completionbreakdown) (read 2026-12-09) | The wiki stops at v2.2.61 (2026-11-29; new event system). v2.2.62 (official notes, 2026-12-06): completion point breakdown screen; Use Item / Fire Bomb must be pressed before holding works (the bot never holds them); event: snowball firing manual or auto (offline always auto), snowflake stats dropdown moved to the top, see-through event background option, event buddies follow in the fight menu, UI and FPS fixes. No bomb, drone, challenge, prestige, sell or floor changes. |
 | [Lootbugs](https://shminer.miraheze.org/wiki/Lootbugs) (read 2026-12-03, v2.2.61, edited 2026-11-09) | Spawn every 20 game minutes; free reward plus paid gem buffs (15-35 gems); "Banked Lootbug Cap" = stored lootbugs (Lootbug Lanterns +25); seasonal skins incl. Christmas from event wave 40; Golden lootbugs give the gem buff free. Nothing on the bank counter UI (seen in game). |
+| [Ores](https://shminer.miraheze.org/wiki/Ores) (oldid 36839) and [Floors](https://shminer.miraheze.org/wiki/Floors) (oldid 36838), read 2026-12-28 by a fetch agent | Ore modifiers of World 2 and 3 (as in `features/ore_map.py`), "World 3 Modifier: Game Speed is reduced by 30%" |
 | [Floors](https://shminer.miraheze.org/wiki/Floors) | Ore pairs per floor, 80/20 and 50/50 split, clear requirement (World 1: floor x 5). Re-read 2026-12-03 (oldid 33246, v2.2.61): pairs for floors 1-72 copied into `features/ore_map.py`; zones Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deepsea 43-48, Beach 49-54, Valley 55-60, Jungle 61-66, Volcano 67-72; bars are named like their ore. |
 | [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-03, v2.2.61) | World 2 ore modifiers: Lapis 43-44 super crit+ only, Quartz 43-46 damage -50%, Glacialite 45-48 bomb damage -75%, Twinklestone 47-48 health +200%. |
 | [Workshop](https://shminer.miraheze.org/wiki/Workshop) and [Workshop/Costs](https://shminer.miraheze.org/wiki/Workshop/Costs) (read 2026-12-03, partly via a summary) | Row list and costs; Transmuter Bar Multi costs Beepboopium / Radion-73 / Cranium (summary, not verbatim). Used for the first target. |
@@ -750,21 +751,24 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   every rock of the set.
 - The pulse trial's results: CHANGELOG 2026-12-16.
 
-### Transmuter marks on any zone: the value labels (2026-12-16)
+### Transmuter marks on any zone: the bomb icons (2026-12-28)
 
-- Every Transmuter mark puts a value label above its rock ("25", "33.9e9",
-  "1.61e15"): near-white glyphs with a 1 px dark drop shadow, ~20 px tall on
-  the 900x1600 frame, with the small mark icon (blue and maroon, V ~119)
-  just below the label's left end. Fresh sets have no labels. Neither depends on the
-  rock art, unlike the blue-blob count (Stone only).
-- `features/transmute_marks.count_labels` counts them (icon required, which
-  rejects the floor banner; the icon is searched below the label only,
-  because the Modifiers gem beside "20%" has the same colours).
-- Method: `tools/mark_detector.py track grpc SECS` on the live stream (read
-  only) prints one row per auto-fire clear: labels, marked, tap seen (the
-  Fire button shows a press for ~160 ms). The Transmuter stock is not a fire
-  counter: it regenerates between ticks, craft_and_buy restocks it, and
-  about 1 in 5 fires does not lower it.
+- Every bomb that marks a rock draws its own small icon at the rock's upper left;
+  icons stack downwards (gold, Plenty, Transmuter). They are fixed pixel art in
+  exact colours, on every zone. `transmute_marks.count_icons` counts the
+  Transmuter's.
+- The white number on a damaged rock is not a mark: it also shows on sets no
+  bomb icon is on. The value-label detector of 2026-12-16 (`count_labels`) is
+  gone; why it was wrong: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
+- The Fire button darkens (~160 ms) on the frame the hand bomb lands.
+- The Transmuter stock is not a fire counter: it regenerates between ticks,
+  craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
+- **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
+  it, at a ~546 ms auto-fire period. A set finished late comes back late.
+  That is 1.0 s / game speed, as the older measurements are.
+- **Game speed by floor** (owner 2026-12-28, in game): 3.30x in World 1 and 2, 2.31x
+  in World 3, 1.73x on floor 92: the World 3 trait (0.70x) and an ore's "Game
+  speed -25%" multiply. The wiki does not say how they combine.
 
 ### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
 

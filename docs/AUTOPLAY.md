@@ -295,7 +295,7 @@ panel"): `read_panel(img)` finds the boxes by their fill in the right margin,
 reads the text with binary glyph templates (`images/digits/panel/`, `g_*`
 green, `w_*` white, harvested from labelled real frames; letter units k/m/b
 of the old notation too), and matches the icon against
-`images/resource_panel/<kind>_<name>[_<n>].png` (33 labelled icons: ores,
+`images/resource_panel/<kind>_<name>[_<n>].png` (38 labelled icons: ores,
 bars, veins, zodiac stars; an unknown icon gets a colour signature `u...`
 and, between rows of one kind, an inferred kind such as `bar?`). The
 watcher `resource_panel` (fast, on the frame loop's frames, never a hit, no
@@ -367,6 +367,9 @@ contracts upgrade on deep World 2 before any contract purchase), skins
 drifts the taps against the auto ticks: at 600 ms against a real 617 ms
 the Transmuter landed on an empty field and marked almost nothing.
 
+   `GAME_SPEED` is the overall speed, read on a World 1 or 2 floor. The bot takes
+   off World 3 (0.70x) and "Game speed -25%" floors (0.75x) itself
+   (`ore_map.speed_factor`), and the timer bar overrules a misread floor.
 1. Read the speed in game and set it live, without a restart:
    `curl -s -X POST localhost:6001/api/config/settings/patch -H
    'Content-Type: application/json' -d
@@ -378,16 +381,10 @@ the Transmuter landed on an empty field and marked almost nothing.
 3. Check, read only, while the pulse runs (a `[TRANSMUTE_HOLD] pulse:
    firing the Transmuter` line in `bot.log` without a later `stopped:`):
    `cd ~/repos/Idle-Obelisk-Miner-Bot && .venv/bin/python
-   tools/mark_detector.py track grpc 60`. It prints one row per auto-fire
-   clear (Transmuter labels on the last frame before it, marked or not,
-   whether the Fire button showed a press) and a summary. Healthy at 2.12x
-   (2026-12-16 15:40): 145 of 150 clears marked, a tap seen on 149, median
-   clear gap ~587 ms (= the period). Many ticks with a tap but unmarked
-   means the timing is off: re-check the speed, then
-   `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-40 live; the set is back ~480-540 ms
-   after a clear, so the window before the next clear is ~50-110 ms).
-   The median clear gap also shows the real period when the speed shown in
-   game is in doubt.
+   tools/transmute_stats.py run 60` ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
+   Many taps on an empty field less than 100 ms before the refill mean the
+   timing is off: re-check the speed, then `TRANSMUTE_HOLD_PULSE_OFFSET_MS`
+   (-40 live). The next set comes ~433 ms after the last rock died.
 4. Record the change in docs/CHANGELOG.md (settings table).
 
 ### Intended next (not built yet)

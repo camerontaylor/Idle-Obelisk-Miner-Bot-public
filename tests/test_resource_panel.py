@@ -293,7 +293,7 @@ class DashboardSettingsTests(unittest.TestCase):
         self.assertFalse(fields["RESOURCE_PANEL_INTERVAL_S"]["restart_required"])
         from web import config_api as api
         self.assertEqual(api.settings_defaults()["resource_panel"],
-                         {"RESOURCE_PANEL_LOG": "on", "RESOURCE_PANEL_INTERVAL_S": 1.0})
+                         {"RESOURCE_PANEL_LOG": "on", "RESOURCE_PANEL_INTERVAL_S": 1.0, "TRANSMUTE_STATS": "off"})
         body = self.client.post("/api/config/settings/patch",
                                 json={"resource_panel": {"RESOURCE_PANEL_INTERVAL_S": 3.0}}).get_json()
         self.assertEqual(body["apply"], "live")

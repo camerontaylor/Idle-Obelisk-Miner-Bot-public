@@ -102,50 +102,42 @@ if __name__ == "__main__":
     unittest.main()
 
 
-MARKED_FIELDS = {"marked_once": 11, "marked_twice": 11, "jungle_marked": 12, "robots_marked": 12,
-                 "valley_marked_banner": 8}
-UNMARKED_FIELDS = ("fresh_unmarked", "jungle_unmarked", "robots_unmarked")
+MARKED_FIELDS = {"marked_once": 12, "marked_twice": 12, "jungle_marked": 12, "robots_marked": 12,
+                 "valley_marked_banner": 9, "arena_transmuter": 12, "arena_both": 3}
+UNMARKED_FIELDS = ("fresh_unmarked", "jungle_unmarked", "robots_unmarked", "arena_plenty_only")
 
 
-def label_frame(name):
-    """A stored LABEL_ROI field placed back into a 900x1600 frame."""
+def field_frame(name):
+    """A stored ICON_ROI field placed back into a 900x1600 frame."""
     img = np.zeros((1600, 900, 3), np.uint8)
-    x1, y1, x2, y2 = tm.LABEL_ROI
+    x1, y1, x2, y2 = tm.ICON_ROI
     img[y1:y2, x1:x2] = crop(name)
     return img
 
 
-class LabelTest(unittest.TestCase):
-    """The zone-independent detector (count_labels, 2026-12-16): Transmuter
-    value labels with the icon under them, on Stone, Jungle (flowers and
-    robot heads) and Valley ice frames."""
+class IconTest(unittest.TestCase):
+    """The zone-independent detector (count_icons, 2026-12-28): the
+    Transmuter's icon on the rocks, on Stone, Jungle, Valley and Arena."""
 
     def test_unmarked_sets_score_zero_on_every_zone(self):
+        """arena_plenty_only: every live rock carries Plenty's icon and a value
+        label, which the label detector before this one counted as 9 marks."""
         for name in UNMARKED_FIELDS:
-            self.assertEqual(tm.count_labels(crop(name)), 0, name)
-            self.assertFalse(tm.labels_marked(tm.count_labels(crop(name))), name)
+            self.assertEqual(tm.count_icons(crop(name)), 0, name)
 
-    def test_marked_sets_score_one_label_per_visible_rock(self):
+    def test_marked_sets_score_one_icon_per_marked_rock(self):
         for name, expected in MARKED_FIELDS.items():
-            n = tm.count_labels(crop(name))
-            self.assertAlmostEqual(n, expected, delta=1, msg=name)
-            self.assertTrue(tm.labels_marked(n), name)
+            n = tm.count_icons(crop(name))
+            self.assertEqual(n, expected, name)
+            self.assertTrue(tm.icons_marked(n), name)
 
-    def test_the_floor_banner_and_modifiers_are_not_labels(self):
-        """valley_marked_banner carries the floor banner ("Floor 57") and the
-        Modifiers "80% / 20%" in white text beside a blue-pink gem: no box
-        may lie on the banner (field x 170-480, y 80-265 there). The icon is
-        searched below the label only, so the gem beside "20%" does not count."""
-        for x, y, w, h in tm.label_boxes(crop("valley_marked_banner")):
-            self.assertFalse(x < 480 and x + w > 170 and y < 265 and y + h > 80, (x, y, w, h))
-
-    def test_full_frame_uses_the_label_roi(self):
-        self.assertEqual(tm.count_labels(label_frame("jungle_marked")), 12)
-        self.assertEqual(tm.count_labels(label_frame("jungle_unmarked")), 0)
+    def test_full_frame_uses_the_icon_roi(self):
+        self.assertEqual(tm.count_icons(field_frame("jungle_marked")), 12)
+        self.assertEqual(tm.count_icons(field_frame("jungle_unmarked")), 0)
 
     def test_nothing_in_an_empty_field(self):
-        self.assertEqual(tm.count_labels(np.zeros((1600, 900, 3), np.uint8)), 0)
-        self.assertEqual(tm.count_labels(None), 0)
+        self.assertEqual(tm.count_icons(np.zeros((1600, 900, 3), np.uint8)), 0)
+        self.assertEqual(tm.count_icons(None), 0)
 
 
 class TrackTest(unittest.TestCase):
@@ -155,7 +147,7 @@ class TrackTest(unittest.TestCase):
     def test_rows_per_clear(self):
         from unittest.mock import patch
         tool = load_tool()
-        marked, unmarked = label_frame("jungle_marked"), label_frame("jungle_unmarked")
+        marked, unmarked = field_frame("jungle_marked"), field_frame("jungle_unmarked")
         fills = {}
 
         def frame(base, fill, pressed=False):
