@@ -1590,6 +1590,87 @@ About 15 minutes; the tool is `tools/arch_optimizer.py`.
    winner and, after a respec, the in-game damage. Record the run in a
    dated "Re-run" section above and in the changelog.
 
+## Level 65, Stage 53: Mythic Is the Only Currency Left (2026-12-28)
+
+Read `arch_20261228_140816`: level 65, highest stage 53, max stamina 739,
+fragment gain 2.67x, exp gain 3.15x, split 24/16/0/0/25 (the depth build).
+Rows 42, 43 and 44 are now bought, so **row 45 is the last cap-1 mega
+upgrade left**, and rows 41-44 are off the table.
+
+**Run this on the 16-card profile or not at all.** This read first came back
+with `card 12: not identified` - Epic III had appeared and no template matched
+it (PR #262). A card missing from the read is treated as not owned, and on the
+current split that understated the depth tail by about half: 1.15% of runs past
+stage 53 against 2.25% with the card, epic/min 0.876 -> 0.938, mean stage
+50.98 -> 51.22. The numbers below are all from the corrected profile.
+
+### Depth, 3,000-run finalists then 20,000-run confirmation
+
+| Split | Mean stage | >53 | Legendary/min | Mythic/min | XP/min |
+| --- | --- | --- | --- | --- | --- |
+| 27/13/0/0/25 | 51.37 | **3.37%** | 0.7780 | 0.2264 | 1089.8 |
+| 24/16/0/0/25 (was current) | 51.23 | 2.19% | 0.7459 | 0.2151 | 1039.6 |
+
+Same story as level 60: mean stage is nearly flat (0.14 apart) and the tail is
+where the points go - 27/13 reaches past 53 half again as often. The depth
+ridge has drifted on from 24/15 to **Str 27 / Agi 13**, Luck still pinned at
+25, Perception and Intellect still zero.
+
+### Farming (20,000 runs each, per minute)
+
+| Split | Legendary | Mythic | Rare | Epic | XP | Mean stage |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12/6/22/0/25 | **1.2178** | 0.2885 | 1.6418 | 1.6420 | 768 | 44.66 |
+| 12/5/23/0/25 | 1.2106 | 0.2960 | 1.6973 | 1.6899 | 752 | 44.33 |
+| **12/3/25/0/25** | 1.1769 | **0.3098** | 1.7989 | 1.7695 | 718 | 43.66 |
+| 11/4/25/0/25 | 1.1607 | 0.3075 | 1.7791 | 1.7570 | 709 | 43.63 |
+| 15/0/25/0/25 | 1.1318 | 0.3086 | 1.8095 | 1.7522 | 697 | 43.15 |
+| 14/4/21/0/25 (the 2026-12-27 plan) | 1.1528 | 0.2844 | 1.6299 | 1.6245 | 755 | 44.25 |
+
+Legendary and mythic **peak at different splits**, so there is a real choice:
+12/6/22/0/25 for legendary, 12/3/25/0/25 for mythic, 3.4% and 6.9% apart
+respectively.
+
+**What settles it is that mythic is the only currency with anywhere to go.**
+Every remaining fragment purchase - rows 37, 38, 39 and 45 - is mythic.
+Legendary's rows are finished: row 30 is 20/20 and row 44 is bought, which is
+why the balance hit 6,991 before row 44 took 7,000 of it. Surplus legendary
+now only feeds Idols. So the plan takes the mythic peak, **12/3/25/0/25**, and
+pays 3.4% of legendary for it.
+
+### The build order, measured rather than argued
+
+Each remaining row was simulated at its cap on 12/3/25/0/25 by editing
+`engine_upgrades` in a copy of the read and re-running `check`:
+
+| Buy | Legendary | Mythic | XP | Verdict |
+| --- | --- | --- | --- | --- |
+| *(nothing)* | 1.1746 | 0.3091 | 716 | |
+| **37 -> 20** | 1.2160 (+3.5%) | 0.3121 (+1.0%) | 734 | first: the only row that raises both |
+| **45 -> 1** | 1.1746 (0) | 0.3091 (0) | **1432 (+100%)** | second: Exp 2.00x and all caps +5 |
+| **39 -> 20** | 1.2711 (+8.2%) | 0.2939 (**-4.9%**) | 739 | third: it would delay row 45 |
+| **38 -> 20** | 1.1746 (0) | 0.3091 (0) | 757 (+5.7%) | last: XP only |
+
+Three things fall out that argument alone would not have given:
+
+- **Row 37 pays for the rest.** It is the only buy that raises mythic income
+  as well as legendary, so it shortens the wait for everything behind it.
+- **Row 39 is a trap in this position.** +8.2% legendary looks like the best
+  row on the list, but it *costs* 4.9% of mythic - longer runs change the
+  block mix - and mythic is what buys row 45. Bought first it would delay the
+  one upgrade that matters most.
+- **Row 45's measured rates are unchanged and that is misleading.** The caps
+  only pay off after a re-optimisation: Luck's cap goes 25 -> 30 and every
+  split in this file assumes 25. `profile_from_game` reads row 45 and raises
+  `CAP` itself, so a re-run on a fresh read picks the new bounds up - but it
+  has to actually be re-run.
+
+Costs are estimated from the documented base cost and the 1.2x ladder
+(37: ~1,382 from level 13; 45: 5,000; 39: ~3,535 from 6; 38: ~1,912 from 14),
+roughly **11,800 mythic in total, about 26 days at 18.6/h**. The plan never
+pays from these numbers - the game's buy button does - they only time the
+accrual tick and reserve currency in plan order.
+
 ## Open Points
 
 - Not checked in game: the two spend speeds (play vs rabbit), and whether live

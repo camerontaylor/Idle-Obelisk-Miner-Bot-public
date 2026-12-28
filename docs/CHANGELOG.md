@@ -37,6 +37,43 @@ Local, unversioned changes (`config/user_workflows.json`,
   unseen rows, and their costs, which are from the wiki. A label that fails
   costs one "row not found" and a 30 min back-off; the next target goes on.
 
+### Archaeology plan: the farming split and a measured build order (local)
+
+Owner 2026-12-28: "set the settings to the new farming spec. Also put in a
+build order." `config/arch_plan.json` only, which git ignores; re-read on
+change, so no deploy and no restart.
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/arch_plan.json` | `plan.split` | `{Str 24, Agi 16, Per 0, Int 0, Luck 25}` | `{Str 12, Agi 3, Per 25, Int 0, Luck 25}` |
+| `config/arch_plan.json` | `plan.buys` | rows 36 -> 20, 43 -> 1 (both already complete) | rows 37 -> 20, 45 -> 1, 39 -> 20, 38 -> 20 |
+
+- The split is the farming optimum at level 65 / highest stage 53 on the
+  16-card profile, from a 39,126-split search confirmed at 20,000 runs.
+  Legendary peaks at 12/6/22/0/25 and mythic at 12/3/25/0/25; the mythic peak
+  wins because every remaining fragment sink (rows 37, 38, 39, 45) is mythic
+  while legendary has no row left - row 30 is maxed and row 44 is bought - so
+  surplus legendary only feeds Idols. Cost: 3.4% of legendary.
+- The buy order was measured, not argued: each row was simulated at its cap by
+  editing `engine_upgrades` in a copy of the read. Row 37 is the only one that
+  raises both legendary (+3.5%) and mythic (+1.0%), so it accelerates
+  everything behind it. Row 39 is +8.2% legendary but **-4.9% mythic**, so
+  ahead of row 45 it would delay the one upgrade that matters most. Row 38 is
+  XP only. Details and the table in ARCHAEOLOGY.md.
+- The old buys were dead: row 36 is 20/20 and row 43 is 1/1, so every apply
+  logged "row not found in the list" for both - the game hides a maxed row.
+- Also fixed on the way: the plan still targeted yesterday's farming split
+  `14/4/21/0/25` and had applied it at 03:51 over the game's `11/4/25/0/25`.
+  The owner respecced to depth afterwards, so the next tick (due ~15:51) would
+  have reverted it - the third time a stale target has been one apply from
+  undoing a hand respec. The plan falls through to `max_interval_s` (12 h)
+  when nothing is affordable, so a hand respec can look safe for half a day.
+  Backups in `/tmp/arch_plan_backup_*.json`.
+- Verified: `config.arch_plan.load()` accepts it, `reload_cfg` issued, and
+  `/api/arch/plan` shows the new split and buys with `error: ''` and
+  `due: "the plan changed"`. Not verified: no apply has run yet, so the respec
+  and the reservation order are unproven in game.
+
 ### Archaeology cards: Epic III, the 16th card, is detected
 
 - Problem: the 2026-12-28 read (level 65, highest stage 53) reported
