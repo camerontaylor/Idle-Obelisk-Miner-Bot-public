@@ -136,7 +136,7 @@ class Tracker:
             if tap["ts"] >= died:
                 tap.update(result="empty", early_ms=round(1000 * (ts - tap["ts"])))
             elif old:
-                tap["result"] = "again" if transmute_marks.icons_marked(tap["before"]) else "missed"
+                tap["result"] = "again" if tap["before"] else "missed"   # one marked rock can outlive its set
             else:
                 continue             # the set was there before the first frame: unknown
             out.append(tap)

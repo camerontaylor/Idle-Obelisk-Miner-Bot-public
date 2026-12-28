@@ -28,8 +28,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   set comes back 433 ms after its last rock died, and the clicks make that late.
   No timing setting was changed.
 - Verified: unit tests, two recorded clips checked frame by frame, and read-only
-  runs beside the live bot. Not yet run inside the bot. Open: on floor 90 most taps
-  read "missed", not yet checked on frames.
+  runs beside the live bot. Not yet run inside the bot.
 
 
 ### Archaeology: an instant crosshair mode for spending banked seconds

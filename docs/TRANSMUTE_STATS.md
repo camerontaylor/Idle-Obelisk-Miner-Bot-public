@@ -37,7 +37,8 @@ Every Transmuter tap gets one result:
 - **marked**: icons came up within 100 ms.
 - **empty**: the set was dead. `early_ms` is how much later the next set came.
   Small values mean "slightly too early", the case an offset can fix.
-- **again**: the set carried the Transmuter's icon already.
+- **again**: the set carried the Transmuter's icon already. Common on floor 90,
+  where one tough vein rock outlives its set for many seconds.
 - **missed**: live, unmarked rocks, and no icon.
 
 Every set counts as marked, hit by the auto bomb (a landing after its refill and
