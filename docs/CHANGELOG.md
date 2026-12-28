@@ -187,6 +187,20 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: `tests/test_galactic.py` and a run over about 12,700 saved frames.
   Not yet run in the live bot.
 
+### Build targets: Build World 3 Statues
+
+- Owner: "Add W3 statue build as a target. At the top."
+- New upgrade `build_w3_statues` (Construct -> Statues, levels 1-9 = statues
+  built). The panel has the layout of Platinize Statue, 1700 px further down the
+  same list. Level 1 was read in game; the bars and veins of 2-9 are the wiki's.
+- The Statues tab keeps its scroll, so the bot now goes to the top and scans down
+  when the panel is not in view, as on the Workshop (`targets._list_view`).
+- `targets.read_needs`: with four significant digits the vein box cut the last
+  "6" of "5.500e6" and read 5.500e8. Of two equally long reads the wider box wins.
+- Local `config/build_targets.json`: `build_w3_statues`, level 1, first in the list.
+- Verified on the owner's frame (`tests/data/targets/statues_build_w3_unmet.png`)
+  and in `tests.test_targets`. A purchase was not seen yet.
+
 ### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
 
 - Owner: "Why is Contracts: Deep Dive not doing anything when run?" Every run,
