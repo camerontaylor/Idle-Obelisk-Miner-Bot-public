@@ -152,6 +152,12 @@ def _payload():
         "max_suits": strategies.MAX_SUITS,
         "max_steps": combos.MAX_STEPS,
         "rows": rows,
+        # The card's own settings, not a row's (owner 2026-12-28): the clicks
+        # every row without its own takes, and the bomb that replaces the
+        # Veinmorpher past the last vein floor.
+        "defaults": strategy.combo_defaults(),
+        "defaults_repo": combos.repo_defaults(),
+        "vein_swaps": list(combos.VEIN_SWAP_CHOICES),
         "saved": strategy.saved_combos(),
         "now": _now_payload(record),
         "vein_last_floor": _vein_last_floor(),
@@ -209,6 +215,38 @@ def combos_get():
         _log(f"load failed: {type(exc).__name__}: {exc}")
         return jsonify({"ok": False,
                         "error": "Could not read the combo rows from the saved strategy. Retrying."}), 500
+
+
+@combos_bp.route("/api/combos/defaults", methods=["PUT"])
+def combo_defaults_put():
+    """The card's own settings, whole. Registered before `/<row>`, which also
+    refuses the name "defaults" as an unknown row."""
+    from features.policy import strategy
+    readonly = _readonly_error()
+    if readonly is not None:
+        return readonly
+    try:
+        body = _json_body()
+        strategy.set_combo_defaults(body.get("value"), preset=_preset_from(body))
+    except Exception as exc:
+        return _error(exc)
+    _queue_floor_manager()
+    return jsonify(_payload())
+
+
+@combos_bp.route("/api/combos/defaults", methods=["DELETE"])
+def combo_defaults_delete():
+    from features.policy import strategy
+    readonly = _readonly_error()
+    if readonly is not None:
+        return readonly
+    try:
+        body = _json_body()
+        strategy.reset_combo_defaults(preset=_preset_from(body))
+    except Exception as exc:
+        return _error(exc)
+    _queue_floor_manager()
+    return jsonify(_payload())
 
 
 @combos_bp.route("/api/combos/<row>", methods=["PUT"])

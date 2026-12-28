@@ -600,7 +600,88 @@ class ComboSavedCombosTest(ComboStoreTestCase):
         self.assertEqual(strategy.effective_rows()["star"], section["rows"]["deep"]["star"])
 
 
+class ComboCardDefaultsTest(ComboStoreTestCase):
+    """The card's own settings (owner 2026-12-28): one value for the card,
+    stored beside the rows and carried through every other save."""
+
+    def test_an_absent_key_reads_as_the_repo_defaults(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
+        self.assertEqual(strategy.combo_defaults(), combos.repo_defaults())
+
+    def test_a_save_stores_only_a_change_and_a_reset_drops_the_key(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
+        strategy.set_combo_defaults({"clicks": 6, "clicks_from": 50}, preset="deep")
+        self.assertEqual(self.saved_strategy()["combo_defaults"],
+                         {"clicks": 6, "clicks_from": 50, "vein_swap": "plenty"})
+        self.assertEqual(strategy.combo_defaults()["clicks_from"], 50)
+        self.assertTrue(any("card defaults" in line for line in self.logs), self.logs)
+        strategy.set_combo_defaults({"vein_swap": "mega"}, preset="deep")
+        self.assertEqual(self.saved_strategy()["combo_defaults"],
+                         {"clicks": 4, "clicks_from": 43, "vein_swap": "mega"})
+        strategy.reset_combo_defaults(preset="deep")
+        self.assertNotIn("combo_defaults", self.saved_strategy())
+        self.assertEqual(strategy.combo_defaults(), combos.repo_defaults())
+
+    def test_a_bad_value_is_refused_and_a_broken_stored_one_reads_as_the_defaults(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
+        for bad in ({"clicks": -1}, {"vein_swap": "veinmorph"}, {"unknown": 1}, "x"):
+            with self.assertRaises(ValueError, msg=bad):
+                strategy.set_combo_defaults(bad, preset="deep")
+        self.assertNotIn("combo_defaults", self.saved_strategy())
+        self.seed_strategy({"active": "deep", "overrides": {},
+                            "combo_defaults": {"clicks": "lots"}})
+        self.assertEqual(strategy.combo_defaults(), combos.repo_defaults())
+
+    def test_a_row_save_keeps_the_card_settings(self):
+        self.seed_strategy({"active": "deep", "overrides": {},
+                            "combo_defaults": {"clicks": 6, "clicks_from": 50,
+                                               "vein_swap": "exp"}})
+        changed = default_row("deep", "star")
+        changed["auto"] = "exp"
+        strategy.set_row("star", changed, preset="deep")
+        self.assertEqual(self.saved_strategy()["combo_defaults"],
+                         {"clicks": 6, "clicks_from": 50, "vein_swap": "exp"})
+        strategy.reset_rows(preset="deep")
+        self.assertEqual(self.saved_strategy()["combo_defaults"]["clicks"], 6)
+
+    def test_the_stale_preset_check_applies(self):
+        self.seed_strategy({"active": "deep", "overrides": {}})
+        with self.assertRaises(strategy.StalePreset):
+            strategy.set_combo_defaults({"clicks": 1}, preset="leveling")
+
+
 class ComboStoreMigrationTest(ComboStoreTestCase):
+    def test_a_version_5_store_hands_the_repeated_clicks_to_the_card(self):
+        # Owner 2026-12-28: the clicks moved to the card. Version 6 takes them
+        # out of a row that only repeated the old per-row default.
+        plain = default_row("deep", "star")
+        plain["extra"] = {"clicks": 0}
+        plain["steps"] = [{"from": 43, "extra": {"clicks": 4}}]
+        own = default_row("deep", "other")
+        own["extra"] = {"clicks": 0}
+        own["steps"] = [{"from": 43, "extra": {"clicks": 9}}]
+        bomb = default_row("leveling", "star")
+        bomb.update({"auto": "exp", "extra": {"clicks": 0},
+                     "steps": [{"from": 43, "extra": {"clicks": 4}}]})
+        self.seed_strategy({"active": "deep", "version": 5, "overrides": {},
+                            "rows": {"deep": {"star": plain, "other": own},
+                                     "leveling": {"star": bomb}}})
+        self.assertIsNotNone(strategy._upgrade_store({}))
+        stored = self.saved_strategy()
+        self.assertEqual(stored["version"], strategies.STORE_VERSION)
+        # The row that only repeated the default is gone: it is the preset's now.
+        self.assertNotIn("star", stored["rows"].get("deep", {}))
+        self.assertEqual(strategy.effective_rows("deep")["star"],
+                         default_row("deep", "star"))
+        # Its own 9 clicks are an override and stay, with the bomb row's clicks.
+        self.assertEqual(stored["rows"]["deep"]["other"], own)
+        kept = stored["rows"]["leveling"]["star"]
+        self.assertEqual(kept["auto"], "exp")
+        self.assertNotIn("extra", kept)
+        self.assertEqual(kept["steps"], [])
+        self.assertTrue(any("clicks default" in w for w in self.warnings), self.warnings)
+
+
     def test_a_version_4_store_is_upgraded_to_5_with_nothing_else_changed(self):
         section = self.fixture_section()
         section["version"] = 4
@@ -725,6 +806,7 @@ class SettingsWritesKeepTheRowsTest(unittest.TestCase):
             "rows_previous": {"deep": {"other": copy.deepcopy(
                 strategies.COMBO_ROWS["deep"]["other"])}},
             "saved_combos": [{"name": "Night", "value": row}],
+            "combo_defaults": {"clicks": 6, "clicks_from": 50, "vein_swap": "exp"},
         }
         # what the store itself keeps of it, defaults filled in
         self.stored = strategies.validate_section(self.stored)
@@ -741,7 +823,7 @@ class SettingsWritesKeepTheRowsTest(unittest.TestCase):
         return json.loads(self.path.read_text(encoding="utf-8"))["strategy"]
 
     def test_the_store_has_every_part_this_test_is_about(self):
-        for key in ("rows", "rows_previous", "saved_combos"):
+        for key in ("rows", "rows_previous", "saved_combos", "combo_defaults"):
             self.assertIn(key, self.stored)
 
     def test_a_settings_patch_keeps_rows_previous_and_saved_combos(self):

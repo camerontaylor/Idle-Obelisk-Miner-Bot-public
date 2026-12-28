@@ -104,7 +104,14 @@ class ValidateRowTest(unittest.TestCase):
         for part in combos.PARTS:
             value = row()
             value.pop(part)
-            self.assert_refused(value, part)
+            if part == "extra":
+                # Optional since 2026-12-28: no `extra` means the card's
+                # clicks default decides (combos.with_defaults).
+                clean = combos.validate_row(value)
+                self.assertNotIn("extra", clean)
+                self.assertFalse(combos.names_extra(clean))
+            else:
+                self.assert_refused(value, part)
 
     def test_auto_choices(self):
         self.assert_refused(row(auto="Plenty"), "auto")
@@ -144,8 +151,14 @@ class ValidateRowTest(unittest.TestCase):
     def test_steps_refusals(self):
         for value in (None, {}, "steps"):
             self.assert_refused(row(steps=value), "steps")
+        # STEPS_LIMIT is one more than the owner can save: `with_defaults` may
+        # add the clicks default's own step to a row that fills MAX_STEPS.
+        self.assertEqual(len(combos.validate_row(
+            row(steps=[{"from": i + 1, "pulse": "off"}
+                       for i in range(combos.STEPS_LIMIT)]))["steps"]),
+            combos.STEPS_LIMIT)
         self.assert_refused(row(steps=[{"from": i + 1, "pulse": "off"}
-                                       for i in range(combos.MAX_STEPS + 1)]), "steps")
+                                       for i in range(combos.STEPS_LIMIT + 1)]), "steps")
         self.assert_refused(row(steps=["not a step"]), "steps")
         self.assert_refused(row(steps=[{"from": 10, "auto": "exp", "extra": "x"}]), "extra")
         self.assert_refused(row(steps=[{"from": 10, "unknown": 1}]), "unknown")
@@ -475,7 +488,9 @@ class FixedRuleTest(unittest.TestCase):
         self.assertEqual(answer.auto, "transmuter")
         self.assertTrue(answer.backup)
         self.assertIn("the Veinmorpher Bomb is below the last vein floor", answer.why)
-        self.assertIn("the Bomb of Plenty has none either", answer.why)
+        # The replacement bomb (`vein_swap`, Plenty by default) is the one the
+        # backup chain then names as unusable.
+        self.assertIn("the Bomb of Plenty is empty", answer.why)
         # an applied candidate with charges is still kept
         f = make_facts(floor=79, exact=True,
                        counts_map=counts(plenty=0, exp=300, veinmorph=1000,
@@ -848,7 +863,10 @@ class DefaultsTest(unittest.TestCase):
                 with self.subTest(preset=preset, row=name):
                     self.assertEqual(combos.validate_row(value), value)
                     self.assertEqual(value["pulse"], "transmuter")
-                    self.assertEqual(value["extra"], {"clicks": 0})
+                    # No clicks of their own: the card's default supplies them.
+                    self.assertNotIn("extra", value)
+                    self.assertEqual(combos.with_defaults(value)["extra"],
+                                     {"clicks": 0})
 
     def test_shared_prestige_rows_are_distinct_objects(self):
         for name in combos.ROWS:
@@ -923,8 +941,12 @@ class DefaultsTest(unittest.TestCase):
         # Owner 2026-12-28: "Pulse should always default on." A reset goes
         # back to these rows, so they must never switch the clicks off.
         for preset, rows in strategies.COMBO_ROWS.items():
-            for name, value in rows.items():
-                self.assertEqual(combos.validate_row(value), value, (preset, name))
+            for name, stored in rows.items():
+                self.assertEqual(combos.validate_row(stored), stored, (preset, name))
+                # The rows name no clicks of their own: the card's defaults
+                # supply them, which is what the bot sees (beliefs).
+                self.assertFalse(combos.names_extra(stored), (preset, name))
+                value = combos.with_defaults(stored)
                 for floor, clicks in ((42, 0), (43, 4), (78, 4), (100, 4)):
                     parts = combos.resolve(value, floor, True)
                     self.assertEqual(parts["pulse"], "transmuter", (preset, name, floor))
@@ -947,3 +969,135 @@ class DefaultsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardDefaultsTest(unittest.TestCase):
+    """The card's own settings: the clicks every row without its own takes,
+    and the bomb that replaces the Veinmorpher past the last vein floor
+    (owner 2026-12-28)."""
+
+    def test_repo_defaults_are_the_committed_values(self):
+        self.assertEqual(combos.repo_defaults(),
+                         {"clicks": 4, "clicks_from": 43, "vein_swap": "plenty"})
+        self.assertEqual(combos.validate_defaults(None), combos.repo_defaults())
+        self.assertEqual(combos.validate_defaults({}), combos.repo_defaults())
+        self.assertIsNot(combos.repo_defaults(), strategies.COMBO_DEFAULTS)
+
+    def test_each_key_is_optional_and_checked(self):
+        self.assertEqual(combos.validate_defaults({"clicks": 0})["clicks"], 0)
+        self.assertEqual(combos.validate_defaults({"clicks_from": 1})["clicks_from"], 1)
+        self.assertEqual(combos.validate_defaults({"vein_swap": "mega"})["vein_swap"], "mega")
+        for value in (None, [], "x", 4):
+            if value is not None:
+                with self.assertRaises(ValueError):
+                    combos.validate_defaults(value)
+        for bad in ({"unknown": 1}, {"clicks": True}, {"clicks": -1},
+                    {"clicks": combos.CLICKS_MAX + 1}, {"clicks": 4.0},
+                    {"clicks_from": 0}, {"clicks_from": 1000}, {"clicks_from": True},
+                    {"vein_swap": "veinmorph"}, {"vein_swap": "founders"},
+                    {"vein_swap": None}):
+            with self.assertRaises(ValueError, msg=bad):
+                combos.validate_defaults(bad)
+
+    def test_with_defaults_fills_only_a_row_that_names_no_clicks(self):
+        bare = row()
+        bare.pop("extra")
+        filled = combos.with_defaults(bare, {"clicks": 4, "clicks_from": 43})
+        self.assertEqual(filled["extra"], {"clicks": 0})
+        self.assertEqual(filled["steps"], [{"from": 43, "extra": {"clicks": 4}}])
+        self.assertNotIn("extra", bare)                 # the input is not touched
+        # An own `extra`, in the base or at a floor, is left alone.
+        own = row(extra={"clicks": 2})
+        self.assertEqual(combos.with_defaults(own)["extra"], {"clicks": 2})
+        at_floor = row()
+        at_floor.pop("extra")
+        at_floor["steps"] = [{"from": 60, "extra": {"clicks": 1}}]
+        self.assertNotIn("extra", combos.with_defaults(at_floor))
+        # From floor 1, or none at all, needs no step.
+        self.assertEqual(combos.with_defaults(bare, {"clicks": 3, "clicks_from": 1}),
+                         {**bare, "extra": {"clicks": 3}, "steps": []})
+        self.assertEqual(combos.with_defaults(bare, {"clicks": 0, "clicks_from": 43})["steps"], [])
+
+    def test_with_defaults_uses_a_step_that_is_already_there(self):
+        bare = row()
+        bare.pop("extra")
+        bare["steps"] = [{"from": 43, "auto": "exp"}, {"from": 90, "auto": "mega"}]
+        filled = combos.with_defaults(bare, {"clicks": 4, "clicks_from": 43})
+        self.assertEqual(filled["steps"], [{"from": 43, "auto": "exp", "extra": {"clicks": 4}},
+                                          {"from": 90, "auto": "mega"}])
+        self.assertEqual(combos.validate_row(filled)["steps"], filled["steps"])
+
+    def test_a_full_row_may_grow_one_step_beyond_the_owners_limit(self):
+        bare = row()
+        bare.pop("extra")
+        bare["steps"] = [{"from": i + 1, "pulse": "off"} for i in range(combos.MAX_STEPS)]
+        filled = combos.with_defaults(bare, {"clicks": 4, "clicks_from": 43})
+        self.assertEqual(len(filled["steps"]), combos.MAX_STEPS + 1)
+        self.assertEqual(combos.validate_row(filled), filled)   # still a valid row
+
+    def test_resolve_without_an_extra_sends_no_clicks(self):
+        bare = row()
+        bare.pop("extra")
+        self.assertEqual(combos.resolve(bare, 90, True)["extra"], {"clicks": 0})
+        self.assertEqual(combos.resolve(bare, None, False)["extra"], {"clicks": 0})
+
+
+class VeinSwapTest(unittest.TestCase):
+    """Fixed rule 1 past the last vein floor: the card's replacement bomb."""
+
+    def decide(self, facts_obj, rows=None, claim=None):
+        return combos.decide(facts_obj, claim or {"activity": "climb", "floor": 50},
+                             rows or rows_for(other=row(auto="veinmorph")))
+
+    def test_the_replacement_bomb_fires_and_the_reason_names_the_rule(self):
+        f = make_facts(floor=79, exact=True, cfg={"vein_swap": "exp"},
+                       counts_map=counts(), applied="veinmorph")
+        answer = self.decide(f)
+        self.assertEqual(answer.auto, "exp")
+        self.assertTrue(answer.backup)
+        self.assertEqual(answer.why, "Everything else: Exp Bomb, the Veinmorpher "
+                                     "Bomb is below the last vein floor")
+
+    def test_mega_as_the_replacement_goes_through_the_named_rule(self):
+        f = make_facts(floor=79, exact=True, cfg={"vein_swap": "mega"},
+                       counts_map=counts(mega=1000), applied="veinmorph")
+        self.assertEqual(self.decide(f).auto, "mega")
+        # Both named bombs low: Founders, never the Veinmorpher.
+        f = make_facts(floor=79, exact=True, cfg={"vein_swap": "mega"},
+                       counts_map=counts(mega=0, infinity=0), applied="veinmorph")
+        self.assertEqual(self.decide(f).auto, "founders")
+        # An unknown count keeps what is applied, but not the Veinmorpher.
+        f = make_facts(floor=79, exact=True, cfg={"vein_swap": "mega"},
+                       counts_map=counts(mega=None), applied="veinmorph")
+        self.assertEqual(self.decide(f).auto, "mega")
+
+    def test_an_unusable_replacement_falls_back_as_any_bomb_does(self):
+        f = make_facts(floor=79, exact=True, cfg={"vein_swap": "exp"},
+                       counts_map=counts(exp=0, plenty=0, transmuter=900),
+                       applied="veinmorph")
+        answer = self.decide(f)
+        self.assertEqual(answer.auto, "transmuter")
+        self.assertTrue(answer.backup)
+        self.assertIn("the Veinmorpher Bomb is below the last vein floor", answer.why)
+        # The Veinmorpher is never the backup there, however full it is.
+        f = make_facts(floor=79, exact=True, cfg={"vein_swap": "exp"},
+                       counts_map=counts(exp=0, plenty=0, transmuter=0, veinmorph=9000),
+                       applied="veinmorph")
+        self.assertIsNone(self.decide(f).auto)
+
+    def test_an_unknown_or_invalid_setting_reads_as_the_repo_default(self):
+        for value in (None, "", "veinmorph", "nonsense", 7):
+            f = make_facts(floor=79, exact=True, cfg={"vein_swap": value},
+                           counts_map=counts(), applied="veinmorph")
+            self.assertEqual(self.decide(f).auto, "plenty", value)
+
+    def test_target_veins_and_the_floors_up_to_the_last_one_are_untouched(self):
+        rows = rows_for(target_veins=row(auto="veinmorph"))
+        f = make_facts(floor=79, exact=True, target_veins=True,
+                       cfg={"vein_swap": "exp"}, counts_map=counts(), applied="veinmorph")
+        answer = combos.decide(f, {"activity": "target_farm", "floor": 79}, rows)
+        self.assertEqual((answer.row, answer.auto, answer.backup),
+                         ("target_veins", "veinmorph", False))
+        f = make_facts(floor=78, exact=True, cfg={"vein_swap": "exp"},
+                       counts_map=counts(), applied="veinmorph")
+        self.assertEqual(self.decide(f).auto, "veinmorph")

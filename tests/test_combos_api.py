@@ -137,6 +137,11 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual(data["vein_last_floor"], 78)
         self.assertIsInstance(data["drone_pause_below"], int)
         self.assertTrue(data["switching"])
+        # The card's own settings, not a row's (owner 2026-12-28).
+        self.assertEqual(data["defaults"], combos.repo_defaults())
+        self.assertEqual(data["defaults_repo"], combos.repo_defaults())
+        self.assertEqual(data["vein_swaps"], list(combos.VEIN_SWAP_CHOICES))
+        self.assertNotIn("veinmorph", data["vein_swaps"])
 
     def test_get_caches_the_legacy_row_derivation_across_polls(self):
         with mock.patch.object(beliefs, "_combo_cache", {}), \
@@ -262,6 +267,72 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertNotIn("deep", self.saved().get("rows", {}))
         self.assertEqual(self.saved()["rows_previous"]["deep"]["star"], value)
         self.assertEqual(len(self.queued), 5)
+
+    def put_defaults(self, value, preset="deep"):
+        return self.client.put("/api/combos/defaults",
+                               json={"preset": preset, "value": value})
+
+    def test_the_card_defaults_round_trip_and_queue_floor_manager(self):
+        r = self.put_defaults({"clicks": 6, "clicks_from": 50, "vein_swap": "mega"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        data = r.get_json()
+        self.assertEqual(data["defaults"],
+                         {"clicks": 6, "clicks_from": 50, "vein_swap": "mega"})
+        self.assertEqual(data["defaults_repo"], combos.repo_defaults())
+        self.assertEqual([item["slug"] for item in self.queued], ["floor_manager"])
+        stored = json.loads(self.path.read_text(encoding="utf-8"))["strategy"]
+        self.assertEqual(stored["combo_defaults"],
+                         {"clicks": 6, "clicks_from": 50, "vein_swap": "mega"})
+        # DELETE puts the repo defaults back and drops the key.
+        r = self.client.delete("/api/combos/defaults", json={"preset": "deep"})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertEqual(r.get_json()["defaults"], combos.repo_defaults())
+        stored = json.loads(self.path.read_text(encoding="utf-8"))["strategy"]
+        self.assertNotIn("combo_defaults", stored)
+
+    def test_the_card_defaults_route_status_codes(self):
+        before = self.path.read_text(encoding="utf-8")
+        for body in ({"preset": "deep", "value": {"clicks": -1}},
+                     {"preset": "deep", "value": {"vein_swap": "veinmorph"}},
+                     {"preset": "deep", "value": {"unknown": 1}},
+                     {"preset": "deep", "value": "x"},
+                     {"value": {"clicks": 1}},
+                     []):
+            r = self.client.put("/api/combos/defaults", json=body)
+            self.assertEqual(r.status_code, 400, (body, r.get_json()))
+            self.assertFalse(r.get_json()["ok"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.queued, [])
+        # "defaults" is its own route, never read as a row name.
+        strategy.set_active("leveling")
+        after_switch = self.path.read_text(encoding="utf-8")
+        r = self.put_defaults({"clicks": 1}, preset="deep")
+        self.assertEqual(r.status_code, 409, r.get_json())
+        self.assertTrue(r.get_json()["stale"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), after_switch)
+        self.assertEqual(self.queued, [])
+
+    def test_the_card_defaults_are_read_only_while_actuate_is_off(self):
+        self.actuate = False
+        before = self.path.read_text(encoding="utf-8")
+        for r in (self.put_defaults({"clicks": 1}),
+                  self.client.delete("/api/combos/defaults", json={"preset": "deep"})):
+            self.assertEqual(r.status_code, 409, r.get_json())
+            payload = r.get_json()
+            self.assertFalse(payload["ok"])
+            self.assertIn("read-only", payload["error"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.queued, [])
+
+    def test_a_row_may_leave_its_clicks_to_the_card(self):
+        value = default_row("deep", "star")
+        value.pop("extra", None)
+        value["auto"] = "exp"
+        r = self.put_row("star", value)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        row = next(item for item in r.get_json()["rows"] if item["id"] == "star")
+        self.assertNotIn("extra", row["value"])
+        self.assertTrue(row["changed"])
 
     def test_row_route_status_codes(self):
         value = self.custom_star()

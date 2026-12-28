@@ -49,6 +49,9 @@ function payload(over = {}) {
       backup: false, drones: ['elixir', 'bombbear', 'void'], suit_status: 'Elixir + Bomb Bear + Void',
       why: 'other row at floor 71'},
     vein_last_floor: 78, drone_pause_below: 55, switching: true,
+    defaults: {clicks: 4, clicks_from: 43, vein_swap: 'plenty'},
+    defaults_repo: {clicks: 4, clicks_from: 43, vein_swap: 'plenty'},
+    vein_swaps: ['plenty', 'exp', 'mega', 'infinity', 'transmuter'],
   };
   return {...data, ...over};
 }
@@ -939,4 +942,143 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   assert.match(css, /\.cbo-add\{[^}]*min-height:44px/);
   assert.match(css, /\.cbo-actions\{position:sticky;bottom:calc\(var\(--dock-h\)/);
   assert.doesNotMatch(css, /[äöüß]/i);
+});
+
+/* ---------- the card's own settings (owner 2026-12-28) ---------- */
+const rowNoExtra = (over = {}) => {
+  const value = row(over);
+  delete value.extra;
+  return value;
+};
+
+test("a row without clicks of its own takes the card's default, and says so", () => {
+  const ctx = context();
+  ctx.data = payload();
+  ctx.value = rowNoExtra();
+  assert.equal(value(ctx, 'comboNamesExtra(value)'), false);
+  assert.equal(value(ctx, 'comboSummary(value, data)'),
+    'Plenty \u00b7 pulse \u00b7 4 clicks from floor 43 (card)');
+  /* What the bot sees: clicks 0 up to 42 and 4 from 43. */
+  const filled = JSON.parse(value(ctx, 'JSON.stringify(comboWithDefaults(value, comboDefaults(data)))'));
+  assert.deepEqual(filled.extra, {clicks: 0});
+  assert.deepEqual(filled.steps, [{from: 43, extra: {clicks: 4}}]);
+  /* A row that names its own is left alone. */
+  ctx.value = row({extra: {clicks: 2}});
+  assert.equal(value(ctx, 'comboNamesExtra(value)'), true);
+  assert.deepEqual(JSON.parse(value(ctx, 'JSON.stringify(comboWithDefaults(value, comboDefaults(data)))')).extra,
+    {clicks: 2});
+});
+
+test("the card's clicks default and the Veinmorpher replacement are drawn once at the top", () => {
+  const h = actionHarness([]);
+  vm.runInContext('cboRender()', h.ctx);
+  const top = h.els['combo-top'].innerHTML;
+  assert.match(top, /value="4"[\s\S]*?data-act="def-clicks-input"/);
+  assert.match(top, /value="43"[\s\S]*?data-act="def-floor"/);
+  assert.match(top, /Past floor 78 the Veinmorpher fires/);
+  assert.match(top, /data-act="def-swap"[\s\S]*?<option value="plenty" selected>Plenty<\/option>/);
+  assert.doesNotMatch(top, /option value="veinmorph"/);
+  /* Clean: no Save button yet. */
+  assert.doesNotMatch(top, /data-act="def-save"/);
+  vm.runInContext('cboDefDraft = {clicks: 6, clicks_from: 50}; cboRender();', h.ctx);
+  assert.match(h.els['combo-top'].innerHTML, /data-act="def-save"/);
+});
+
+test("the card's clicks default is saved whole, with the server's own replacement bomb", async () => {
+  const next = payload();
+  next.defaults = {clicks: 6, clicks_from: 50, vein_swap: 'plenty'};
+  const h = actionHarness([{status: 200, data: next}]);
+  vm.runInContext('cboDefDraft = {clicks: 6, clicks_from: 50};', h.ctx);
+  assert.equal(vm.runInContext('cboDefDirty()', h.ctx), true);
+  const ok = await vm.runInContext("cboSaveDefaults({...comboDefaults(), clicks: 6, clicks_from: 50}, 'Clicks: 6 clicks from floor 50')", h.ctx);
+  assert.equal(ok, true);
+  assert.equal(h.sent[0].method, 'PUT');
+  assert.equal(h.sent[0].url, '/api/combos/defaults');
+  assert.deepEqual(h.sent[0].body, {preset: 'deep', value: {clicks: 6, clicks_from: 50, vein_swap: 'plenty'}});
+  assert.equal(vm.runInContext('cboDefDraft', h.ctx), null);
+  assert.match(h.toasts[0][0], /6 clicks from floor 50/);
+});
+
+test('the replacement bomb is saved at once and keeps an unsaved clicks draft out of it', async () => {
+  const next = payload();
+  next.defaults = {clicks: 4, clicks_from: 43, vein_swap: 'mega'};
+  const h = actionHarness([{status: 200, data: next}]);
+  vm.runInContext('cboDefDraft = {clicks: 9, clicks_from: 43};', h.ctx);
+  await vm.runInContext("cboSaveDefaults({...comboDefaults(), vein_swap: 'mega'}, 'past floor 78: Mega')", h.ctx);
+  assert.deepEqual(h.sent[0].body.value, {clicks: 4, clicks_from: 43, vein_swap: 'mega'});
+});
+
+test('a row takes the clicks over and hands them back', () => {
+  const data = payload();
+  data.rows[3].value = rowNoExtra();
+  data.rows[3].changed = false;
+  const h = actionHarness([]);
+  vm.runInContext(`comboData=${JSON.stringify(data)};
+    cboDrafts['other']=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);
+    cboRender();`, h.ctx);
+  const body = h.els['combo-rows'].innerHTML;
+  assert.match(body, /Card default: 4 clicks from floor 43/);
+  assert.match(body, /data-act="extra-own"/);
+  assert.equal(vm.runInContext('comboDirty("other")', h.ctx), false);
+  /* Taking over starts from what the card does today, and counts as an edit. */
+  vm.runInContext(`cboClick({target: {closest: () => ({dataset: {act: 'extra-own', row: 'other', step: 'base', focus: 'x'}})}});`, h.ctx);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(cboDrafts.other.extra)', h.ctx)), {clicks: 0});
+  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(cboDrafts.other.steps.map(s => [s.from, s.extra]))", h.ctx)),
+    [[43, {clicks: 4}]]);
+  assert.equal(vm.runInContext('comboDirty("other")', h.ctx), true);
+  const built = JSON.parse(vm.runInContext('JSON.stringify(comboBuildPayload(cboDrafts.other, comboLimits()))', h.ctx));
+  assert.deepEqual(built.value.extra, {clicks: 0});
+  /* And handing them back leaves no extra in the payload at all. */
+  vm.runInContext(`cboClick({target: {closest: () => ({dataset: {act: 'extra-default', row: 'other', step: 'base', focus: 'x'}})}});`, h.ctx);
+  const back = JSON.parse(vm.runInContext('JSON.stringify(comboBuildPayload(cboDrafts.other, comboLimits()))', h.ctx));
+  assert.equal(Object.prototype.hasOwnProperty.call(back.value, 'extra'), false);
+  assert.equal(vm.runInContext('comboDirty("other")', h.ctx), false);
+});
+
+test('a row that uses the Veinmorpher shows the replacement beside its bomb, and the warning names it', () => {
+  const data = payload();
+  data.rows[3].value = row({auto: 'veinmorph'});
+  const h = actionHarness([]);
+  vm.runInContext(`comboData=${JSON.stringify(data)};
+    cboDrafts['other']=comboDraftFrom(comboData.rows.find(r => r.id === 'other').value);
+    cboRender();`, h.ctx);
+  const body = h.els['combo-rows'].innerHTML;
+  assert.match(body, /Past floor 78 it fires[\s\S]*?data-act="def-swap"/);
+  assert.match(body, /Veinmorpher only works up to floor 78: from floor 79 this row fires Plenty instead\./);
+  /* Target veins keeps the Veinmorpher at every floor: no replacement there. */
+  const veins = vm.runInContext("cboSwapInRowHtml('target_veins', cboDrafts.other, false)", h.ctx);
+  assert.equal(veins, '');
+});
+
+test("typing in the card's clicks default brings Save without redrawing it away", () => {
+  const h = actionHarness([]);
+  vm.runInContext('cboRender = () => { throw new Error("redrawn"); };', h.ctx);
+  const bar = {innerHTML: ''};
+  h.ctx.document.querySelector = sel => sel === '#card-combos .cbo-def-actions' ? bar : null;
+  const field = (act, typed) => ({dataset: {act}, value: typed});
+  const send = (handler, el) => { h.ctx.event = {target: {closest: () => el}}; vm.runInContext(`${handler}(event)`, h.ctx); };
+
+  const clicks = field('def-clicks-input', '7');
+  send('cboInput', clicks);
+  assert.match(bar.innerHTML, /data-act="def-save"/);
+  assert.equal(vm.runInContext('cboDefDraft.clicks', h.ctx), 7);
+  /* Leaving the field writes the same buttons, so the tap on Save still lands. */
+  let writes = 0;
+  const drawn = bar.innerHTML;
+  Object.defineProperty(bar, 'innerHTML', {get: () => drawn, set: () => { writes += 1; }});
+  send('cboChange', clicks);
+  assert.equal(writes, 0);
+  send('cboChange', field('def-clicks-input', '99'));
+  assert.equal(vm.runInContext('cboDefDraft.clicks', h.ctx), 12);
+  send('cboChange', field('def-floor', '0'));
+  assert.match(vm.runInContext('cboDefError', h.ctx), /whole floor from 1 to 999/);
+  send('cboChange', field('def-floor', '60'));
+  assert.equal(vm.runInContext('cboDefError', h.ctx), '');
+  assert.equal(vm.runInContext('cboDefDraft.clicks_from', h.ctx), 60);
+  /* An invalid floor is refused before anything is sent. */
+  send('cboChange', field('def-floor', ''));
+  vm.runInContext('cboRender = () => {};', h.ctx);
+  vm.runInContext("cboClick({target:{closest:()=>({dataset:{act:'def-save'}})}})", h.ctx);
+  assert.equal(h.sent.length, 0);
+  assert.match(vm.runInContext('cboDefError', h.ctx), /whole floor from 1 to 999/);
 });

@@ -12,6 +12,45 @@ Local, unversioned changes (`config/user_workflows.json`,
 
 ## 2026-12-28
 
+### Bombs & drones: the clicks and the Veinmorpher replacement belong to the card
+
+- Owner: "Make from-floor considerations a bit simpler. Allow setting clicks per
+  floor at the top level, which is a default that could be overridden. Almost
+  always those will be the same for all roles. Allow a top level setting for what
+  bomb replaces veinmorpher when at a floor greater than the veins until floor.
+  That variable should also be able to be changed next to the bomb choice for
+  it." Asked and answered: nothing else about the floor lists changes, and one
+  value for the card rather than one per preset.
+- Change: `strategy.combo_defaults` (store version 5 -> 6): `clicks` 4 from
+  `clicks_from` 43 for every row that names no `extra` of its own, and
+  `vein_swap` (Plenty) for the bomb that replaces the Veinmorpher past the last
+  vein floor. `extra` is now optional in a row; `combos.with_defaults` writes the
+  default in where the rows are read, so the decision, the journal and the worker
+  see whole rows. The preset rows no longer carry a clicks step, and the version-6
+  upgrade takes the repeated clicks out of a stored row while leaving a real
+  override alone (`strategy.strip_default_clicks`), so the owner's four rows now
+  follow the card and have no floor changes of their own.
+- Past the last vein floor the replacement bomb is treated as the row's own: Mega
+  and Infinity go through the named-bomb rule, anything else through the backup
+  rule, which never brings the Veinmorpher back there. With the default Plenty
+  this is what the bot already did, so nothing changes until it is changed.
+- Card: the two settings sit above the rows (clicks with their own Save, the bomb
+  saved as soon as it is picked), a row shows "Card default: 4 clicks from floor
+  43" with "+ for this row" and "use the card default", and a row set to the
+  Veinmorpher shows the replacement beside its bomb. The warning past the last
+  vein floor now names what fires instead.
+- API: `GET /api/combos` carries `defaults`, `defaults_repo` and `vein_swaps`;
+  `PUT`/`DELETE /api/combos/defaults`, behind the same switch and stale-preset
+  check as the rows. `combo_defaults` is in the settings schema, so a settings
+  write cannot drop it (the trap that lost `strategy.rows` on 2026-12-27).
+- Verified: `tests.test_combos` (+ the new `CardDefaultsTest`, `VeinSwapTest`),
+  `tests.test_combos_store` (+ the card settings and the version-6 upgrade),
+  `tests.test_combos_api`, `tests.test_combos_grid`, `tests.test_combo_shadow`,
+  `tests.test_combo_worker`, `tests.test_combo_cutover`,
+  `tests.test_policy_chain_drones`, `tests.test_strategy_store`,
+  `tests.test_settings_patch_api`, `tests.test_arbiter`, and
+  `node --test tests/*.cjs` (6 new card tests). Not yet seen in the live game.
+
 ### Archaeology: an instant crosshair mode for spending banked seconds
 
 - Owner: "Create an alternate version of the crosshair target clicking that uses

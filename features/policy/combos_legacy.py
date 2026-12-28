@@ -149,6 +149,10 @@ def legacy_cfg(settings):
         "star_zone": "auto",
         "vein_excess": False,
         "veins_last_floor": cap,
+        # The card's replacement for the Veinmorpher past the last vein floor
+        # is a store value, not a setting: this pure builder uses the repo
+        # default, so a replay of a store that changed it reads as the default.
+        "vein_swap": strategies.COMBO_DEFAULTS["vein_swap"],
         "delve_hold_s": DEFAULT_DELVE_HOLD_S,
         "exp_gain_ready": True,
         "exp_gain_level": 999,

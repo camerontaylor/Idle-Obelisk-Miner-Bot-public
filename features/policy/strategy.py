@@ -1095,7 +1095,7 @@ def _upgrade_store(raw):
     read) and rewrites the store at STORE_VERSION. Idempotent: a store at that
     version is left alone. Never raises; returns the section read back (or None
     on failure)."""
-    state = {"seeded": []}
+    state = {"seeded": [], "clicks_rows": 0}
 
     def mutate(section):
         version = _safe_int(section.get("version"), 1)
@@ -1124,12 +1124,39 @@ def _upgrade_store(raw):
                 fields[key] = value
                 state["seeded"].append(f"{key}={value!r}")
         overrides = {preset: fields for preset, fields in overrides.items() if fields}
-        return _section(name, overrides, {**section, "version": strategies.STORE_VERSION})
+        old = {**section, "version": strategies.STORE_VERSION}
+        if version < 6 and isinstance(section.get("rows"), dict):
+            # Version 6 moved the clicks to the card: a row that only repeated
+            # the old per-row default stops overriding it (owner 2026-12-28).
+            stripped = {}
+            for preset_name, row_map in section["rows"].items():
+                if not isinstance(row_map, dict):
+                    stripped[preset_name] = row_map
+                    continue
+                clean_rows = {row_id: strip_default_clicks(value)
+                              for row_id, value in row_map.items()}
+                # A row that is now the preset's own default stops being stored.
+                for row_id in list(clean_rows):
+                    try:
+                        if clean_rows[row_id] == _default_combo_row(preset_name, row_id):
+                            clean_rows.pop(row_id)
+                    except ValueError:
+                        pass
+                if clean_rows:
+                    stripped[preset_name] = clean_rows
+                state["clicks_rows"] += sum(
+                    1 for row_id, value in row_map.items()
+                    if clean_rows.get(row_id, None) != value)
+            old["rows"] = stripped
+        return _section(name, overrides, old)
     
     result = _commit(mutate, confirm=True)
     if state["seeded"]:
         _warn("[STRATEGY] migration: 4c rows seeded on the active preset: "
               + ", ".join(state["seeded"]))
+    if state["clicks_rows"]:
+        _warn(f"[STRATEGY] migration: {state['clicks_rows']} stored row(s) now "
+              "take the card's clicks default")
     return result["section"] if "section" in result else None
 
 
@@ -1396,6 +1423,8 @@ def _section(name, overrides, old=None):
             out["rows_previous"] = copy.deepcopy(old["rows_previous"])
         if old.get("saved_combos"):
             out["saved_combos"] = copy.deepcopy(old["saved_combos"])
+        if old.get("combo_defaults"):
+            out["combo_defaults"] = copy.deepcopy(old["combo_defaults"])
     return out
 
 
@@ -1798,6 +1827,32 @@ def _combo_section(section=None):
     return _store_section()
 
 
+def strip_default_clicks(row):
+    """A copy of `row` without its clicks when they are exactly what the card's
+    clicks default now provides, otherwise `row` unchanged (store version 6).
+
+    Strip, fill the default back in, and compare: only a row whose clicks are
+    the default loses them, so a real override is never touched."""
+    from features.policy import combos
+    if not isinstance(row, dict) or not combos.names_extra(row):
+        return row
+    bare = {key: value for key, value in row.items() if key != "extra"}
+    steps = []
+    for step in row.get("steps") or ():
+        if not isinstance(step, dict):
+            return row
+        rest = {key: value for key, value in step.items() if key != "extra"}
+        if set(rest) - {"from"}:
+            steps.append(rest)
+    bare["steps"] = steps
+    try:
+        if combos.validate_row(combos.with_defaults(bare)) == combos.validate_row(row):
+            return bare
+    except ValueError:
+        return row
+    return row
+
+
 def _default_combo_row(preset, row):
     from features.policy import combos
     if preset not in strategies.COMBO_ROWS:
@@ -1874,6 +1929,57 @@ def payload_rows(preset=None, section=None):
     return out
 
 
+def combo_defaults(section=None):
+    """The card's own settings: clicks, clicks_from and vein_swap
+    (docs/COMBO_ROWS_PLAN.md section 4). Absent or invalid reads as the repo
+    defaults, so the card is never left without clicks."""
+    from features.policy import combos
+    section = _combo_section(section)
+    try:
+        return combos.validate_defaults(section.get("combo_defaults"))
+    except ValueError as exc:
+        _warn(f"[STRATEGY] combo defaults unusable ({exc}); the defaults apply")
+        return combos.repo_defaults()
+
+
+def set_combo_defaults(value, *, preset):
+    """Save the card's own settings, whole. A value equal to the repo defaults
+    removes the stored key. Not per preset: one value for the whole card
+    (owner 2026-12-28)."""
+    from features.policy import combos
+    clean = combos.validate_defaults(value)
+    state = {"before": None}
+
+    def mutate(section):
+        before = combo_defaults(section)
+        state["before"] = before
+        if before == clean:
+            return None
+        out = dict(section)
+        if clean == combos.repo_defaults():
+            out.pop("combo_defaults", None)
+        else:
+            out["combo_defaults"] = dict(clean)
+        out["version"] = strategies.STORE_VERSION
+        return out
+
+    def action(saved):
+        if state["before"] == clean:
+            return None
+        return ("card defaults: "
+                f"{clean['clicks']} clicks from floor {clean['clicks_from']}, "
+                f"past the last vein floor {clean['vein_swap']}")
+
+    result = _commit(mutate, confirm=False, preset=preset, owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def reset_combo_defaults(*, preset):
+    """Drop the card's own settings, restoring the repo defaults."""
+    from features.policy import combos
+    return set_combo_defaults(combos.repo_defaults(), preset=preset)
+
+
 def saved_combos(section=None):
     """The saved combos, newest last, as stored."""
     from features.policy import combos
@@ -1901,7 +2007,7 @@ def _clean_combo_maps(section, rows, previous):
         section["rows_previous"] = previous
     else:
         section.pop("rows_previous", None)
-    # The store now carries the combo keys: it is a version-5 store.
+    # The store now carries the combo keys: it is a current-version store.
     section["version"] = strategies.STORE_VERSION
     return section
 
@@ -1909,8 +2015,10 @@ def _clean_combo_maps(section, rows, previous):
 def _combo_row_brief(value):
     drones = value["drones"]
     drones_text = drones if isinstance(drones, str) else "+".join(drones)
+    extra = value.get("extra")
+    clicks = extra["clicks"] if isinstance(extra, dict) else "default"
     return (f"bomb {value['auto']}, pulse {value['pulse']}, "
-            f"clicks {value['extra']['clicks']}, drones {drones_text}, "
+            f"clicks {clicks}, drones {drones_text}, "
             f"steps {len(value.get('steps') or ())}")
 
 
@@ -1940,7 +2048,11 @@ def store_rows(rows_by_preset):
         for row_id, value in row_map.items():
             if row_id not in combos.ROWS:
                 raise ValueError(f"{row_id}: unknown combo row")
-            clean = combos.validate_row(value)
+            # Clicks that are the card's default stop being a row override
+            # (store version 6), so a carry-over of the live settings leaves
+            # the rows at their preset defaults.
+            clean = combos.validate_row(strip_default_clicks(
+                combos.validate_row(value)))
             if clean != _default_combo_row(preset_name, row_id):
                 kept[row_id] = clean
         if kept:
@@ -1977,7 +2089,8 @@ def _carry_combo_rows_into(section):
             rows = combo_rows_from_legacy(section, preset_name)
             kept = {}
             for row_id, value in rows.items():
-                clean = combos.validate_row(value)
+                clean = combos.validate_row(strip_default_clicks(
+                    combos.validate_row(value)))
                 if clean != _default_combo_row(preset_name, row_id):
                     kept[row_id] = clean
             if kept:
