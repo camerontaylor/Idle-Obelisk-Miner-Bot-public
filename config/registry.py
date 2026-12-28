@@ -581,7 +581,7 @@ SETTINGS = (
             choices=("taps", "hold")),
     Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
             hint='pulse clicks: off = click after every phase pulse; marks = click only when a fresh '
-                 'frame shows the set Transmuter-marked (count_labels)',
+                 'frame shows the set Transmuter-marked (count_icons)',
             choices=("off", "marks")),
     Setting("TRANSMUTE_HOLD_CYCLE_MS", "transmute_hold", 1250, "int",
             hint='alternate: total time of one Fire tap + mine-field hold cycle',
@@ -612,6 +612,13 @@ SETTINGS = (
     Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
             hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
             unit="s", min=0.5, max=60.0),
+    # Do the Transmuter pulses land? (features/transmute_stats.py, docs/TRANSMUTE_STATS.md)
+    Setting("TRANSMUTE_STATS", "resource_panel", "off", "choice",
+            hint='on: watch every frame the emulator draws and count which Transmuter pulses mark the rocks, '
+                 'and why the others do not, to temp/transmute_stats.jsonl and every 5 minutes to the log '
+                 '(gRPC only, about 25 % of one core, no taps); read it with tools/transmute_stats.py report. '
+                 'off (default): nothing',
+            choices=("off", "on")),
     # Phase 4d (docs/DRONE_SUIT_PROTOCOL.md): the whole-grid read makes the
     # actuator safe, but shadow before control (ARCHITECTURE_IMPLEMENTATION_PLAN
     # section 1) keeps the live bot's interim pair switcher authoritative until
@@ -658,7 +665,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
-    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "STAR_CATCH_LEAD_MS",
+    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "TRANSMUTE_STATS", "STAR_CATCH_LEAD_MS",
     "SUIT_PROTOCOL_ACTUATE", "COMBO_ROWS_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
 }) | {key for key, _name in LOOTBUG_REWARDS}
 

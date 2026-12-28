@@ -342,7 +342,7 @@ def grab_loop(out_dir, stop, serial=None):
                 gray = cv2.cvtColor(field, cv2.COLOR_BGR2GRAY)
                 grid = cv2.resize(gray, GRID_SIZE, interpolation=cv2.INTER_AREA).flatten().tolist()
                 crop = cv2.resize(field, None, fx=CROP_FX, fy=CROP_FX)
-            labels = transmute_marks.count_labels(img)
+            labels = transmute_marks.count_icons(img)
             keep = idx % CROP_EVERY == 0
             if keep_next > 0:
                 keep = True
@@ -576,7 +576,7 @@ def frame_metrics(frames):
             out["ticks_per_set"] = statistics.median(ticks)
         out["pct_on_landing"] = 100.0 * sum(1 for c in clears if c["bomb_kill"]) / len(clears)
         out["pct_marked"] = 100.0 * sum(
-            1 for c in clears if c["labels"] is not None and transmute_marks.labels_marked(c["labels"])
+            1 for c in clears if c["labels"] is not None and transmute_marks.icons_marked(c["labels"])
         ) / len(clears)
         refills = [c["refill"] for c in clears if c["refill"] is not None]
         if refills:

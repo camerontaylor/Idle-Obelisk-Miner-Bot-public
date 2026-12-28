@@ -565,7 +565,7 @@ def _learn(rows, icons):
     star or banner crossing the icon is not learned); it joins `icons`."""
     pending, _state["pending"] = _state["pending"], {}
     for r in rows:
-        if r.known_icon or not r.ok or r.crop is None or r.icon == "u-empty":
+        if r.known_icon or r.total is None or r.crop is None or r.icon == "u-empty":
             continue
         before = pending.get(r.index)
         same = IconSet([("p", "unknown", before)]).match(r.crop) if before is not None else None

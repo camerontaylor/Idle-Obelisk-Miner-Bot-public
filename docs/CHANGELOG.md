@@ -11,6 +11,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Transmute stats: which Transmuter pulses mark the rocks (branch `feat/transmute-stats`)
+
+- Owner: "see how many transmute pulses land and result in the ores being marked.
+  Create a reusable mechanism that can be turned on and collect stats."
+- New: the live setting `TRANSMUTE_STATS` (off by default) and
+  `tools/transmute_stats.py run/report`. They follow every frame the emulator
+  pushes and say for each Transmuter tap whether it marked rocks, hit an empty
+  field (and how many ms too early) or missed. [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
+- Fix: the mark detector counted Plenty's icon as a Transmuter mark and missed
+  real marks with four-digit numbers. `count_icons` replaces `count_labels`, also
+  for the click gate `marks` (off live).
+- Fix: unknown resource panel icons are learned again. That needed a readable
+  "+X", which the panel no longer shows. Five Roman Arena icons are labelled.
+- Found (short samples): floor 84 marks 6 % of the taps, floor 78 61-78 %. The
+  set comes back 433 ms after its last rock died, and the clicks make that late.
+  No timing setting was changed.
+- Verified: unit tests, two recorded clips checked frame by frame, and read-only
+  runs beside the live bot. Not yet run inside the bot. Open: on floor 90 most taps
+  read "missed", not yet checked on frames.
+
 
 ### Archaeology: an instant crosshair mode for spending banked seconds
 
