@@ -274,6 +274,18 @@ class QueueTest(_Files):
         targets.set_level("gild_statues", 9)
         self.assertEqual(target_queue.waits_for(cfgs[0], cfgs, ""), "")
 
+    def test_a_vein_rate_waits_for_its_zone_and_for_the_rate_before_it(self):
+        # The page shows neither row before both are bought.
+        self.listed({"upgrade": "industrial_vein_spawn_rate"}, {"upgrade": "omega_crit"})
+        targets.set_level("unlock_industrial_veins", 0)
+        cfgs = target_queue.queue()
+        self.assertIn("needs unlock_industrial_veins 1", target_queue.waits_for(cfgs[0], cfgs, ""))
+        targets.set_level("unlock_industrial_veins", 1)      # bought while the Roman rate waits for gems
+        self.assertIn("needs roman_vein_spawn_rate 1", target_queue.waits_for(cfgs[0], cfgs, ""))
+        self.assertEqual(target_queue.waits_for(cfgs[1], cfgs, ""), "")
+        targets.set_level("roman_vein_spawn_rate", 1)
+        self.assertEqual(target_queue.waits_for(cfgs[0], cfgs, ""), "")
+
     def arm(self, name):
         def tick(screen, tap, sleep, log, cfg, cancelled=None):
             if cfg["name"] != name:

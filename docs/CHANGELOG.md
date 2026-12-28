@@ -11,6 +11,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Targets: the rest of the vein research (Roman rate, Industrial, Warfront, Neon)
+
+- Owner: "Add both as targets. Rate upgrade first. All future upgrades in these
+  trees should also be added." The two are "Roman Vein Spawn Rate 2x" and
+  "Unlock Industrial Zone Veins".
+- Change: seven catalog entries and default targets, in this order:
+  `roman_vein_spawn_rate`, `unlock_industrial_veins`,
+  `industrial_vein_spawn_rate`, `unlock_warfront_veins`,
+  `warfront_vein_spawn_rate`, `unlock_neon_veins`, `neon_vein_spawn_rate`. The
+  last five have `skip_if_floor_locked`. World 4's zones (Wonderland on) are not
+  added: `features/ore_map.py` ends at floor 102.
+- Behaviour change: an upgrade's `needs` can name several upgrades. A rate waits
+  for its zone and for the rate before it, because the page does not show its
+  row earlier. `VEIN_ZONES` now goes to Neon (97-102), so short Roman,
+  Industrial and Warfront veins are farmed on floors 84, 90 and 96.
+- Labels: put together from letters of known titles
+  (`tools/compose_research_labels.py`), because an agent job may not open the
+  Research tab. A rate label stops at the "S" of "Spawn": a locked row reads
+  "Requires <Zone> Vein To Unlock", and the whole word made a short zone's label
+  match other zones. Neon's start at the "e"; no "N" is on disk.
+- Verified: tests, and the Roman rate and Industrial labels against the owner's
+  screenshot (over 0.9 after JPEG and scaling). The same method finds four
+  known rows without using their own frame. Not verified in game: the five
+  unseen rows, and their costs, which are from the wiki. A label that fails
+  costs one "row not found" and a 30 min back-off; the next target goes on.
+
 ### Lootbug: re-tap the critter when the Buy dialog never opened
 
 - Problem (watcher escalation, 06:00/08:00 on 2026-12-28, two exhausted bursts

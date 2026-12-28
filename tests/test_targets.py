@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import cv2
+import numpy as np
 
 import config.app_state as state
 from features import floor_auto, floors, ore_map, target_queue, targets, workflows
@@ -1574,6 +1575,58 @@ class RomanJurassicAndWorkshopW3TargetsTest(unittest.TestCase):
         cfg = {"costs": list(targets.catalog.BY_ID["unlock_roman_veins"].costs)}
         self.assertEqual(targets.pick_resource(cfg, [False, True, True]), ("veins", "Jurassic", 78))
         self.assertEqual(targets.pick_resource(cfg, [False, False, False]), ("bar", "Arcusite"))
+
+
+class VeinResearchTargetsTest(unittest.TestCase):
+    """Owner 2026-12-28: Roman Vein Spawn Rate, Unlock Industrial Zone Veins and
+    every later row of these two chains."""
+    LABELS = ("roman_vein_spawn_rate", "unlock_industrial_veins", "industrial_vein_spawn_rate",
+              "unlock_warfront_veins", "warfront_vein_spawn_rate", "unlock_neon_veins", "neon_vein_spawn_rate")
+    FRAMES = ("construct_research.png", "research_after_deepsea.png", "research_jungle_veins_unmet.png",
+              "research_jungle_spawn_rate_unmet.png", "research_volcano_spawn_rate_unmet.png",
+              "research_jurassic_veins_unmet.png", "research_roman_veins_jurassic_spawn_unmet.png")
+    # "eon Vein S" (no "N" is on disk) scores 0.854 on the Volcano rate. That row is
+    # never on the page then: `needs` asks for every earlier rate first.
+    NEVER_TOGETHER = {("neon_vein_spawn_rate", "research_volcano_spawn_rate_unmet.png")}
+
+    def test_no_label_is_found_on_another_row(self):
+        """Also not on "Requires Jurassic Vein To Unlock" (the Jurassic unlock frame)."""
+        for upgrade_id in self.LABELS:
+            up = targets.catalog.BY_ID[upgrade_id]
+            for frame in self.FRAMES:
+                if (upgrade_id, frame) in self.NEVER_TOGETHER:
+                    continue
+                with self.subTest(upgrade_id, frame=frame):
+                    self.assertIsNone(targets.read_row(_img(frame), up.template, up.page))
+
+    def test_a_composed_label_finds_a_row_it_was_not_cut_from(self):
+        """The labels of the unseen rows are put together from letters; the same
+        method finds known rows without a letter from their own frame."""
+        from tools import compose_research_labels as labels
+        for label, title, frame, buy_y in (
+                ("Jurassic Zone", "Unlock Jurassic Zone Veins", "research_jurassic_veins_unmet.png", 550),
+                ("Volcano Zone", "Unlock Volcano Zone Veins", "research_jungle_spawn_rate_unmet.png", 550),
+                ("Volcano Vein S", "Volcano Vein Spawn Rate 2x", "research_volcano_spawn_rate_unmet.png", 850),
+                ("Jurassic Vein S", "Jurassic Vein Spawn Rate 2x",
+                 "research_roman_veins_jurassic_spawn_unmet.png", 850)):
+            with self.subTest(label):
+                tpl = labels.compose(label, title, skip=(frame,))
+                gray = targets._gray(_img(frame))
+                found = targets.floors._found(gray, tpl, targets.ROW_ROI, 0.92)
+                self.assertTrue(found["found"], found)
+                self.assertLess(abs(found["cy"] + 81 - buy_y), 6)
+
+    def test_the_saved_labels_are_the_composed_ones(self):
+        from tools import compose_research_labels as labels
+        for name, (label, title) in labels.LABELS.items():
+            saved = cv2.imread(str(labels.OUT / name), cv2.IMREAD_GRAYSCALE)
+            self.assertTrue(np.array_equal(saved, labels.compose(label, title)), name)
+
+    def test_each_zone_farms_its_veins_on_its_last_floor(self):
+        for upgrade_id, farm in (("unlock_industrial_veins", ("Roman", 84)), ("unlock_warfront_veins", ("Industrial", 90)),
+                                 ("unlock_neon_veins", ("Warfront", 96))):
+            cfg = {"costs": list(targets.catalog.BY_ID[upgrade_id].costs)}
+            self.assertEqual(targets.pick_resource(cfg, [False, True, True]), ("veins", *farm))
 
 
 if __name__ == "__main__":

@@ -126,11 +126,10 @@ def waits_for(cfg, cfgs, armed):
 
 
 def missing_need(cfg):
-    """The upgrade that must be bought before this one ("gild_statues 9"), or ""."""
-    if not cfg["needs"]:
-        return ""
-    upgrade_id, level = cfg["needs"]
-    return "" if targets.level_of(upgrade_id) >= level else f"{upgrade_id} {level}"
+    """The first upgrade that must still be bought before this one
+    ("gild_statues 9"), or ""."""
+    return next((f"{upgrade_id} {level}" for upgrade_id, level in cfg["needs"]
+                 if targets.level_of(upgrade_id) < level), "")
 
 
 def _order(cfgs):
