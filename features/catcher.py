@@ -613,13 +613,15 @@ def galactic_detect(frame):
     """Watcher check, every mine frame: "galactic rainbow floor" once when a
     floor starts, else None. Only records, logs and saves the first frame;
     a workflow can name the watcher in its triggers. Two galactic floors
-    within GALACTIC_GAP_S of each other count as one."""
+    within GALACTIC_GAP_S of each other count as one. Frames off the mine do
+    not get here, so a longer menu visit ends the floor too: coming back to
+    the same one hits again, which beats missing a new one."""
     global _galactic_since, _galactic_seen
     found, crimson, teal = galactic_burst(frame.img)
+    if _galactic_since is not None and frame.ts - _galactic_seen > GALACTIC_GAP_S:
+        bot_log(f"[CATCH] galactic rainbow floor over after {_galactic_seen - _galactic_since:.1f}s", "TXT")
+        _galactic_since = None
     if not found:
-        if _galactic_since is not None and frame.ts - _galactic_seen > GALACTIC_GAP_S:
-            bot_log(f"[CATCH] galactic rainbow floor over after {_galactic_seen - _galactic_since:.1f}s", "TXT")
-            _galactic_since = None
         return None
     _galactic_seen = frame.ts
     if _galactic_since is not None:

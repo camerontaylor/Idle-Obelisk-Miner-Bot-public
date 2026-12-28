@@ -81,7 +81,8 @@ class GalacticDetectTest(unittest.TestCase):
         self.assertEqual(catcher.galactic_lasting(), 0.0)
         self.assertEqual(self.see("galactic", 100.0), "galactic rainbow floor")
         self.assertGreater(catcher.galactic_lasting(), 0.0)
-        self.assertIsNone(self.see("galactic", 103.0))
+        for ts in (101.0, 102.0, 103.0):
+            self.assertIsNone(self.see("galactic", ts))
         self.assertEqual(catcher.galactic_lasting(), 3.0)
         self.save.assert_called_once()
 
@@ -93,6 +94,13 @@ class GalacticDetectTest(unittest.TestCase):
         self.assertIsNone(self.see("plain", 103.0))
         self.assertEqual(catcher.galactic_lasting(), 0.0)
         self.assertEqual(self.see("galactic", 104.0), "galactic rainbow floor")
+
+    def test_a_galactic_floor_after_a_gap_without_mine_frames_is_a_new_one(self):
+        self.see("galactic", 100.0)
+        self.see("galactic", 101.0)
+        self.assertEqual(self.see("galactic", 130.0), "galactic rainbow floor")
+        self.assertLess(catcher.galactic_lasting(), 1.0)
+        self.assertEqual(self.save.call_count, 2)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Owner: "Use the screenshot to create a mechanism to detect galactic rainbow
   floors." The rainbow detector missed them (3 of 5 frames of floor 113).
 - Change: `catcher.galactic_burst(img)`, `catcher.galactic_lasting()` and the
-  watcher `galactic_rainbow`, which hits once per floor, logs `[CATCH] galactic
+  watcher `galactic_rainbow`, which hits when a floor starts (again after a menu visit), logs `[CATCH] galactic
   rainbow floor` and saves one frame (`temp/catch_debug/galactic_*`, newest 60).
   It can be named in a workflow's triggers; none does.
 - Owner: "Add to rainbow detector." `catcher.rainbow_burst` now counts a
