@@ -11,6 +11,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
+
+- Owner: "No timer after fire all, if it is just run when cherry charges exist.
+  [...] If cherry charge is < 5 we could immediately send bomb switch to battery,
+  n clicks of battery and then click back. [...] Log how often this happens."
+- Problem: after a Battery Fire All the Transmuter pulse waited up to 30 s when
+  new free charges came in, on floor 84 most of the time, once over a stack of 2.
+- Change: the worker spends a stack of 1-4 itself: it selects the Battery, taps
+  Fire once per charge (each seen to land before the next) and selects the
+  Transmuter again. Larger stacks still go to `bomb_spend_cherry`, at once when
+  the counts were white in between; the 30 s timer is now 6 s and only covers a run
+  that is still going.
+- Log: one line per small stack, and every 5 minutes how many stacks, charges and
+  Fire Alls there were.
+- Verified: unit tests, and in game (floor 84, Frogger on, bot paused): 5 stacks,
+  13 of 13 charges, no extra tap, 0.49 s for one charge to 1.06 s for four. The
+  workflow took ~4 s. Not yet run inside the bot.
+
 ### The pulse timing follows the game speed of the floor (branch `feat/floor-speed`)
 
 - Owner: "I notice game is at 2.31x on W3 usually, 1.73x on floor 92, 3.30x on

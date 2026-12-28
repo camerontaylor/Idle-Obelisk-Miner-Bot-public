@@ -962,6 +962,23 @@ def cherry_pending(img):
     return None
 
 
+CHERRY_STACK_ROI = (170, 1104, 268, 1132)      # over the Cherry's icon, right-aligned
+
+
+def cherry_stack(img):
+    """How many free charges are pending: the green number over the Cherry's
+    icon, None when there is none or it is unreadable. Only its green pixels
+    are read; the icon's sparks behind it are white and yellow."""
+    from core.digit_reader import read_text
+    x1, y1, x2, y2 = CHERRY_STACK_ROI
+    area = img[y1:y2, x1:x2].copy()
+    b, g, r = (area[..., i].astype(int) for i in range(3))
+    area[~((g >= 110) & (g > r + 60) & (g > b + 60))] = 0
+    # drawn a little thinner than the counts: a "4" scores 0.79
+    text = read_text(area, (0, 0, x2 - x1, y2 - y1), "cnt", min_score=0.75)
+    return int(text) if text and text.isdigit() else None
+
+
 def vein_count(img, gray=None):
     """Veinmorpher charges on an open bomb panel, None when its icon is not
     at its slot or the count is unreadable."""

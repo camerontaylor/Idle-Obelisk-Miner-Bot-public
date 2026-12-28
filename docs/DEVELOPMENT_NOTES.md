@@ -766,6 +766,10 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
   it, at a ~546 ms auto-fire period. A set finished late comes back late.
   That is 1.0 s / game speed, as the older measurements are.
+- **Free Cherry charges**: the green number over the Cherry's icon is how many are
+  pending (`floors.cherry_stack`). One Fire tap in slow mode spends one, whatever
+  bomb is selected; the selection keeps the fire mode. Frogger can add a charge
+  every 5.85 s (owner 2026-12-28).
 - **Game speed by floor** (owner 2026-12-28, in game): 3.30x in World 1 and 2, 2.31x
   in World 3, 1.73x on floor 92: the World 3 trait (0.70x) and an ore's "Game
   speed -25%" multiply. The wiki does not say how they combine.

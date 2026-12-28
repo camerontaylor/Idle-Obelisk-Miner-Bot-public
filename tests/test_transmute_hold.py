@@ -227,10 +227,18 @@ class CherrySpendTest(unittest.TestCase):
         self.assertEqual(wait, th.IDLE_S)
         q.assert_called_once_with("bomb_spend_cherry", priority="urgent", source="transmute hold")
         self.assertIn("Battery 234", logs[-1])
-        # within CHERRY_RETRY_S: still no Fire and no second queue
-        _wait, sent, _logs, q = self._step(host, self.GREEN, 1010.0)
+        # while that run may still be going: no Fire and no second queue
+        _wait, sent, _logs, q = self._step(host, self.GREEN, 1003.0)
         self.assertEqual(sent, [])
         q.assert_not_called()
+
+    def test_the_next_stack_is_spent_at_once_after_the_counts_were_white(self):
+        """Owner 2026-12-28: no timer after a Fire All."""
+        host = th._Host()
+        self._step(host, self.GREEN, 1000.0)
+        self._step(host, {"cherry": False}, 1002.0)
+        _wait, _sent, _logs, q = self._step(host, self.GREEN, 1002.5)
+        q.assert_called_once()
 
     def test_gives_up_after_max_tries_and_resets_on_white(self):
         host = th._Host()
@@ -267,6 +275,87 @@ class CherrySpendTest(unittest.TestCase):
     def test_a_refused_queue_does_not_stop_the_hold(self):
         _wait, sent, _logs, _q = self._step(th._Host(), self.GREEN, 1000.0, queued=False)
         self.assertTrue(sent)
+
+
+class CherryInlineTest(unittest.TestCase):
+    """Owner 2026-12-28: a stack below 5 is spent by the worker itself: the
+    Battery, one Fire per charge, the Transmuter again."""
+
+    def run_game(self, stack, lost_taps=(), method="grpc", battery=50, arriving=0, selectable=True):
+        """A small game: taps change the selection and the stack; a frame is
+        the dict of what it shows."""
+        game = {"sel": th.TRANSMUTER, "stack": stack, "t": 100.0, "fires": 0}
+        sent = []
+
+        def ptap(x, y, since, ms):
+            sent.append((x, y))
+            game["t"] += 0.06
+            if (x, y) == th.FIRE:
+                game["fires"] += 1
+                if game["fires"] not in lost_taps and game["sel"] == th.BATTERY:
+                    game["stack"] = max(0, game["stack"] - 1)
+                    if game["fires"] <= arriving:
+                        game["stack"] += 1
+            elif selectable:
+                game["sel"] = (x, y)
+            return "tapped"
+
+        def screen():
+            game["t"] += 0.01
+            return dict(game), game["t"]
+        io = {"screen": screen, "ptap": ptap, "tap": None, "hold": None, "mono": lambda: game["t"],
+              "sleep": lambda sec: game.__setitem__("t", game["t"] + sec)}
+        view = {"cherry": True, "stack": stack, "counts": {"transmuter": 900, "plenty": 800, "battery": battery}}
+        host, logs = th._Host(), []
+        with _Env(view=view) as env, \
+                mock.patch("core.tapper.input_method", return_value=method), \
+                mock.patch("features.workflows.queue_run", return_value=True) as q, \
+                mock.patch.object(th.cv2, "cvtColor", lambda img, _c: img), \
+                mock.patch.object(th, "fire_mode", return_value="slow"), \
+                mock.patch("features.floors.cherry_pending", lambda img: img["stack"] > 0), \
+                mock.patch("features.floors.cherry_stack", lambda img: img["stack"] or None), \
+                mock.patch("features.bomb_select.selected_at", lambda img, x, y: (img["sel"] == (x, y), "")):
+            wait = th.step(host, io=io, log=logs.append, now=1000.0)
+            self.assertFalse(env.lock.locked())
+        return host, sent, logs, q, wait
+
+    def test_one_fire_per_charge_between_the_two_selections(self):
+        for stack in (1, 4):
+            host, sent, logs, q, wait = self.run_game(stack)
+            self.assertEqual(sent, [th.BATTERY] + [th.FIRE] * stack + [th.TRANSMUTER])
+            self.assertEqual((host.cherry_spent, host.cherry_failed, host.cherry_tries), (stack, 0, 0))
+            self.assertLess(wait, 0.1)
+            q.assert_not_called()
+            self.assertIn(f"{stack} of {stack} spent", logs[-1])
+
+    def test_a_lost_tap_is_repeated_and_the_taps_are_bounded(self):
+        _host, sent, _logs, _q, _w = self.run_game(2, lost_taps=(1,))
+        self.assertEqual(sent.count(th.FIRE), 3)
+        host, sent, _logs, _q, _w = self.run_game(2, lost_taps=range(99))
+        self.assertEqual(sent.count(th.FIRE), 4)
+        self.assertEqual(sent[-1], th.TRANSMUTER)
+        self.assertEqual((host.cherry_failed, host.cherry_tries), (1, 1))
+
+    def test_no_fire_unless_the_battery_shows_selected(self):
+        _host, sent, _logs, _q, _w = self.run_game(3, selectable=False)
+        self.assertEqual(sent, [th.BATTERY, th.TRANSMUTER])
+
+    def test_a_larger_stack_or_adb_input_goes_to_the_fire_all(self):
+        for kw in ({"stack": 5}, {"stack": 2, "method": "adb"}):
+            _host, sent, _logs, q, _w = self.run_game(**kw)
+            self.assertEqual(sent, [])
+            q.assert_called_once()
+
+    def test_the_stack_is_read_over_the_icon(self):
+        from features import floors
+        for name, stack in (("transmute_hold/transmuter_selected_fireall", 365), ("catcher/magma_floor_16", 1),
+                            ("floors/stream_banner_floor_34", 2), ("challenges/main_menu_dot", 3),
+                            ("lootbug/bank_counter_7", 4), ("floors/autofire_on_founders", 5),
+                            ("floors/banner_floor_9", 6), ("floors/autofire_on_plenty", 7),
+                            ("catcher/rock_swap_0", 8), ("grainbow/snow_0", 9), ("bombs/panel_veinmorpher_1740", 14),
+                            ("floors/drones_running_bomb_panel", None)):
+            img = cv2.imread(str(DATA.parent / f"{name}.png"))
+            self.assertEqual(floors.cherry_stack(img), stack, name)
 
 
 class PolicyTest(unittest.TestCase):
