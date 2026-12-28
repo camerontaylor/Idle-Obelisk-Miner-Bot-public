@@ -144,22 +144,64 @@ def _read_split(screen):
     return img, top, split, unspent
 
 
-def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False, record=None):
+def with_remainder(target, available, remainder):
+    """`target` with every point it does not name added to the `remainder`
+    stat, so a split written for N points still spends N + k of them.
+
+    A plan's split is absolute, and the account's point total is not: a
+    level-up grants a point, and the owner spends points by hand. Without a
+    remainder both end badly. The granted point stays unspent forever, because
+    the split names a total the account has already passed; and a point the
+    owner put somewhere by hand is tapped back out, because that stat now
+    exceeds its target (owner 2026-12-28, having just put a level's point into
+    Strength: "That shouldn't be removed. And if another appears it should be
+    set somewhere").
+
+    Naming the stat is the whole mechanism. The surplus is deterministic and
+    it is the plan's choice, not wherever the point happened to be dropped, so
+    a hand-placed point is kept when it agrees with the plan and moved when it
+    does not - both of which are the plan doing its job.
+
+    `remainder` of None returns the target unchanged: that is the behaviour
+    before this field, a surplus left unspent.
+    """
+    if remainder is None:
+        return dict(target)
+    spare = available - sum(target.values())
+    if spare <= 0:          # nothing over; a shortfall is the caller's to report
+        return dict(target)
+    return {k: v + spare if k == remainder else v for k, v in target.items()}
+
+
+def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False, record=None,
+                remainder=None):
     """Tap the stat minus and plus buttons until the split matches `target`.
     Points are freed first, then spent, so the plan never needs more points
-    than the account has. `record` is filled as the taps happen, so a run cut
-    short still reports what it changed. Returns that record; raises
-    ApplyError only when the screen is not the one expected."""
+    than the account has. `remainder` names the stat that takes every point
+    `target` does not name, so a level-up never leaves one unspent. `record`
+    is filled as the taps happen, so a run cut short still reports what it
+    changed. Returns that record; raises ApplyError only when the screen is
+    not the one expected."""
     record = record if record is not None else {}
+    # The asked-for target goes in before the read, so a read that raises
+    # still leaves a record saying what was wanted.
     record.update({"target": dict(target), "taps": 0, "changed": False,
                    "skipped": None, "failed": record.get("failed") or []})
     img, top, split, unspent = _read_split(screen)
     record.update({"before": dict(split), "unspent_before": unspent,
                    "after": dict(split), "unspent_after": unspent})
+    available = sum(split.values()) + unspent
+    # Read the points first, then decide the target: the surplus is only
+    # knowable once the account's own total is on screen.
+    asked, target = dict(target), with_remainder(target, available, remainder)
+    record["target"] = dict(target)
+    if remainder is not None:
+        record["remainder"] = remainder
+        record["asked"] = asked
+        record["spare"] = sum(target.values()) - sum(asked.values())
     if target == split:
         record["skipped"] = "already set"
         return record
-    available = sum(split.values()) + unspent
     if sum(target.values()) > available:
         record["skipped"] = f"plan wants {sum(target.values())} points, the account has {available}"
         record["failed"].append(record["skipped"])
@@ -647,7 +689,8 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
         if plan["split"] is not None:
             result["split"] = split_record
             apply_split(screen, tap, sleep, plan["split"], log, cancelled=cancelled,
-                        dry_run=plan["dry_run"], record=split_record)
+                        dry_run=plan["dry_run"], record=split_record,
+                        remainder=plan["remainder"])
         if plan["buys"]:
             wanted = {b["row"]: b["level"] for b in plan["buys"]}
             costs = {b["row"]: (b["cost"]["currency"], b["cost"]["amount"],

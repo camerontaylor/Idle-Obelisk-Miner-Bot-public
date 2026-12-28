@@ -11,6 +11,57 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+
+### Archaeology plan: a remainder stat, so no point is left unspent
+
+- Problem (owner 2026-12-28, having just put a level's point into Strength):
+  "Ensure that any automatic stat setting process doesn't leave unspent
+  points ... That shouldn't be removed. And if another appears it should be
+  set somewhere." A plan's `split` is absolute and the account's point total
+  is not. Both ends went wrong: a point a level-up granted stayed unspent
+  forever, because the split names a total the account has already passed;
+  and a point the owner placed by hand was tapped straight back out, because
+  that stat then exceeded its target. The second is the worse one - the bot
+  undid the owner's own move and banked the point.
+- Change: an optional `remainder` field naming one stat. Every point the
+  split does not name is added to it, so a split written for 65 points spends
+  66. `features/arch_actions.with_remainder` computes it, and `apply_split`
+  calls it **after** reading the screen, because the surplus is only knowable
+  once the account's own total is visible. The tapping is unchanged: it is
+  the same absolute-target machinery with a different target.
+- The surplus is deterministic and it is the plan's choice, not wherever the
+  point happened to be dropped. A hand-placed point is kept where it agrees
+  with the plan and moved where it does not - both are the plan doing its job,
+  and either way the point stays spent.
+- `remainder` requires a `split`; without one the plan does not touch the
+  stats and the field would silently do nothing. `null` (the default) keeps
+  the old behaviour exactly.
+- **Nothing bounds it.** The bot cannot read a stat's cap off the screen, so
+  a remainder already at its cap meets a dark plus button; the existing
+  handling records `stat X: the plus button is dark at N` and carries on,
+  non-fatally, with the points unspent and the failure saying so. Pick a stat
+  with room.
+- **Ordering, for whoever deploys this:** do not put `remainder` in
+  `config/arch_plan.json` until this is live. `validate()` rejects unknown
+  fields, so on the old code the whole plan becomes invalid and the bot stops
+  enacting the split *and* the buys. Merge, deploy, then add the field.
+- CodeRabbit on this PR, one Minor and real: `remainder` was missing from
+  `revision()`, the hash that tells the accrual tick a plan has changed. A
+  plan whose only edit was the new field would therefore keep the previous
+  deadline and wait up to `max_interval_s` (12 h) before honouring it. That
+  was about to bite immediately, because adding the field to the live plan
+  after the deploy is exactly a remainder-only edit. Fixed, and
+  `test_the_revision_covers_every_field_that_changes_what_is_enacted` now
+  walks every field the plan acts on, so the next one added cannot be
+  forgotten the same way.
+- Verified: `tests.test_arch_plan` 113 OK (11 new). Reverting `with_remainder`
+  to return the target unchanged fails 6; dropping `remainder` from
+  `revision()` fails 2.
+- Not verified: not deployed, and no apply run has used it. The capped-stat
+  path is reasoned from the existing dark-button handling, not exercised:
+  the test harness models a plus button as lit whenever a point is unspent,
+  so it has no cap to hit.
+
 ### Targets: the rest of the vein research (Roman rate, Industrial, Warfront, Neon)
 
 - Owner: "Add both as targets. Rate upgrade first. All future upgrades in these
