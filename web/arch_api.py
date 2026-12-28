@@ -171,6 +171,12 @@ def arch_build_apply(body, name):
     if name not in builds:
         raise ValueError(f"unknown build {name!r} "
                          f"(known: {', '.join(arch_builds.BUILD_NAMES)})")
+    # A file that does not load leaves every build at its default, which looks
+    # exactly like "not worked out yet" - and running the optimizer would not
+    # fix it, because its own write loads the same file. Say the real reason
+    # (CodeRabbit #271).
+    if arch_builds.error() and not builds[name].get("split"):
+        raise ValueError(arch_builds.error())
     split = builds[name].get("split")
     if not split:
         raise ValueError(f"the {name} build has no split yet: run the optimizer first")

@@ -68,6 +68,18 @@ class StoreTests(_Fake):
         self.assertEqual(store.current()["farming"]["split"], SPLIT)
         self.assertIn("arch_builds.json is not used", store.error())
 
+    def test_set_build_refuses_while_the_file_is_broken(self):
+        """load() hands back the last good builds when the file does not
+        validate, so merging into them and saving would wipe out whatever the
+        owner was in the middle of writing - and a finished search would do it
+        unprompted."""
+        store.set_build("farming", {"split": SPLIT})
+        self.write("{ not json")
+        with self.assertRaises(ValueError) as caught:
+            store.set_build("depth", {"split": DEEP})
+        self.assertIn("arch_builds.json is not used", str(caught.exception))
+        self.assertEqual(open(store.PATH).read(), "{ not json")
+
     def test_set_build_stamps_the_time_it_was_written(self):
         store.set_build("farming", {"split": SPLIT, "updated_at": "1999-01-01T00:00:00"})
         self.assertNotEqual(store.current()["farming"]["updated_at"], "1999-01-01T00:00:00")
@@ -188,6 +200,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(answer.status_code, 400)
         self.assertIn("no split", answer.get_json()["error"])
         self.assertEqual(self.queued, [])
+
+    def test_a_broken_builds_file_says_so_rather_than_blaming_the_optimizer(self):
+        """Every build reads as "not worked out yet" when the file does not
+        load, and running the optimizer would not fix it: its own write loads
+        the same file."""
+        self.put({"farming": {"split": SPLIT}})
+        with open(store.PATH, "w") as fh:
+            fh.write("{ not json")
+        answer = self.client.post("/api/arch/build/depth", json={})
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn("arch_builds.json is not used", answer.get_json()["error"])
 
     def test_an_unknown_build_is_refused(self):
         answer = self.client.post("/api/arch/build/xp", json={})

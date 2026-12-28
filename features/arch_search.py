@@ -43,6 +43,12 @@ DEFAULT_JOBS = 2                # the emulator has the rest of the cores
 MAX_JOBS = 8
 DEFAULT_RADIUS = 2              # refine within 2 moves of the coarse leaders
 MAX_RUNS = 10000                # runs per split in the coarse pass
+# Each step widens the neighbourhood of every refine leader: at 62 points a
+# radius of 2 gives 131 splits per leader and 6 gives 5,321, times 20 leaders
+# at 200 runs each. Nothing else bounds the run time - `nice` lowers the
+# priority, it does not stop a search - so the only other brake is
+# DELETE /api/arch/search (CodeRabbit #271).
+MAX_RADIUS = 4
 LOG_TAIL = 12                   # lines of the log the dashboard shows
 
 _lock = threading.RLock()
@@ -93,8 +99,13 @@ def _is_ours(pid):
     try:
         out = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
                              capture_output=True, text=True, timeout=5)
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-        return False                      # cannot tell: treat it as not ours
+    except Exception:
+        # Deliberately everything. There is no `ps` on Windows, where the test
+        # suite runs, and the failure is not an OSError the whole way down.
+        # Answering "not ours" is the safe way to be unsure: the worst of it
+        # is an orphaned search reported as finished, where the other way
+        # round would let cancel() signal a process group that is not ours.
+        return False
     return "arch_optimizer.py" in (out.stdout or "")
 
 
@@ -256,8 +267,8 @@ def start(jobs=DEFAULT_JOBS, radius=DEFAULT_RADIUS, runs=None, force=False):
     jobs = int(jobs)
     if not 1 <= jobs <= MAX_JOBS:
         raise ValueError(f"jobs: expected a whole number from 1 to {MAX_JOBS}")
-    if int(radius) < 0:
-        raise ValueError("radius: expected 0 or more")
+    if not 0 <= int(radius) <= MAX_RADIUS:
+        raise ValueError(f"radius: expected a whole number from 0 to {MAX_RADIUS}")
     if runs is not None and not 1 <= int(runs) <= MAX_RUNS:
         raise ValueError(f"runs: expected a whole number from 1 to {MAX_RUNS}")
     with _lock:

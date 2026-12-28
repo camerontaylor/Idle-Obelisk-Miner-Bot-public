@@ -202,6 +202,13 @@ def set_build(name, build):
     _check_build(build, f"builds.{name}")
     with _lock:
         builds = load()
+        # load() hands back the last good builds when the file on disk does
+        # not validate. Merging into those and saving would wipe out whatever
+        # the owner was in the middle of writing, without saying so - and a
+        # finished search would do it unprompted. arch_plan.update refuses for
+        # the same reason (CodeRabbit #271).
+        if _cache["error"]:
+            raise ValueError(_cache["error"])
         build = copy.deepcopy(build)
         build["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         builds[name] = build

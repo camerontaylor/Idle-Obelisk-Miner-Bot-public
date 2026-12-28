@@ -171,6 +171,15 @@ class RunTests(_Fake):
                 arch_search.cancel()
         self.assertIn("no search is running", str(caught.exception))
 
+    def test_radius_must_be_in_range(self):
+        """Nothing else bounds the run time: each step widens the
+        neighbourhood of every refine leader, and `nice` lowers the priority
+        rather than stopping anything."""
+        for radius in (-1, arch_search.MAX_RADIUS + 1):
+            with self.assertRaises(ValueError) as caught:
+                arch_search.start(jobs=1, radius=radius)
+            self.assertIn("radius", str(caught.exception))
+
     def test_runs_must_be_in_range(self):
         for runs in (0, arch_search.MAX_RUNS + 1):
             with self.assertRaises(ValueError) as caught:
