@@ -321,8 +321,18 @@ FRAME_WAIT_S = 3.0             # no frame in this long: the loop stopped, end th
 # gap), so four of them fit well inside this.
 TAP_WINDOW_S = 0.25
 FRAME_MAX_AGE_S = 1.5          # older than this proves nothing about the screen now
-CELL_COOLDOWN_S = 0.6          # a tapped cell is left alone this long (a frame or two)
-MAX_CELL_MISSES = 3            # a cell whose crosshair survives this often is left alone
+# A tapped cell is free again as soon as a later frame shows it clear. While its
+# crosshair stays, it is tapped again after RETRY_S, then at growing intervals.
+# Measured 2026-12-28 while banked seconds were spent (227 taps): 100-200 ms
+# after a tap 2 of 47 crosshairs still showed.
+RETRY_S = 0.1
+RETRY_MAX_S = 1.0
+# The press and gap of a crosshair tap over gRPC (adb keeps its own minimum).
+# The game samples touches once per 16.7 ms frame: 25 ms down and 25 ms up
+# registered 60 of 60, 20 ms lost up to 6 % (docs/DEVELOPMENT_NOTES.md "Touch
+# timing is per frame"). Neither delays the first tap on a frame.
+HOLD_MS = 25
+GAP_MS = 25
 MAX_UNPROVEN_FRAMES = 12       # ~5 s at the frame loop's 0.43 s: then the page really is gone
 
 
@@ -357,8 +367,24 @@ def _open_digsite(screen, tap, sleep, log, cancelled):
     return img
 
 
+def due(hits, tapped, ts) -> list:
+    """The crosshairs to tap now, on a frame taken at `ts`: new ones before
+    retries, gold (worth more) before red. `tapped` is {(col, row): (time of
+    the last tap, taps so far)}; cells the frame shows clear are dropped from
+    it, so the next crosshair there is a new one."""
+    here = {(h.col, h.row) for h in hits}
+    for cell in [c for c, (at, _n) in tapped.items() if c not in here and ts > at]:
+        del tapped[cell]
+    ready = []
+    for hit in hits:
+        at, tries = tapped.get((hit.col, hit.row), (0.0, 0))
+        if not tries or ts - at >= min(RETRY_MAX_S, RETRY_S * 2 ** (tries - 1)):
+            ready.append((tries, hit.kind != "gold", hit.row, hit.col, hit))
+    return [r[-1] for r in sorted(ready)]
+
+
 def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
-            prestige_due=None, next_frame=None, now=time.time, yield_when=None, watch=None):
+            prestige_due=None, next_frame=None, now=time.time, yield_when=None, watch=None, hit_tap=None):
     """Park on the Digsite and tap crosshairs for `minutes`, then back to the
     mine. The bot does not mine for the whole of it.
 
@@ -369,18 +395,20 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
     this frame", which is all it ever meant. Returns a record.
 
     `watch(out, why_stop)` replaces the frame loop below and returns the
-    reason it ended (features/arch_crosshairs_fast.py)."""
+    reason it ended (features/arch_crosshairs_fast.py). `hit_tap` taps the
+    crosshairs (default `tap`, which also navigates)."""
     minutes = max(0.0, min(float(minutes), MAX_MINUTES))
     cancelled = cancelled or (lambda: False)
     prestige_due = prestige_due or (lambda: False)
     yield_when = yield_when or (lambda: False)
     next_frame = next_frame or _default_next_frame
+    hit_tap = hit_tap or tap
     out = {"minutes": minutes, "taps": 0, "gold": 0, "seen": 0, "retapped": 0, "frames": 0,
-           "unproven": 0, "ended": None, "ended_on": None, "seconds": 0.0, "blacklisted": [],
+           "unproven": 0, "ended": None, "ended_on": None, "seconds": 0.0,
            "resumable": False}
     start = now()
     deadline = start + minutes * 60.0
-    tapped_at, misses, last_ts, unproven = {}, {}, 0.0, 0
+    tapped, last_ts, unproven = {}, 0.0, 0
 
     def stop(reason):
         out["ended"] = reason
@@ -434,7 +462,8 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     stop("no fresh frame")
                     break
                 last_ts, out["frames"] = ts, out["frames"] + 1
-                if not on_digsite(img):
+                hits = find_fast(img)
+                if hits is None:
                     # An unproven frame means DO NOT TAP ON THIS FRAME. It has
                     # never meant more than that: the proving frame is a
                     # per-tap property, and every tap after a gap still proves
@@ -450,52 +479,25 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                         break
                     continue
                 unproven = 0
-                hits = find_all(img)
-                # A cell that is clear again after its cooldown had its
-                # crosshair taken: forget the tap, so a crosshair that spawns
-                # there later is a new one and not a "miss" of the old tap.
-                # Without this a long session blacklists its own grid.
-                here = {(h.col, h.row) for h in hits}
-                for cell in [c for c in tapped_at
-                             if c not in here and ts - tapped_at[c] >= CELL_COOLDOWN_S]:
-                    del tapped_at[cell]
-                    misses.pop(cell, None)
-                for hit in hits:
+                for hit in due(hits, tapped, ts):
                     if now() - ts > TAP_WINDOW_S:
                         break               # this frame is too old to prove the screen now
                     reason = why_stop()
                     if reason:
                         stop(reason)
                         break
-                    cell = (hit.col, hit.row)
-                    if misses.get(cell, 0) >= MAX_CELL_MISSES:
-                        continue
-                    since = ts - tapped_at.get(cell, 0.0)
-                    if cell in tapped_at and since < CELL_COOLDOWN_S:
-                        continue
-                    retry = cell in tapped_at
-                    if retry:                  # still there a cooldown later: the tap did nothing
-                        misses[cell] = misses.get(cell, 0) + 1
-                        if misses[cell] >= MAX_CELL_MISSES:
-                            out["blacklisted"].append(f"{hit.x},{hit.y}")
-                            log(f"[XHAIR] cell ({hit.x}, {hit.y}) kept its crosshair "
-                                f"{MAX_CELL_MISSES} times: leaving it alone")
-                            continue
-                    if not tap(hit.x, hit.y, name="arch_crosshair"):
+                    if not hit_tap(hit.x, hit.y, name="arch_crosshair"):
                         stop("the tap failed")   # the input is broken: do not keep firing
                         break
-                    # Counted here, not at the detection: `retapped` is how many
-                    # retries really went out, so the blacklisted cell above and
-                    # a tap that failed must not raise it (CodeRabbit #241).
-                    # `misses` stays the detection count, which is what
-                    # blacklisting needs.
-                    if retry:
+                    cell = (hit.col, hit.row)
+                    tries = tapped.get(cell, (0.0, 0))[1]
+                    tapped[cell] = (now(), tries + 1)
+                    if tries:
                         out["retapped"] += 1
-                    out["seen"] += 1
-                    tapped_at[cell] = now()
+                    else:
+                        out["seen"] += 1
+                        out["gold"] += hit.kind == "gold"
                     out["taps"] += 1
-                    if hit.kind == "gold":
-                        out["gold"] += 1
                     log(f"[XHAIR] tap {hit.kind} at ({hit.x}, {hit.y}) cell {cell} {hit.px} px: "
                         f"frame captured {ts:.3f}, tap sent +{now() - ts:.3f}s")
                 if out["ended"]:
