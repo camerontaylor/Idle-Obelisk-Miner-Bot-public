@@ -414,25 +414,40 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         # Live ac3c24c: floors.floor_waiter() is the authority. The claim
         # must see the same three waiters, including an armed target still
         # climbing and a star buff with no known star floor.
+        # 2026-12-28: a waiter counts only while its activity is switched on.
+        import itertools
         from features import floors, targets
-        for hold in ("", "Platinize Statue 1"):
-            for armed in (False, True):
-                for buff in (False, True):
-                    for vein in (False, True):
-                        b = make(floor=62, strategy=deep(floor_mode="contracts"),
-                                 cfg={"vein_excess": vein})
-                        b["target_hold"] = belief(hold)
-                        b["target_armed"] = belief("Jungle" if armed else "")
-                        b["star_buff"] = belief(buff)
-                        p = activities.params_from(b["strategy"].value, b, now=NOW)
-                        with mock.patch.object(state, "target_hold", hold, create=True), \
-                                mock.patch.object(targets, "_armed", armed), \
-                                mock.patch.object(floors, "star_buff_active", return_value=buff), \
-                                mock.patch.object(floors, "_vein_excess", return_value=vein):
-                            live = bool(floors.floor_waiter())
-                        claimed = activities._higher_claim_waiting(b, p)
-                        self.assertEqual(claimed, live,
-                                         (hold, armed, buff, vein, live))
+        for on in (None, {"delve"}, {"delve", "target_farm"}, {"delve", "star_park"},
+                   {"delve", "star_follow"}):
+            strategy = deep(on, floor_mode="contracts")
+            for hold, armed, buff, vein in itertools.product(
+                    ("", "Platinize Statue 1"), (False, True), (False, True), (False, True)):
+                with self.subTest(on=on, hold=hold, armed=armed, buff=buff, vein=vein):
+                    b = make(floor=62, strategy=strategy, cfg={"vein_excess": vein})
+                    b["target_hold"] = belief(hold)
+                    b["target_armed"] = belief("Jungle" if armed else "")
+                    b["star_buff"] = belief(buff)
+                    p = activities.params_from(b["strategy"].value, b, now=NOW)
+                    with mock.patch.object(state, "target_hold", hold, create=True), \
+                            mock.patch.object(floors.policy, "current", return_value=strategy), \
+                            mock.patch.object(targets, "_armed", armed), \
+                            mock.patch.object(floors, "star_buff_active", return_value=buff), \
+                            mock.patch.object(floors, "_vein_excess", return_value=vein):
+                        live = bool(floors.floor_waiter())
+                    claimed = activities._higher_claim_waiting(b, p)
+                    self.assertEqual(claimed, live)
+
+    def test_a_switched_off_activity_does_not_keep_delve_waiting(self):
+        """Live 2026-12-28 20:42: target farming and both star activities off,
+        upgrade_pickaxe still armed, the star buff running: climb, never delve."""
+        waiting = dict(target_hold="upgrade_pickaxe", target_armed="upgrade_pickaxe",
+                       star_buff=True, delve_live=True)
+        off = make(floor=90, strategy=deep({"delve", "hold", "vein_spend"}), **waiting)
+        self.assertEqual(claim(off).activity, "delve")
+        for extra in ("target_farm", "star_park", "star_follow"):
+            with self.subTest(on=extra):
+                on = make(floor=90, strategy=deep({"delve", extra}), **waiting)
+                self.assertIsNone(called("delve", on))
 
 
 class OrderAndPurityTest(unittest.TestCase):

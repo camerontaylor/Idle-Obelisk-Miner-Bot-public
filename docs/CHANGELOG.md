@@ -11,6 +11,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
+
+- Owner: "Why is Contracts: Deep Dive not doing anything when run?" Every run,
+  the Run button too, ended at `delve_active` with "no branch matched"; the floor
+  claim stayed `climb` with 34,000 Plenty charges (excess 10,000).
+- Cause 1: with `COMBO_ROWS_ACTUATE` on, `active_priority()` returns before its
+  `delve_on()` call, and `delve_active` calls it only once delve owns the floor.
+  Nothing set the latch the claim needs. The floor step now advances it once per
+  check, before the snapshot.
+- Cause 2: a target left armed when target farming is switched off still counted
+  as waiting for the floor. It counts only while `target_farm` is on.
+- Cause 3: a star buff counted as waiting with `star_park` and `star_follow` both
+  off. It counts only while one of them is on.
+- `delve_active` now logs why it refuses, once per reason.
+- Verified with simulated tests only (`tests.test_star_parity.DelveLatchTest`
+  runs the real snapshot and floor step; the new tests fail on the old code).
+  Not seen in game yet.
+
 ### The remainder stat is set live, and the two builds are seeded (local config)
 
 - The bug was firing in game. `arch_apply` at 20:03:07 logged `before Str 13,
