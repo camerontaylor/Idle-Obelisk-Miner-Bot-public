@@ -165,9 +165,15 @@ class WatchTests(unittest.TestCase):
         pasted = OTHER.copy()
         pasted[630:1120, 90:810] = FOUR[630:1120, 90:810]
         game = Game((9.0, pasted))
-        self.assertEqual(game.run(), "the Digsite tab is not showing")
+        self.assertEqual(game.run(), "the screen left the Digsite")
         self.assertEqual(game.taps, [])
-        self.assertLess(game.t - game.t0, fast.UNPROVEN_S + 0.1)
+        self.assertLess(game.t - game.t0, fast.LEFT_S + 0.1)
+
+    def test_leaving_the_digsite_is_the_off_switch(self):
+        game = Game((0.3, FOUR), (1.2, OTHER), (5.0, FOUR))
+        self.assertEqual(game.run(), "the screen left the Digsite")
+        self.assertTrue(game.taps)
+        self.assertLess(game.taps[-1][0], 0.31)
 
     def test_a_short_gap_in_the_proof_is_skipped(self):
         game = Game((0.5, OTHER), (0.05, only((0, 1))), (0.1, CLEAR))
@@ -186,10 +192,9 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(game.taps, [])
         self.assertIn("not used", game.logs[-1])
 
-    def test_a_silent_or_dead_stream_is_resumable(self):
+    def test_a_silent_or_dead_stream_ends_it(self):
         game = Game((9.0, None))
         self.assertEqual(game.run(), "no fresh frame")
-        self.assertIn("no fresh frame", xh.RESUMABLE)
         game = Game((9.0, None))
         game.error = "UNAVAILABLE"
         self.assertEqual(game.run(), "no fresh frame")
@@ -204,16 +209,15 @@ class WatchTests(unittest.TestCase):
             raise eg.GrpcUnavailable("no emulator")
         reason = fast.watch(game.out, lambda: None, game.tap, game.logs.append, open_stream=broken)
         self.assertIn("no emulator", reason)
-        self.assertNotIn(reason, xh.RESUMABLE)
 
     def test_the_session_runs_it_and_returns_to_the_mine(self):
         game = Game((0.3, FOUR))
         with mock.patch.object(xh, "_open_digsite", lambda *a, **k: FOUR), \
                 mock.patch("features.ui_nav.back_to_mine", lambda *a, **k: "mine"):
-            out = xh.session(None, None, None, game.logs.append, minutes=5, yield_when=lambda: game.t > 1000.2,
+            out = xh.session(None, None, None, game.logs.append, minutes=5, cancelled=lambda: game.t > 1000.2,
                              watch=lambda out, why: fast.watch(out, why, game.tap, game.logs.append,
                                                                open_stream=game.stream, now=lambda: game.t))
-        self.assertEqual((out["ended"], out["resumable"], out["ended_on"]), ("a workflow is waiting", True, "mine"))
+        self.assertEqual((out["ended"], out["ended_on"]), ("cancelled", "mine"))
         self.assertGreaterEqual(out["taps"], 4)
 
 
@@ -312,57 +316,39 @@ class WiringTests(unittest.TestCase):
         from features import workflows
         self.w = workflows
         self.logs, self.queued = [], []
-        for slug in workflows.XHAIR_SLUGS:
-            self.addCleanup(setattr, workflows.state, f"{slug}_until_ts", None)
-            self.addCleanup(workflows._triggers.pop, slug, None)
-            setattr(workflows.state, f"{slug}_until_ts", None)
-            workflows._triggers.pop(slug, None)
         for name, value in (("_game_io", lambda: (None, None, None)), ("_note_hit", lambda m: None),
                             ("_log_step", lambda m, wf=None: self.logs.append(m)),
-                            ("_log", lambda m, *a: self.logs.append(m)), ("_sync_waiting", lambda: None),
                             ("queue_run", lambda slug, **k: self.queued.append(slug))):
             patch = mock.patch.object(workflows, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_step(self, method="grpc"):
-        out = {"taps": 1, "seconds": 3.0, "ended": "a workflow is waiting", "ended_on": "mine", "resumable": True}
+    def run_step(self, method="grpc", paused=False, **out):
+        out = {"taps": 1, "seconds": 3.0, "ended": "the screen left the Digsite", "ended_on": "mine",
+               "resumable": False, **out}
         with mock.patch.object(tapper, "input_method", return_value=method), \
+                mock.patch.object(self.w.state, "automation_paused", paused, create=True), \
                 mock.patch.object(xh, "session", return_value=out) as session:
-            return self.w._step_arch_crosshairs_fast({"minutes": 10}, {}), session
+            return self.w._step_arch_crosshairs_fast({"minutes": 15}, {}), session
 
-    def test_a_slice_queues_its_own_next_slice(self):
-        ok, session = self.run_step()
-        self.assertTrue(ok)
+    def test_it_never_steps_aside_and_never_resumes(self):
+        for ended in ("the screen left the Digsite", "no fresh frame", "the time was up"):
+            ok, session = self.run_step(ended=ended, resumable=ended in xh.RESUMABLE)
+            self.assertTrue(ok)
+            self.assertEqual(self.queued, [])
+        for reason_to_yield in ("yield_when", "prestige_due"):
+            self.assertNotIn(reason_to_yield, session.call_args.kwargs)
         self.assertIsNotNone(session.call_args.kwargs["watch"])
-        self.assertEqual(self.queued, ["arch_crosshairs_fast"])
-        self.assertGreater(self.w.state.arch_crosshairs_fast_until_ts, time.time() + 590)
-        self.assertIsNone(self.w.state.arch_crosshairs_until_ts)
 
-    def test_without_grpc_input_it_never_leaves_the_mine(self):
-        ok, session = self.run_step(method="adb")
-        self.assertFalse(ok)
-        session.assert_not_called()
-        self.assertIn("gRPC", self.logs[-1])
+    def test_without_grpc_input_or_while_paused_it_never_leaves_the_mine(self):
+        for kw, word in (({"method": "adb"}, "gRPC"), ({"paused": True}, "paused")):
+            ok, session = self.run_step(**kw)
+            self.assertFalse(ok)
+            session.assert_not_called()
+            self.assertIn(word, self.logs[-1])
 
-    def continuation(self, slug):
-        w = self.w
-        w._triggers[slug] = w._new_trigger(w.XHAIR_RESUME_SOURCE, "normal", None, time.time())
-        setattr(w.state, f"{slug}_until_ts", time.time() + 300)
-
-    def test_starting_one_mode_ends_the_other(self):
-        self.continuation("arch_crosshairs")
-        self.run_step()
-        self.assertNotIn("arch_crosshairs", self.w._triggers)
-        self.assertIsNone(self.w.state.arch_crosshairs_until_ts)
-
-    def test_a_pause_ends_it(self):
-        self.continuation("arch_crosshairs_fast")
-        self.addCleanup(setattr, self.w.state, "automation_paused", self.w.state.automation_paused)
-        self.w.state.automation_paused = True
-        self.w.note_pause_change()
-        self.assertNotIn("arch_crosshairs_fast", self.w._triggers)
-        self.assertIsNone(self.w.state.arch_crosshairs_fast_until_ts)
+    def test_ending_in_a_menu_is_a_failure(self):
+        self.assertFalse(self.run_step(ended_on="main_menu")[0])
 
     def test_the_shipped_workflow_is_valid_on_demand_and_restored(self):
         import config.config_workflows as cw

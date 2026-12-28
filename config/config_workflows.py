@@ -902,7 +902,7 @@ WORKFLOWS = {
     # seconds (60 a second), where crosshairs come and go within the 0.43 s
     # between two frames of the shared loop (features/arch_crosshairs_fast.py).
     'arch_crosshairs_fast': {
-        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. Otherwise like "tap the crosshairs": the bot does not mine while a slice runs, it steps aside for a waiting workflow and resumes until its time is up, and it ends on a pause, a cancel, a due prestige or a failed tap',
+        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. It holds the action lock until its time is up, and every other workflow waits, a prestige too. TO STOP IT, leave the Digsite: a second later it ends for good. A pause, a cancel or a failed tap also ends it',
         'enabled_default': False,
         'triggers': [],
         'log_level': 'TXT',
@@ -911,8 +911,8 @@ WORKFLOWS = {
         'name': 'Archaeology: tap the crosshairs (instant)',
         'order': 99,
         'steps': [
-            {'type': 'arch_crosshairs_fast', 'minutes': 10,
-             'note': 'parks on the Digsite for 10 min (15 max); the bot does not mine meanwhile'},
+            {'type': 'arch_crosshairs_fast', 'minutes': 15,
+             'note': 'parks on the Digsite for up to 15 min; nothing else runs meanwhile'},
         ],
     },
     'currency_panel': {

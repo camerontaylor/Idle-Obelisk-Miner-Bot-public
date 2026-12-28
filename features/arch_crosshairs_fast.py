@@ -7,7 +7,9 @@ seconds a second (recorded that day), so crosshairs come and go within the
 0.43 s between two frames of the shared loop that `arch_crosshairs` watches.
 
 `watch` is the frame loop of `arch_crosshairs.session`; navigation, the stop
-reasons, slices and the way back to the mine are the session's. Differences:
+reasons and the way back to the mine are the session's. Differences:
+- no slices: it holds the action lock until it is done (owner 2026-12-28).
+  LEFT_S off the Digsite ends it for good, which is also its off switch;
 - frames are pushed by the emulator (`emu_grpc.ScreenshotStream`), and only the
   newest one is looked at;
 - every tap has its own frame. After a tap the newest frame is read again, so
@@ -34,7 +36,10 @@ GAP_MS = 25
 RETRY_S = 0.1                  # a hit shows 33-47 ms after the touch
 RETRY_MAX_S = 1.0
 POLL_S = 0.25                  # how often a stop is noticed without a frame
-UNPROVEN_S = 5.0               # as the session's MAX_UNPROVEN_FRAMES at 0.43 s
+# Off the Digsite this long: somebody left. In 2,207 recorded frames the label
+# dropped out 7 times while the tab was open, each time for one frame (< 0.9 s).
+LEFT_S = 1.0
+DEFAULT_MINUTES = 15.0         # 54,000 banked seconds at 60 a second
 
 
 def unavailable():
@@ -92,8 +97,8 @@ def watch(out, why_stop, tap, log, open_stream=_open_stream, now=time.time):
                 hits = xh.find_fast(img)
                 if hits is None:           # not proven: no tap on this frame
                     out["unproven"] += 1
-                    if last_frame - proven_at > UNPROVEN_S:
-                        return "the Digsite tab is not showing"
+                    if last_frame - proven_at > LEFT_S:
+                        return "the screen left the Digsite"
                     continue
                 proven_at = last_frame
                 here = {(h.col, h.row) for h in hits}

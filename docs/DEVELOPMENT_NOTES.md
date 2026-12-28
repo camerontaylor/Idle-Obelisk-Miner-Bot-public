@@ -179,9 +179,19 @@ them. What was learned about the tiles:
 - `streamScreenshot` with the bot running: 60 fps, 3.7 ms after the frame (p95
   4.3), none dropped in 4 s.
 - **Not checked in game:** the instant mode's hit rate; whether the game takes
-  two fingers at once (one finger taps 20 times a second at most); whether
-  spending goes on while the page is closed, which is what a slice that steps
-  aside for a workflow does.
+  two fingers at once (one finger taps 20 times a second at most).
+- **Open: backport to the basic mode** (`arch_crosshairs`; owner 2026-12-28: "It
+  may as well be efficient, even if it isn't running at max speed"), once the
+  instant mode has shown in game that they work:
+  1. `find_fast` instead of `on_digsite` + `find_all`: ~1 ms a frame, not ~22.
+  2. A tapped cell is free as soon as a later frame shows it clear, not after
+     `CELL_COOLDOWN_S`.
+  3. A crosshair that stays is retried ever more slowly; no cell is given up
+     for the session (`MAX_CELL_MISSES`), as the crosshair is often a new one.
+  4. New crosshairs before retries, gold before red (`_pick`).
+  5. The shorter press and gap (`HOLD_MS`, `GAP_MS`) on gRPC input.
+  Not for the basic mode: the frame stream, and holding the lock. Tapping only
+  once per frame would slow it down at 0.43 s a frame.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 

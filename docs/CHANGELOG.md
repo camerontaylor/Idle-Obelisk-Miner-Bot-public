@@ -21,9 +21,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   ~15 ms to check it and leaves a tapped cell alone for 0.6 s. Spending runs 60
   banked seconds a second, so most crosshairs were gone before they were seen.
 - Change: new workflow `arch_crosshairs_fast` ("Archaeology: tap the crosshairs
-  (instant)"), off, no triggers, 10 min (15 max). See PROJECT_CONTEXT.
-  `arch_crosshairs` behaves as before, except that starting one mode ends the
-  other's waiting continuation.
+  (instant)"), off, no triggers, 15 min at most. See PROJECT_CONTEXT.
+  `arch_crosshairs` behaves as before.
+- Owner, on holding the lock: "No stepping aside for this one. Take lock until
+  done. However if the screen navigates away, it can fully abort."
 - `tapper.tap` and `send_input` take `gap_ms`, as `passive_tap` does.
 - Verified: new `tests/test_arch_crosshairs_fast.py`, with two frames of a real
   spending run; the "Stage:" check on 3,334 saved frames; the stream read-only on

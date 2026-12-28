@@ -148,7 +148,6 @@ automation_paused_since = 0.0     # unix ts the pause began (features/auto_resum
 # may set it (a queued continuation is known by its trigger entry,
 # workflows._crosshair_continuation); a pause clears it. Runtime only.
 arch_crosshairs_until_ts = None
-arch_crosshairs_fast_until_ts = None    # the same for the mode at frame rate
 # Phase 4a shadow: the activity claims' memory (a contract hold that outlives
 # its trigger). Read only by features/policy/activities.py; no live path uses
 # it, so the shadow cannot change a decision.

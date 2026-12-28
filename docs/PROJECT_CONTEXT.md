@@ -151,8 +151,10 @@ conditions read these values.
   seconds. It subscribes to the emulator's frames
   (`emu_grpc.ScreenshotStream`, open only while a slice runs) and taps on the
   frame that shows a crosshair. Every tap has its own proven frame. It needs
-  `INPUT_METHOD` grpc, and it never presses the play or rabbit button.
-  Starting one crosshair mode ends the other.
+  `INPUT_METHOD` grpc, and it never presses the play or rabbit button. It
+  holds the action lock until it is done (15 min at most): other workflows
+  wait, a prestige too. Leaving the Digsite for 1 s ends it for good (the off
+  switch), as do a pause and a cancel.
 - **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
