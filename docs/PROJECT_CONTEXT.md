@@ -583,12 +583,14 @@ Redesigned 2026-12-10 (owner: usable from a phone, pause is the most common
 action, "Why?" is seldom read, targets/modes/priorities without a restart).
 
 - **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): sticky top
-  bar with the run state, level, floor and seven view tabs; one view at a time
+  bar with the run state, level, floor and eight view tabs; one view at a time
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
   Views: **Home** (status tiles and runtime line, Strategy, Run settings,
   Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
+  **Arch** (the stat build buttons, the last Archaeology read, the crosshair
+  workflows and the optimizer, [ARCH_PLAN.md](ARCH_PLAN.md)),
   **Workflows** (one unified list and Reload), **Log**,
   **Resources** (balances with the game's names and icons),
   **Settings** (settings form with search, workflow editor), **More**

@@ -173,3 +173,24 @@ class CardReadMarkerTests(unittest.TestCase):
         self.assertNotEqual(cm.exception.code, 0)
         self.assertIn("positional", err.getvalue())
         self.assertIn("Run the Archaeology read again", err.getvalue())
+
+
+class SearchJsonFlagTests(unittest.TestCase):
+    """`search --json PATH` is how the dashboard reads a finished search
+    (features/arch_search.py). Nothing there parses the human table, so the
+    flag disappearing would break the Archaeology tab silently."""
+
+    def help_text(self, *argv):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["arch_optimizer.py", *argv]):
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as caught:
+                opt.main()
+        self.assertEqual(caught.exception.code, 0)
+        return out.getvalue()
+
+    def test_search_takes_a_json_path(self):
+        self.assertIn("--json", self.help_text("search", "--help"))
+
+    def test_the_other_commands_do_not(self):
+        self.assertNotIn("--json", self.help_text("compare", "--help"))
+

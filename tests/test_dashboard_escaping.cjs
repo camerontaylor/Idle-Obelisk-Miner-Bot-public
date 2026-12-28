@@ -97,3 +97,55 @@ test('inspector summary describes found, below-threshold and failed runs',()=>{
   ctx.body={source:'x',detail:{...detail,found:false}};
   assert.match(vm.runInContext('inspectorSummary(body)',ctx),/below threshold/);
 });
+
+// The Archaeology tab shows text the bot read off the game screen (upgrade row
+// names come out of OCR) and a note anybody may have hand-written into
+// config/arch_builds.json. Both are built into innerHTML.
+function archContext() {
+  const boxes = {};
+  const ctx = context();
+  ctx.document = {
+    getElementById: id => (boxes[id] = boxes[id] || {innerHTML:'', textContent:'', dataset:{}, classList:{toggle(){}}, hidden:false}),
+    addEventListener: undefined,
+  };
+  ctx.botState = {workflows: []};
+  ctx.fmtAgo = () => 'a while';
+  ctx.confirm = () => false;
+  ctx.boxes = boxes;
+  load(ctx, 'dashboard-arch.js');
+  return {ctx, boxes};
+}
+
+test('archaeology builds escape a hostile name and note', () => {
+  const {ctx, boxes} = archContext();
+  vm.runInContext(`renderArchBuilds({
+    plan: {enabled: true, split: null, remainder: '<img src=x onerror=alert(1)>'},
+    build_names: ['farming'],
+    builds: {farming: {split: {Str:1,Agi:0,Per:0,Int:0,Luck:0},
+                       updated_at: '"><script>alert(1)</script>'}}})`, ctx);
+  // An escaped attribute still reads "onerror=" as text; what must not
+  // survive is a tag opener the browser would act on.
+  for (const id of ['arch-builds', 'arch-plan-state']) {
+    assert.ok(!boxes[id].innerHTML.includes('<script'), id);
+    assert.ok(!boxes[id].innerHTML.includes('<img'), id);
+  }
+});
+
+test('archaeology rows escape text read off the game screen', () => {
+  const {ctx, boxes} = archContext();
+  vm.runInContext(`renderArchRead({arch_level: 1, ts: 1, cards: {},
+    fragments: {common: 1}, failed: ['<script>alert(1)</script>'],
+    rows: [{row: 3, text: '<img src=x onerror=alert(1)>', box: '1/2'}]})`, ctx);
+  assert.ok(!boxes['arch-rows'].innerHTML.includes('<img'));
+  // The failed list is a message, not markup: it goes in as text.
+  assert.ok(boxes['arch-read-error'].textContent.includes('<script>'));
+  assert.equal(boxes['arch-read-error'].innerHTML, '');
+});
+
+test('archaeology search state escapes the optimizer error', () => {
+  const {ctx, boxes} = archContext();
+  vm.runInContext(`renderArchSearch({state: 'failed', error: '<script>alert(1)</script>',
+                                     read_problem: '<img src=x onerror=alert(1)>', log: []})`, ctx);
+  assert.ok(!boxes['arch-search-state'].innerHTML.includes('<script'));
+  assert.ok(!boxes['arch-search-state'].innerHTML.includes('<img'));
+});

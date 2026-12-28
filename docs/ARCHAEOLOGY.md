@@ -1508,6 +1508,15 @@ Axolotl rank is not mapped. Read the profile from the Archaeology screens
 Use this after level-ups, fragment upgrades, new cards or a damage change.
 About 15 minutes; the tool is `tools/arch_optimizer.py`.
 
+Since 2026-12-28 the whole of it is also one button: **Recalculate builds**
+on the dashboard's Arch tab runs steps 2 and 5-7 itself (`arch_read`, then
+`search --target mythic --target reach --json`) and writes the two winners
+into `config/arch_builds.json`, where the tab's two build buttons set them
+([ARCH_PLAN.md](ARCH_PLAN.md), "The Archaeology tab"). Do it by hand when the
+question is not one of those two targets, when the profile needs a hand-set
+input changed (`AXOLOTL`, `BLOCK_BONKER`, `ARCH_ABILITY_CARD`), or when the
+numbers themselves have to be read rather than acted on.
+
 1. **Engine.** Clone <https://github.com/lobogrande/IoM-Arch-Optimizer-Web>
    to `~/scratch/IoM-Arch-Optimizer-Web` (or pass `--engine` / set
    `ARCH_OPTIMIZER`). Pure Python, no install. Last used at commit 7de0f2d;

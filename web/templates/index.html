@@ -33,6 +33,7 @@
   <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard views">
     <button class="tab" type="button" role="tab" data-view="home" onclick="showView('home')">Home</button>
     <button class="tab" type="button" role="tab" data-view="targets" onclick="showView('targets')">Targets</button>
+    <button class="tab" type="button" role="tab" data-view="arch" onclick="showView('arch')">Arch</button>
     <button class="tab" type="button" role="tab" data-view="workflows" onclick="showView('workflows')">Workflows</button>
     <button class="tab" type="button" role="tab" data-view="log" onclick="showView('log')">Log</button>
     <button class="tab" type="button" role="tab" data-view="resources" onclick="showView('resources')">Resources</button>
@@ -142,6 +143,68 @@
       </details>
     </div>
   </div>
+</section>
+
+<!-- ============ ARCHAEOLOGY ============ -->
+<section class="view view-arch" data-view="arch">
+
+  <!-- THE BUILD IN USE: the plan's split, and the two it can be set to -->
+  <div class="card" id="card-arch-build">
+    <div class="card-hdr static">
+      <div class="card-title">Stat build</div>
+      <button class="btn" id="arch-apply-now" type="button" onclick="archRunApply()" title="Run the Archaeology plan now: set the stats and buy what the plan can afford">Apply now</button>
+    </div>
+    <div class="card-body">
+      <div class="tgt-error" id="arch-error" role="alert" hidden></div>
+      <div class="arch-plan-state" id="arch-plan-state"></div>
+      <div id="arch-builds"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div class="card-note">A build sets the plan's split. Points the split does not name go on Strength, so a level-up never leaves one unspent.</div>
+    </div>
+  </div>
+
+  <!-- THE ACCOUNT, AS LAST READ -->
+  <div class="card" id="card-arch-stats">
+    <div class="card-hdr static">
+      <div class="card-title">Archaeology <span class="why-sub" id="arch-read-age"></span></div>
+      <button class="btn" id="arch-read-now" type="button" onclick="archRead()" title="Queue the Archaeology read: stats, fragments, cards and the whole Upgrades list">Read now</button>
+    </div>
+    <div class="card-body">
+      <div class="tgt-error" id="arch-read-error" role="alert" hidden></div>
+      <div class="status-grid" id="arch-stats"></div>
+      <div class="res-grid" id="arch-fragments"></div>
+      <details class="wf-demand" id="arch-rows-fold" hidden>
+        <summary><span id="arch-rows-count">Upgrade rows</span><span class="card-toggle">+</span></summary>
+        <div id="arch-rows"></div>
+      </details>
+    </div>
+  </div>
+
+  <!-- CROSSHAIRS -->
+  <div class="card" id="card-arch-xhair">
+    <div class="card-hdr static">
+      <div class="card-title">Crosshairs</div>
+    </div>
+    <div class="card-body">
+      <div id="arch-xhair"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div class="card-note">Both tap the red and gold crosshairs on the Digsite grid. The fast mode taps between two frames of the shared loop; the slow one takes the action lock for its whole slice.</div>
+    </div>
+  </div>
+
+  <!-- THE OPTIMIZER -->
+  <div class="card" id="card-arch-search">
+    <div class="card-hdr static">
+      <div class="card-title">Recalculate builds</div>
+      <button class="btn primary" id="arch-search-btn" type="button" onclick="archSearch()">Calculate</button>
+    </div>
+    <div class="card-body">
+      <div class="tgt-error" id="arch-search-error" role="alert" hidden></div>
+      <div class="arch-search-state" id="arch-search-state"></div>
+      <label class="tgt-field">CPU jobs<input id="arch-search-jobs" type="number" inputmode="numeric" min="1" max="8" value="2"></label>
+      <pre class="arch-log" id="arch-search-log" hidden></pre>
+      <div class="card-note">Simulates every stat split against the Archaeology engine, on the last read, and writes the winners above: most mythic fragments becomes Farming, most likely to pass the highest stage becomes Deep delve. Minutes of CPU on the emulator's own Mac, so it runs nice and on few cores.</div>
+    </div>
+  </div>
+
 </section>
 
 <!-- ============ WORKFLOWS ============ -->
@@ -430,5 +493,6 @@
 <script src="/static/js/dashboard-why.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-report.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-resources.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-arch.js?v={{ v }}"></script>
 </body>
 </html>

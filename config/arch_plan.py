@@ -84,7 +84,7 @@ def row_kind(row):
 
 # --- validation ---------------------------------------------------------------
 
-def _check_split(value, where):
+def check_split(value, where):
     if value is None:
         return
     if not isinstance(value, dict):
@@ -171,7 +171,7 @@ def validate(plan):
         if kind == "text" and not isinstance(value, str):
             raise ValueError(f"{where}: expected text")
         if kind == "split":
-            _check_split(value, where)
+            check_split(value, where)
         elif kind == "remainder":
             _check_remainder(value, where)
     _check_buys(plan.get("buys", []), bool(plan.get("allow_gems", False)), "plan.buys")

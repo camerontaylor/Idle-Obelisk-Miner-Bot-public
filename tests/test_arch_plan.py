@@ -1181,6 +1181,21 @@ class ApiTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         arch_plan.PATH = str(Path(self._tmp.name) / "arch_plan.json")
         arch_plan._cache.update(stamp=None, plan=None, error="")
+        # The answer now also carries the builds and what the optimizer is
+        # doing, and both of those live in files. Without these three the
+        # tests read whatever the checkout happens to hold - which on the live
+        # saturn checkout is a real plan and a real read, the same ambient
+        # dependency the prestige patch above exists for.
+        from config import arch_builds
+        from features import arch_search, archaeology
+        arch_builds.PATH = str(Path(self._tmp.name) / "arch_builds.json")
+        arch_builds._cache.update(stamp=None, builds=None, error="")
+        self.addCleanup(lambda: (setattr(arch_builds, "PATH", None),
+                                 arch_builds._cache.update(stamp=None, builds=None, error="")))
+        for module, name in ((arch_search, "OUT_DIR"), (archaeology, "OUT_DIR")):
+            patched = mock.patch.object(module, name, Path(self._tmp.name))
+            patched.start()
+            self.addCleanup(patched.stop)
         app = Flask(__name__)
         app.register_blueprint(arch_api.arch_bp)
         self.client = app.test_client()

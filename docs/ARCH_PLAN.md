@@ -173,6 +173,94 @@ never an older run in disguise, and the records of what was already bought or
 set survive a run that is cut short. `tools/arch_plan.py run` exits non-zero
 when the result lists failures.
 
+## The Archaeology tab
+
+Since 2026-12-28 the dashboard has an **Arch** tab
+(`web/static/js/dashboard-arch.js`, `web/arch_api.py`) for the four things
+that used to need an agent and a terminal. It polls `GET /api/arch/plan` only
+while it is on screen; one answer carries the plan, the builds and what the
+optimizer is doing.
+
+**Stat build.** Two buttons, *Farming* and *Deep delve*. Each sets the plan's
+`split` to a named build and queues `arch_apply`, so it happens now rather
+than at the next accrual tick. Each also sets `remainder` to `Str`: a build
+is worked out for the points the account had when it was calculated, so
+without it a later level-up leaves points unspent and a point the owner
+placed by hand is tapped back out. The build the plan already names is
+marked, and its button says *Re-apply* - after a respec by hand that is the
+one press that puts it back. The card also shows whether the plan is on,
+whether it is a dry run, and whether the tick is due.
+
+**Archaeology.** The account as `temp/archaeology/latest.json` last saw it:
+level, highest stage, max stamina, unspent points, the five fragment tiers,
+and the upgrade rows still worth buying (the reader stores only those; the
+maxed ones go to `assumed_max`). *Read now* queues `arch_read`. When that
+read did not name every card the card says so in red, because a card the
+reader cannot see is a card the engine is not given.
+
+**Crosshairs.** *Run* for `arch_crosshairs_fast` and `arch_crosshairs`, with
+each one's enabled state and last result.
+
+**Recalculate builds.** Runs `tools/arch_optimizer.py search` itself; see
+below.
+
+### The named builds: `config/arch_builds.json`
+
+`config/arch_builds.py`, a separate store from the plan. Two builds, both
+optional:
+
+| Build | Optimizer target | What it is for |
+| --- | --- | --- |
+| `farming` | `mythic` | most of the fragment tier still being spent |
+| `depth` | `reach` | most likely to enter a stage past the highest reached |
+
+Each holds `split`, the `rates` it was measured at (per minute, for display),
+the `points` it was worked out for, `target`, `note`, `source` and
+`updated_at`. Same contract as the plan: re-read whenever the file changes, a
+file that does not validate is not used and `error()` says why.
+
+They are deliberately **not** fields of the plan. A build is a candidate, not
+policy - and a plan with an unknown field is refused whole, which stops both
+the stat setting and the buying. Adding `remainder` to the plan file before
+its code was deployed would have done exactly that (2026-12-28), and a
+separate file cannot.
+
+### Running the optimizer: `features/arch_search.py`
+
+The *Calculate* button starts `tools/arch_optimizer.py search` as its own
+process: `nice -n 19`, a small `--jobs` (2 by default, 8 at most), both
+targets in one pass, and `--json` so nothing has to parse the human table.
+One run at a time.
+
+* It is **deterministic** - fixed seeds per pass - so no judgement is
+  delegated. The judgement is which target to live by, and that is the two
+  buttons.
+* It is minutes of pure CPU **on the same Mac as the emulator**, which is why
+  it runs nice and on few cores: a starved emulator misses taps.
+* It runs in its own session, so a bot restart does not kill it half-done.
+  `status()` collects a finished run instead of a thread waiting on it, and
+  is idempotent (`applied_at`).
+* A result file older than the run that was started is **not** that run's
+  result; a failed search must not report the previous winners.
+* A search is refused on a read that did not name every card, unless
+  `force`. At level 65 the missing 16th card understated the depth tail by
+  about half.
+* `reach` is the share of runs that pass the highest stage. When nothing in
+  the grid manages it that share is 0.0 for every finalist and their order
+  says nothing, so the deep build falls back to the mean deepest stage.
+
+When it finishes, the two winners are written to `config/arch_builds.json`.
+It never touches the plan: the bot keeps the split the plan already names
+until a button is pressed.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/arch/read` | the saved read, trimmed for display |
+| `PUT /api/arch/builds` | replace the named builds |
+| `POST /api/arch/build/<name>` | set the plan's split to that build |
+| `POST /api/arch/search` | start the optimizer (`jobs`, `radius`, `force`) |
+| `DELETE /api/arch/search` | stop it (the whole process group) |
+
 ## Using it from an agent
 
 ```bash

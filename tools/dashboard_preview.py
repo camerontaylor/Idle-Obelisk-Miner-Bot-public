@@ -290,6 +290,18 @@ def main():
                            (ROOT / "temp" / "targets.json", scratch / "temp" / "targets.json")):
         if source.exists():
             shutil.copy(source, target)
+    # The Archaeology view edits a copy of the plan and the builds; its search
+    # writes into a scratch directory, so pressing Calculate in a preview can
+    # never be mistaken by the live bot for a result.
+    from config import arch_builds, arch_plan
+    from features import arch_search
+    arch_plan.PATH = scratch / "config" / "arch_plan.json"
+    arch_builds.PATH = scratch / "config" / "arch_builds.json"
+    arch_search.OUT_DIR = scratch / "temp" / "archaeology" / "search"
+    for source, target in ((ROOT / "config" / "arch_plan.json", arch_plan.PATH),
+                           (ROOT / "config" / "arch_builds.json", arch_builds.PATH)):
+        if source.exists():
+            shutil.copy(source, target)
     _seed_resources(state, time.time())
     install_preview_combos(webapp, strategy_store)
 
