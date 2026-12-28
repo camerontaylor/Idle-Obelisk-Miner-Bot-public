@@ -82,6 +82,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   anything runs: there is no `ps` on Windows, where CI runs, and the call does
   not fail there but hangs inside `subprocess` waiting on a reader thread that
   never starts, which no `except` can rescue.
+- The optimizer is macOS and Linux only, and now says so. `nice`, `python3`
+  and `start_new_session` are all POSIX, and this repo ships Windows
+  installers; a Windows install gets the tab's other three cards and a
+  Calculate button that explains itself, instead of a `FileNotFoundError`
+  from `nice`. The platform is the LAST check `start()` makes - everything
+  before it is about the request. Its subprocess tests skip off POSIX; the
+  pre-flight ones (`ArgumentTests`) run everywhere.
 - CodeRabbit (four findings, all taken): `set_build` would overwrite a
   `config/arch_builds.json` the owner had broken mid-edit, because `load()`
   hands back the last good copy - a finished search would have done it

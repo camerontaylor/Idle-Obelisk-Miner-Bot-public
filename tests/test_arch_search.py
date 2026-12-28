@@ -92,9 +92,58 @@ class _Fake(unittest.TestCase):
         self.fail(f"the search never reached {want!r}: {arch_search.status()}")
 
 
-class RunTests(_Fake):
+class ArgumentTests(_Fake):
+    """What start() refuses before it spawns anything. No subprocess, so
+    these run on every platform CI covers."""
+
     def test_nothing_has_run_yet(self):
         self.assertEqual(arch_search.status()["state"], "none")
+
+    def test_jobs_must_be_in_range(self):
+        for jobs in (0, arch_search.MAX_JOBS + 1):
+            with self.assertRaises(ValueError) as caught:
+                arch_search.start(jobs=jobs)
+            self.assertIn("jobs", str(caught.exception))
+
+    def test_radius_must_be_in_range(self):
+        """Nothing else bounds the run time: each step widens the
+        neighbourhood of every refine leader, and `nice` lowers the priority
+        rather than stopping anything."""
+        for radius in (-1, arch_search.MAX_RADIUS + 1):
+            with self.assertRaises(ValueError) as caught:
+                arch_search.start(jobs=1, radius=radius)
+            self.assertIn("radius", str(caught.exception))
+
+    def test_runs_must_be_in_range(self):
+        for runs in (0, arch_search.MAX_RUNS + 1):
+            with self.assertRaises(ValueError) as caught:
+                arch_search.start(jobs=1, runs=runs)
+            self.assertIn("runs", str(caught.exception))
+
+    def test_an_unknowable_pid_is_not_ours(self):
+        """Off POSIX there is nothing to ask, and the answer must be "not
+        ours" rather than a hang: the `ps` call does not fail on Windows, it
+        waits inside subprocess for a reader thread that never starts."""
+        with mock.patch.object(arch_search, "_posix", lambda: False):
+            self.assertFalse(arch_search._is_ours(os.getpid()))
+
+    def test_it_refuses_to_run_off_posix(self):
+        """The command is `nice -n 19 python3 ...`; neither exists on
+        Windows. Saying so beats a FileNotFoundError from `nice`."""
+        with mock.patch.object(arch_search, "_posix", lambda: False), \
+             mock.patch.object(arch_search, "read_problem", lambda: ""):
+            with self.assertRaises(ValueError) as caught:
+                arch_search.start(jobs=1)
+        self.assertIn("macOS and Linux only", str(caught.exception))
+
+    def test_cancel_needs_something_to_cancel(self):
+        with self.assertRaises(ValueError) as caught:
+            arch_search.cancel()
+        self.assertIn("no search is running", str(caught.exception))
+
+
+@unittest.skipUnless(os.name == "posix", "the optimizer is POSIX-only")
+class RunTests(_Fake):
 
     def test_a_run_finishes_and_fills_both_builds(self):
         arch_search.start(jobs=1)
@@ -125,12 +174,6 @@ class RunTests(_Fake):
                 arch_search.start(jobs=1)
         self.assertIn("already running", str(caught.exception))
         self.wait()     # let the real stub finish, so nothing is left unreaped
-
-    def test_jobs_must_be_in_range(self):
-        for jobs in (0, arch_search.MAX_JOBS + 1):
-            with self.assertRaises(ValueError) as caught:
-                arch_search.start(jobs=jobs)
-            self.assertIn("jobs", str(caught.exception))
 
     def test_a_result_older_than_the_run_is_not_this_run_s(self):
         """A previous search's file must not be collected as a new answer: the
@@ -176,30 +219,11 @@ class RunTests(_Fake):
         ours" rather than a hang: CI runs on Windows, where the `ps` call does
         not fail but waits inside subprocess for a reader thread that never
         starts."""
-        with mock.patch.object(arch_search.os, "name", "nt"):
+        with mock.patch.object(arch_search, "_posix", lambda: False):
             self.assertFalse(arch_search._is_ours(os.getpid()))
 
-    def test_radius_must_be_in_range(self):
-        """Nothing else bounds the run time: each step widens the
-        neighbourhood of every refine leader, and `nice` lowers the priority
-        rather than stopping anything."""
-        for radius in (-1, arch_search.MAX_RADIUS + 1):
-            with self.assertRaises(ValueError) as caught:
-                arch_search.start(jobs=1, radius=radius)
-            self.assertIn("radius", str(caught.exception))
 
-    def test_runs_must_be_in_range(self):
-        for runs in (0, arch_search.MAX_RUNS + 1):
-            with self.assertRaises(ValueError) as caught:
-                arch_search.start(jobs=1, runs=runs)
-            self.assertIn("runs", str(caught.exception))
-
-    def test_cancel_needs_something_to_cancel(self):
-        with self.assertRaises(ValueError) as caught:
-            arch_search.cancel()
-        self.assertIn("no search is running", str(caught.exception))
-
-
+@unittest.skipUnless(os.name == "posix", "the optimizer is POSIX-only")
 class NoReachTests(_Fake):
     """`reach` is the share of runs that pass the highest stage reached. When
     no split in the grid manages it the share is 0.0 for every finalist and
@@ -269,6 +293,7 @@ class ReadTests(_Fake):
             arch_search.start(jobs=1)
         self.assertIn("card 12", str(caught.exception))
 
+    @unittest.skipUnless(os.name == "posix", "the optimizer is POSIX-only")
     def test_force_runs_it_anyway(self):
         self.save({"cards_named_by_art": True, "failed": ["card 12: not identified"]})
         arch_search.start(jobs=1, force=True)

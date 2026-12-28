@@ -242,6 +242,13 @@ One run at a time.
   is idempotent (`applied_at`).
 * A result file older than the run that was started is **not** that run's
   result; a failed search must not report the previous winners.
+* **macOS and Linux only.** The command is `nice -n 19 python3 ...` and
+  `start_new_session` is a POSIX idea; none of it exists on Windows, which
+  this repo also ships installers for. A Windows install gets an Archaeology
+  tab whose other three cards work and whose Calculate button says why it
+  does not, instead of a `FileNotFoundError` from `nice`. The check is the
+  last one `start()` makes: everything else is about the request, and this is
+  about the machine.
 * A pid alone does not prove a search. After a restart there is no `Popen`
   left, so the pid is checked against `ps` before it is believed: a recycled
   pid would otherwise read as a search that never ends, and `cancel()` would

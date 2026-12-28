@@ -88,6 +88,12 @@ def _write_state(state):
     os.replace(tmp, _state_path())
 
 
+def _posix():
+    """Is this a macOS or Linux box? Its own function so a test can say "no"
+    without patching `os.name`, which also changes what pathlib builds."""
+    return os.name == "posix"
+
+
 def _is_ours(pid):
     """Is that pid really the optimizer, and not a pid the system handed out
     again? Only asked on the orphan path - after a bot restart there is no
@@ -104,7 +110,7 @@ def _is_ours(pid):
     # The bot runs on macOS; CI runs on Windows, where there is no `ps` and
     # the call does not fail - it hangs inside subprocess waiting on a reader
     # thread that never starts, which no `except` can rescue.
-    if os.name != "posix":
+    if not _posix():
         return False
     try:
         out = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
@@ -284,6 +290,18 @@ def start(jobs=DEFAULT_JOBS, radius=DEFAULT_RADIUS, runs=None, force=False):
         problem = now.get("read_problem")
         if problem and not force:
             raise ValueError(problem)
+        # Last, because everything above is about the request and this is about
+        # the machine: macOS and Linux only. The command is
+        # `nice -n 19 python3 ...`, neither of which exists on Windows, and
+        # `start_new_session` is a POSIX idea. The bot runs on a Mac; a Windows
+        # install of this repo gets an Archaeology tab whose other three cards
+        # work and whose Calculate button says why it does not, which beats a
+        # FileNotFoundError from `nice`.
+        if not _posix():
+            raise ValueError("the optimizer runs on macOS and Linux only: it needs "
+                             "`nice` and `python3`. Run tools/arch_optimizer.py by "
+                             "hand (docs/ARCHAEOLOGY.md) and write the result with "
+                             "PUT /api/arch/builds.")
         stamp = time.strftime("%Y%m%d_%H%M%S")
         directory = out_dir()
         directory.mkdir(parents=True, exist_ok=True)
