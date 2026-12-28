@@ -43,6 +43,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified in game: no `arch_apply` has run since the field was set. The
   next one should log Str 12 -> 13 with `unspent_after` 0.
 
+### Four significant digits: XP and Construct costs read whole again
+
+- Owner: the game has a new option that shows more significant digits (on since
+  about 17:51); check which number readers it breaks.
+- Broken: the HUD XP box cut "2.443e21/2.519e21" to "2.519e2", so `xp_needed`
+  was 251.9 and the XP-bar prestige hold and the XP predictor had no usable
+  threshold. The Construct Research costs ("70.16e9/52.50e12") outgrew the
+  widest box: unmet costs read None, and a met one would have read 52.5.
+- Change: a wider XP box; `targets.read_needs` tries widths up to +100 px in
+  2 px steps; `digit_reader.is_clipped` rejects an amount whose exponent is not
+  a multiple of 3 or that has a point but no unit, and a longer
+  clipped read voids a need of bare digits ("52" of "52.50e12").
+- Read right as they are, on frames from agent jobs 19:07-19:10: HUD gold and
+  gems, Upgrades levels and costs, Currencies tabs, Archaeology upgrades and
+  header, the mine resource panel's totals.
+- `temp/metrics.csv` holds wrong `xp_needed` rows from 17:51 until the deploy.
+- Not checked: Stargazing star costs and the Statues page (no frame), and a
+  Research cost of 17 characters, whose last digit the percentage may cover
+  (it then reads None).
+
 ### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
 
 - Owner: "No timer after fire all, if it is just run when cherry charges exist.
@@ -79,7 +99,40 @@ Local, unversioned changes (`config/user_workflows.json`,
   offset was changed.
 - Verified: unit tests with the owner's three speeds; the bar on three recorded
   World 3 clips reads 2.303-2.308x. Not yet run live. World 4 is not covered.
-
+- Owner: the build targets workflow "scrolls up and down the upgrades page when
+  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
+  in three scans that found no row (19:24, twice at 20:10).
+- Cause 1: the row crop holds the first letters of the centred title. From
+  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
+  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
+  compares the row icon and the bar icon without the title; the worse one counts.
+  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
+  of the `read_upgrade_rows` scan.
+- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
+  the World 2 heading without an unlocked row, seen twice ("row not found on the
+  page", so the target waits 30 min instead of retrying every minute).
+- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
+  above the World 2 heading, where the way to the top stopped. For that row it
+  goes on to the real top.
+- Verified on saved frames only (`tests.test_upgrade_rows`,
+  `tests.test_upgrade_targets`). Not seen in game yet.
+- Owner: the build targets workflow "scrolls up and down the upgrades page when
+  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
+  in three scans that found no row (19:24, twice at 20:10).
+- Cause 1: the row crop holds the first letters of the centred title. From
+  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
+  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
+  compares the row icon and the bar icon without the title; the worse one counts.
+  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
+  of the `read_upgrade_rows` scan.
+- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
+  the World 2 heading without an unlocked row, seen twice ("row not found on the
+  page", so the target waits 30 min instead of retrying every minute).
+- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
+  above the World 2 heading, where the way to the top stopped. For that row it
+  goes on to the real top.
+- Verified on saved frames only (`tests.test_upgrade_rows`,
+  `tests.test_upgrade_targets`). Not seen in game yet.
 ### Galactic Rainbow Chance as a build target; bar costs under the coin read right
 
 - Owner: "Add the galactic rainbow chance upgrade to the targets list."

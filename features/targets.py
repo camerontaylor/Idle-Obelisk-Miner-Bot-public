@@ -152,6 +152,7 @@ LAYOUTS = {
                             "costs": [(625, 121, 745, 186)],
                             "crop": (110, -100, 790, 200)},
 }
+COST_WIDEN_PX = 100         # read_needs tries the cost boxes up to this much wider
 MONUMENT_BUY_MAX_Y = 1330   # the tab bar starts at ~1365
 MONUMENT_SCROLL_AREA = (100, 300, 800, 1300)
 MONUMENT_SCROLL_TRIES = 3
@@ -834,22 +835,29 @@ def read_needs(img_bgr, row, page):
     LAYOUTS[page]["costs"] order; None where the text is unread or does not
     agree with the box colour (have >= need must be what the colour says: a
     misread amount is worse than none, the page is then checked again)."""
-    from core.digit_reader import parse_amount, read_cost_text
+    from core.digit_reader import is_clipped, parse_amount, read_cost_text
     out = []
     cy = row["cy"]
     met = row.get("met") or []
     for i, (x1, y1, x2, y2) in enumerate(LAYOUTS[page]["costs"]):
-        best = None
+        best, cut = None, 0
         # 2026-12-19: the laid-out box can clip the last character ("3.47e12"
         # read as "3.47e1" = 34.7 on Platinize 9), and a wider box can take in
         # the next column. Every width is tried and the longest read that
         # parses and agrees with the box colour wins: a clipped read is a
         # prefix of the full one.
-        for dx2 in (0, 20, 40, 60):
+        # 2026-12-28: with four significant digits "70.16e9/52.50e12" ends 86 px
+        # past the Research box and touches the "(0.13%)" after it, so only a
+        # few widths read it whole: small steps, and no clipped amounts. A
+        # longer clipped read shows that a need of bare digits ("52") is cut too.
+        for dx2 in range(0, COST_WIDEN_PX + 1, 2):
             text = read_cost_text(img_bgr, (x1, cy + y1, x2 + dx2, cy + y2))
             if not text or text.count("/") != 1:
                 continue
             have_s, need_s = text.split("/")
+            if is_clipped(have_s) or is_clipped(need_s):
+                cut = max(cut, len(text))
+                continue
             have, amount = parse_amount(have_s), parse_amount(need_s)
             if have is None or amount is None or amount <= 0:
                 continue
@@ -857,8 +865,8 @@ def read_needs(img_bgr, row, page):
             if colour is not None and (have >= amount) != bool(colour):
                 continue
             if best is None or len(text) > best[0]:
-                best = (len(text), amount)
-        out.append(best[1] if best else None)
+                best = (len(text), amount, need_s.isdigit())
+        out.append(best[1] if best and not (best[2] and best[0] < cut) else None)
     return out
 
 
