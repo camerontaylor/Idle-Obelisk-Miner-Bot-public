@@ -209,6 +209,18 @@ test('live registry fields carry a live badge; sections with live fields come fi
   assert.match(html,/id="cfg-floors-BUY_ALL_PASSES"/);
 });
 
+test('the strategy store (nested objects) is not drawn as settings fields', () => {
+  const container={innerHTML:''};
+  const context = vm.createContext({esc,document:{getElementById:id=>id==='cfg-container'?container:null}});
+  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
+  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
+  vm.runInContext(`renderSettings({adb:{DEVICE:'x'},strategy:{active:'deep',version:4,
+    rows:{deep:{star:{auto:'plenty'}}},overrides:{deep:{floor_mode:'stars'}},
+    saved_combos:[{name:'chain',value:{}}]}})`,context);
+  assert.match(container.innerHTML,/cfg-adb-DEVICE/);
+  assert.doesNotMatch(container.innerHTML,/\[object Object\]|cfg-strategy-/);
+});
+
 test('phase 6 settings group under Account, Strategy, Tuning and System; legacy sections read as System', () => {
   const container = {innerHTML:''};
   const context = vm.createContext({esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});

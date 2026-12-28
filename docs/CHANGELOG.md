@@ -293,6 +293,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   path is reasoned from the existing dark-button handling, not exercised:
   the test harness models a plus button as lit whenever a point is unspent,
   so it has no cap to hit.
+### Settings page: no more "[object Object]" rows
+
+- Problem: the Settings form also drew the `strategy` section of
+  `/api/config/settings`. Its nested values (`overrides`, `rows`,
+  `rows_previous`, `saved_combos`) showed as "[object Object]" and never equalled
+  their baseline, so the page always counted unsaved changes and did not reload
+  on opening. The server ignores that section in a settings save, so nothing in
+  the strategy store was damaged.
+- Change: the form leaves the section out. It is edited on the Home cards.
+- Verified: a new JavaScript test (it fails without the fix).
 
 ### Targets: the rest of the vein research (Roman rate, Industrial, Warfront, Neon)
 
