@@ -128,7 +128,7 @@ LAYOUTS = {
     # (708,665); six cost boxes in two columns, anchored on the gem icon
     # (365,739) like the gild. Order here: veins, the four bars (left/right,
     # top row first), gems - veins first so the `veins` farm rule (cost 0)
-    # applies.
+    # applies. "Build Statue" (World 3) is the same panel further down the list.
     "construct_platinize": {"buy": (708, -74), "level": None, "gone_ok": False,
                             "costs": [(130, -14, 300, 16), (130, -167, 300, -137), (393, -167, 560, -137),
                                       (130, -89, 300, -59), (393, -89, 560, -59), (393, -14, 500, 16)],
@@ -165,6 +165,13 @@ WORKSHOP_SCROLL_AREA = (850, 250, 900, 1350)
 WORKSHOP_TOP_DRAGS = 12             # one drag moves the thumb ~146 px, the whole track is ~8
 WORKSHOP_SCAN_DRAGS = 6             # then down the rows, 650 px each
 WORKSHOP_ROW_Y = (220, 1378)        # label y with the level box and the Buy button both in view
+# Statues tab: also one long list that keeps its scroll, the World 1 grid first,
+# the World 3 panel ~1700 px down (2026-12-28; the thumb moves 1 px per ~3.5 px).
+STATUES_TRACK = (104, 1360)
+STATUES_AT_TOP = 115
+STATUES_ROW_Y = (280, 1340)         # gem icon y with the cost boxes above it and Buy in view
+LIST_VIEWS = {"workshop": (WORKSHOP_TRACK, WORKSHOP_AT_TOP, WORKSHOP_ROW_Y),
+              "construct_platinize": (STATUES_TRACK, STATUES_AT_TOP, STATUES_ROW_Y)}
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
 # Page `upgrades` (owner 2026-12-16, docs/UPGRADE_TARGETS.md): a run upgrade
@@ -893,7 +900,9 @@ def read_needs(img_bgr, row, page):
             colour = met[i] if i < len(met) else None
             if colour is not None and (have >= amount) != bool(colour):
                 continue
-            if best is None or len(text) > best[0]:
+            # Same length: the wider box wins. A cut last glyph can read as another
+            # one (2026-12-28: "5.500e6" as "5.500e8" with half the 6 outside).
+            if best is None or len(text) >= best[0]:
                 best = (len(text), amount, need_s.isdigit())
         out.append(best[1] if best and not (best[2] and best[0] < cut) else None)
     return out
@@ -1385,24 +1394,26 @@ def _monument_view(screen, sleep, img, tpl, label_dy=0):
     return img
 
 
-def _workshop_view(screen, sleep, img, tpl, label_dy=0):
-    """Scroll the Workshop until the target's row is in view: to the top of the
-    list, then down its rows. Returns (frame, status): status "" when the row
+def _list_view(screen, sleep, img, tpl, page, label_dy=0):
+    """Scroll a LIST_VIEWS page until the target's row is in view: to the top of
+    the list, then down its rows. Returns (frame, status): status "" when the row
     is there and the list stands still, "row not found on the page" when the
     rows were searched from the top, else SCAN_INCOMPLETE (the list position
     is unknown, which says nothing about the row)."""
+    track, top_y, (row_min, row_max) = LIST_VIEWS[page]
+
     def row_y(frame):
-        row = read_row(frame, tpl, "workshop", label_dy)
-        return row["cy"] if row and WORKSHOP_ROW_Y[0] <= row["cy"] <= WORKSHOP_ROW_Y[1] else None
+        row = read_row(frame, tpl, page, label_dy)
+        return row["cy"] if row and row_min <= row["cy"] <= row_max else None
 
     if row_y(img) is not None:
         return img, ""
     at_top, drags = False, 0
     for _ in range(WORKSHOP_TOP_DRAGS + WORKSHOP_SCAN_DRAGS + 1):
-        thumb = scrollbar.thumb(img, WORKSHOP_TRACK)
+        thumb = scrollbar.thumb(img, track)
         if thumb is None:
             return img, SCAN_INCOMPLETE       # covered, or not the list: no drag
-        if not at_top and thumb[0] <= WORKSHOP_AT_TOP:
+        if not at_top and thumb[0] <= top_y:
             at_top, drags = True, 0
         if drags >= (WORKSHOP_SCAN_DRAGS if at_top else WORKSHOP_TOP_DRAGS):
             break
@@ -1444,8 +1455,8 @@ def check_page(screen, tap, sleep, log, cfg):
     if img is None:
         return "page did not open", None, False
     try:
-        if page == "workshop":
-            img, missing = _workshop_view(screen, sleep, img, tpl, cfg.get("label_dy", 0))
+        if page in LIST_VIEWS:
+            img, missing = _list_view(screen, sleep, img, tpl, page, cfg.get("label_dy", 0))
             if missing:
                 if img is not None:
                     _save_missing(name, img)
