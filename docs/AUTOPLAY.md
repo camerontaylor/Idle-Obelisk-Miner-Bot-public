@@ -367,6 +367,9 @@ contracts upgrade on deep World 2 before any contract purchase), skins
 drifts the taps against the auto ticks: at 600 ms against a real 617 ms
 the Transmuter landed on an empty field and marked almost nothing.
 
+   `GAME_SPEED` is the overall speed, read on a World 1 or 2 floor. The bot takes
+   off World 3 (0.70x) and "Game speed -25%" floors (0.75x) itself
+   (`ore_map.speed_factor`), and the timer bar overrules a misread floor.
 1. Read the speed in game and set it live, without a restart:
    `curl -s -X POST localhost:6001/api/config/settings/patch -H
    'Content-Type: application/json' -d

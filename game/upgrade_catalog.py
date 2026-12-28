@@ -190,6 +190,9 @@ ALL = (
     _run("rainbow_floor_multi", "Rainbow Floor Multi", "w2_rainbow_floor_multi", "Pinnaclite", 40,
          start_at_floor=72),
     _run("pickaxe_damage_w3", "Pickaxe Damage (World 3)", "w3_pickaxe_damage", "Omeletite", 50, start_at_floor=73),
+    # Unlocks at player level 240; Guardium drops on floors 83-84.
+    _run("galactic_rainbow_chance", "Galactic Rainbow Chance", "w3_galactic_rainbow_chance", "Guardium", 50,
+         start_at_floor=84),
 
     # --- A challenge that counts mined ore; the target names the ore ---
     Upgrade(CHALLENGE, "Challenge: mine an ore", CHALLENGE_PAGE, ()),

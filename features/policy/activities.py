@@ -253,7 +253,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
     )
 
 
-MAXED_FOLLOW_FLOOR = 75   # Orion's deepest floor (zodiac.SIGHTING_FLOORS), without a star_max_floor
+MAXED_FOLLOW_FLOOR = 83   # Hercules' deepest floor (zodiac.SIGHTING_FLOORS), without a star_max_floor
 
 
 def _maxed_follow(beliefs, p):

@@ -37,7 +37,7 @@ Every Transmuter tap gets one result:
 - **marked**: icons came up within 100 ms.
 - **empty**: the set was dead. `early_ms` is how much later the next set came.
   Small values mean "slightly too early", the case an offset can fix.
-- **again**: the set carried the Transmuter's icon already. Common on floor 90,
+- **again**: the set carried the Transmuter's icon already. Common on floor 96,
   where one tough vein rock outlives its set for many seconds.
 - **missed**: live, unmarked rocks, and no icon.
 
@@ -90,6 +90,36 @@ Why floor 84 loses them, frame by frame:
   and miss Plenty too.
 
 This is the "phase-shift risk" of [PULSE_CLICKS.md](PULSE_CLICKS.md).
-Not changed: the pulse offset and the clicks are owner settings. Worth
-comparing with this tool: a later `TRANSMUTE_HOLD_PULSE_OFFSET_MS` (-15), an
-earlier or no click burst on floors where Plenty does not kill in one hit.
+
+## Timing trial, floor 84 (2026-12-28, 18:54-19:07)
+
+**Speed.** The next set comes 1.0 s / speed after the last death and the auto bomb
+lands every 1.25 s / speed. A set killed on the landing therefore leaves this
+window before the next one: 76 ms at 3.30x, 108 ms at 2.31x, 144 ms at 1.73x.
+
+**Three arms, alternating every minute** (220 s each):
+
+| Arm | Taps | Marked | Taps per landing |
+|---|---|---|---|
+| offset -40, clicks (live) | 45 | 26 (58 %) | 0.12 |
+| offset -15, clicks | 35 | 17 (49 %) | 0.09 |
+| offset -40, no clicks | 104 | 71 (68 %) | 0.29 |
+
+Too few taps to rank the arms. The pulse itself was the bottleneck: with the
+live settings 25 of 393 sets were marked, mostly because no tap went out. While
+the bomb counts are green (free Cherry charges) the pulse waits for a Battery
+Fire All, at most one every 30 s (`transmute_hold._cherry_spend`, owner
+2026-12-19). With today's bomb recharge they are green nearly all the time: all
+64 clean "waiting" frames sampled had nothing else in the way.
+
+**Which lead is safest** (replay on 538 recorded sets, 12 ms of tap jitter): the
+share of sets a tap would have found alive before the landing.
+
+| Lead on screen | 5 ms | 10 | 15 | 20 | 25 | 30 | 40 | 50 | 60 |
+|---|---|---|---|---|---|---|---|---|---|
+| with clicks (53 sets) | 66 % | 78 | 87 | 89 | 91 | 87 | 82 | 75 | 68 |
+| all (538 sets) | 66 % | 79 | 87 | 92 | 94 | 94 | 92 | 89 | 84 |
+
+20-30 ms on screen is best. Offset -40 lands 50 ms ahead on screen (median of 94
+taps, sd 9 ms), so that is an offset of about -10 to -20. A replay, not a
+result: repeat the arms once the pulse taps on most landings.

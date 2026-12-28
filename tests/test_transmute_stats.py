@@ -83,7 +83,7 @@ class TapTest(unittest.TestCase):
                                    (8, dict(pressed=True, marked=True))), [("marked", None), ("again", None)])
 
     def test_the_last_marked_rock_of_a_set_counts_as_marked_already(self):
-        """Floor 90: one tough vein rock outlives its set for seconds."""
+        """Floor 96: one tough vein rock outlives its set for seconds."""
         with mock.patch.object(ts.transmute_marks, "count_icons", return_value=1):
             self.assertEqual(self.taps((8, dict(pressed=True))), [("again", None)])
 

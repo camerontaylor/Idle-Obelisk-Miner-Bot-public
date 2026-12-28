@@ -2,7 +2,8 @@
 
 Source: https://shminer.miraheze.org/wiki/Stargazing, "Stars" table, read
 2026-12-25. Checked in game the same day: Aries 21 = 10408, Libra 19 = 13323,
-Libra 20 = 16653, Aquarius 10 = 44274, Orion 2 = 125e3. COSTS[sign][0] is the cost of level 2
+Libra 20 = 16653, Aquarius 10 = 44274, Orion 2 = 125e3; on
+2026-12-28 Orion 8 = 524e3, Hercules 2 = 175e3. COSTS[sign][0] is the cost of level 2
 (a discovered star starts at level 1).
 
 Only levels the current caps can reach are listed (base cap + 2, the most
@@ -36,6 +37,8 @@ COSTS = {
     "ophiuchus": (125000, 225000, 405000),
     "orion": (125000, 158750, 201613, 256048, 325181, 412980, 524484, 666095, 845940, 1074344, 1364417,
               1732810, 2200669, 2794849, 3549459, 4507812, 5724922, 7270651, 9233726, 11726832, 14893077),
+    "hercules": (175000, 225750, 291218, 375671, 484615, 625153, 806448, 1040318, 1342010, 1731193, 2233239,
+                 2880878, 3716333, 4794069, 6184349, 7977810, 10291375, 13275874, 17125878, 22092382, 28499173),
 }
 
 

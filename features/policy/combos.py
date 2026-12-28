@@ -11,8 +11,20 @@ A row has four parts:
     auto    the auto-fire bomb (plenty, exp, mega, infinity, transmuter,
             veinmorph)
     pulse   the Transmuter pulse ("transmuter" or "off")
-    extra   {"clicks": n}
+    extra   {"clicks": n}, or absent: the card's clicks default applies
     drones  "leave" or a list of 1 to strategies.MAX_SUITS suits
+
+Two settings are not per row but per card, because they are almost always the
+same for every row (owner 2026-12-28). They live in one `defaults` dict
+(`config.strategies.COMBO_DEFAULTS`, stored as `strategy.combo_defaults`):
+
+    clicks, clicks_from   the clicks every row uses that names no `extra`
+                          itself: 0 below `clicks_from`, `clicks` from it
+    vein_swap             the bomb that replaces the Veinmorpher past the
+                          last vein floor (fixed rule 1)
+
+`with_defaults(row, defaults)` writes the clicks default into a row that names
+no `extra`, so everything downstream of the belief sees a whole row.
 
 A row also has zero or more floor steps. Each step names a floor (`from`) and
 only the parts that change. For each part the step with the largest `from`
@@ -26,7 +38,10 @@ The fixed rules are the ones in section 3:
    to their last charge, others from BACKUP_RESUME charges. A backup from that
    group stays until empty or a bomb ranked before it is usable; if nothing is
    usable the most-charged bomb fires, and all-empty keeps what is applied. A
-   Veinmorpher below the last vein floor never backs up, except on target_veins.
+   Veinmorpher past the last vein floor is replaced by the card's `vein_swap`
+   bomb (`target_veins` excepted, where the Veinmorpher always stands); that
+   bomb is then treated as the row's own, so this rule runs again only when it
+   is unusable too, and never picks the Veinmorpher there.
 2. Mega and Infinity each name their own bomb (`pick_named`): the named bomb
    is preferred, the other fires when it is low, Founders when both are low,
    and a bomb that ran low comes back at DESTRUCT_RESUME times the minimum.
@@ -56,12 +71,20 @@ PULSE_CHOICES = ("transmuter", "off")
 PARTS = ("auto", "pulse", "extra", "drones")
 LEAVE = "leave"
 MAX_STEPS = 8
+# One step more than the owner can save: `with_defaults` may add the clicks
+# default's own step to a row that already fills MAX_STEPS. The card and the
+# API hold the owner to MAX_STEPS; a stored or filled row may carry one more.
+STEPS_LIMIT = MAX_STEPS + 1
 CLICKS_MAX = 12
 MAX_SAVED = 20
 MAX_NAME = 40
 BACKUP_RESUME = 50          # a bomb that ran out is used again from this many charges
 BACKUP_BOMBS = ("exp", "plenty", "transmuter", "veinmorph")
 DESTRUCT = ("mega", "infinity")
+# The card's own settings, not a row's (owner 2026-12-28).
+DEFAULT_KEYS = ("clicks", "clicks_from", "vein_swap")
+# Anything but the Veinmorpher itself: it is the bomb being replaced.
+VEIN_SWAP_CHOICES = tuple(bomb for bomb in AUTO_CHOICES if bomb != "veinmorph")
 
 
 class _Keep:
@@ -138,6 +161,79 @@ def _extra(value, label):
     return {"clicks": clicks}
 
 
+def repo_defaults():
+    """A fresh copy of the card's repo defaults (config.strategies)."""
+    return {key: strategies.COMBO_DEFAULTS[key] for key in DEFAULT_KEYS}
+
+
+def validate_defaults(value):
+    """A normalised deep copy of the card's own settings, or ValueError naming
+    the key. Every key is optional; a missing one is the repo default. `None`
+    is the repo defaults, so a store without the key reads as today's values."""
+    out = repo_defaults()
+    if value is None:
+        return out
+    if not isinstance(value, dict):
+        raise ValueError("defaults: expected an object")
+    unknown = set(value) - set(DEFAULT_KEYS)
+    if unknown:
+        raise ValueError(f"defaults: unknown key {sorted(unknown)[0]!r}")
+    if "clicks" in value:
+        clicks = _whole(value["clicks"], "defaults.clicks")
+        if not 0 <= clicks <= CLICKS_MAX:
+            raise ValueError(f"defaults.clicks: expected 0 to {CLICKS_MAX}")
+        out["clicks"] = clicks
+    if "clicks_from" in value:
+        start = _whole(value["clicks_from"], "defaults.clicks_from")
+        if not 1 <= start <= 999:
+            raise ValueError("defaults.clicks_from: expected 1 to 999")
+        out["clicks_from"] = start
+    if "vein_swap" in value:
+        out["vein_swap"] = _choice(value["vein_swap"], VEIN_SWAP_CHOICES,
+                                   "defaults.vein_swap")
+    return out
+
+
+def names_extra(row):
+    """True when the row decides its own clicks: `extra` in the base or in any
+    step. A row that names none takes the card's clicks default."""
+    if not isinstance(row, dict):
+        return False
+    if "extra" in row:
+        return True
+    steps = row.get("steps") or ()
+    return any(isinstance(step, dict) and "extra" in step for step in steps)
+
+
+def with_defaults(row, defaults=None):
+    """A copy of `row` with the card's clicks default written in, when the row
+    names no `extra` of its own. Everything downstream of the rows belief sees
+    a whole row, so `resolve` and the worker stay unchanged.
+
+    `clicks_from` 1 (or 0 clicks) needs no step: the base carries it."""
+    out = {part: _copy_part(part, row[part]) for part in PARTS if part in row}
+    out["steps"] = [dict(step) for step in (row.get("steps") or ())]
+    for step in out["steps"]:
+        for part in PARTS:
+            if part in step:
+                step[part] = _copy_part(part, step[part])
+    if names_extra(row):
+        return out
+    clean = validate_defaults(defaults)
+    clicks, start = clean["clicks"], clean["clicks_from"]
+    if start <= 1 or clicks == 0:
+        out["extra"] = {"clicks": clicks}
+        return out
+    out["extra"] = {"clicks": 0}
+    step = next((item for item in out["steps"] if item.get("from") == start), None)
+    if step is None:
+        step = {"from": start}
+        out["steps"].append(step)
+        out["steps"].sort(key=lambda item: item.get("from") or 0)
+    step["extra"] = {"clicks": clicks}
+    return out
+
+
 def _drones(value, label):
     if isinstance(value, str):
         if value == LEAVE:
@@ -177,13 +273,16 @@ def validate_row(value):
     if unknown:
         raise ValueError(f"row: unknown key {sorted(unknown)[0]!r}")
     for part in PARTS:
-        if part not in value:
+        # `extra` is optional: a row that names none takes the card's clicks
+        # default (owner 2026-12-28). The others are required in the base.
+        if part not in value and part != "extra":
             raise ValueError(f"{part}: required")
-    out = {part: _part(part, value[part], part) for part in PARTS}
+    out = {part: _part(part, value[part], part) for part in PARTS
+           if part in value}
     steps = value.get("steps", [])
     if not isinstance(steps, list):
         raise ValueError("steps: expected a list")
-    if len(steps) > MAX_STEPS:
+    if len(steps) > STEPS_LIMIT:
         raise ValueError(f"steps: expected at most {MAX_STEPS}")
     seen = set()
     clean_steps = []
@@ -251,10 +350,18 @@ def _copy_part(part, value):
     return value
 
 
+def _base_part(row, part):
+    """A row's base value for one part. A row with no `extra` of its own (the
+    card's clicks default was not written in) sends no clicks."""
+    if part not in row and part == "extra":
+        return {"clicks": 0}
+    return _copy_part(part, row[part])
+
+
 def resolve(row, floor, exact):
     """The four parts of `row` at `floor` (section 3 and 11.1)."""
     steps = sorted(row.get("steps") or (), key=lambda step: step["from"])
-    base = {part: _copy_part(part, row[part]) for part in PARTS}
+    base = {part: _base_part(row, part) for part in PARTS}
     if exact:
         number = _floor_int(floor)
         if number is None:
@@ -271,7 +378,7 @@ def resolve(row, floor, exact):
         if part == "drones":
             out[part] = KEEP
             continue
-        base_value = _copy_part(part, row[part])
+        base_value = _base_part(row, part)
         values = [base_value]
         for step in steps:
             if part in step:
@@ -356,6 +463,16 @@ def _fullest(facts, applied=None, exclude=()):
     return max(usable, key=lambda bomb: facts.count(bomb) or 0)
 
 
+def vein_swap_bomb(facts):
+    """The card's replacement for the Veinmorpher past the last vein floor
+    (owner 2026-12-28). An unknown or invalid value reads as the repo default,
+    so a broken setting never stops the bomb from being applied."""
+    want = facts.cfg.get("vein_swap")
+    if isinstance(want, str) and want in VEIN_SWAP_CHOICES:
+        return want
+    return strategies.COMBO_DEFAULTS["vein_swap"]
+
+
 def _backup_choice(want, applied, facts, below_veins):
     """(bomb or None, reason) for fixed rule 1."""
     exclude = ("veinmorph",) if below_veins else ()
@@ -414,6 +531,13 @@ def decide(facts, claim, rows, forced=None, paused=False):
                       why="Paused: keeping what is applied")
     parts = resolve(row, facts.floor, facts.floor_exact)
     want_auto = parts["auto"]
+    # Fixed rule 1, the Veinmorpher past the last vein floor: the card's
+    # `vein_swap` bomb takes its place and is then treated as the row's own
+    # bomb (owner 2026-12-28; before, the backup chain decided).
+    swapped = (want_auto == "veinmorph" and name != "target_veins"
+               and _below_last_vein(facts))
+    if swapped:
+        want_auto = vein_swap_bomb(facts)
     resolved_drones = parts["drones"]
     drones = (None if resolved_drones is KEEP or resolved_drones == LEAVE
               else tuple(resolved_drones))
@@ -421,23 +545,25 @@ def decide(facts, claim, rows, forced=None, paused=False):
     final_auto = None
     backup = False
     note = ""
+    swap_note = (f"the {_bomb_name('veinmorph')} is below the last vein floor"
+                 if swapped else "")
     if want_auto is KEEP:
         final_auto = None
     elif want_auto in DESTRUCT:
         minimum = facts.cfg.get("destruct_min", 50)
         counts = {bomb: facts.count(bomb) for bomb in DESTRUCT}
         final_auto = pick_named(want_auto, applied, counts, minimum)
+        if swapped and final_auto == "veinmorph":
+            # Unknown counts keep what is applied, but never the Veinmorpher
+            # past the last vein floor: that is the bomb being replaced.
+            final_auto = want_auto
     elif want_auto in BACKUP_BOMBS:
         below_veins = name != "target_veins" and _below_last_vein(facts)
         count = facts.count(want_auto)
-        if want_auto == "veinmorph" and below_veins:
-            chosen, note = _backup_choice(want_auto, applied, facts, below_veins)
-            final_auto = chosen
-            backup = chosen is not None and chosen != want_auto
-        elif count is None:
+        if count is None and not swapped:
             final_auto = None
             note = "stock unknown"
-        elif not _usable(want_auto, count, applied):
+        elif count is None or not _usable(want_auto, count, applied):
             chosen, note = _backup_choice(want_auto, applied, facts, below_veins)
             final_auto = chosen
             backup = chosen is not None and chosen != want_auto
@@ -445,11 +571,16 @@ def decide(facts, claim, rows, forced=None, paused=False):
             final_auto = want_auto
     else:
         final_auto = want_auto
+    if swapped and final_auto is not None and final_auto != "veinmorph":
+        # The row's own bomb is not the one firing, as for any backup.
+        backup = True
     slot = final_auto if final_auto is not None else applied
     pulse = (parts["pulse"] == "transmuter" and slot != "transmuter"
              and pulse_stocked(facts))
     extra = ({"clicks": parts["extra"]["clicks"]} if pulse
              else {"clicks": 0})
+    if swap_note:
+        note = f"{swap_note}; {note}" if note else swap_note
     if note:
         if final_auto is None:
             why = f"{ROW_LABELS[name]}: keeping what is applied, {note}"

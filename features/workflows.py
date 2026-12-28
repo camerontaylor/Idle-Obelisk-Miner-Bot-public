@@ -1337,7 +1337,9 @@ def _step_stats_export(step: dict, wf: dict) -> bool:
         try:    # owner 2026-12-17: GAME_SPEED from the period measured on the mine (both logged)
             measured = (None, "not on the mine") if result.get("ended_on") != "mine" else \
                 stats_export.measure_period(screen, cancelled=_cancelled)
-            stats_export.sync_game_speed(summary, measured, lambda m: _log_step(m, wf))
+            from features import detect_floor
+            stats_export.sync_game_speed(summary, measured, lambda m: _log_step(m, wf),
+                                         floor=detect_floor.known_floor())
         except Exception as exc:
             _log_step(f"[STATS] GAME_SPEED not updated: {type(exc).__name__}: {exc}", wf)
         return True
@@ -1439,6 +1441,12 @@ def _step_arch_apply(step: dict, wf: dict) -> bool:
 XHAIR_RESUME_SOURCE = "the crosshair mode resuming"    # the trigger source of a continuation
 
 
+def _tap_crosshair(x, y, name=None):
+    """A crosshair tap of both modes: the short press and gap. (Navigation taps keep the normal ones.)"""
+    from features import arch_crosshairs as xh
+    return tap(int(x), int(y), jitter=3, hold_ms=xh.HOLD_MS, name=name, gap_ms=xh.GAP_MS)
+
+
 def _crosshair_continuation() -> bool:
     """The running queue entry continues the crosshair mode instead of
     starting it. Read from the entry, not from a flag the step consumes: the
@@ -1520,7 +1528,8 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     out = arch_crosshairs.session(
         screen, tap_, sleep, lambda m: _log_step(m, wf),
         minutes=left / 60.0,
-        cancelled=_cancelled, prestige_due=prestige_due, yield_when=yield_when)
+        cancelled=_cancelled, prestige_due=prestige_due, yield_when=yield_when,
+        hit_tap=_tap_crosshair)
     if out["taps"]:
         _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
     if out.get("ended_on") not in (None, "mine"):
@@ -1569,16 +1578,13 @@ def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
     def log(message):
         _log_step(message, wf)
 
-    def quick_tap(x, y, name=None):
-        return tap(int(x), int(y), jitter=3, hold_ms=fast.HOLD_MS, name=name, gap_ms=fast.GAP_MS)
-
     why = "the bot is paused" if state.automation_paused else fast.unavailable()
     if why:
         log(f"[XHAIR] instant crosshair mode not started: {why}")
         return False
     out = arch_crosshairs.session(
         screen, tap_, sleep, log, minutes=float(step.get("minutes") or fast.DEFAULT_MINUTES), cancelled=_cancelled,
-        watch=lambda record, why_stop: fast.watch(record, why_stop, quick_tap, log))
+        watch=lambda record, why_stop: fast.watch(record, why_stop, _tap_crosshair, log))
     if out["taps"]:
         _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
     if out["ended_on"] != "mine":

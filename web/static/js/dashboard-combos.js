@@ -4,6 +4,9 @@
    else): the auto-fire bomb, the Transmuter pulse, clicks and the drone suits
    (docs/COMBO_ROWS_PLAN.md, GET /api/combos). A closed row shows the drones,
    the rest in one line and, on the row in use, what is in force on this floor.
+   The clicks and the bomb that replaces the Veinmorpher past the last vein
+   floor belong to the whole card, not to a row (owner 2026-12-28): they sit
+   at the top, and a row shows the clicks default until it overrides it.
    An open row is edited as a draft: bombs and drones are tapped on and off,
    and every part lists its own floor changes. The API keeps floor steps with
    several parts; a draft holds one part per step (comboDraftFrom splits them,
@@ -33,6 +36,8 @@ let cboLoadError = '';
 let cboPresetNotice = '', cboDropping = false;
 let cboSaving = 0, cboSwitchBusy = false, cboPointerDown = false;
 let cboIdSeq = 0, cboUndoBusy = false;
+let cboDefDraft = null;             /* the card's clicks default being edited */
+let cboDefError = '', cboDefBusy = false;
 let cboLast = Promise.resolve();    /* changes are sent one after the other */
 
 /* ---------- small helpers ---------- */
@@ -68,6 +73,48 @@ function comboBombIcon(id, data){
   return bomb && bomb.icon ? bomb.icon : '';
 }
 
+/* ---------- the card's own settings (not a row's) ---------- */
+function comboDefaults(data){
+  const d = (data || comboData || {}).defaults || {};
+  return {
+    clicks: Number.isInteger(d.clicks) ? d.clicks : 0,
+    clicks_from: Number.isInteger(d.clicks_from) ? d.clicks_from : 1,
+    vein_swap: typeof d.vein_swap === 'string' && d.vein_swap ? d.vein_swap : 'plenty',
+  };
+}
+/* True when the row decides its own clicks, in the base or at a floor. */
+function comboNamesExtra(row){
+  if (!row) return false;
+  if (comboHas(row, 'extra')) return true;
+  return (Array.isArray(row.steps) ? row.steps : []).some(step => comboHas(step, 'extra'));
+}
+/* The row as the bot sees it: the card's clicks default written in where the
+   row names none (the same rule as combos.with_defaults). */
+function comboWithDefaults(row, defaults){
+  const out = comboClone(row || {});
+  out.steps = Array.isArray(out.steps) ? out.steps : [];
+  if (comboNamesExtra(row)) return out;
+  const d = defaults || comboDefaults();
+  if (d.clicks_from <= 1 || !d.clicks){
+    out.extra = {clicks: d.clicks};
+    return out;
+  }
+  out.extra = {clicks: 0};
+  let step = out.steps.find(item => item && item.from === d.clicks_from);
+  if (!step){
+    step = {from: d.clicks_from};
+    out.steps.push(step);
+    out.steps.sort((a, b) => (a && a.from || 0) - (b && b.from || 0));
+  }
+  step.extra = {clicks: d.clicks};
+  return out;
+}
+function comboDefaultsText(defaults){
+  const d = defaults || comboDefaults();
+  const clicks = `${d.clicks || 'no'} click${d.clicks === 1 ? '' : 's'}`;
+  return d.clicks && d.clicks_from > 1 ? `${clicks} from floor ${d.clicks_from}` : clicks;
+}
+
 /* ---------- plain-English text ---------- */
 function comboDronesText(drones, data){
   if (!Array.isArray(drones) || !drones.length) return 'drones left as they are';
@@ -88,8 +135,14 @@ function comboPartText(part, value, data){
 function comboSummary(value, data){
   const row = value || {}, steps = comboStepsSorted(row), bits = [];
   const pulses = row.pulse === 'transmuter' || steps.some(step => step && step.pulse === 'transmuter');
+  const fromCard = !comboNamesExtra(row);
   for (const part of COMBO_PART_LIST){
     if (part === 'extra' && !pulses) continue;
+    if (part === 'extra' && fromCard){
+      /* The clicks come from the card, where they are shown in full. */
+      bits.push(`${comboDefaultsText(comboDefaults(data))} (card)`);
+      continue;
+    }
     const none = part === 'extra' && !(row.extra && row.extra.clicks > 0);
     if (part !== 'drones' && !none) bits.push(comboPartText(part, row[part], data));
     for (const step of steps){
@@ -186,7 +239,12 @@ function comboWarnings(value, opts){
       if (droneAt == null && Array.isArray(parts.drones) && parts.drones.includes('veinseeker')) droneAt = floor;
       if (autoAt != null && droneAt != null) break;
     }
-    if (autoAt != null) out.push(`Veinmorpher only works up to floor ${last}: this row uses it from floor ${autoAt}.`);
+    if (autoAt != null){
+      const swap = options.vein_swap;
+      out.push(swap
+        ? `Veinmorpher only works up to floor ${last}: from floor ${autoAt} this row fires ${swap} instead.`
+        : `Veinmorpher only works up to floor ${last}: this row uses it from floor ${autoAt}.`);
+    }
     if (droneAt != null) out.push(`Veinseeker only works up to floor ${last}: this row wears it from floor ${droneAt}.`);
   }
   /* Settings that do nothing on some floor: the bot's fixed rules 5 and 6. */
@@ -241,15 +299,16 @@ function comboBuildPayload(draft, opts){
   };
 
   for (const [part, check] of [['auto', checkAuto], ['pulse', checkPulse], ['extra', checkExtra], ['drones', checkDrones]]){
+    if (part === 'extra' && !comboHas(source, part)) continue;   /* card default */
     const error = check(source[part], COMBO_PART_LABELS[part]);
     if (error) return {ok: false, error};
   }
   const base = {
     auto: source.auto,
     pulse: source.pulse,
-    extra: {clicks: source.extra.clicks},
     drones: Array.isArray(source.drones) ? source.drones.slice() : source.drones,
   };
+  if (comboHas(source, 'extra')) base.extra = {clicks: source.extra.clicks};
   const rawSteps = Array.isArray(source.steps) ? source.steps : [];
   const seen = new Set();
   for (const step of rawSteps){
@@ -326,7 +385,10 @@ function comboComparable(value){
   const out = {
     auto: row.auto,
     pulse: row.pulse,
-    extra: {clicks: row.extra && Number.isInteger(row.extra.clicks) ? row.extra.clicks : 0},
+    /* null: the row names no clicks and takes the card's default, which is
+       a different setting from an own 0 (owner 2026-12-28). */
+    extra: comboHas(row, 'extra')
+      ? {clicks: Number.isInteger(row.extra && row.extra.clicks) ? row.extra.clicks : 0} : null,
     drones: Array.isArray(row.drones) ? row.drones.slice() : row.drones,
     steps: [],
   };
@@ -343,7 +405,10 @@ function comboSame(a, b){ return JSON.stringify(a) === JSON.stringify(b); }
 /* A draft holds one part per floor step, so every part can list its own. */
 function comboDraftFrom(value){
   const draft = comboClone(value || {});
-  draft.extra = draft.extra && Number.isInteger(draft.extra.clicks) ? {clicks: draft.extra.clicks} : {clicks: 0};
+  if (comboHas(draft, 'extra')){
+    draft.extra = Number.isInteger(draft.extra && draft.extra.clicks)
+      ? {clicks: draft.extra.clicks} : {clicks: 0};
+  } else delete draft.extra;          /* no own clicks: the card's default */
   const steps = [];
   for (const step of comboStepsSorted(draft)){
     for (const part of COMBO_PART_LIST){
@@ -442,6 +507,15 @@ function cboPartControl(part, rowId, stepKey, value, readonly){
 /* One setting: its value, then the floors where it changes. */
 function cboPartHtml(rowId, draft, part, readonly){
   const label = COMBO_PART_LABELS[part], line = part === 'pulse' || part === 'extra';
+  if (part === 'extra' && !comboNamesExtra(draft)){
+    /* The card decides the clicks until this row takes them over. */
+    return `<div class="cbo-part" data-part="extra">
+      <div class="cbo-part-label">${esc(label)}</div>
+      <button class="cbo-add" type="button" ${cboAttrs('extra-own', rowId, 'base', 'extra-own-' + rowId)}
+        aria-label="Set the clicks for this row"${readonly ? ' disabled' : ''}>+ for this row</button>
+      <p class="cbo-default-text">Card default: ${esc(comboDefaultsText())}</p>
+    </div>`;
+  }
   const steps = draft.steps.filter(step => comboHas(step, part));
   const full = comboAddFloor(draft, part, null, cboMaxSteps()) === null;
   const floors = steps.map(step => {
@@ -455,16 +529,100 @@ function cboPartHtml(rowId, draft, part, readonly){
         aria-label="Remove this ${esc(label)} change"${readonly ? ' disabled' : ''}>&#x2715;</button>
     </div>`;
   }).join('');
+  const back = part === 'extra'
+    ? `<button class="cbo-add cbo-part-back" type="button" ${cboAttrs('extra-default', rowId, 'base', 'extra-default-' + rowId)}
+        aria-label="Use the card's clicks default again"${readonly ? ' disabled' : ''}>use the card default</button>`
+    : '';
+  const swap = part === 'auto' ? cboSwapInRowHtml(rowId, draft, readonly) : '';
   return `<div class="cbo-part${line ? ' cbo-part-line' : ''}" data-part="${part}">
     <div class="cbo-part-label">${esc(label)}</div>
     <button class="cbo-add" type="button" ${cboAttrs('add-step', rowId, 'base', 'add-' + part + '-' + rowId)} data-part="${part}"
       aria-label="Change ${esc(label)} at a floor"${readonly || full ? ' disabled' : ''}>+ at a floor</button>
+    ${back}
     <div class="cbo-part-ctl">${cboPartControl(part, rowId, 'base', draft[part], readonly)}</div>
     ${floors}
+    ${swap}
   </div>`;
 }
+/* The bomb that replaces the Veinmorpher past the last vein floor: one card
+   setting, shown at the top and again beside the bomb of a row that uses the
+   Veinmorpher (owner 2026-12-28). A change is saved at once. */
+function cboSwapControl(where, readonly){
+  const chosen = comboDefaults().vein_swap;
+  const ids = Array.isArray(comboData.vein_swaps) ? comboData.vein_swaps
+    : comboBombs().map(bomb => bomb.id).filter(id => id !== 'veinmorph');
+  const options = ids.map(id =>
+    `<option value="${esc(id)}"${id === chosen ? ' selected' : ''}>${esc(comboBombName(id))}</option>`).join('');
+  return `<select class="cbo-swap" data-act="def-swap" data-focus="def-swap-${esc(where)}"
+    aria-label="Bomb past the last vein floor"${readonly || cboDefBusy ? ' disabled' : ''}>${options}</select>`;
+}
+function cboVeinFloorText(){
+  const last = comboData.vein_last_floor;
+  return Number.isInteger(last) && last > 0 ? `Past floor ${last}` : 'Past the last vein floor';
+}
+function cboRowUsesVeinmorph(draft){
+  if (!draft) return false;
+  if (draft.auto === 'veinmorph') return true;
+  return (Array.isArray(draft.steps) ? draft.steps : []).some(step => step && step.auto === 'veinmorph');
+}
+function cboSwapInRowHtml(rowId, draft, readonly){
+  if (rowId === 'target_veins' || !cboRowUsesVeinmorph(draft)) return '';
+  return `<div class="cbo-swap-row">
+    <span>${esc(cboVeinFloorText())} it fires</span>
+    ${cboSwapControl('row-' + rowId, readonly)}
+    <span class="cbo-hint">in every row</span>
+  </div>`;
+}
+/* The card's clicks default: edited as a small draft of its own, saved with
+   its own button, because typing a number must not save on every keystroke. */
+function cboDefDirty(){
+  if (!cboDefDraft) return false;
+  const now = comboDefaults();
+  return cboDefDraft.clicks !== now.clicks || cboDefDraft.clicks_from !== now.clicks_from;
+}
+function cboDefValues(){
+  return cboDefDraft || comboDefaults();
+}
+function cboDefaultsHtml(){
+  const readonly = !comboData.actuate, d = cboDefValues();
+  const dis = readonly || cboDefBusy ? ' disabled' : '';
+  const rows = (comboData.rows || []).filter(row => !comboNamesExtra(row.value)).length;
+  const who = rows === 4 ? 'used by all four rows'
+    : rows ? `used by ${rows} of the four rows` : 'no row uses them';
+  return `<div class="cbo-defaults">
+    <div class="cbo-part-label">Clicks <span class="cbo-hint">${esc(who)}</span></div>
+    <div class="cbo-def-line">
+      <span class="cbo-stepper">
+        <button class="run-step" type="button" data-act="def-clicks-minus" data-focus="def-clicks-minus" aria-label="Fewer clicks"${dis}>&#x2212;</button>
+        <input type="number" inputmode="numeric" min="0" max="${cboClicksMax()}" step="1" value="${esc(d.clicks)}"
+          data-act="def-clicks-input" data-focus="def-clicks" aria-label="Clicks for every row"${dis}>
+        <button class="run-step" type="button" data-act="def-clicks-plus" data-focus="def-clicks-plus" aria-label="More clicks"${dis}>+</button>
+      </span>
+      <label class="cbo-floor"><span>from floor</span>
+        <input type="number" inputmode="numeric" min="1" max="999" step="1" value="${esc(d.clicks_from)}"
+          data-act="def-floor" data-focus="def-floor" aria-label="Clicks from floor"${dis}></label>
+    </div>
+    <div class="cbo-def-line">
+      <span>${esc(cboVeinFloorText())} the Veinmorpher fires</span>
+      ${cboSwapControl('top', readonly)}
+    </div>
+    <div class="cbo-actions cbo-def-actions">${cboDefActionsHtml()}</div>
+  </div>`;
+}
+/* Save, Discard and the error: the only part that changes while a number is
+   typed, so it is swapped in place (as a row's actions are). */
+function cboDefActionsHtml(){
+  const dis = !comboData.actuate || cboDefBusy ? ' disabled' : '';
+  return (cboDefError ? `<div class="cbo-error" role="alert">${esc(cboDefError)}</div>` : '')
+    + (cboDefDirty() ? `<button class="btn" type="button" data-act="def-cancel" data-focus="def-cancel">Discard</button>
+      <button class="btn primary" type="button" data-act="def-save" data-focus="def-save"${dis}>Save</button>` : '');
+}
 function cboWarningsHtml(rowId, draft){
-  return comboWarnings(draft, {rowId, vein_last_floor: comboData.vein_last_floor})
+  /* Judged on the row as the bot sees it: the card's clicks default included. */
+  const value = comboWithDefaults(draft, comboDefaults());
+  const swap = rowId === 'target_veins' ? '' : comboBombName(comboDefaults().vein_swap);
+  return comboWarnings(value, {rowId, vein_last_floor: comboData.vein_last_floor,
+                               vein_swap: swap})
     .map(text => `<p class="cbo-warn">${esc(text)}</p>`).join('');
 }
 /* The Undo of a saved change, while the rows still are what it left behind. */
@@ -557,7 +715,8 @@ function cboTopHtml(){
         ? 'On: the row in use picks the drones.' : 'Off: the drones below are not put on.'}${esc(pause)}</span></div>
       <button class="switch ${data.switching ? 'on' : 'off'}" type="button" role="switch" aria-checked="${data.switching ? 'true' : 'false'}"
         aria-label="Drone swapping" data-act="switching" data-focus="switching"${readonly || cboSwitchBusy ? ' disabled aria-disabled="true"' : ''}></button>
-    </div>`;
+    </div>`
+    + cboDefaultsHtml();
 }
 function cboSavedHtml(){
   const saved = Array.isArray(comboData.saved) ? comboData.saved : [];
@@ -750,6 +909,15 @@ function cboRefreshActions(id){
   if (actions && actions.cboHtml !== html){ actions.innerHTML = html; actions.cboHtml = html; }
   if (warnings) warnings.innerHTML = cboWarningsHtml(id, cboDrafts[id]);
 }
+/* After typing in the card's own number fields: only its buttons change. */
+function cboRefreshDefaults(){
+  if (typeof document === 'undefined' || !document.querySelector) return;
+  const actions = document.querySelector('#card-combos .cbo-def-actions');
+  if (!actions) return;
+  const html = cboDefActionsHtml();
+  if (actions.cboHtml !== html){ actions.innerHTML = html; actions.cboHtml = html; }
+}
+
 /* Remember what an answered change replaced. `shown` are the rows of the card
    just before the answer; the value to go back to is the server's own
    `previous`, which is right also after two quick saves or an edit elsewhere. */
@@ -1049,6 +1217,39 @@ function cboDeleteSaved(name){
       return false;
     });
 }
+/* The card's own settings, whole. `text` names the change in the toast. */
+function cboSaveDefaults(value, text){
+  if (!comboData || !comboData.actuate || cboDefBusy) return Promise.resolve(false);
+  cboDefBusy = true;
+  cboDefError = '';
+  return cboRequest('PUT', '/api/combos/defaults', {preset: comboData.preset, value})
+    .then(reply => {
+      if (cboStale(reply)){
+        cboDefBusy = false;
+        showToast('The strategy changed on the server; reloaded.', true);
+        return cboReloadFresh().then(() => false);
+      }
+      const data = reply.data;
+      if (reply.status >= 400 || !data || data.ok === false || !Array.isArray(data.rows)){
+        cboDefError = (data && data.error) || 'Not saved';
+        cboDefBusy = false;
+        cboRedraw();
+        return false;
+      }
+      cboDefBusy = false;
+      cboDefDraft = null;
+      cboSetData(data);
+      cboRedraw();
+      showToast(text || 'Saved');
+      return true;
+    })
+    .catch(error => {
+      cboDefBusy = false;
+      cboDefError = `Not saved: ${error && error.message || error}`;
+      cboRedraw();
+      return false;
+    });
+}
 function cboToggleSwitching(){
   if (!comboData || !comboData.actuate || cboSwitchBusy) return Promise.resolve(false);
   const value = !comboData.switching;
@@ -1141,7 +1342,45 @@ function cboClick(event){
   }
   if (act === 'switching'){ cboToggleSwitching(); return; }
   if (!comboData.actuate) return;
+  if (act === 'def-clicks-minus' || act === 'def-clicks-plus'){
+    const d = {...cboDefValues()};
+    d.clicks = Math.max(0, Math.min(cboClicksMax(), d.clicks + (act === 'def-clicks-plus' ? 1 : -1)));
+    cboDefDraft = d;
+    cboDefError = '';
+    cboRedraw(button.dataset.focus);
+    return;
+  }
+  if (act === 'def-cancel'){ cboDefDraft = null; cboDefError = ''; cboRedraw(); return; }
+  if (act === 'def-save'){
+    const d = cboDefValues();
+    if (!Number.isInteger(d.clicks_from) || d.clicks_from < 1 || d.clicks_from > 999){
+      cboDefError = COMBO_FLOOR_ERROR;
+      cboRedraw();
+      return;
+    }
+    cboSaveDefaults({...comboDefaults(), clicks: d.clicks, clicks_from: d.clicks_from},
+      `Clicks: ${comboDefaultsText(d)}`);
+    return;
+  }
   const draft = cboDrafts[rowId];
+  if (act === 'extra-own' && draft){
+    /* Take the card's clicks over, starting from what it does today. */
+    const d = comboDefaults();
+    draft.extra = {clicks: d.clicks_from <= 1 ? d.clicks : 0};
+    if (d.clicks_from > 1 && d.clicks){
+      draft.steps.push({from: d.clicks_from, extra: {clicks: d.clicks}, _id: ++cboIdSeq});
+    }
+    cboClearError(rowId);
+    cboRedraw('clicks-' + rowId + '-base');
+    return;
+  }
+  if (act === 'extra-default' && draft){
+    delete draft.extra;
+    draft.steps = draft.steps.filter(step => !comboHas(step, 'extra'));
+    cboClearError(rowId);
+    cboRedraw('extra-own-' + rowId);
+    return;
+  }
   if (act === 'pulse' && draft){
     const target = cboTarget(draft, button);
     if (target) target.pulse = target.pulse === 'transmuter' ? 'off' : 'transmuter';
@@ -1198,6 +1437,30 @@ function cboChange(event){
   if (!field) return;
   const act = field.dataset.act, rowId = field.dataset.row;
   if (!comboData.actuate) return;
+  if (act === 'def-swap'){
+    const chosen = field.value;
+    if (!chosen || chosen === comboDefaults().vein_swap) return;
+    cboSaveDefaults({...comboDefaults(), vein_swap: chosen},
+      `${cboVeinFloorText()}: ${comboBombName(chosen)}`);
+    return;
+  }
+  if (act === 'def-clicks-input'){
+    const n = Number(field.value.trim());
+    const clicks = Number.isFinite(n) ? Math.max(0, Math.min(cboClicksMax(), Math.round(n))) : 0;
+    cboDefDraft = {...cboDefValues(), clicks};
+    field.value = String(clicks);
+    cboDefError = '';
+    cboRefreshDefaults();
+    return;
+  }
+  if (act === 'def-floor'){
+    const raw = field.value.trim(), n = Number(raw);
+    const valid = raw !== '' && Number.isInteger(n) && n >= 1 && n <= 999;
+    cboDefDraft = {...cboDefValues(), clicks_from: valid ? n : null};
+    cboDefError = valid ? '' : COMBO_FLOOR_ERROR;
+    cboRefreshDefaults();
+    return;
+  }
   const draft = cboDrafts[rowId];
   if ((act === 'bomb' || act === 'drone') && draft){
     const target = cboTarget(draft, field);
@@ -1251,6 +1514,21 @@ function cboInput(event){
   const act = field.dataset.act, rowId = field.dataset.row;
   if (act === 'combo-name'){
     cboSavedNames[rowId] = field.value || '';
+    return;
+  }
+  if (act === 'def-clicks-input'){
+    const raw = field.value.trim(), n = Number(raw);
+    if (raw === '' || !Number.isInteger(n) || n < 0 || n > cboClicksMax()) return;
+    cboDefDraft = {...cboDefValues(), clicks: n};
+    cboDefError = '';
+    cboRefreshDefaults();
+    return;
+  }
+  if (act === 'def-floor'){
+    const raw = field.value.trim(), n = Number(raw);
+    cboDefDraft = {...cboDefValues(), clicks_from: raw === '' ? null : n};
+    cboDefError = '';
+    cboRefreshDefaults();
     return;
   }
   const draft = cboDrafts[rowId];

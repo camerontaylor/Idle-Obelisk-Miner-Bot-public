@@ -11,6 +11,109 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### The pulse timing follows the game speed of the floor (branch `feat/floor-speed`)
+
+- Owner: "I notice game is at 2.31x on W3 usually, 1.73x on floor 92, 3.30x on
+  W1/W2. [...] Grab the floor modifiers from the wiki. Also the overall W3 speed
+  penalty."
+- Problem: `GAME_SPEED` was one number for every floor, and the hourly stats
+  export set it from whatever floor it ran on: it went between 2.3 and 3.28 six
+  times in a day, and the pulse was planned on the wrong period in between.
+- Change: `GAME_SPEED` is now the **overall** speed (World 1 and 2). The period
+  uses it times `ore_map.speed_factor(floor)`: World 3 0.70x, "Game speed -25%"
+  0.75x (floors 71-72, 89-92, 97-98). The export takes the factor out again.
+- The floor can be misread, so when the timer bar clearly runs at another
+  factor, that one is used and logged once.
+- **On deploy set `GAME_SPEED` to 3.29** (2.3 is saved, the World 3 value).
+- The trial on floor 84 is in [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md); no timing
+  offset was changed.
+- Verified: unit tests with the owner's three speeds; the bar on three recorded
+  World 3 clips reads 2.303-2.308x. Not yet run live. World 4 is not covered.
+
+### Galactic Rainbow Chance as a build target; bar costs under the coin read right
+
+- Owner: "Add the galactic rainbow chance upgrade to the targets list."
+- Change: new upgrade `galactic_rainbow_chance` (Upgrades page, World 3, +0.10 %
+  per level, cap 50, unlocks at player level 240, Guardium + gold, farmed on
+  floor 84). Row crop `w3_galactic_rainbow_chance.png`.
+- Fix it needed: on long amounts the coin hides the last digit of the bar need,
+  so "4.722e12/7.382e12" read as a need of 73.8 and every such row looked
+  affordable (a target would tap a grey Buy and never farm). The line's colour
+  now settles the digit (grey = short, white = met). The gold box was too
+  narrow for "667.3e18/661.7e15" and is wider. This holds for every World 2 and
+  3 row of the Upgrades page.
+- Verified on frames an agent job took 2026-12-28 18:10
+  (`tests/test_upgrade_rows.py`). Not seen in game yet: this target arming and
+  buying.
+
+### Hercules, the fifteenth star (branch `feat/star-hercules`)
+
+- Owner: "New star is added. Add to lists please."
+- Change: Hercules joins the signs: *Star sign* choice (`STAR_SIGN`), base cap 20
+  ("Lvl 1/21" with one cap bonus), level costs (from 175e3, wiki table),
+  Currencies panel row and Resources icon. Star chasing and Star Levels use it
+  without further settings.
+- Its floors are 68, 73, 76, 78 and 83 (Stars page), so an unread glyph counts as
+  a possible Hercules only there. `MAXED_FOLLOW_FLOOR` (used only without a
+  `veins_unlocked_to`) moves from 75 to 83, now the deepest star floor.
+- With `veins_unlocked_to` 78 the bot does not chase it while it sits on 83.
+- Verified on frames taken in game 2026-12-28 17:14 by agent jobs (Stars page,
+  Currencies panel) and 17:19 (World 3 tab with Hercules on 73, which is also
+  the source of the floor panel glyph). Live since 17:17; a purchase of a
+  Hercules level is not seen yet.
+
+### Archaeology: the basic crosshair mode gets the instant mode's savings
+
+- Owner: "if you found any optimisations for this version that also apply for the
+  basic version, backport them", after a test in practice.
+- The instant mode was confirmed in game first (18:23, 214 taps while spending):
+  100-200 ms after a tap 2 of 47 crosshairs still showed. See DEVELOPMENT_NOTES.
+- Change in `arch_crosshairs`: ~1 ms per frame instead of ~22; a cell is free as
+  soon as a frame shows it clear (was 0.6 s after the tap); a crosshair that stays
+  is retried at growing intervals, at most once a second (was: given up after 3);
+  new and gold crosshairs first; 25 ms press and gap over gRPC. Still slices,
+  still the shared 0.43 s frames.
+- Verified: tests. Not yet run in game.
+
+
+### Bombs & drones: the clicks and the Veinmorpher replacement belong to the card
+
+- Owner: "Make from-floor considerations a bit simpler. Allow setting clicks per
+  floor at the top level, which is a default that could be overridden. Almost
+  always those will be the same for all roles. Allow a top level setting for what
+  bomb replaces veinmorpher when at a floor greater than the veins until floor.
+  That variable should also be able to be changed next to the bomb choice for
+  it." Asked and answered: nothing else about the floor lists changes, and one
+  value for the card rather than one per preset.
+- Change: `strategy.combo_defaults` (store version 5 -> 6): `clicks` 4 from
+  `clicks_from` 43 for every row that names no `extra` of its own, and
+  `vein_swap` (Plenty) for the bomb that replaces the Veinmorpher past the last
+  vein floor. `extra` is now optional in a row; `combos.with_defaults` writes the
+  default in where the rows are read, so the decision, the journal and the worker
+  see whole rows. The preset rows no longer carry a clicks step, and the version-6
+  upgrade takes the repeated clicks out of a stored row while leaving a real
+  override alone (`strategy.strip_default_clicks`), so the owner's four rows now
+  follow the card and have no floor changes of their own.
+- Past the last vein floor the replacement bomb is treated as the row's own: Mega
+  and Infinity go through the named-bomb rule, anything else through the backup
+  rule, which never brings the Veinmorpher back there. With the default Plenty
+  this is what the bot already did, so nothing changes until it is changed.
+- Card: the two settings sit above the rows (clicks with their own Save, the bomb
+  saved as soon as it is picked), a row shows "Card default: 4 clicks from floor
+  43" with "+ for this row" and "use the card default", and a row set to the
+  Veinmorpher shows the replacement beside its bomb. The warning past the last
+  vein floor now names what fires instead.
+- API: `GET /api/combos` carries `defaults`, `defaults_repo` and `vein_swaps`;
+  `PUT`/`DELETE /api/combos/defaults`, behind the same switch and stale-preset
+  check as the rows. `combo_defaults` is in the settings schema, so a settings
+  write cannot drop it (the trap that lost `strategy.rows` on 2026-12-27).
+- Verified: `tests.test_combos` (+ the new `CardDefaultsTest`, `VeinSwapTest`),
+  `tests.test_combos_store` (+ the card settings and the version-6 upgrade),
+  `tests.test_combos_api`, `tests.test_combos_grid`, `tests.test_combo_shadow`,
+  `tests.test_combo_worker`, `tests.test_combo_cutover`,
+  `tests.test_policy_chain_drones`, `tests.test_strategy_store`,
+  `tests.test_settings_patch_api`, `tests.test_arbiter`, and
+  `node --test tests/*.cjs` (6 new card tests). Not yet seen in the live game.
 ### Transmute stats: which Transmuter pulses mark the rocks (branch `feat/transmute-stats`)
 
 - Owner: "see how many transmute pulses land and result in the ores being marked.

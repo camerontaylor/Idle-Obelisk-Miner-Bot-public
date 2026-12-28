@@ -211,6 +211,8 @@ class _Host:
         self.counts_last = {}
         self.summary_ts = time.time()
         # pulse with TRANSMUTE_HOLD_PULSE_TIMING phase (owner 2026-12-16): its own clock
+        self.speed_floor = None   # (floor, factor) the speed factor was last taken from
+        self.speed_factor = 1.0   # the floor's share of GAME_SPEED (_clock_period)
         self.pulse_clock = None   # hold_phase.PhaseClock for the pulsed Transmuter
         self.pulse_bar_at = -1e9  # last bar read on a pulse frame (monotonic)
         self.pulse_last_landing = -1e9   # the auto landing the last phase pulse was timed against
@@ -1331,10 +1333,35 @@ def _phase_offset_ms():
 AUTO_FIRE_BASE_S = 1.25   # auto-fire period at 1x game speed (measured: 2.08x 600 ms, 2.06x 607, 2.03x 617)
 
 
-def auto_fire_period_s():
-    """The auto-fire period in seconds, 1.25 s / GAME_SPEED, read live (owner
-    2026-12-16: the game speed replaced TRANSMUTE_HOLD_PHASE_PERIOD_MS)."""
-    return AUTO_FIRE_BASE_S / float(getattr(s, "GAME_SPEED", 2.08))
+def auto_fire_period_s(factor=1.0):
+    """The auto-fire period in seconds, 1.25 s / (GAME_SPEED x the floor's
+    speed factor), read live (owner 2026-12-16: the game speed replaced
+    TRANSMUTE_HOLD_PHASE_PERIOD_MS)."""
+    return AUTO_FIRE_BASE_S / (float(getattr(s, "GAME_SPEED", 2.08)) * factor)
+
+
+def _clock_period(host, clk):
+    """The period for a phase clock on the current floor (owner 2026-12-28:
+    the overall speed times the wiki's floor modifiers). While the floor is
+    unknown the last factor stays. The floor can be misread (84 as 79, 96 as
+    90 that day), so the timer bar decides when it clearly shows another
+    floor's speed."""
+    from features import hold_phase, ore_map
+    floor = _known_floor()
+    factor = ore_map.speed_factor(floor)
+    if factor is not None and (floor, factor) != host.speed_floor:
+        host.speed_floor, host.speed_factor = (floor, factor), factor
+        if clk is not None:
+            clk.seen.clear()                # readings of the floor before
+    if clk is not None:
+        by_period = {auto_fire_period_s(f): f for f in ore_map.SPEED_FACTORS}
+        now = auto_fire_period_s(host.speed_factor)
+        seen = by_period.get(hold_phase.best_period(clk.seen, now, by_period), host.speed_factor)
+        if seen != host.speed_factor:
+            bot_log(f"[TRANSMUTE_HOLD] the timer bar runs at {seen:g}x the overall speed, not {host.speed_factor:g}x "
+                    f"(floor {floor}): using it", "TXT")
+            host.speed_factor = seen
+    return auto_fire_period_s(host.speed_factor)
 
 
 def _phase_clock(host):
@@ -1345,7 +1372,7 @@ def _phase_clock(host):
     game fires on release."""
     from features import hold_phase
     latency = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235)) / 1000.0
-    period = auto_fire_period_s()
+    period = _clock_period(host, host.phase_clock)
     if host.phase_clock is None:
         host.phase_clock = hold_phase.PhaseClock(period_s=period, latency_s=latency)
     host.phase_clock.latency = latency
@@ -1923,7 +1950,7 @@ def _pulse_clock(host):
     settings on every call, as `_phase_clock`."""
     from features import hold_phase
     latency = int(getattr(s, "TRANSMUTE_HOLD_PHASE_LATENCY_MS", 235)) / 1000.0
-    period = auto_fire_period_s()
+    period = _clock_period(host, host.pulse_clock)
     if host.pulse_clock is None:
         host.pulse_clock = hold_phase.PhaseClock(period_s=period, latency_s=latency)
     host.pulse_clock.latency = latency

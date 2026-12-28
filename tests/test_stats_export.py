@@ -298,17 +298,31 @@ class MeasurePeriodTest(unittest.TestCase):
 class GameSpeedSyncTest(unittest.TestCase):
     """Owner 2026-12-17: log the export's and the measured speed, set the measured one."""
 
-    def sync(self, export, measured, settings):
+    def sync(self, export, measured, settings, floor=60):
         calls, logs = [], []
         out = se.sync_game_speed({"game_speed_multi": export}, measured, logs.append,
-                                 patch=lambda p, source: calls.append((p, source)), settings=settings)
+                                 patch=lambda p, source: calls.append((p, source)), settings=settings,
+                                 floor=floor)
         return out, calls, logs
+
+    def test_the_floor_modifiers_are_taken_out(self):
+        """Owner 2026-12-28: 3.30x in World 1 and 2, 2.31x in World 3, 1.73x on
+        floor 92. The setting flipped between 2.3 and 3.28 with the floor."""
+        for floor, shown in ((60, 3.30), (84, 2.31), (92, 1.7325)):
+            out, _calls, _logs = self.sync(shown, (1250 / shown, 21), FakeSettings(3.0), floor=floor)
+            self.assertEqual(out, 3.30, floor)
+
+    def test_a_misread_or_unknown_floor_does_not_change_it(self):
+        for floor in (90, 60, None):          # really on a World 3 floor without a speed modifier
+            out, calls, _logs = self.sync(2.31, (1250 / 2.31, 21), FakeSettings(3.30), floor=floor)
+            self.assertEqual((out, calls), (None, []), floor)
 
     def test_the_measured_speed_is_set_and_both_are_logged(self):
         out, calls, logs = self.sync(2.2248, (553.8, 21), FakeSettings(2.12))
         self.assertEqual(out, 2.26)
         self.assertEqual(calls, [({"transmute_hold": {"GAME_SPEED": 2.26}}, "stats export")])
-        self.assertEqual(logs, ["[STATS] game speed: export 2.2248, measured 2.26 (553.8 ms over 21 clears); "
+        self.assertEqual(logs, ["[STATS] game speed: export 2.2248, measured 2.26 (553.8 ms over 21 clears), "
+                                "overall 2.26 (floor 60 runs at 1x); "
                                 "GAME_SPEED 2.12 -> 2.26 (period 590 -> 553 ms)"])
 
     def test_an_unchanged_speed_is_logged_and_not_written(self):
@@ -359,7 +373,7 @@ class GameSpeedSyncPatchTest(unittest.TestCase):
         self.s = s
 
     def test_saved_and_applied(self):
-        out = se.sync_game_speed({"game_speed_multi": 2.2248}, (553.8, 21), lambda _m: None)
+        out = se.sync_game_speed({"game_speed_multi": 2.2248}, (553.8, 21), lambda _m: None, floor=60)
         self.assertEqual(out, 2.26)
         self.assertEqual(self.s.GAME_SPEED, 2.26)
         saved = json.loads(self.path.read_text(encoding="utf-8"))

@@ -49,6 +49,8 @@ class _Env:
                          mock.patch.object(th, "_hand", return_value=self.hand),
                          mock.patch.object(th, "_slot_bomb", return_value=self.slot),
                          mock.patch.object(th, "_known_floor", return_value=self.floor),
+                         # GAME_SPEED here is the speed on the floor (tests/test_floor_speed.py has the factors)
+                         mock.patch("features.ore_map.speed_factor", return_value=1.0),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
                          mock.patch("core.tapper.input_method", return_value=self.input_method),
                          mock.patch.object(th, "read", lambda img, bomb="transmuter": dict(self.view))]

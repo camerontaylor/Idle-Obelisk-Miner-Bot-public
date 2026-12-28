@@ -28,6 +28,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [Guides/Platinize Statues](https://shminer.miraheze.org/wiki/Guides/Platinize_Statues) (oldid 32984, edited 2026-11-28) and [Construct](https://shminer.miraheze.org/wiki/Construct) (read 2026-12-18) | "Complete Resource Checklist" (verbatim): the World 2 bars of Platinize Statues 7-9 (Lapis 3.6e12, Quartz 3.19e12, Glacialite 2.85e12, Twinklestone 2.58e12, Sandcasium 3.18e12, Clamite 2.92e12, Thunderstone 2.66e12, Crabrock 2.48e12, Frostbite 3.47e12, Icebloom 3.33e12, Pinguinus 3.08e12) are the default `SELL_BAR_TARGETS`. Statue 9 also needs 1e16 Tin bars (World 1, out of scope). The per-statue split comes from the Construct page via a summary (not verbatim); the guide says 32.5k gems in one place and 31,500 in its checklist. |
 | [Update:V2.2.61](https://shminer.miraheze.org/wiki/Update:V2.2.61) and the official [patch notes](https://idleobeliskminer.com/patchnotes/completionbreakdown) (read 2026-12-09) | The wiki stops at v2.2.61 (2026-11-29; new event system). v2.2.62 (official notes, 2026-12-06): completion point breakdown screen; Use Item / Fire Bomb must be pressed before holding works (the bot never holds them); event: snowball firing manual or auto (offline always auto), snowflake stats dropdown moved to the top, see-through event background option, event buddies follow in the fight menu, UI and FPS fixes. No bomb, drone, challenge, prestige, sell or floor changes. |
 | [Lootbugs](https://shminer.miraheze.org/wiki/Lootbugs) (read 2026-12-03, v2.2.61, edited 2026-11-09) | Spawn every 20 game minutes; free reward plus paid gem buffs (15-35 gems); "Banked Lootbug Cap" = stored lootbugs (Lootbug Lanterns +25); seasonal skins incl. Christmas from event wave 40; Golden lootbugs give the gem buff free. Nothing on the bank counter UI (seen in game). |
+| [Ores](https://shminer.miraheze.org/wiki/Ores) (oldid 36839) and [Floors](https://shminer.miraheze.org/wiki/Floors) (oldid 36838), read 2026-12-28 by a fetch agent | Ore modifiers of World 2 and 3 (as in `features/ore_map.py`), "World 3 Modifier: Game Speed is reduced by 30%" |
 | [Floors](https://shminer.miraheze.org/wiki/Floors) | Ore pairs per floor, 80/20 and 50/50 split, clear requirement (World 1: floor x 5). Re-read 2026-12-03 (oldid 33246, v2.2.61): pairs for floors 1-72 copied into `features/ore_map.py`; zones Stone 1-8, Magma 9-18, Virtual 19-24, Space 25-30, Cloud 31-36, Atomic 37-42, Deepsea 43-48, Beach 49-54, Valley 55-60, Jungle 61-66, Volcano 67-72; bars are named like their ore. |
 | [Ores](https://shminer.miraheze.org/wiki/Ores) (read 2026-12-03, v2.2.61) | World 2 ore modifiers: Lapis 43-44 super crit+ only, Quartz 43-46 damage -50%, Glacialite 45-48 bomb damage -75%, Twinklestone 47-48 health +200%. |
 | [Workshop](https://shminer.miraheze.org/wiki/Workshop) and [Workshop/Costs](https://shminer.miraheze.org/wiki/Workshop/Costs) (read 2026-12-03, partly via a summary) | Row list and costs; Transmuter Bar Multi costs Beepboopium / Radion-73 / Cranium (summary, not verbatim). Used for the first target. |
@@ -168,30 +169,25 @@ them. What was learned about the tiles:
   mean 515; the rule gives 505), and `scroll_capture` measures each frame pair and
   reports `complete`.
 
-### Spending banked seconds (2026-12-28, from the frames of a live run at 14:15)
+### Spending banked seconds (2026-12-28, frames of live runs at 14:15 and 18:23)
 
-- **60 banked seconds are spent per second** (43385 -> 42613 in 13 s of
-  spending; 25-26 per 0.43 s frame). The stage went 1 -> 52 in 10 s.
-- Crosshairs turn over within about one 0.43 s frame; most frames show 1-3,
-  one showed 10. Detector limits measured at normal speed still hold.
+- **In turtle mode 60 banked seconds are spent per second** (25-26 per 0.43 s
+  frame; turtle mode per the owner). The faster mode is not measured.
+- Untapped crosshairs turn over within about one 0.43 s frame; one frame showed
+  10. Detector limits measured at normal speed still hold.
 - The word "Stage:" proves the tab as well as the two numbers do and is ~70
   times cheaper (0.1 ms against 7 ms): `arch_crosshairs.shows_stage_label`.
-- `streamScreenshot` with the bot running: 60 fps, 3.7 ms after the frame (p95
-  4.3), none dropped in 4 s.
-- **Not checked in game:** the instant mode's hit rate; whether the game takes
-  two fingers at once (one finger taps 20 times a second at most).
-- **Open: backport to the basic mode** (`arch_crosshairs`; owner 2026-12-28: "It
-  may as well be efficient, even if it isn't running at max speed"), once the
-  instant mode has shown in game that they work:
-  1. `find_fast` instead of `on_digsite` + `find_all`: ~1 ms a frame, not ~22.
-  2. A tapped cell is free as soon as a later frame shows it clear, not after
-     `CELL_COOLDOWN_S`.
-  3. A crosshair that stays is retried ever more slowly; no cell is given up
-     for the session (`MAX_CELL_MISSES`), as the crosshair is often a new one.
-  4. New crosshairs before retries, gold before red (`_pick`).
-  5. The shorter press and gap (`HOLD_MS`, `GAP_MS`) on gRPC input.
-  Not for the basic mode: the frame stream, and holding the lock. Tapping only
-  once per frame would slow it down at 0.43 s a frame.
+- **The instant mode's taps land (18:22:59, 25 s of spending, 214 taps, 8.5 a
+  second).** Crosshairs still shown in the next saved frame, by time since the
+  tap: 0-30 ms 9/12, 30-60 7/15, 60-100 7/18, **100-200 2/47**, 200-450 6/106
+  (some of those are new ones). Crosshairs on screen per frame: 0.76, against
+  1.68 with the basic mode at 14:15 (3.3 taps a second).
+- Its reaction, frame drawn to tap: median 11 ms, p95 28 (18:18 run).
+- One finger taps 20 times a second at most. Not checked: whether the faster
+  spending needs more, and whether the game takes two fingers at once.
+- The basic mode shares what does not need the frame stream since the same day:
+  the "Stage:" check, `due` (free when seen clear, growing retry intervals, new
+  and gold first) and the 25 ms press and gap.
 
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
@@ -471,6 +467,7 @@ them. What was learned about the tiles:
 - The floor panel's tab content animates in (2026-12-25, from crops the bot saved): the world tab button turns green before its list is drawn, and a frame caught in between shows a sign box overlapped by another element (the glyph still matches its own sign best, 0.61-0.76, against >= 0.97 settled), clipped to a 9-15 px sliver, or missing, so the floor is left out of the star floor list. The Currencies panel does the same (`currency_panel.settled_frame`). Any reader of either panel must wait for two frames that draw the same thing; `floors.settled_sign_frame` does it for the sign columns.
 - Buying star levels (in game 2026-12-25): the Stars tab row of a star below its cap has its balance and a red button with the cost of the next level, in stars of that sign only; one tap buys one level, the surplus stays, the level text changes at once and the row flashes for under a second. At the cap the row disappears and the rows below move up (rows are 407 px apart, the list drifts after a swipe and scrolls past its end). The header above the list is fixed and its "Discover New Star" button (3,500 gems that day) is in the same column as the Buy buttons. Costs grow by a fixed factor per level (Aries 1.25, Scorpio 1.15, Aquarius 1.4, Pisces 1.69, Ophiuchus 1.8, Leo 3) and match the wiki's Stars table (read 2026-12-25; `game/star_costs.py`). Above base cap + 2 the wiki's costs jump by orders of magnitude for most signs.
 - A star's level and the bought level caps are **permanent**: a prestige does not reset them, so an export taken before the last prestige still answers for them (`game_data.export_permanent`), while `export()` withholds it by design (owner 2026-12-19). Reading them the run-scoped way is what made star chasing park on maxed stars on 2026-12-26: between a prestige and the next hourly export - most of a 15-30 minute pets run - `maxed_signs()` was empty and `pick_sign()` had nothing to skip. The game-side cross-check is the one above: the Stars tab lists only the stars below their cap, so if the tab shows one star and the bot is parked on another, the bot's level data is missing rather than wrong.
+- Hercules (discovered 2026-12-28, index 14 of `stars_star_level_array`): floors 68, 73, 76, 78, 83; level 2 costs 175e3; Star Supernova Chance +0.15% and Golden Ore Multi +8% per level. The next star needs Telescope 16. A sign template cannot be built from the Currencies icon: enlarged icons of the known signs score as low as 0 to 0.5 against their real panel glyphs (needed: 0.80).
 - Labelling a new sign glyph needs no capture of your own: the bot saves unmatched glyph crops to `temp/zodiac_unknown/f<floor>_<stamp>.png` in exactly the template format, so copying one into `images/floors/signs/<name>.png` labels it (Ophiuchus done this way 2026-12-24 from a floor-52 crop; it then matched a floor-48 crop at 0.983). A sign is only loaded as a template when it is also in `zodiac.SIGNS`.
 - Sagittarius (purple arrow, floor 46 on 2026-12-18) is at its base cap 15 and stayed there from 04:13 to 18:18 although parked on: maxed. No star reads above its base cap, so no cap bonus is seen yet. `zodiac.maxed_signs()` uses the base caps; a bought cap bonus would need `BASE_CAPS` raised.
 
@@ -768,6 +765,10 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
   it, at a ~546 ms auto-fire period. A set finished late comes back late.
+  That is 1.0 s / game speed, as the older measurements are.
+- **Game speed by floor** (owner 2026-12-28, in game): 3.30x in World 1 and 2, 2.31x
+  in World 3, 1.73x on floor 92: the World 3 trait (0.70x) and an ore's "Game
+  speed -25%" multiply. The wiki does not say how they combine.
 
 ### Auto-fire timer bar and bomb landing (screen recordings 2026-12-12)
 

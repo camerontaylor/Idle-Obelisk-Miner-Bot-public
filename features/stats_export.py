@@ -216,9 +216,10 @@ def measure_period(screen, seconds=MEASURE_S, clock=time.monotonic, read_fill=No
     return slope * 1000.0, n
 
 
-def sync_game_speed(summary, measured, log, patch=None, settings=None):
+def sync_game_speed(summary, measured, log, patch=None, settings=None, floor=None):
     """Log the export's game speed beside the measured one and set
-    GAME_SPEED from the measurement (saved to user_settings.json and applied
+    GAME_SPEED, the overall speed (World 1 and 2), from the measurement on
+    `floor` without that floor's modifiers (saved to user_settings.json and applied
     live, like the dashboard's patch). `measured` is measure_period()'s
     (period_ms, clears) or (None, reason). Returns the new value or None."""
     if settings is None:
@@ -244,6 +245,20 @@ def sync_game_speed(summary, measured, log, patch=None, settings=None):
         return None
     if not bool(getattr(settings, "STATS_EXPORT_GAME_SPEED", True)):
         log(f"{head}; STATS_EXPORT_GAME_SPEED off, GAME_SPEED {current:g} unchanged")
+        return None
+    from features import ore_map
+    factor = ore_map.speed_factor(floor)
+    if factor is None:
+        log(f"{head}; the floor is unknown, GAME_SPEED {current:g} unchanged")
+        return None
+    speed = round(AUTO_FIRE_BASE_MS / period_ms / factor, 2)
+    head += f", overall {speed:g} (floor {floor} runs at {factor:g}x)"
+    if not GAME_SPEED_MIN <= speed <= GAME_SPEED_MAX:
+        log(f"{head}; outside {GAME_SPEED_MIN}-{GAME_SPEED_MAX}, GAME_SPEED {current:g} unchanged")
+        return None
+    if abs(speed - current) > 0.01 * current and any(
+            abs(AUTO_FIRE_BASE_MS / period_ms / f - current) <= 0.01 * current for f in ore_map.SPEED_FACTORS):
+        log(f"{head}; that is GAME_SPEED {current:g} on another kind of floor (floor misread?), unchanged")
         return None
     if abs(speed - current) < 0.005:
         log(f"{head}; GAME_SPEED {current:g} unchanged")

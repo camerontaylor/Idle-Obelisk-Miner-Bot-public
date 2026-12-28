@@ -19,6 +19,8 @@ floor, its 50/50 split is better.
 # table and re-exports the zone helpers for the existing callers. Stone 1-8
 # and Magma 9-18 also match the 2026-12-03 zone-art sweep; Jungle and Volcano
 # came with the Jungle unlock and the World 3 monument.
+import re
+
 from game.zones import VEIN_ZONES, zone_floors  # noqa: F401 (re-exported)
 
 # First floor of each pair -> (first ore, second ore)

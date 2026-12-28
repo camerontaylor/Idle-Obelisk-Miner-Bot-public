@@ -30,6 +30,16 @@ Owner decisions, 2026-12-27:
   owner did not place, comes last. The dropdown shows the bombs' icons.
 - Skip PR 6 and the hard-floor trial for now.
 
+Owner decisions, 2026-12-28, after a night on the rows:
+
+- The clicks and their floor are set once for the whole card and a row may
+  override them; "almost always those will be the same for all roles".
+- The bomb that replaces the Veinmorpher past the last vein floor is settable,
+  at the top of the card and beside the bomb choice of a row that uses it.
+- Those two are the whole of "make from-floor considerations a bit simpler":
+  the per-setting "+ at a floor" lists stay, and the rows in use end up with no
+  floor changes at all. One value for the card, not one per preset.
+
 ## 2. Facts the plan rests on
 
 Live bot, 2026-12-27, unless noted.
@@ -66,7 +76,7 @@ A **combo** has four parts:
 | --- | --- | --- |
 | `auto` | plenty, exp, mega, infinity, transmuter, veinmorph | the auto-fire slot |
 | `pulse` | transmuter, off | marks each rock set just before the auto bomb lands |
-| `extra` | `{"clicks": n}`, and `"bombs"` beside it if section 8 earns it | extra damage after the auto bomb lands |
+| `extra` | `{"clicks": n}`, or absent: the card's clicks default | extra damage after the auto bomb lands |
 | `drones` | up to 3 suits in priority order, or `leave` | suits worn |
 
 `extra` is its own part, beside the pulse and not a kind of pulse: the pulse
@@ -78,6 +88,14 @@ A **row** is a base combo plus optional **floor steps**. A step names a floor
 and only the parts that change. For each part, the step with the largest
 `from` not above the current floor that names the part decides; without one,
 the base does.
+
+    {"auto": "plenty", "pulse": "transmuter",
+     "drones": ["elixir", "bombbear", "void"], "steps": []}
+
+A row that names no `extra`, in the base or in a step, takes the card's clicks
+default; the example above is the live row, which does. Written in once where
+the rows are read (`beliefs._rows_with_defaults` -> `combos.with_defaults`), so
+the decision, the journal and the worker all see a whole row:
 
     {"auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 0},
      "drones": ["elixir", "bombbear", "void"],
@@ -95,6 +113,22 @@ Four rows:
 The claim is the one `arbiter.decide` computes in the same check
 (`features/policy/activities.py`), with the claim memory passed in as the
 floor step does. `floors._decide_bomb` does not pass it today.
+
+### The card's own settings (owner 2026-12-28)
+
+Two things are almost always the same for every row, so they belong to the
+card and not to a row ("Allow setting clicks per floor at the top level, which
+is a default that could be overridden. Almost always those will be the same
+for all roles."). One value for the whole card, not per preset:
+
+| Setting | Default | What it decides |
+| --- | --- | --- |
+| `clicks`, `clicks_from` | 4 from floor 43 | the clicks of every row that names no `extra` of its own: 0 below `clicks_from`, `clicks` from it |
+| `vein_swap` | plenty | the bomb that replaces the Veinmorpher past the last vein floor (fixed rule 1) |
+
+A row overrides the clicks by naming its own `extra`; the card then leaves that
+row alone. `vein_swap` is edited at the top of the card and again beside the
+bomb of any row set to the Veinmorpher: one value, two places.
 
 Not rows: the prestige's forced bomb (`buy.prestige_bomb`; it keys on the
 workflow's `forced` input before any row is asked, and suits are left alone),
@@ -114,6 +148,11 @@ Fixed rules, not configurable:
    Veinmorpher is never a backup below the last vein floor; the floor part does
    not apply to the row `target_veins`: the export can lag behind a zone just
    unlocked. The reason names the backup.
+   Past the last vein floor a row's Veinmorpher is replaced by the card's
+   `vein_swap` bomb (owner 2026-12-28; before, this rule chose), and that bomb
+   is then the row's own: `mega` and `infinity` go through rule 2, anything
+   else through this rule, which never brings the Veinmorpher back there.
+   `backup` stays true, because the row's own bomb is not the one firing.
 2. **`mega` and `infinity`** each fire the bomb they name. When it is below
    `BOMB_DESTRUCT_MIN` the other of the two fires, and Founders when both are
    low. A bomb that ran low is used again from three times that minimum
@@ -140,6 +179,10 @@ Fixed rules, not configurable:
 
 ## 4. Storage and API
 
+- `strategy.combo_defaults` in `config/user_settings.json`, beside `rows`: the
+  card's own settings, one value for the card (`{"clicks", "clicks_from",
+  "vein_swap"}`). Absent, or invalid, means `config/strategies.COMBO_DEFAULTS`,
+  so a store without it reads as today's values. `STORE_VERSION` 5 -> 6.
 - `strategy.rows.<preset>.<row>` in `config/user_settings.json`, beside
   `overrides` and never inside it: that dict holds the prestige level and the
   arming marker, and its code assumes flat fields. A whole row at a time.
@@ -149,8 +192,11 @@ Fixed rules, not configurable:
 - Strict validation on the API. Lenient on load: an invalid row falls back to
   the preset's row with a warning and never touches the prestige fields.
 - `GET /api/combos`: active preset, rows (value, preset value, changed), the
-  bomb and suit choices, saved combos, and `now` (row, floor, applied bomb,
-  why, suit status).
+  bomb and suit choices, the card's own settings, saved combos, and `now` (row,
+  floor, applied bomb, why, suit status).
+- `PUT /api/combos/defaults` `{"preset", "value"}` saves the card's own
+  settings whole; `DELETE` puts the repo defaults back. Registered before
+  `/api/combos/<row>`, which refuses "defaults" as an unknown row anyway.
 - `PUT /api/combos/<row>` `{"preset", "value"}`; `DELETE` resets to the preset.
   Same stale-preset check as `/api/strategy/field`, atomic write, live at the
   next check. After a save, `floor_manager` is queued so it acts at once.
@@ -158,9 +204,18 @@ Fixed rules, not configurable:
 
 ### Defaults in the repo
 
-Pulse `transmuter`, clicks 0 up to floor 42 and 4 from floor 43 (owner
-2026-12-28: "Pulse should always default on."; before, clicks 0). This turns the pulse on by default; today's repo
-default is off.
+Pulse `transmuter` in every row. No row names clicks: they come from the card's
+default, 4 from floor 43, so a reset still leaves the pulse and the clicks on
+(owner 2026-12-28: "Pulse should always default on."; before, every row carried
+its own clicks step). The pulse is on by default, where the old repo default
+was off.
+
+Store version 6 takes the clicks out of a stored row that only repeated the old
+per-row default: strip, fill the card's default back in, and compare
+(`strategy.strip_default_clicks`). A row whose clicks differ keeps them as an
+override, and a row that is then the preset's own default stops being stored.
+The carry-over from the old settings does the same, so live settings of 4 from
+floor 43 leave the rows at their defaults.
 
 | Preset | star | target_ore | target_veins | other |
 | --- | --- | --- | --- | --- |
@@ -202,8 +257,14 @@ Replaces the Drones protocol row on the Strategy card and, on Run settings,
 Redesigned 2026-12-28 for quick edits on a phone; the card stands above
 Strategy on Home.
 
+- At the top, above the rows: the card's own settings (owner 2026-12-28). The
+  clicks and the floor they start at, with their own Save (typing a number must
+  not save on every keystroke), and the bomb that replaces the Veinmorpher past
+  the last vein floor, saved as soon as it is picked. The label says how many
+  rows take the clicks default.
 - Closed row: bomb icon, name, the drones as pills, and one line for the rest
-  ("Plenty · pulse · 4 clicks from floor 43"). The row in use has a NOW badge
+  ("Plenty · pulse · 4 clicks from floor 43 (card)" while the clicks come from
+  the card). The row in use has a NOW badge
   and says what the last decision put in force on this floor, with a backup
   bomb and its reason. A forced bomb (prestige) belongs to no row and is named
   at the top.
@@ -211,12 +272,19 @@ Strategy on Home.
   picked = `leave`), and each setting lists its own floor changes ("+ at a
   floor"). A draft holds one part per step; saving merges them into one step
   per floor, so the stored form is unchanged.
+- Clicks in a row read "Card default: 4 clicks from floor 43" with "+ for this
+  row", which starts from what the card does today; "use the card default"
+  hands them back and the saved row then names no `extra` at all. The rows the
+  owner uses have no floor changes left of their own.
+- A row set to the Veinmorpher shows the replacement bomb beside it ("Past
+  floor 78 it fires [Plenty] in every row"): the same card setting as at the
+  top, saved at once, not part of the row's draft.
 - Save and Discard stay in view while there is something to save, then become
   Undo until the row is closed. Closing a row keeps unsaved edits ("not
   saved"). Leaving a number field never redraws: the redraw used to take the
   Save button away under the finger, and the first tap was lost.
-- Inline warnings, never refusals: Veinseeker or Veinmorpher below the last
-  vein floor, a pulse while the Transmuter is the auto-fire bomb, clicks
+- Inline warnings, never refusals: Veinseeker below the last vein floor, the
+  Veinmorpher past it (naming what fires instead), a pulse while the Transmuter is the auto-fire bomb, clicks
   without a pulse. The drone pause is one line for the whole card.
 - "Copy from": another row, a saved combo, or what the row was before.
 - Saved combos and "Reset all four rows" are folded away at the bottom. The
@@ -440,14 +508,20 @@ Disputed, and accepted by the reviewer:
     PULSE_CHOICES = ("transmuter", "off")
     PARTS = ("auto", "pulse", "extra", "drones")
     LEAVE = "leave"
-    MAX_STEPS = 8; CLICKS_MAX = 12
+    MAX_STEPS = 8; STEPS_LIMIT = MAX_STEPS + 1; CLICKS_MAX = 12
+    DEFAULT_KEYS = ("clicks", "clicks_from", "vein_swap")
+    VEIN_SWAP_CHOICES = AUTO_CHOICES without "veinmorph"
     KEEP = a sentinel object: "keep what is applied"
 
 - `validate_row(value) -> dict`: a normalised deep copy, or `ValueError` with a
-  message naming the part. All four parts are required in the base. `extra` is
+  message naming the part. `auto`, `pulse` and `drones` are required in the
+  base; `extra` is optional, and a row that names none (base or step) takes the
+  card's clicks default. `extra` is
   `{"clicks": int 0..CLICKS_MAX}` and nothing else. `drones` is `"leave"` or a
   list of 1 to `strategies.MAX_SUITS` different names from `strategies.SUITS`.
-  `steps` is optional (normalised to a list, sorted by `from`): each has an
+  `steps` is optional (normalised to a list, sorted by `from`, at most
+  `STEPS_LIMIT`, which is one more than the card lets the owner save because
+  `with_defaults` may add the clicks step): each has an
   integer `from` 1..999, unique, plus at least one part. Unknown keys, bools as
   integers and wrong types are refused.
 - `row_for(claim, facts) -> name`: `claim` is `Decision.claim` (dict or None).
@@ -465,12 +539,22 @@ Disputed, and accepted by the reviewer:
   Fixed rules 1 to 6 of section 3 live here. `forced` (the prestige bomb)
   returns before any row is asked, with pulse off, extra 0 and drones None.
 - `pick_named(want, applied, counts, minimum)`: fixed rule 2.
+- `repo_defaults()`, `validate_defaults(value) -> dict`: the card's own
+  settings; every key optional, `None` and `{}` are the repo defaults, and
+  `vein_swap` is any bomb but the Veinmorpher.
+- `names_extra(row) -> bool`, `with_defaults(row, defaults=None) -> row`: the
+  clicks default written into a row that names no `extra`, as the base plus one
+  step at `clicks_from` (no step when that is 1 or the clicks are 0). The input
+  is never mutated.
+- `vein_swap_bomb(facts)`: `facts.cfg["vein_swap"]` when it is a valid choice,
+  else the repo default, so a broken setting never stops a bomb being applied.
 
 ### 11.2 Store (`features/policy/strategy.py`)
 
     strategy.rows.<preset>.<row>            a changed row, whole
     strategy.rows_previous.<preset>.<row>   the row's value before its last change
     strategy.saved_combos                   [{"name": str 1..40, "value": row}], at most 20
+    strategy.combo_defaults                 {"clicks", "clicks_from", "vein_swap"}, one per card
 
 - `effective_rows(preset=None, section=None) -> {row: value}`: stored, else the
   preset default. `payload_rows()` feeds the API.
@@ -478,7 +562,15 @@ Disputed, and accepted by the reviewer:
   `reset_rows(*, preset)`, `save_combo(name, value)`, `delete_combo(name)`: all
   through `_commit`; `StalePreset` as for fields. `reset_row` restores the
   preset default.
-- `strategies.COMBO_ROWS[<preset>]`: the defaults of section 4.
+- `strategies.COMBO_ROWS[<preset>]`: the defaults of section 4;
+  `strategies.COMBO_DEFAULTS`: the card's own settings.
+- `combo_defaults(section=None)`, `set_combo_defaults(value, *, preset)`,
+  `reset_combo_defaults(*, preset)`: the card's own settings, through `_commit`
+  with the same stale-preset check. A value equal to the repo defaults removes
+  the key. Reading is lenient: an invalid stored value warns and reads as the
+  repo defaults. Every other save carries the key along, as it does `rows`.
+- `strip_default_clicks(row)`: the store version 6 upgrade, also used by the
+  carry-over (section 4).
 - **"Never set up" and "all at their defaults" differ.** The key `rows` present,
   even as `{}`, means the rows are in charge; absent means they were never
   written. Resetting every row leaves `{}`. Only an absent key makes the old
@@ -507,6 +599,9 @@ Disputed, and accepted by the reviewer:
      "now": {"row": "other", "floor": 71, "exact": true, "auto": "plenty",
              "pulse": true, "clicks": 4, "backup": false,
              "drones": ["elixir", "bombbear", "void"], "suit_status": "...", "why": "..."} or null,
+     "defaults": {"clicks": 4, "clicks_from": 43, "vein_swap": "plenty"},
+     "defaults_repo": {...the same shape, the repo values},
+     "vein_swaps": ["plenty", "exp", "mega", "infinity", "transmuter"],
      "vein_last_floor": int or null, "drone_pause_below": int,
      "switching": bool}
 
@@ -514,6 +609,8 @@ Disputed, and accepted by the reviewer:
 `web/static/images/game/`. Row labels: "Star floor", "Target ore",
 "Target veins", "Everything else".
 
+`PUT /api/combos/defaults` `{"preset", "value"}` and `DELETE
+/api/combos/defaults` `{"preset"}`: the card's own settings, whole;
 `PUT /api/combos/<row>` `{"preset", "value"}`; `DELETE /api/combos/<row>`
 `{"preset"}`; `DELETE /api/combos` `{"preset"}` resets all four;
 `PUT /api/combos/saved/<name>` `{"value"}`; `DELETE /api/combos/saved/<name>`.
@@ -580,6 +677,13 @@ Each finished PR is checked against these one by one, against the code.
   controls hidden while the switch is on.
 - **R11** Copy from another row, a saved combo or the previous value; up to 20
   saved combos.
+- **R13** (owner 2026-12-28) The clicks and the Veinmorpher replacement are the
+  card's own settings, one value each: stored as `strategy.combo_defaults`,
+  carried through every other save, known to the settings schema, read-only
+  while the switch is off, and reachable at `/api/combos/defaults`. A row takes
+  the clicks over and hands them back; version 6 takes the repeated clicks out
+  of a stored row and leaves a real override alone. Past the last vein floor the
+  replacement bomb fires and is then treated as the row's own.
 - **R12** PR 5 deletes what section 7 lists and keeps what it lists; the three
   consequences are handled.
 - **R13** No prestige rule, field or level changes; `tests/test_prestige_safety.py`

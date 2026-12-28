@@ -151,6 +151,7 @@ TAB_ROWS = {
         ("capricorn", "Capricorn"), ("aquarius", "Aquarius"),
         ("pisces", "Pisces"), ("ophiuchus", "Ophiuchus"),   # Ophiuchus seen 2026-12-24
         ("orion", "Orion"),                                 # seen 2026-12-25
+        ("hercules", "Hercules"),                           # seen 2026-12-28
     ],
 }
 

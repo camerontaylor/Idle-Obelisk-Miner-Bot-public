@@ -49,6 +49,13 @@ class ReadRowsTest(Clean):
         self.assertEqual(brief(frame("orion")), [("orion", 478, 1, 21, 0, 125000, False)])
         self.assertFalse(sl.affordable(sl.read_rows(frame("orion"))[0]))
 
+    def test_hercules_row_below_orion(self):
+        rows = sl.read_rows(frame("hercules"))
+        self.assertEqual([(r["sign"], r["level"], r["cap"], r["have"], r["lit"]) for r in rows],
+                         [("orion", 7, 21, 142000, False), ("hercules", 1, 21, 0, False)])
+        self.assertEqual([r["cost"] for r in rows], [524000, 175000])
+        self.assertFalse(any(sl.affordable(r) for r in rows))
+
     def test_a_row_flashing_after_its_purchase_is_not_offered(self):
         self.assertEqual([r["sign"] for r in sl.read_rows(frame("flash")) if sl.affordable(r)], ["aquarius"])
 
