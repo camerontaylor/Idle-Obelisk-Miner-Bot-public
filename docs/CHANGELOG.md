@@ -37,6 +37,50 @@ Local, unversioned changes (`config/user_workflows.json`,
   unseen rows, and their costs, which are from the wiki. A label that fails
   costs one "row not found" and a 30 min back-off; the next target goes on.
 
+### Archaeology cards: Epic III, the 16th card, is detected
+
+- Problem: the 2026-12-28 read (level 65, highest stage 53) reported
+  `card 12: not identified (nearest com3 0.46, then epic1 0.45)`. A new card,
+  Epic III, had appeared between `epic2` and `leg1`; the template set had 15.
+  The reader behaved correctly - a tile that matches nothing is reported in
+  `failed`, never given a wrong name - but the profile it produced was wrong
+  in a way nothing flagged: `profile_from_game` treats a card missing from the
+  read as not owned.
+- What that cost: on the current split the 15-card profile gives 1.15% of runs
+  past stage 53 and the 16-card profile gives **2.25%**. Mean stage 50.98 ->
+  51.22, epic/min 0.876 -> 0.938, max stage reached 55 -> 56. The depth tail,
+  which is the whole point of a depth build, was understated by about half.
+- Change: the read's own frame is saved as
+  `tests/data/agent_jobs/cards_arch_16_cards.png` and labelled `CARD_16` in
+  `tools/cut_arch_cards.py`; all 16 templates re-cut; `epic3` added to the
+  hand-set `CARDS` in `tools/arch_optimizer.py`. `epic3` is the right name:
+  the row groups by tier (tiles 10-12 are epic) and `epic3` is an engine block
+  id with its own idol influence (`public/core/player.py:345`).
+- The re-cut improved every separation number, because each card gained an
+  occurrence: lowest right score 0.935 -> 1.000, highest wrong 0.826 -> 0.795,
+  smallest margin 0.132 -> 0.205, and `epic3` never appears as a wrong answer
+  anywhere in the labelled set.
+- It also made the Leg I / Leg II resemblance symmetric (leg1 now scores 0.795
+  as leg2, over `CARD_MIN_SCORE` 0.79), because a mask is the intersection over
+  its occurrences and a ninth occurrence can only remove pixels. Neither card
+  is misread - the duplicate rule reports both tiles and keeps neither - but
+  `test_cards_leave_one_template_out_reports_only_that_card` had encoded the
+  resemblance as one-directional. It now asserts the property instead of the
+  exact set: never a wrong name, the dropped card never invented from another
+  tile, nothing lost but the dropped card and at most its lookalike partner,
+  and one reported failure per card lost. The partner is lost only at some
+  levels (leg1 at 3 reads as leg2, leg1 at 2 does not), which a flat map
+  could not express.
+- `epic3`'s mask comes from a single occurrence, in gold only, so it still
+  holds pixels that change when the card is gilded: 1014 sprite pixels against
+  342-640 for cards with 8-11 occurrences. Expect it to stop matching when
+  epic3 reaches another level, and re-cut then. That failure is graceful.
+- Verified: `tools/cut_arch_cards.py --check` all labels read back exactly;
+  `tests.test_archaeology` 65 OK; `discover -p "test_arch*.py"` 245 OK. The
+  rewritten leave-one-out test was revert-tested twice - dropping
+  `CARD_MIN_SCORE` to 0.10 and disabling the duplicate rule each fail it.
+- Not verified: not deployed, and Epic III has been seen at one level only.
+
 ### Lootbug: re-tap the critter when the Buy dialog never opened
 
 - Problem (watcher escalation, 06:00/08:00 on 2026-12-28, two exhausted bursts

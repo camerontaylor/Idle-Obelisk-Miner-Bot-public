@@ -51,6 +51,16 @@ CARD_LEVELS_15 = {
     "leg1": 3, "leg2": 1,
     "myth1": 2, "myth2": 1,
 }
+# Epic III appeared on 2026-12-28 at level 65 / highest stage 53: the first
+# 16-card row, and the first new card since the templates were cut.
+CARD_LEVELS_16 = {
+    "dirt1": 3, "dirt2": 3, "dirt3": 3,
+    "com1": 3, "com2": 2, "com3": 2,
+    "rare1": 3, "rare2": 2, "rare3": 2,
+    "epic1": 3, "epic2": 2, "epic3": 2,
+    "leg1": 3, "leg2": 2,
+    "myth1": 3, "myth2": 2,
+}
 CARD_LEVELS_13 = {
     "dirt1": 3, "dirt2": 3, "dirt3": 2,
     "com1": 3, "com2": 2, "com3": 2,
@@ -340,28 +350,48 @@ class ReaderTests(unittest.TestCase):
         self.assertGreater(arch._card_score(win, mask, arch._card_region(gilded, x, y)), 0.95)
 
     def test_cards_leave_one_template_out_reports_only_that_card(self):
-        # Leg II resembles Leg I (0.826), so without its template both tiles
-        # read "leg1" and the duplicate rule reports both. Never a wrong name.
-        lookalike = {"leg2": "leg1"}
+        # Leg I and Leg II resemble each other, so without either template both
+        # tiles read as the one that is left and the duplicate rule reports
+        # both. Never a wrong name. The resemblance was one-directional while
+        # the templates were cut without the 16-card frame (leg2 scored 0.826
+        # as leg1, leg1 stayed under CARD_MIN_SCORE as leg2); the 2026-12-28
+        # re-cut lowered the worst wrong score to 0.795 but made the pair
+        # symmetric, because a card's mask is the intersection over its
+        # occurrences and a ninth occurrence can only remove pixels from it.
+        lookalike = {"leg2": "leg1", "leg1": "leg2"}
         base = arch._card_templates()
-        self.assertEqual(sorted(base), sorted(CARD_LEVELS_15))
-        rows = (("cards_arch_section", CARD_LEVELS_15), ("cards_arch_13_cards", CARD_LEVELS_13))
-        for missing in CARD_LEVELS_15:
+        # Every template is left out in turn, so this must be the whole set:
+        # a card added to the templates and not here would never be dropped.
+        self.assertEqual(sorted(base), sorted(CARD_LEVELS_16))
+        rows = (("cards_arch_section", CARD_LEVELS_15),
+                ("cards_arch_13_cards", CARD_LEVELS_13),
+                ("cards_arch_16_cards", CARD_LEVELS_16))
+        for missing in base:
             reduced = {k: v for k, v in base.items() if k != missing}
             for name, levels in rows:
                 with mock.patch.object(arch, "_CARD_TEMPLATES", reduced):
                     cards, failed = arch.read_cards(frame(name))
-                lost = {missing, lookalike.get(missing)}
-                self.assertEqual(cards, {k: v for k, v in levels.items() if k not in lost},
-                                 (missing, name))
-                if missing in lookalike and missing in levels:
-                    self.assertEqual(len(failed), 2, (missing, name, failed))
-                elif missing in levels:
+                where = (missing, name)
+                # The property: never a wrong name. Everything returned is
+                # labelled exactly that, and the dropped card is never
+                # invented from another tile.
+                for got, level in cards.items():
+                    self.assertEqual(level, levels.get(got), (where, got))
+                self.assertNotIn(missing, cards, where)
+                # Only the dropped card goes missing, and at most its
+                # lookalike partner with it - the partner only when the
+                # duplicate rule caught them both, which depends on the level
+                # the frame happens to show: leg1 at 3 reads as leg2 once its
+                # own template is gone, leg1 at 2 stays under CARD_MIN_SCORE.
+                lost = set(levels) - set(cards)
+                allowed = {missing, lookalike.get(missing)} - {None}
+                self.assertLessEqual(lost, allowed, (where, lost))
+                # Every card that went missing is reported, so a short read
+                # can never pass as a complete one.
+                self.assertEqual(len(failed), len(lost), (where, failed))
+                if lost == {missing}:
                     n = list(levels).index(missing) + 1
-                    self.assertEqual(len(failed), 1, (missing, name, failed))
-                    self.assertIn(f"card {n}: not identified", failed[0], (missing, name))
-                else:
-                    self.assertEqual(failed, [], (missing, name))
+                    self.assertIn(f"card {n}: not identified", failed[0], where)
 
     def test_identify(self):
         self.assertEqual(arch.identify("gem", "Max Stamina +2, Stamina Mod Chance +0.05%"), (3, False))
