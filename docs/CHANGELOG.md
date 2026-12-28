@@ -64,6 +64,79 @@ Local, unversioned changes (`config/user_workflows.json`,
   (`tests/test_upgrade_rows.py`). Not seen in game yet: this target arming and
   buying.
 
+### Archaeology tab: the stat builds, the crosshairs and the optimizer (branch `feat/arch-tab`)
+
+- Owner: "Create an archaelogy tab for the bot UI", with buttons for the
+  farming build, the deep delve build, both crosshair workflows, a data
+  refresh and a new stats calculation, "either build also assigns unexpected
+  extra free stats to str".
+- New **Arch** view (`web/static/js/dashboard-arch.js`, markup in
+  `index.html`, `VIEWS` in `dashboard-core.js`). Four cards: the stat build
+  (two buttons, the live one marked), the last Archaeology read, the two
+  crosshair workflows, and the optimizer. Polled only while on screen; one
+  `GET /api/arch/plan` carries the plan, the builds and the search.
+- A build button writes the plan's `split` **and** `remainder: "Str"`, then
+  queues `arch_apply` so it acts now instead of at the next accrual tick. The
+  remainder is what makes "extra free stats go to Str" true: a build is worked
+  out for the points the account had at the time, so without it a later
+  level-up leaves them unspent and a hand-placed point is tapped back out.
+- New `config/arch_builds.py` + `config/arch_builds.json` (local, gitignored):
+  the two named builds, `farming` (optimizer target `mythic`) and `depth`
+  (`reach`). Deliberately not fields of the plan - a plan with an unknown
+  field is refused whole, which would stop both the stat setting and the
+  buying, as adding `remainder` early would have on 2026-12-28.
+- New `features/arch_search.py`: the Calculate button runs
+  `tools/arch_optimizer.py search` as its own process, `nice -n 19`, 2 jobs by
+  default, both targets in one pass, `--json` so nothing parses the human
+  table. One at a time; it survives a bot restart; a result older than the run
+  is not that run's; refused on a read that did not name every card unless
+  forced; when no split in the grid passes the highest stage the deep build
+  falls back to the mean deepest stage.
+- `tools/arch_optimizer.py` gains `search --json PATH`. No behaviour change.
+- `config/arch_plan.check_split` is the old `_check_split`, renamed because the
+  builds store validates a split the same way.
+- `tools/dashboard_preview.py` now points `arch_plan`, `arch_builds` and the
+  search output at its scratch directory, so the tab can be previewed at all
+  (it showed an empty plan before) and a Calculate in a preview can never be
+  taken for a live result.
+- Verified: `tests.test_arch_builds` 23, `tests.test_arch_search` 18,
+  `tests.test_arch_optimizer` 23, `discover -p "test_arch*.py"` 326, and
+  `node --test tests/*.cjs` 191, all green. Four guards revert-tested (the
+  stale-result check, the `reach` fallback, the `remainder` on a build button,
+  and the escaping of text read off the game screen): one failure each.
+  Rendered at 390 px and 1280 px against `tools/dashboard_preview.py` replaying
+  the live state; the new endpoints exercised against it.
+- Found while testing: the subprocess was never reaped, so a finished search
+  stayed a zombie and `kill(pid, 0)` reported it running for as long as the bot
+  lived - the card would have stuck on "Running" forever. `status()` now polls
+  the `Popen` it holds, which is the wait.
+- Found on a self-review, while both review bots were out of quota: after a
+  restart there is no `Popen` and the bare pid in the state file was trusted,
+  so a recycled pid would read as a search that never ends and `cancel()`
+  would SIGTERM that process's whole group - on this Mac possibly the
+  emulator. The pid is now checked against `ps` on that path, and "cannot
+  tell" counts as not ours. The check is POSIX-only and asked before
+  anything runs: there is no `ps` on Windows, where CI runs, and the call does
+  not fail there but hangs inside `subprocess` waiting on a reader thread that
+  never starts, which no `except` can rescue.
+- The optimizer is macOS and Linux only, and now says so. `nice`, `python3`
+  and `start_new_session` are all POSIX, and this repo ships Windows
+  installers; a Windows install gets the tab's other three cards and a
+  Calculate button that explains itself, instead of a `FileNotFoundError`
+  from `nice`. The platform is the LAST check `start()` makes - everything
+  before it is about the request. Its subprocess tests skip off POSIX; the
+  pre-flight ones (`ArgumentTests`) run everywhere.
+- CodeRabbit (four findings, all taken): `set_build` would overwrite a
+  `config/arch_builds.json` the owner had broken mid-edit, because `load()`
+  hands back the last good copy - a finished search would have done it
+  unprompted; a file that does not load left every build reading as "not
+  worked out yet", blaming the optimizer for something running it could not
+  fix; `radius` was bounded below but not above, and nothing else bounds a
+  search's run time; and the note added to ARCHAEOLOGY.md claimed the
+  Calculate button reads the game first, which it does not.
+- Not verified in game: no build button or crosshair run has been pressed
+  against the live bot from this branch.
+
 ### Hercules, the fifteenth star (branch `feat/star-hercules`)
 
 - Owner: "New star is added. Add to lists please."

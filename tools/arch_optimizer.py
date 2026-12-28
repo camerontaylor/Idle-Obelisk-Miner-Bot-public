@@ -24,6 +24,7 @@ engine's stats with the stats popup values read.
 Builds are Str/Agi/Per/Int/Luck. Offline analysis only: no ADB, no bot imports.
 """
 import argparse
+import json
 import os
 import random
 import sys
@@ -436,6 +437,8 @@ def main():
     s.add_argument('--top', type=int, default=40)
     s.add_argument('--final-runs', type=int, default=3000)
     s.add_argument('--jobs', type=int, default=4)
+    s.add_argument('--json', default=None, metavar='PATH',
+                   help='also write the finalists to PATH as JSON (the dashboard reads this)')
     c = sub.add_parser('compare')
     c.add_argument('builds', nargs='+', type=parse_build)
     c.add_argument('--runs', type=int, default=20000)
@@ -508,12 +511,28 @@ def main():
             final = pool.map(_job, [(b, args.final_runs, 11, upg) for b in top])
         print(f"done in {time.time() - t0:.0f} s; {len(top)} finalist(s) re-run with "
               f"{args.final_runs} runs:")
+        best = {}
         for target in targets:
             final.sort(key=lambda x: -x[1][target])
+            best[target] = [{'split': b, 'build': fmt(b), 'rates': r} for b, r in final[:15]]
             print(f"-- by {target}:")
             for b, r in final[:15]:
                 print(line(fmt(b), b, r, upg))
         print("Confirm the leaders (and current) with: compare <builds> (20,000 runs each)")
+        if args.json:
+            # The same table a human reads, for the dashboard (features/arch_search.py).
+            # Written last and in one go, so a half-finished search leaves no file to
+            # mistake for a result.
+            with open(os.path.expanduser(args.json), 'w') as fh:
+                json.dump({'version': 1, 'at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                           'points': points, 'arch_level': ARCH_LEVEL, 'max_floor': MAX_FLOOR,
+                           'read_on': READ_ON,
+                           'from_game': bool(args.from_game or args.from_game_path),
+                           'runs': args.runs, 'final_runs': args.final_runs,
+                           'seconds': round(time.time() - t0, 1),
+                           'current': {'split': CURRENT, 'build': fmt(CURRENT)},
+                           'targets': targets, 'best': best}, fh, indent=2)
+            print(f"wrote {args.json}")
     else:
         with Pool(min(len(args.builds), os.cpu_count() or 1, 4), load_engine,
                   (args.engine, cards, args.abilities_ready, prof)) as pool:

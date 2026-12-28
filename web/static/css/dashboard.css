@@ -71,7 +71,7 @@ body[data-run="paused"] .topbar,body[data-run="pausing"] .topbar{border-bottom-c
 .app{max-width:760px;margin:0 auto;padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
 .view{display:none;min-width:0}
 body[data-view="home"] .view-home,body[data-view="workflows"] .view-workflows,body[data-view="log"] .view-log,
-body[data-view="targets"] .view-targets,
+body[data-view="targets"] .view-targets,body[data-view="arch"] .view-arch,
 body[data-view="resources"] .view-resources,body[data-view="settings"] .view-settings,body[data-view="more"] .view-more{display:block}
 
 /* ============ PAUSE BUTTON ============ */
@@ -835,7 +835,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
   body[data-view="log"] .view-home,body[data-view="log"] .view-workflows{display:block}
   .view-log{position:sticky;top:72px}
   #log-panel{height:calc(100dvh - 170px)}
-  .view-settings,.view-targets{max-width:980px;margin:0 auto}
+  .view-settings,.view-targets,.view-arch{max-width:980px;margin:0 auto}
   .view-more{columns:2;column-gap:14px}
   .view-more .card{break-inside:avoid}
   #res-groups{columns:2;column-gap:14px}
@@ -845,3 +845,32 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
   .toasts{left:auto;right:20px;bottom:20px;align-items:flex-end}
   .run-ctl select{max-width:260px}
 }
+
+/* ============ ARCHAEOLOGY TAB ============
+   The build buttons are one row each: the split, what it was measured at, and
+   the button that sets it. The one the plan already names is marked, so the
+   tab says which build is live without a second lookup. */
+.arch-plan-state{font-size:.74rem;color:var(--text-dim);margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px 12px}
+.arch-plan-state b{color:var(--text);font-weight:600}
+.arch-build{background:var(--bg-card2);border:1px solid var(--border);border-radius:8px;
+  padding:10px;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.arch-build[data-live="1"]{border-color:var(--green)}
+.arch-build .arch-build-main{flex:1 1 180px;min-width:0}
+.arch-build .arch-build-name{font-size:.86rem;font-weight:600}
+.arch-build .arch-build-split{font-variant-numeric:tabular-nums;font-size:.95rem;margin-top:2px}
+.arch-build .arch-build-sub{font-size:.7rem;color:var(--text-dim);margin-top:3px;line-height:1.4}
+.arch-build .arch-live{font-size:.66rem;color:var(--green);text-transform:uppercase;letter-spacing:.05em}
+.arch-xhair-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)}
+.arch-xhair-row:last-child{border-bottom:0}
+.arch-xhair-row .arch-xhair-main{flex:1 1 180px;min-width:0}
+.arch-xhair-row .arch-build-sub{font-size:.7rem;color:var(--text-dim);margin-top:3px}
+.arch-search-state{font-size:.74rem;color:var(--text-dim);margin-bottom:8px}
+.arch-search-state[data-state="running"]{color:var(--yellow)}
+.arch-search-state[data-state="failed"]{color:var(--red)}
+.arch-log{max-height:180px;overflow:auto;background:var(--bg-card2);border:1px solid var(--border);
+  border-radius:8px;padding:8px;font-size:.68rem;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.arch-rows-tbl{width:100%;border-collapse:collapse;font-size:.72rem}
+.arch-rows-tbl td{padding:3px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+.arch-rows-tbl td:first-child{color:var(--text-dim);text-align:right;width:2.5em;font-variant-numeric:tabular-nums}
+.arch-rows-tbl td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#arch-search-jobs{max-width:6em}
