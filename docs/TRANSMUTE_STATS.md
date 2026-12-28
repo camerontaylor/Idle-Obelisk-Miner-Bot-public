@@ -110,7 +110,8 @@ live settings 25 of 393 sets were marked, mostly because no tap went out. While
 the bomb counts are green (free Cherry charges) the pulse waits for a Battery
 Fire All, at most one every 30 s (`transmute_hold._cherry_spend`, owner
 2026-12-19). With today's bomb recharge they are green nearly all the time: all
-64 clean "waiting" frames sampled had nothing else in the way.
+64 clean "waiting" frames sampled had nothing else in the way. (Changed the same
+day: `transmute_hold._cherry_inline`. Repeat the arms with it.)
 
 **Which lead is safest** (replay on 538 recorded sets, 12 ms of tap jitter): the
 share of sets a tap would have found alive before the landing.

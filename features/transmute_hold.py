@@ -113,11 +113,18 @@ SETTLE_S = 0.6
 SETUP_RETRY_S = 20.0
 # Owner 2026-12-19: free Cherry stacks (every panel count green) go to a
 # Battery Fire All, not to the slow Fire taps or hand presses of the hold:
-# the hold stops and queues CHERRY_SPEND_WORKFLOW, at most once per
-# CHERRY_RETRY_S, and after CHERRY_MAX_TRIES spends that leave the counts
-# green (or with the Battery empty) presses on until they turn white again.
+# the hold stops and queues CHERRY_SPEND_WORKFLOW. Owner 2026-12-28: "No timer
+# after fire all, if it is just run when cherry charges exist", so once the
+# counts were white the next stack is spent at once; CHERRY_RETRY_S only gives a
+# queued run (~4 s) time to finish. After CHERRY_MAX_TRIES spends that leave the
+# counts green (or with the Battery empty) the hold presses on until they turn
+# white again.
+# Same day: a stack below 5 is spent by the worker itself (_cherry_inline):
+# select the Battery, one Fire per charge, select the Transmuter.
 CHERRY_SPEND_WORKFLOW = "bomb_spend_cherry"
-CHERRY_RETRY_S = 30.0
+CHERRY_RETRY_S = 6.0
+CHERRY_INLINE_MAX = 4
+CHERRY_SHOW_S = 0.25               # a selection or a spent charge shows within this (33-47 ms measured)
 CHERRY_MAX_TRIES = 3
 BATTERY = (320, 1131)               # workflows._BOMB_SLOTS["battery"]
 # the spend workflow wants the lock: a yield like a waiting workflow (no
@@ -158,7 +165,9 @@ class _Host:
         self.repauses = 0         # re-pauses done by the worker (since the last summary)
         self.setup_ts = 0.0
         self.cherry_ts = -1e9     # last Battery Fire All queued for free Cherry stacks
-        self.cherry_tries = 0     # ... queued since the counts were last seen white
+        self.cherry_tries = 0     # ... queued or spent by hand since the counts were last seen white
+        self.cherry_inline = self.cherry_failed = self.cherry_spent = self.cherry_fireall = 0   # summary
+        self.cherry_s = 0.0       # ... time the worker's own spends took
         self.taps = 0
         self.presses = 0          # inverted: hand presses
         self.presses_mark = 0     # ... of them on a Transmuter-marked frame (timing mark)
@@ -572,7 +581,7 @@ def read(img, bomb="transmuter"):
     from features import bomb_select, catcher, floors
     out = {"on_mine": False, "rainbow": False, "panel": False,
            "selected": False, "slow": False, "fire_mode": "unknown", "counts": {},
-           "auto": False, "slot": None, "floor_auto": None, "cherry": None}
+           "auto": False, "slot": None, "floor_auto": None, "cherry": None, "stack": None}
     if img is None:
         return out
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -598,6 +607,7 @@ def read(img, bomb="transmuter"):
             if n is not None:
                 out["counts"][name] = n
         out["cherry"] = floors.cherry_pending(img)
+        out["stack"] = floors.cherry_stack(img) if out["cherry"] else None
         n = _read_count(img, BATTERY)
         if n is not None:
             out["counts"]["battery"] = n
@@ -623,6 +633,7 @@ def _cherry_spend(host, view, now, log):
     pending = view.get("cherry")
     if pending is False:
         host.cherry_tries = 0
+        host.cherry_ts = 0.0
     if not pending:
         return ""
     battery = view["counts"].get("battery")
@@ -640,9 +651,81 @@ def _cherry_spend(host, view, now, log):
         return ""
     host.cherry_ts = now
     host.cherry_tries += 1
+    host.cherry_fireall += 1
     log(f"[TRANSMUTE_HOLD] free Cherry charges pending (counts green, Battery {battery}): "
         f"queued '{CHERRY_SPEND_WORKFLOW}' (Battery Fire All), try {host.cherry_tries}/{CHERRY_MAX_TRIES}")
     return CHERRY_WAIT
+
+
+def _cherry_small(host, view):
+    """A pending stack the worker spends itself."""
+    from core import tapper
+    return bool(view.get("cherry") and view.get("stack") and view["stack"] <= CHERRY_INLINE_MAX
+                and view["counts"].get("battery") and host.cherry_tries < CHERRY_MAX_TRIES
+                and tapper.input_method() == "grpc")
+
+
+def _cherry_inline(host, io, ts, stack, log):
+    """Spend a small stack on the Battery, on a frame that showed the
+    Transmuter selected in slow mode: select the Battery, one Fire tap per
+    charge, each seen to land before the next, then the Transmuter again.
+    Under the action lock (not waited for), so that no workflow changes the
+    selection in between. Returns the charges spent."""
+    from features import bomb_select, floors
+    lock = state.ingame_action_lock
+    if busy():
+        return 0
+    with state.action_lock_hook_suppressed():
+        if not lock.acquire(blocking=False):
+            return 0
+    mono, press_ms = _mono(io), int(getattr(s, "TAP_HOLD_MS", 40))
+    began, taps, left, selected = mono(), 0, stack, False
+
+    def shown(test):
+        """The first frame within CHERRY_SHOW_S that passes `test`."""
+        nonlocal ts
+        end = mono() + CHERRY_SHOW_S
+        while mono() < end:
+            img, ts = io["screen"]()
+            if img is None or not test(img):
+                io["sleep"](0.01)
+                continue
+            return True
+        return False
+
+    def fewer(img):
+        nonlocal left
+        pending = floors.cherry_pending(img)
+        n = 0 if pending is False else floors.cherry_stack(img) if pending else None
+        if n is None or n >= left:
+            return False
+        left = n
+        return True
+    try:
+        host.cherry_tries += 1
+        if io["ptap"](*BATTERY, ts, press_ms) != "tapped":
+            return 0
+        selected = True
+        if shown(lambda img: bomb_select.selected_at(img, *BATTERY)[0]
+                 and fire_mode(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)) == "slow"):
+            while left and taps < stack + 2 and io["ptap"](*FIRE, ts, press_ms) == "tapped":
+                taps += 1
+                shown(fewer)
+    finally:
+        if selected:
+            io["ptap"](*TRANSMUTER, ts, press_ms)
+        host.setup_ts = 0.0                # a selection that did not come back is set up at once
+        lock.release()
+        if not left:
+            host.cherry_tries = 0
+        took = mono() - began
+        host.cherry_inline += 1
+        host.cherry_failed += bool(left)
+        host.cherry_spent += stack - left
+        host.cherry_s += took
+        log(f"[TRANSMUTE_HOLD] free Cherry charges: {stack - left} of {stack} spent on the Battery "
+            f"({taps} tap(s), {took * 1000:.0f} ms)")
+    return stack - left
 
 
 _YIELDS = ("action lock busy", "a workflow waits for the lock", CHERRY_WAIT)
@@ -713,6 +796,13 @@ def _summary(host, now, log, row=_UNSET):
             f"{host.mine_holds} mine hold(s), {host.skipped} skipped, "
             f"{host.setups} setup(s) in the last {(now - host.summary_ts) / 60:.0f} min{cyc}"
             + (f"; counts {spent}" if spent else ""))
+    if host.cherry_inline or host.cherry_fireall:
+        log(f"[TRANSMUTE_HOLD] free Cherry charges in the last {(now - host.summary_ts) / 60:.0f} min: "
+            f"{host.cherry_inline} small stack(s) spent by hand ({host.cherry_spent} charge(s), "
+            f"{host.cherry_failed} not finished, {host.cherry_s / max(1, host.cherry_inline) * 1000:.0f} ms avg), "
+            f"{host.cherry_fireall} Battery Fire All")
+    host.cherry_inline = host.cherry_failed = host.cherry_spent = host.cherry_fireall = 0
+    host.cherry_s = 0.0
     host.taps = host.presses = host.mine_holds = host.skipped = host.setups = 0
     host.presses_mark = host.presses_fallback = host.presses_rainbow = 0
     host.presses_phase = host.phase_seen = host.phase_busy_skips = 0
@@ -1113,15 +1203,20 @@ def _step(host, io, log, now):
         _note(host, why, log, row=row)
         _set_status(host, "waiting", tag, row=row)
         return IDLE_S
-    cherry = _cherry_spend(host, view, now, log)
-    if cherry:
-        _note(host, cherry, log, row=row)
-        _set_status(host, "waiting", tag, row=row)
-        return IDLE_S
     # The press gate (coordinator 2026-12-12, hard gate): this frame, captured
     # for this press, must show the hand bomb selected and the slow icon (not
     # rapid, Fire All or unreadable). The hold variants keep their slow check.
     ready = view["panel"] and view["selected"] and (view["fire_mode"] == "slow" if pressing else view["slow"])
+    small = not pressing and _cherry_small(host, view)
+    if small and ready:
+        _cherry_inline(host, io, ts, view["stack"], log)
+        return 0.02
+    # a small stack waits for the setup below, never for the Fire All
+    cherry = "" if small else _cherry_spend(host, view, now, log)
+    if cherry:
+        _note(host, cherry, log, row=row)
+        _set_status(host, "waiting", tag, row=row)
+        return IDLE_S
     if not ready:
         if pressing and view["panel"] and view["selected"]:
             _note(host, f"fire mode {view['fire_mode']}, not slow: no press", log, row=row)
