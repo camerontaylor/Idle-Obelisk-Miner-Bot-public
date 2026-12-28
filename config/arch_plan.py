@@ -37,6 +37,7 @@ FIELDS = {
     "dry_run": ("bool", None, None),
     "allow_gems": ("bool", None, None),
     "split": ("split", None, None),
+    "remainder": ("remainder", None, None),
     "buys": ("buys", None, None),
     "max_buys_per_run": ("int", 1, 200),
     "min_interval_s": ("int", 60, 86400),
@@ -51,6 +52,12 @@ DEFAULT_PLAN = {
     "dry_run": False,       # owner 2026-12-25: armed from the first run
     "allow_gems": False,
     "split": None,          # None = leave the stat points alone
+    # The stat that soaks up every point the split does not name: the ones a
+    # level-up just granted, and the ones the owner spent by hand since the
+    # split was written (owner 2026-12-28: "any automatic stat setting process
+    # [shouldn't] leave unspent points"). None = the split is the whole truth
+    # and a surplus is left unspent, which is the behaviour before this field.
+    "remainder": None,
     "buys": [],
     "max_buys_per_run": 25,
     "min_interval_s": 1800,     # the accrual tick never acts more often than this
@@ -87,6 +94,13 @@ def _check_split(value, where):
     for key, points in value.items():
         if isinstance(points, bool) or not isinstance(points, int) or not 0 <= points <= MAX_STAT:
             raise ValueError(f"{where}.{key}: expected a whole number from 0 to {MAX_STAT}")
+
+
+def _check_remainder(value, where):
+    if value is None:
+        return
+    if value not in STAT_KEYS:
+        raise ValueError(f"{where}: expected one of {', '.join(STAT_KEYS)}, or null")
 
 
 def _check_cost(value, where):
@@ -158,8 +172,15 @@ def validate(plan):
             raise ValueError(f"{where}: expected text")
         if kind == "split":
             _check_split(value, where)
+        elif kind == "remainder":
+            _check_remainder(value, where)
     _check_buys(plan.get("buys", []), bool(plan.get("allow_gems", False)), "plan.buys")
     full = with_defaults(plan)
+    # A remainder is the stat the leftover points go to, so there has to be a
+    # split for them to be left over FROM. Without one the plan does not touch
+    # the stats at all and the field would quietly do nothing.
+    if full["remainder"] is not None and full["split"] is None:
+        raise ValueError("plan.remainder: there is no plan.split for the points to be left over from")
     if full["min_interval_s"] > full["max_interval_s"]:
         raise ValueError("plan.min_interval_s: must not be longer than max_interval_s")
     return copy.deepcopy(plan)

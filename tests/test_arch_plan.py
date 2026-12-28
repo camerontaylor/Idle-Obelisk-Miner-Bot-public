@@ -61,6 +61,21 @@ class PlanTests(unittest.TestCase):
             arch_plan.validate({"split": {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": -1}})
         arch_plan.validate({"split": None})
 
+    def test_remainder_must_name_a_stat(self):
+        five = {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": 1}
+        with self.assertRaisesRegex(ValueError, "expected one of"):
+            arch_plan.validate({"split": five, "remainder": "Strength"})
+        with self.assertRaisesRegex(ValueError, "expected one of"):
+            arch_plan.validate({"split": five, "remainder": 0})
+        arch_plan.validate({"split": five, "remainder": "Luck"})
+        arch_plan.validate({"split": five, "remainder": None})
+
+    def test_a_remainder_needs_a_split_to_be_left_over_from(self):
+        """Without a split the plan does not touch the stats at all, so the
+        field would silently do nothing."""
+        with self.assertRaisesRegex(ValueError, "no plan.split"):
+            arch_plan.validate({"remainder": "Str"})
+
     def test_cost_is_checked(self):
         with self.assertRaisesRegex(ValueError, "currency"):
             arch_plan.validate({"buys": [{"row": 22, "level": 8,
@@ -377,6 +392,92 @@ class SplitTests(_Fake):
         game.STAT_TOP = 900         # the list has scrolled away from the stat panels
         with self.assertRaises(act.ApplyError):
             self.apply(game, {"Str": 18, "Agi": 8, "Per": 1, "Int": 0, "Luck": 23})
+
+
+class RemainderTests(_Fake):
+    """A plan's split is absolute; the account's point total is not. The
+    remainder stat is where every point the split does not name goes (owner
+    2026-12-28: a level-up had just granted a point, which the split would
+    have left unspent, and a point put into Strength by hand, which the split
+    would have tapped straight back out)."""
+
+    PLAN = {"Str": 20, "Agi": 2, "Per": 3, "Int": 0, "Luck": 25}     # 50 points
+
+    def apply(self, game, target, **kw):
+        return self.run_with(game, lambda log: act.apply_split(
+            game.screen, game.tap, lambda _s: None, target, log, **kw))
+
+    def test_a_level_ups_unspent_point_is_spent_on_the_remainder(self):
+        game = FakeList(split=dict(self.PLAN), unspent=1)
+        record = self.apply(game, dict(self.PLAN), remainder="Str")
+        self.assertEqual(game.split["Str"], 21)
+        self.assertEqual(game.unspent, 0)               # nothing left over
+        self.assertEqual(record["taps"], 1)
+        self.assertEqual(record["spare"], 1)
+        self.assertEqual(record["failed"], [])
+
+    def test_several_spare_points_all_land_on_the_remainder(self):
+        game = FakeList(split=dict(self.PLAN), unspent=3)
+        self.apply(game, dict(self.PLAN), remainder="Luck")
+        self.assertEqual(game.split["Luck"], 28)
+        self.assertEqual(game.unspent, 0)
+
+    def test_a_point_the_owner_put_on_the_remainder_is_left_alone(self):
+        """The owner's own words: "I just added a new stat point from a level
+        to str ... That shouldn't be removed." Without the remainder the plan
+        reads Str 21 against a target of 20 and taps it out."""
+        game = FakeList(split={**self.PLAN, "Str": 21}, unspent=0)
+        record = self.apply(game, dict(self.PLAN), remainder="Str")
+        self.assertEqual(record["skipped"], "already set")
+        self.assertEqual(record["taps"], 0)
+        self.assertEqual(game.split["Str"], 21)
+
+    def test_a_point_put_on_another_stat_is_moved_not_lost(self):
+        """The owner was "guessing between that and agi". A point on the stat
+        the plan did not choose is moved to the remainder - still spent, and
+        now where the plan wants it."""
+        game = FakeList(split={**self.PLAN, "Agi": 3}, unspent=0)
+        record = self.apply(game, dict(self.PLAN), remainder="Str")
+        self.assertEqual(game.split, {**self.PLAN, "Str": 21})
+        self.assertEqual(game.unspent, 0)
+        self.assertEqual(record["taps"], 2)             # one down on Agi, one up on Str
+        self.assertEqual(record["failed"], [])
+
+    def test_without_a_remainder_the_spare_point_stays_unspent(self):
+        """The behaviour before this field, kept for a plan that does not set
+        one: the split is the whole truth."""
+        game = FakeList(split=dict(self.PLAN), unspent=1)
+        record = self.apply(game, dict(self.PLAN))
+        self.assertEqual(record["skipped"], "already set")
+        self.assertEqual(game.unspent, 1)
+        self.assertNotIn("spare", record)
+
+    def test_the_record_keeps_what_the_plan_asked_for(self):
+        game = FakeList(split=dict(self.PLAN), unspent=2)
+        record = self.apply(game, dict(self.PLAN), remainder="Str")
+        self.assertEqual(record["asked"], self.PLAN)
+        self.assertEqual(record["target"], {**self.PLAN, "Str": 22})
+        self.assertEqual(record["remainder"], "Str")
+
+    def test_a_split_that_wants_more_points_than_there_are_still_reports(self):
+        """A remainder only ever adds points. A shortfall is still a
+        shortfall, and must not be hidden by it."""
+        game = FakeList(split=dict(self.PLAN), unspent=0)
+        big = {**self.PLAN, "Int": 40}
+        record = self.apply(game, big, remainder="Str")
+        self.assertIn("the account has 50", record["skipped"])
+        self.assertEqual(record["taps"], 0)
+
+    def test_with_remainder_is_pure(self):
+        """It is called on the plan's own dict every run; it must not edit it."""
+        plan = dict(self.PLAN)
+        out = act.with_remainder(plan, 53, "Str")
+        self.assertEqual(plan, self.PLAN)
+        self.assertEqual(out["Str"], 23)
+        self.assertEqual(sum(out.values()), 53)
+        # No remainder, and a shortfall, both give the target back unchanged.
+        self.assertEqual(act.with_remainder(plan, 53, None), self.PLAN)
+        self.assertEqual(act.with_remainder(plan, 40, "Str"), self.PLAN)
 
 
 class StaleLadderTests(unittest.TestCase):
