@@ -45,8 +45,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   `config/arch_plan.json` until this is live. `validate()` rejects unknown
   fields, so on the old code the whole plan becomes invalid and the bot stops
   enacting the split *and* the buys. Merge, deploy, then add the field.
-- Verified: `tests.test_arch_plan` 111 OK (9 new). Reverting `with_remainder`
-  to return the target unchanged fails 6.
+- CodeRabbit on this PR, one Minor and real: `remainder` was missing from
+  `revision()`, the hash that tells the accrual tick a plan has changed. A
+  plan whose only edit was the new field would therefore keep the previous
+  deadline and wait up to `max_interval_s` (12 h) before honouring it. That
+  was about to bite immediately, because adding the field to the live plan
+  after the deploy is exactly a remainder-only edit. Fixed, and
+  `test_the_revision_covers_every_field_that_changes_what_is_enacted` now
+  walks every field the plan acts on, so the next one added cannot be
+  forgotten the same way.
+- Verified: `tests.test_arch_plan` 113 OK (11 new). Reverting `with_remainder`
+  to return the target unchanged fails 6; dropping `remainder` from
+  `revision()` fails 2.
 - Not verified: not deployed, and no apply run has used it. The capped-stat
   path is reasoned from the existing dark-button handling, not exercised:
   the test harness models a plus button as lit whenever a point is unspent,

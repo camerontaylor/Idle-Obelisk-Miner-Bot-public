@@ -199,7 +199,7 @@ def revision(plan):
     run or shortening an interval must not be held back by the deadline the
     previous run worked out (review of PR #157)."""
     wanted = {k: with_defaults(plan)[k] for k in
-              ("enabled", "dry_run", "allow_gems", "split", "buys",
+              ("enabled", "dry_run", "allow_gems", "split", "remainder", "buys",
                "min_interval_s", "max_interval_s")}
     text = json.dumps(wanted, sort_keys=True, ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(text.encode()).hexdigest()[:12]

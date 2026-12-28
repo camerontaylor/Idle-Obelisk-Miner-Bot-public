@@ -61,6 +61,32 @@ class PlanTests(unittest.TestCase):
             arch_plan.validate({"split": {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": -1}})
         arch_plan.validate({"split": None})
 
+    def test_changing_only_the_remainder_changes_the_revision(self):
+        """`due()` re-runs as soon as the revision moves. A field left out of
+        it is a field whose change can wait up to max_interval_s - 12 hours -
+        to be honoured (CodeRabbit on PR #263)."""
+        five = {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": 1}
+        base = {"split": five}
+        self.assertNotEqual(arch_plan.revision(base),
+                            arch_plan.revision({**base, "remainder": "Str"}))
+        self.assertNotEqual(arch_plan.revision({**base, "remainder": "Str"}),
+                            arch_plan.revision({**base, "remainder": "Agi"}))
+
+    def test_the_revision_covers_every_field_that_changes_what_is_enacted(self):
+        """A guard against the next field: anything the plan acts on has to be
+        in `revision`, or changing it alone is silently deferred."""
+        acted_on = set(arch_plan.FIELDS) - {"note", "updated_at", "max_buys_per_run"}
+        five = {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": 1}
+        base = {"split": five, "remainder": "Str"}
+        alternatives = {"enabled": True, "dry_run": True, "allow_gems": True,
+                        "split": {**five, "Str": 2}, "remainder": "Agi",
+                        "buys": [{"row": 22, "level": 8}],
+                        "min_interval_s": 999, "max_interval_s": 9999}
+        for field in sorted(acted_on):
+            self.assertNotEqual(arch_plan.revision(base),
+                                arch_plan.revision({**base, field: alternatives[field]}),
+                                f"{field} is not in revision()")
+
     def test_remainder_must_name_a_stat(self):
         five = {"Str": 1, "Agi": 1, "Per": 1, "Int": 1, "Luck": 1}
         with self.assertRaisesRegex(ValueError, "expected one of"):
