@@ -264,7 +264,11 @@ Stays on adb: the device connection and its checks (`ensure_connected`,
 `keyevent` (Back in `features/overlay_guard.py`; one call site, not time
 critical).
 
-Out of scope: `streamScreenshot` (push frames), lower-resolution frames (ROIs,
+`streamScreenshot` (push frames) has one user since 2026-12-28, the instant
+crosshair mode (`ScreenshotStream`; features/arch_crosshairs_fast.py), on its
+own connection. The shared frame loop still asks for its frames.
+
+Out of scope: lower-resolution frames (ROIs,
 coordinates and templates are 900 x 1600; frames are already cheap), real
 devices, scrcpy, and other emulators (`features/emulator_restart.py` starts
 BlueStacks, which has no such API).

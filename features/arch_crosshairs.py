@@ -162,6 +162,12 @@ def _scan(img, colour, min_px, kind) -> list:
     """
     if img is None or img.ndim != 3 or not on_digsite(img):
         return []
+    return _cells(img, colour, min_px, kind)
+
+
+def _cells(img, colour, min_px, kind) -> list:
+    """`_scan` without the tab check: only for a caller that has proven this
+    very frame itself (`_scan`, and `find_fast` by the "Stage:" label)."""
     x0, y0 = COLUMNS[0] - CELL_HALF, ROWS[0] - CELL_HALF
     mask = colour(img[y0:ROWS[-1] + CELL_HALF, x0:COLUMNS[-1] + CELL_HALF])
     found = []
@@ -200,12 +206,49 @@ def find_all(img) -> list:
     GOLD_MIN_PX 800). The tie-break is here anyway so that a frame nobody has
     seen yet cannot produce two taps on one cell.
     """
+    return _one_per_cell(find(img) + find_gold(img))
+
+
+def _one_per_cell(hits) -> list:
     best = {}
-    for hit in find(img) + find_gold(img):
+    for hit in hits:
         at = (hit.col, hit.row)
         if at not in best or hit.px > best[at].px:
             best[at] = hit
     return [best[k] for k in sorted(best, key=lambda c: (c[1], c[0]))]
+
+
+# --- the same check at frame rate (features/arch_crosshairs_fast.py) -----
+
+# `on_digsite` reads two lines of text: 7 ms, and `find_all` does it twice, so
+# ~15 ms of a 16.7 ms frame. The word "Stage:" of the same panel is as
+# unconditional as its number and takes 0.1 ms to match. Measured 2026-12-28 on
+# 3,334 saved frames: at least 0.92 on all 1,409 that `on_digsite` accepts
+# (1.00, or 0.92 when an odd digit count moves the text by half a pixel), at
+# most 0.47 on every page that is not the Digsite.
+STAGE_LABEL_TPL = "workflows/archaeology/stage_label_tpl.png"
+STAGE_LABEL_MIN = 0.88
+_stage_label = None
+
+
+def shows_stage_label(img) -> bool:
+    """`on_digsite` by the panel's "Stage:" label instead of its numbers."""
+    global _stage_label
+    if _stage_label is None:
+        from config import settings as s
+        _stage_label = cv2.imread(str(s.IMG_DIR / STAGE_LABEL_TPL), cv2.IMREAD_GRAYSCALE)
+        if _stage_label is None:
+            raise SessionError(f"template {STAGE_LABEL_TPL} is missing")
+    x1, y1, x2, y2 = STAGE_ROI
+    panel = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    return float(cv2.matchTemplate(panel, _stage_label, cv2.TM_CCOEFF_NORMED).max()) >= STAGE_LABEL_MIN
+
+
+def find_fast(img):
+    """`find_all` in ~1 ms, or None when the frame does not prove the Digsite."""
+    if img is None or img.ndim != 3 or not shows_stage_label(img):
+        return None
+    return _one_per_cell(_cells(img, _red, MIN_PX, "red") + _cells(img, _gold, GOLD_MIN_PX, "gold"))
 
 
 # --- reading the Digsite's own numbers ---------------------------------
@@ -315,7 +358,7 @@ def _open_digsite(screen, tap, sleep, log, cancelled):
 
 
 def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
-            prestige_due=None, next_frame=None, now=time.time, yield_when=None):
+            prestige_due=None, next_frame=None, now=time.time, yield_when=None, watch=None):
     """Park on the Digsite and tap crosshairs for `minutes`, then back to the
     mine. The bot does not mine for the whole of it.
 
@@ -323,7 +366,10 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
     `prestige_due` (a prestige is worth more than any of this), no fresh frame,
     or `MAX_UNPROVEN_FRAMES` frames in a row that do not prove the Digsite tab.
     A single unproven frame is skipped, not fatal: it means "do not tap on
-    this frame", which is all it ever meant. Returns a record."""
+    this frame", which is all it ever meant. Returns a record.
+
+    `watch(out, why_stop)` replaces the frame loop below and returns the
+    reason it ended (features/arch_crosshairs_fast.py)."""
     minutes = max(0.0, min(float(minutes), MAX_MINUTES))
     cancelled = cancelled or (lambda: False)
     prestige_due = prestige_due or (lambda: False)
@@ -367,7 +413,9 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
         last_ts = now()
         log(f"[XHAIR] on the Digsite for up to {minutes:.0f} min: the bot does not mine until it is done")
         with stuck_guard.scope("arch_crosshairs"):
-            while True:
+            if watch is not None:
+                stop(watch(out, why_stop))
+            while not out["ended"]:
                 reason = why_stop()
                 if reason:
                     stop(reason)

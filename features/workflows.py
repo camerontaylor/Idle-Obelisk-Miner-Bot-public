@@ -1553,6 +1553,40 @@ def _step_arch_crosshairs(step: dict, wf: dict) -> bool:
     return True
 
 
+def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
+    """Tap the Digsite's crosshairs on the emulator's frame stream, for
+    spending banked seconds (features/arch_crosshairs_fast.py).
+
+    Owner 2026-12-28: "No stepping aside for this one. Take lock until done.
+    However if the screen navigates away, it can fully abort." So one session
+    holds the action lock to its end, a waiting workflow (a prestige too) waits,
+    and nothing resumes it. Leaving the Digsite by hand is the off switch;
+    a pause and a cancel end it as well."""
+    from features import arch_crosshairs
+    from features import arch_crosshairs_fast as fast
+    screen, tap_, sleep = _game_io()
+
+    def log(message):
+        _log_step(message, wf)
+
+    def quick_tap(x, y, name=None):
+        return tap(int(x), int(y), jitter=3, hold_ms=fast.HOLD_MS, name=name, gap_ms=fast.GAP_MS)
+
+    why = "the bot is paused" if state.automation_paused else fast.unavailable()
+    if why:
+        log(f"[XHAIR] instant crosshair mode not started: {why}")
+        return False
+    out = arch_crosshairs.session(
+        screen, tap_, sleep, log, minutes=float(step.get("minutes") or fast.DEFAULT_MINUTES), cancelled=_cancelled,
+        watch=lambda record, why_stop: fast.watch(record, why_stop, quick_tap, log))
+    if out["taps"]:
+        _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
+    if out["ended_on"] != "mine":
+        log(f"[XHAIR] ended on {out['ended_on']}, not the mine")
+        return False
+    return True
+
+
 def _step_star_levels(step: dict, wf: dict) -> bool:
     """Buy the next level of every star that has collected enough of its stars
     (features/star_levels.py). Calculates from the Currencies panel's balances
@@ -3334,6 +3368,7 @@ _STEP_EXECUTORS = {
     "arch_read": _step_arch_read,
     "arch_apply": _step_arch_apply,
     "arch_crosshairs": _step_arch_crosshairs,
+    "arch_crosshairs_fast": _step_arch_crosshairs_fast,
     "star_levels": _step_star_levels,
     "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,

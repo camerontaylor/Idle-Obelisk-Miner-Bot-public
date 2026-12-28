@@ -168,6 +168,31 @@ them. What was learned about the tiles:
   mean 515; the rule gives 505), and `scroll_capture` measures each frame pair and
   reports `complete`.
 
+### Spending banked seconds (2026-12-28, from the frames of a live run at 14:15)
+
+- **60 banked seconds are spent per second** (43385 -> 42613 in 13 s of
+  spending; 25-26 per 0.43 s frame). The stage went 1 -> 52 in 10 s.
+- Crosshairs turn over within about one 0.43 s frame; most frames show 1-3,
+  one showed 10. Detector limits measured at normal speed still hold.
+- The word "Stage:" proves the tab as well as the two numbers do and is ~70
+  times cheaper (0.1 ms against 7 ms): `arch_crosshairs.shows_stage_label`.
+- `streamScreenshot` with the bot running: 60 fps, 3.7 ms after the frame (p95
+  4.3), none dropped in 4 s.
+- **Not checked in game:** the instant mode's hit rate; whether the game takes
+  two fingers at once (one finger taps 20 times a second at most).
+- **Open: backport to the basic mode** (`arch_crosshairs`; owner 2026-12-28: "It
+  may as well be efficient, even if it isn't running at max speed"), once the
+  instant mode has shown in game that they work:
+  1. `find_fast` instead of `on_digsite` + `find_all`: ~1 ms a frame, not ~22.
+  2. A tapped cell is free as soon as a later frame shows it clear, not after
+     `CELL_COOLDOWN_S`.
+  3. A crosshair that stays is retried ever more slowly; no cell is given up
+     for the session (`MAX_CELL_MISSES`), as the crosshair is often a new one.
+  4. New crosshairs before retries, gold before red (`_pick`).
+  5. The shorter press and gap (`HOLD_MS`, `GAP_MS`) on gRPC input.
+  Not for the basic mode: the frame stream, and holding the lock. Tapping only
+  once per frame would slow it down at 0.43 s a frame.
+
 ### Digsite crosshairs (2026-12-26, frames `tests/data/archaeology/digsite_*.png`)
 
 - **The 15 live runs of 2026-12-27 (13:22-13:52), and what they taught.** One
