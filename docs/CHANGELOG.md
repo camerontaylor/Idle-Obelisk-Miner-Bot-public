@@ -31,6 +31,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   stored as unknown, which opened the page at every check.
 - The row is looked for where the list stands, then where it was last seen
   (scrollbar), and only then with a scan from the top.
+- The Currencies reader knows Dynamite, Genevium, Manhattite and Rationium (found
+  since 2026-12-23). Without a Dynamite balance the Upgrade Pickaxe target opened
+  its page about every 6 minutes. The Vaporium to MVPD-1988 rows need the same
+  once they are found.
 - After a restart the age of the stored costs decides about the 30 min backstop
   visit, so a restart alone opens no page.
 - Verified on saved frames and mocked screens only. Not seen in game yet. The
