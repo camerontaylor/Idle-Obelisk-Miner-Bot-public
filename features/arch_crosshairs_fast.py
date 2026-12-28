@@ -49,9 +49,13 @@ def unavailable():
     return None
 
 
-def _open_stream():
+def _active_device():
     from core.adb_helper import get_active_device
-    return emu_grpc.get_client(get_active_device()).screenshot_stream()
+    return get_active_device()
+
+
+def _open_stream():
+    return emu_grpc.get_client(_active_device()).screenshot_stream()
 
 
 def _pick(hits, tapped, ts):
@@ -111,6 +115,9 @@ def watch(out, why_stop, tap, log, open_stream=_open_stream, now=time.time):
                 if at - ts > xh.TAP_WINDOW_S:
                     stale += 1
                     continue
+                # The frame proves the screen of the stream's emulator only.
+                if _active_device() != stream.device:
+                    return "the active device changed"
                 if not tap(hit.x, hit.y, name="arch_crosshair"):
                     return "the tap failed"
                 reaction.append(at - ts)

@@ -423,6 +423,7 @@ class ScreenshotStream:
 
     def __init__(self, client: Client):
         self._client = client
+        self.device = client.endpoint.device
         self._cond = threading.Condition()
         self._newest = None         # (count, encoded Image, receive time)
         self._channel = self._call = self._thread = None

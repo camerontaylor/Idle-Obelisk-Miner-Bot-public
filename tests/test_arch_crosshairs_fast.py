@@ -78,6 +78,7 @@ class Game:
 
     def __init__(self, *script, tap_ok=True, late=0.004):
         self.script, self.tap_ok, self.late = script, tap_ok, late
+        self.device = self.active = "emulator-5554"
         self.t0 = self.t = 1000.0
         self.end = self.t0 + sum(s for s, _img in script)
         self.taps, self.logs, self.closed, self.error = [], [], False, None
@@ -114,8 +115,9 @@ class Game:
         return self.tap_ok
 
     def run(self):
-        return fast.watch(self.out, self.reason_at, self.tap, self.logs.append,
-                          open_stream=self.stream, now=lambda: self.t)
+        with mock.patch.object(fast, "_active_device", lambda: self.active):
+            return fast.watch(self.out, self.reason_at, self.tap, self.logs.append,
+                              open_stream=self.stream, now=lambda: self.t)
 
 
 class WatchTests(unittest.TestCase):
@@ -200,6 +202,13 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(game.run(), "no fresh frame")
         self.assertLess(game.t - game.t0, 0.5)
 
+    def test_another_active_device_gets_no_tap(self):
+        """The frame shows one emulator; a tap would go to the other device."""
+        game = Game((1.0, FOUR))
+        game.active = "phone"
+        self.assertEqual(game.run(), "the active device changed")
+        self.assertEqual(game.taps, [])
+
     def test_a_failed_tap_and_a_stream_that_does_not_open_end_the_mode(self):
         game = Game((1.0, FOUR), tap_ok=False)
         self.assertEqual(game.run(), "the tap failed")
@@ -213,6 +222,7 @@ class WatchTests(unittest.TestCase):
     def test_the_session_runs_it_and_returns_to_the_mine(self):
         game = Game((0.3, FOUR))
         with mock.patch.object(xh, "_open_digsite", lambda *a, **k: FOUR), \
+                mock.patch.object(fast, "_active_device", lambda: game.active), \
                 mock.patch("features.ui_nav.back_to_mine", lambda *a, **k: "mine"):
             out = xh.session(None, None, None, game.logs.append, minutes=5, cancelled=lambda: game.t > 1000.2,
                              watch=lambda out, why: fast.watch(out, why, game.tap, game.logs.append,
@@ -282,6 +292,7 @@ class StreamTests(unittest.TestCase):
 
     def test_only_the_newest_frame_is_handed_out(self):
         with self.client.screenshot_stream() as stream:
+            self.assertEqual(stream.device, "emulator-5554")
             self.assertIsNone(stream.next(timeout=0.01))
             self.push(encoded(1), encoded(2), encoded(3, timestamp=5_000_000))
             self.wait_count(stream, 3)
