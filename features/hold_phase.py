@@ -112,6 +112,31 @@ def field_state(img):
     return "cleared" if dark >= CLEARED_MIN else "fresh" if dark <= FRESH_MAX else None
 
 
+PERIOD_FRAMES = 6          # frames best_period needs
+PERIOD_SPAN_S = 2.0        # ... over at least this long
+PERIOD_MISFIT = 0.10       # cycles of spread that call a period wrong
+PERIOD_FIT = 0.05          # ... and right (live frames at the true period: 0.02-0.03)
+
+
+def period_spread(seen, period):
+    """How badly (time, phase) readings fit a period: the circular spread, in
+    cycles, of the landing times they imply. It needs no cycle counting, which
+    a wrong period would mislead."""
+    angle = 2 * np.pi * np.array([t / period - ph for t, ph in seen])
+    r = min(1.0, float(np.hypot(np.cos(angle).mean(), np.sin(angle).mean())))
+    return float(np.sqrt(-2 * np.log(max(r, 1e-9))) / (2 * np.pi))
+
+
+def best_period(seen, current, candidates):
+    """`current`, or the candidate the bar readings clearly fit instead."""
+    if len(seen) < PERIOD_FRAMES or seen[-1][0] - seen[0][0] < PERIOD_SPAN_S:
+        return current
+    if period_spread(seen, current) < PERIOD_MISFIT:
+        return current
+    spread, period = min((period_spread(seen, p), p) for p in candidates)
+    return period if spread <= PERIOD_FIT else current
+
+
 class PhaseClock:
     """The auto-fire cycle as read from the bar, with a fixed period and a
     fixed hand latency (owner 2026-12-13: both come from settings,
@@ -169,6 +194,7 @@ class PhaseClock:
         self.track = deque(maxlen=self.WINDOW_MAX)   # (ts, cycle count, phase, ramp frame)
         self.fit_period = None     # the period the frames in the window imply (s; trace only)
         self.fit_rms = None        # rms residual of that fit (s)
+        self.seen = deque(maxlen=12)   # (ts, phase) of ramp frames, for best_period
 
     def _count(self, ts, ph, full):
         """Append this frame with its continuous cycle count (unwrap)."""
@@ -251,6 +277,10 @@ class PhaseClock:
         if ph is None:
             return False
         full = fill >= 1.0
+        if self.seen and ts - self.seen[-1][0] > self.WINDOW_S:
+            self.seen.clear()
+        if 0.0 < fill < 1.0:
+            self.seen.append((ts, ph))
         self._count(ts, ph, full)
         self._fit_period()
         self._fit_anchor(ts, ph, full)
