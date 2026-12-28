@@ -415,6 +415,25 @@ class UpgradesPageCheckTest(_Base):
         self.assertEqual(targets._load()["_needs"][NAME]["level"], 14)
         self.assertEqual(targets._load()["_needs"][NAME]["bar_need"], 99e9)
 
+    def test_costs_read_before_the_last_buy_do_not_delay_the_recheck(self):
+        # CodeRabbit, PR #273: the visit's limit, or a tap without a visible rise,
+        # leaves the next level's costs unread
+        scan, top = self.frame_and_top()
+        met = {"level": 1, "bar": "Rafflenium", "unmet": [], "bar_met": True, "new_level": None}
+        for buys, new_level in (([("bought", 2), ("bought", 3)], 3),
+                                ([("bought", 2), ("Buy tapped, no visible change", None)], 2)):
+            reads = [dict(met), dict(met, level=2)]
+            with mock.patch.object(targets, "UPGRADES_BUYS_PER_VISIT", 2), \
+                    mock.patch.object(targets, "_open_page", return_value=scan), \
+                    mock.patch.object(targets, "_close_page"), \
+                    mock.patch.object(targets, "_scan_upgrades_row", return_value=(scan, top, "found")), \
+                    mock.patch.object(targets, "_read_upgrade", side_effect=reads), \
+                    mock.patch.object(targets, "_no_buy", return_value=""), \
+                    mock.patch.object(targets, "_buy_upgrade", side_effect=[(r, lv, scan, top) for r, lv in buys]):
+                result, info, _bought = targets.check_upgrades_page(
+                    lambda: scan, None, lambda sec: None, self.logs.append, dict(self.cfg, level=20))
+            self.assertEqual((result, info["new_level"], info["next_read"]), ("bought", new_level, False))
+
     def test_a_row_in_view_needs_no_swipe(self):
         scan = _frame("upgrades_w3_galactic_rainbow_21_50.png")
         library = upgrade_rows.Library(learned_dir=self.tmp.name)

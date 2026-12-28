@@ -1892,6 +1892,7 @@ def check_upgrades_page(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=
                 if bought is None:
                     return why, info, False
                 break
+            first["next_read"] = False      # the costs read so far end with this tap
             result, level, frame, top = _buy_upgrade(screen, tap, sleep, log, cfg, library, info, cancelled)
             if level is None:
                 if bought is None:
