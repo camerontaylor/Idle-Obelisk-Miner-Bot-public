@@ -289,7 +289,7 @@ class UpgradesPageCheckTest(_Base):
         scan, _top = self.frame_and_top()
         moved = [np.roll(scan, 40 * (i + 1), axis=0) for i in range(targets.UPGRADES_SETTLE_FRAMES)]
         result, info, bought_now = self.check(
-            [scan, scan] + moved, {id(scan): (13, 21)},
+            [scan] + moved, {id(scan): (13, 21)},
             {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12)
         self.assertEqual(result, "row not still before Buy (no tap)")
         self.assertFalse(bought_now)
@@ -362,10 +362,9 @@ class UpgradesPageCheckTest(_Base):
         self.assertEqual(self.taps, [])
 
     def test_incomplete_scan_without_a_frame_is_not_row_not_found(self):
-        scan, _top = self.frame_and_top()
+        other = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")     # the row is not in view
         result, info, bought_now = self.check(
-            [scan], {id(scan): (14, 15)}, {}, None,
-            screen=_seq([scan, None]))
+            [other], {}, {}, None, screen=_seq([other, None]))
         self.assertEqual(result, targets.SCAN_INCOMPLETE)
         self.assertIsNone(info)
         self.assertFalse(bought_now)
@@ -380,7 +379,7 @@ class UpgradesPageCheckTest(_Base):
 
     def test_an_unconfirmed_list_top_is_incomplete(self):
         from features import upgrades_nav
-        scan, _top = self.frame_and_top()
+        scan = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")      # the row is not in view
         with mock.patch.object(upgrades_nav, "to_top",
                                return_value=(False, "top not confirmed")):
             result, info, bought_now = self.check([scan], {}, {}, None)
@@ -388,13 +387,61 @@ class UpgradesPageCheckTest(_Base):
         self.assertIsNone(info)
         self.assertFalse(bought_now)
 
+    def test_the_visit_buys_every_covered_level_and_keeps_the_next_costs(self):
+        # 2026-12-28 19:09-19:23: one level per visit, and a visit to read the next cost
+        scan, _top = self.frame_and_top()
+        shots = [scan.copy() for _ in range(5)]
+        levels = {id(scan): (12, 21), **{id(f): (12, 21) for f in shots[:2]},
+                  **{id(f): (13, 21) for f in shots[2:4]}, id(shots[4]): (14, 21)}
+        costs = {12: 1e9, 13: 2e9, 14: 99e9}
+
+        def cost(img, top):
+            return {"bar_have": 9.9e9, "bar_need": costs[levels[id(img)][0]], "gold_need": 1e11}
+        with mock.patch.object(upgrade_rows, "cost_at", side_effect=cost), \
+                mock.patch.object(upgrade_rows, "level_cap_at", side_effect=lambda im, top: levels[id(im)]), \
+                mock.patch.object(targets, "_scan_upgrades_row", return_value=(scan, _top, "found")), \
+                mock.patch.object(targets, "_open_page", return_value=scan) as opened, \
+                mock.patch.object(targets, "_close_page"), \
+                mock.patch.object(targets, "purchase_held", return_value=""), \
+                mock.patch.object(targets, "read_gold", return_value=1e12):
+            # settle, level 13; settle, level 14
+            result, info, bought = targets.check_upgrades_page(
+                _seq_hold([shots[0], shots[2], shots[3], shots[4]]), lambda x, y: self.taps.append((x, y)),
+                lambda sec: None, self.logs.append, dict(self.cfg, level=20))
+        self.assertEqual((result, bought, info["level"], info["new_level"]), ("bought", True, 12, 14))
+        self.assertEqual(len(self.taps), 2)
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual((info["unmet"], info["next_read"]), (["Rafflenium"], True))
+        self.assertEqual(targets._load()["_needs"][NAME]["level"], 14)
+        self.assertEqual(targets._load()["_needs"][NAME]["bar_need"], 99e9)
+
+    def test_a_row_in_view_needs_no_swipe(self):
+        scan = _frame("upgrades_w3_galactic_rainbow_21_50.png")
+        library = upgrade_rows.Library(learned_dir=self.tmp.name)
+        with mock.patch.object(targets, "scroll") as swipe:
+            _img, row, status = targets._scan_upgrades_row(
+                lambda: scan, lambda sec: None, library, "w3_galactic_rainbow_chance")
+        self.assertEqual((row, status), (1207, "found"))
+        swipe.assert_not_called()
+
+    def test_the_list_is_dragged_to_where_the_row_was(self):
+        top, scan = _frame("upgrades_top_world2_heading.png"), _frame("upgrades_w3_galactic_rainbow_21_50.png")
+        library = upgrade_rows.Library(learned_dir=self.tmp.name)
+        thumb = upgrade_rows.scroll_thumb(scan)[0]
+        with mock.patch.dict(targets._row_thumb, {"w3_galactic_rainbow_chance": thumb}), \
+                mock.patch.object(targets, "scroll") as swipe:
+            _img, row, status = targets._scan_upgrades_row(
+                _seq_hold([top, scan]), lambda sec: None, library, "w3_galactic_rainbow_chance")
+        self.assertEqual((row, status), (1207, "found"))
+        self.assertEqual([c.args[0] for c in swipe.call_args_list], ["up"])
+
     def test_the_scan_ends_below_the_last_unlocked_row(self):
         # 2026-12-28 19:24 and 20:10: 11 swipes through the blank tail, "scan incomplete"
         top, end = _frame("upgrades_top_world2_heading.png"), _frame("upgrades_bottom_world3_divider.png")
         library = upgrade_rows.Library(learned_dir=self.tmp.name)       # the real row icons
         with mock.patch.object(targets, "scroll") as swipe:
             frame, row, status = targets._scan_upgrades_row(
-                _seq_hold([top, top, end]), lambda sec: None, library, "w3_galactic_rainbow_chance")
+                _seq_hold([end, top, top, end]), lambda sec: None, library, "w3_galactic_rainbow_chance")
         self.assertEqual(status, "row not found on the page")
         self.assertIsNone(frame)
         self.assertIsNone(row)
@@ -406,7 +453,7 @@ class UpgradesPageCheckTest(_Base):
         library = upgrade_rows.Library(learned_dir=self.tmp.name)
         with mock.patch.object(targets, "scroll") as swipe:
             _img, row, status = targets._scan_upgrades_row(
-                _seq_hold([top, top, end, scan]), lambda sec: None, library, "w3_galactic_rainbow_chance")
+                _seq_hold([end, top, top, end, scan]), lambda sec: None, library, "w3_galactic_rainbow_chance")
         self.assertEqual((row, status), (1207, "found"))
         self.assertEqual(swipe.call_count, 3)
 
@@ -416,7 +463,7 @@ class UpgradesPageCheckTest(_Base):
         top = _frame("upgrades_all_pickaxe_92_171.png")
         with mock.patch.object(targets, "scroll") as swipe:
             _frame_, row, status = targets._scan_upgrades_row(
-                _seq_hold([low, top]), lambda sec: None, self.library, upgrade_rows.PICKAXE_ROW)
+                _seq_hold([low, low, top]), lambda sec: None, self.library, upgrade_rows.PICKAXE_ROW)
         self.assertEqual((row, status), (352, "found"))
         self.assertEqual([c.args[0] for c in swipe.call_args_list], ["down", "down"])
 
@@ -501,7 +548,7 @@ class UpgradesTickTest(_Base):
             return "bar short", _info(13, bar_have=1e9), False
 
         r = self.tick(check=check)
-        self.assertEqual(calls, [False, True])                # read-only check, then check
+        self.assertEqual(calls, [True])                       # one visit arms, and buys what is covered
         self.assertEqual(r, "floor 65 for ['Rafflenium'] requested")
         self.assertTrue(targets._armed)
         self.assertEqual(state.target_hold, NAME)
@@ -554,8 +601,6 @@ class UpgradesTickTest(_Base):
 
     def test_a_failed_buy_is_logged_and_rechecked_soon(self):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
-            if not allow_buy:
-                return "costs met", _info(13), False
             return "Buy tapped, no visible change", _info(13), False
 
         self.tick(check=check)
@@ -660,8 +705,6 @@ class UpgradesTickTest(_Base):
 
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             calls.append(allow_buy)
-            if len(calls) == 1:
-                return "costs met", _info(13), False
             return "bought", _info(13, new_level=14, unmet=[]), True
 
         now = [1000.0]
@@ -671,6 +714,7 @@ class UpgradesTickTest(_Base):
         self.assertIn(f"[TARGET] {NAME}: 13/15, Rafflenium 9.9e9/2.39e9 ok, "
                       "gold 1.2e12/6.85e11 ok -> bought 14", self.logs)
         self.assertEqual(targets.level_read(NAME), 14)
+        self.assertEqual(calls, [True])                      # the visit that arms also buys
         self.assertEqual(targets._last_check, 730.0)         # 1000 - 300 + 30
         late = mock.Mock(return_value=("gold short", _info(13, gold_have=1.2e11), False))
         with mock.patch.object(targets.time, "time", side_effect=lambda: now[0]), \

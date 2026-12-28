@@ -447,8 +447,33 @@ class UpgradesDataTest(PanelStateMixin, unittest.TestCase):
         result, info = self.check(bars=2e9, gold=1e11)
         self.assertEqual(result, "gold short")
         self.assertIsNone(self.check(bars=2e9, gold=1e15))            # both met: buy on the page
-        targets._note_level("u", 13)                                    # another level: page
-        self.assertIsNone(self.check(bars=1e9, gold=1e15))
+        # a higher level (Buy All) never costs less: short of the old amount is
+        # short; covering it says nothing about the new one
+        targets._note_level("u", 13)
+        self.assertEqual(self.check(bars=1e9, gold=1e15)[0], "bar short")
+        self.assertIsNone(self.check(bars=2e9, gold=1e15))
+        pickaxe = dict(self.CFG, row="all_upgrade_pickaxe")              # another bar per level
+        self.assertIsNone(targets._upgrades_data_check(None, None, None, lambda m: None, pickaxe))
+
+    def test_after_a_restart_the_age_of_the_amounts_counts(self):
+        targets._note_level("u", 12)
+        targets._note_upgrade_needs("u", 12, 1.56e9, 620e9)              # just read, _last_page is empty
+        self.assertEqual(self.check(bars=1e9, gold=1e15)[0], "bar short")
+        with mock.patch.object(targets, "PAGE_RECHECK_S", -1):
+            self.assertIsNone(self.check(bars=1e9, gold=1e15))
+
+    def test_the_export_gives_run_levels_of_this_run_only(self):
+        name = "galactic_rainbow_chance"
+        with mock.patch.object(game_data, "export_value", side_effect=lambda key, permanent=False:
+                               None if permanent else {"regular_upgrades_array[60]": 23.0}.get(key)):
+            self.assertEqual(targets.level_read(name), 23)
+            targets._note_level(name, 24)                                # bought since the export
+            self.assertEqual(targets.level_read(name), 24)
+            self.assertIsNone(targets.level_read("omega_crit"))          # no known place in the export
+        with mock.patch.object(game_data, "export_value", return_value=None):   # from before the prestige
+            targets._levels.clear()
+            with mock.patch.object(targets, "_load", return_value={}):
+                self.assertIsNone(targets.level_read(name))
 
 
 class ReviewFixesTest(unittest.TestCase):

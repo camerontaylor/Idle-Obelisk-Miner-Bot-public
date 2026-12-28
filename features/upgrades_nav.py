@@ -9,6 +9,7 @@ import numpy as np
 SCROLL_AREA = (850, 250, 900, 1350)
 TOP_SWIPES = 16
 TOP_SWIPE_MS = 900   # a slow drag: the list follows it ~1:1
+LIST_PX_PER_THUMB_PX = 14.2   # the list moves 780 px while the scrollbar thumb moves 55 (2026-12-27 scan)
 STILL_PX = 2.0      # mean absolute pixel change of two frames of the list
 
 

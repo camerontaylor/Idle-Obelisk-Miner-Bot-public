@@ -97,6 +97,16 @@ as the fallback, for example after a move that failed.
 The whole thing is the workflow **Build Targets** (`target_upgrade`);
 its Auto switch, or `activities.target_farm` in the strategy, turns it off.
 
+### When a page is opened
+
+Progress is judged from data: the level from the stats export or the last page
+read (the higher one), the balances from the Currencies panel and the mine HUD,
+the costs from the last visit. The page opens when every cost is covered, when
+something is unknown, and at least every 30 minutes for the armed target. A visit
+to the Upgrades page buys every level the stock covers (at most 10) and keeps the
+next level's costs. It looks for the row where the list stands and where it last
+was before it scans from the top.
+
 ## API
 
 Every change answers with the new list, or `{"ok": false, "error": ...}` and

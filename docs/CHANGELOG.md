@@ -11,6 +11,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Build targets: judged from the data first, the Upgrades page opens to buy
+
+- Owner: "It is supposed to get the needed information from the stats export."
+- Levels: `upgrade_pickaxe`, `pickaxe_damage_w3`, `galactic_rainbow_chance`
+  (`regular_upgrades_array` 0, 53, 60) and the Workshop World 3 Bomb Damage,
+  Morph Chance and Pickaxe Damage (`workshop_array` 21, 18, 19) are read from the
+  stats export; the higher of export and page counts. **Behaviour change:** the
+  bot had counted 12 levels of Workshop W3 Bomb Damage, the game has 23, so with
+  `take_turns` Morph Chance (13) now goes first until it catches up.
+- Starting a target needs no page visit when the stored costs and the balances
+  show it short. Otherwise one visit reads, arms and buys (before: two).
+- A visit buys every level the stock covers (at most 10) and stores the next
+  level's costs; a Workshop buy stores them too.
+- Costs stored at a lower level still show "short" (the next level never costs
+  less), so Buy All raising a level does not open the page. Not for the Upgrade
+  Pickaxe, whose bar changes with the level.
+- Workshop costs on two lines (four significant digits) are read again; they were
+  stored as unknown, which opened the page at every check.
+- The row is looked for where the list stands, then where it was last seen
+  (scrollbar), and only then with a scan from the top.
+- After a restart the age of the stored costs decides about the 30 min backstop
+  visit, so a restart alone opens no page.
+- Verified on saved frames and mocked screens only. Not seen in game yet. The
+  export index of the other three Workshop World 3 rows is open (all at level 0).
+
 ### Build targets: a visible row is found, and a missing one ends the scan early
 
 - Owner: the build targets workflow "scrolls up and down the upgrades page when
