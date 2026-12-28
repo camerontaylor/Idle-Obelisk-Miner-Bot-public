@@ -1596,6 +1596,8 @@ permanent features that cannot be had otherwise preferred over buying time
   Resinite, 4000 gems, equal to row 1 of the wiki
   ([Construct](https://shminer.miraheze.org/wiki/Construct), World 3 "Normal",
   read 2026-12-28; the wiki says the statue built is random).
+- Stats export, statues: `statue_<n>_set1` is World 1 (2 gilded, 3 platinized),
+  `statue_<n>_set2` World 3 (0 not built, 1 built; 2026-12-29, after the first build).
 - 2026-12-07 21:02 (bot page image): in World 3 the Construct -> Statues tab shows only "Build World 3 Monument To Unlock (Ob42)"; the World 2 gild row is not shown. Inference (unverified): the Statues tab shows the current world's statues.
 - Gild Statue is a two-tap button: the first tap turns it orange (armed), the second gilds (2026-12-03 21:41, Statue of Appetite: Bomb Cap Multiplier 1.5x, Banked Freebie Cap +2; cost 1300 gems). The next gild shows new costs (another statue).
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.

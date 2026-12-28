@@ -144,8 +144,9 @@ ALL = (
         9: ("Valley veins", "Tin", "Frostbite", "Icebloom", "Pinguinus", GEMS)},
         cap=9, needs=(("gild_statues", 9),)),     # same tab and row template as the gilds
     # World 3: one panel for all nine, the game picks the statue at random; costs
-    # by the number built (row 1 seen in game 2026-12-28, 2-9 from the wiki). The
-    # platinized statues come first: the reader takes the first panel on the tab.
+    # by the number built (rows 1 and 2 seen in game 2026-12-28, 3-9 from the
+    # wiki). The platinized statues come first: the reader takes the first panel
+    # on the tab. statue_<n>_set2 is the stage of World 3 statue n, 0 = not built.
     _permanent("build_w3_statues", "Build World 3 Statues", "construct_platinize", _STATUE, {
         1: ("Jurassic veins", "Infernite", "Blood-Onyx", "Omeletite", "Resinite", GEMS),
         2: ("Jurassic veins", "Omeletite", "Resinite", "Impactium", "Tricerastone", GEMS),
@@ -156,7 +157,8 @@ ALL = (
         7: ("Industrial veins", "Infernite", "Omeletite", "Duelysium", "Cognite", GEMS),
         8: ("Industrial veins", "Blood-Onyx", "Impactium", "Guardium", "Equinine", GEMS),
         9: ("Industrial veins", "Cognite", "Telophite", "Steamstone", "Equinine", GEMS)},
-        cap=9, needs=(("world_3_monument", 1), ("platinize_statues", 9))),
+        cap=9, export=("statue_*_set2>=1", 1), export_max_age_s=3600,
+        needs=(("world_3_monument", 1), ("platinize_statues", 9))),
 
     # --- Construct -> Monuments ---
     _permanent("world_3_monument", "World 3 Monument", "construct_monuments", "monuments_build_cost",
