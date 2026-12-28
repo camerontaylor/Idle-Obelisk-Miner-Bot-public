@@ -1830,10 +1830,11 @@ are also a different colour now."
 - The violet rings around ore nodes are not a sign of it: plain and plain
   rainbow floors show them too.
 - `catcher.galactic_burst` counts crimson and teal pixels and needs both; its
-  docstring has the measured gap. `catcher.rainbow_burst` misses these floors
-  (no green stripe, and the overlay pulses across its saturation limit of 180),
-  so `rainbow_lasting()` stays 0 on them. Not changed: `mine_holds` would then
-  stop holding there.
+  docstring has the measured gap. The striped-star rule of
+  `catcher.rainbow_burst` misses these floors (no green stripe, and the overlay
+  pulses across its saturation limit of 180), so `rainbow_burst` also asks
+  `galactic_burst` (owner 2026-12-28): `rainbow_lasting()` runs on them and
+  `mine_holds` does not hold there, as on any rainbow floor.
 - The drone pause button has a fifth look, "Drones Paused on Galactic Floors",
   which `drone_pause.classify` does not know (distance 5.2, logged as "looks
   different"). Not added: `floors._manage_drone_mode` switches every known

@@ -520,7 +520,10 @@ def rainbow_burst(img, roi=BURST_ROI):
     30-45) and a Founders crate's parachute is blue and orange (both 700 px
     or less). Floor 40 alone is already near the thresholds (6 buckets,
     entropy 1.2-1.4); a Founders crate on it read as rainbow (7 buckets,
-    entropy 1.8), so two Grainbow runs chased it for 60 s (05:05, 08:44)."""
+    entropy 1.8), so two Grainbow runs chased it for 60 s (05:05, 08:44).
+
+    A Galactic Rainbow floor is a rainbow floor too (owner 2026-12-28), but
+    its stars have no green stripe: galactic_burst() finds it."""
     x1, y1, x2, y2 = roi
     hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     mask = (hsv[..., 1] >= 180) & (hsv[..., 2] >= 150)
@@ -532,6 +535,7 @@ def rainbow_burst(img, roi=BURST_ROI):
         p = counts[counts > 0] / total
         entropy = float(-(p * np.log2(p)).sum())
     found = total >= 40000 and active >= 5 and entropy >= 1.5 and counts[RAINBOW_GREEN_BUCKET] >= RAINBOW_GREEN_MIN
+    found = found or galactic_burst(img, roi)[0]
     return bool(found), total, active, round(entropy, 2)
 
 
@@ -588,8 +592,8 @@ def rainbow_lasting():
 def galactic_burst(img, roi=BURST_ROI):
     """(found, crimson px, teal px): does this mine frame show a Galactic
     Rainbow floor? Its backdrop has solid crimson, yellow and teal stars at a
-    fixed place on the screen, not the striped stars of a plain rainbow, so
-    rainbow_burst() (which needs a green stripe) misses it.
+    fixed place on the screen, not the striped stars of a plain rainbow.
+    rainbow_burst() counts these floors as rainbow through this check.
 
     Both colours are needed. 12,700 saved frames, 2026-12-28: galactic floors
     in three biomes 21000+ crimson and 4400+ teal (13948 / 4936 while fading

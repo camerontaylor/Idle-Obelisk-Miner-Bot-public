@@ -1,4 +1,5 @@
 """Galactic Rainbow floor detector (features/catcher.py galactic_*)."""
+import collections
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -25,11 +26,30 @@ class GalacticBurstTest(unittest.TestCase):
         for name in ("floor113_dim", "floor113_bright", "jungle", "jungle_fading", "temple"):
             with self.subTest(name):
                 self.assertTrue(catcher.galactic_burst(_mine(name))[0])
+                self.assertTrue(catcher.rainbow_burst(_mine(name))[0])   # a rainbow floor too
 
     def test_violet_rings_and_the_nearest_saved_frame_are_not_galactic(self):
         for name in ("not_rings_only", "not_nearest"):
             with self.subTest(name):
                 self.assertFalse(catcher.galactic_burst(_mine(name))[0])
+
+    def test_rings_without_a_rainbow_are_not_rainbow(self):
+        self.assertFalse(catcher.rainbow_burst(_mine("not_rings_only"))[0])
+
+    def test_a_galactic_floor_keeps_the_rainbow_time(self):
+        """Both pulse phases in one set: the old rule saw only the bright one."""
+        from core import frames as frame_store
+        dim, bright = _mine("floor113_dim"), _mine("floor113_bright")
+        with mock.patch.object(frame_store, "_recent", collections.deque(maxlen=3)), \
+                mock.patch.object(catcher, "_rainbow_since", None), \
+                mock.patch.object(catcher, "_rainbow_reported", False), \
+                mock.patch.object(catcher, "_save_set", return_value=""), \
+                mock.patch.object(catcher, "bot_log"), \
+                mock.patch.object(catcher.time, "time", return_value=101.0):
+            for i, img in enumerate((dim, bright, dim)):
+                frame_store.publish(make_frame(img, ts=100.0 + 0.4 * i))
+            self.assertEqual(catcher.rainbow_detect(make_frame(dim, ts=100.8)), "rainbow start")
+            self.assertEqual(catcher.rainbow_lasting(), 1.0)
 
     def test_plain_rainbow_and_other_floors_are_not_galactic(self):
         files = sorted((DATA / "grainbow").glob("*.png")) + [
