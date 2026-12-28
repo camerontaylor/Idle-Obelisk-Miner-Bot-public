@@ -62,6 +62,20 @@ class ExportTest(unittest.TestCase):
         self.assertIsNone(game_data.export_value("flag"))          # a bool is no count
         self.assertIsNone(game_data.export_value("missing"))
 
+    def test_world3_statues_are_counted_from_their_stages(self):
+        # 2026-12-29: one statue built by hand; the bot still said 0 and put the
+        # amounts of statue 2 beside the bars of statue 1.
+        stages = {f"statue_{i}_set{s}": v for i in range(9) for s, v in ((1, 3.0), (2, 0.0), (3, 0.0))}
+        self.write(stages)
+        self.assertEqual(targets.level_of("build_w3_statues"), 0)
+        self.write({**stages, "statue_0_set2": 1.0, "statue_4_set2": 3.0})     # a later stage is one statue too
+        game_data.reset_export_cache()
+        self.assertEqual(game_data.export_value("statue_*_set2>=1"), 2.0)
+        self.assertEqual(targets.level_of("build_w3_statues"), 2)
+        self.write({"other": 1.0})
+        game_data.reset_export_cache()
+        self.assertIsNone(game_data.export_value("statue_*_set2>=1"))
+
     def test_no_export_is_none(self):
         self.assertIsNone(game_data.export())
         self.assertIsNone(game_data.export_value("vein_researched_array"))
