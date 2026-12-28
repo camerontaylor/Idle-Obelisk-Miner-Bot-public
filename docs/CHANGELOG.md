@@ -74,7 +74,10 @@ Local, unversioned changes (`config/user_workflows.json`,
 - **Roman Veins** had no label template, so the Currencies chests tab read it
   as `row18` and `unlock_industrial_veins` could not see its own cost resource.
   Added to `TAB_ROWS` with a template cut from a frame of 19:09, which is the
-  new chests fixture (it reproduces the other 18 templates exactly).
+  new chests fixture (it reproduces the other 18 templates exactly). A slug in
+  `TAB_ROWS` is also a contract on the dashboard's Resources tab, so the icon
+  comes with it (`tools/cut_resource_icons.py`, which reproduces the other 165
+  icons exactly); `tests/test_resources.py` checks the two sets match.
 - **The resource panel stopped showing the green "+X/m" gain** (every row since
   at least 03:00, probably a game display option; the Options page cannot be
   scrolled by a job, so this is unconfirmed). A row read as unfinished never
@@ -118,40 +121,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   offset was changed.
 - Verified: unit tests with the owner's three speeds; the bar on three recorded
   World 3 clips reads 2.303-2.308x. Not yet run live. World 4 is not covered.
-- Owner: the build targets workflow "scrolls up and down the upgrades page when
-  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
-  in three scans that found no row (19:24, twice at 20:10).
-- Cause 1: the row crop holds the first letters of the centred title. From
-  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
-  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
-  compares the row icon and the bar icon without the title; the worse one counts.
-  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
-  of the `read_upgrade_rows` scan.
-- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
-  the World 2 heading without an unlocked row, seen twice ("row not found on the
-  page", so the target waits 30 min instead of retrying every minute).
-- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
-  above the World 2 heading, where the way to the top stopped. For that row it
-  goes on to the real top.
-- Verified on saved frames only (`tests.test_upgrade_rows`,
-  `tests.test_upgrade_targets`). Not seen in game yet.
-- Owner: the build targets workflow "scrolls up and down the upgrades page when
-  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
-  in three scans that found no row (19:24, twice at 20:10).
-- Cause 1: the row crop holds the first letters of the centred title. From
-  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
-  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
-  compares the row icon and the bar icon without the title; the worse one counts.
-  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
-  of the `read_upgrade_rows` scan.
-- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
-  the World 2 heading without an unlocked row, seen twice ("row not found on the
-  page", so the target waits 30 min instead of retrying every minute).
-- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
-  above the World 2 heading, where the way to the top stopped. For that row it
-  goes on to the real top.
-- Verified on saved frames only (`tests.test_upgrade_rows`,
-  `tests.test_upgrade_targets`). Not seen in game yet.
+
 ### Galactic Rainbow Chance as a build target; bar costs under the coin read right
 
 - Owner: "Add the galactic rainbow chance upgrade to the targets list."
