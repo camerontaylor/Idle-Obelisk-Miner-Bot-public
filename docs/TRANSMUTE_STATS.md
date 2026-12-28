@@ -123,4 +123,31 @@ share of sets a tap would have found alive before the landing.
 
 20-30 ms on screen is best. Offset -40 lands 50 ms ahead on screen (median of 94
 taps, sd 9 ms), so that is an offset of about -10 to -20. A replay, not a
-result: repeat the arms once the pulse taps on most landings.
+result, and **wrong with clicks on**: it assumed the refill stays put when the tap
+moves. See the next section.
+
+## No offset works with clicks on: the refill follows our tap (2026-12-28, 21:08-21:19)
+
+Floor 84, five arms in rotation, up to 60 taps an arm a round, samples up to
+21:19:39 (the floor claim changed after that):
+
+| Arm | Taps | Marked | Empty field |
+|---|---|---|---|
+| offset -40, clicks at 40 ms (live) | 127 | 3 (2 %) | 124 |
+| offset 0, clicks at 40 ms | 132 | 2 (2 %) | 119 |
+| offset +10, clicks at 40 ms | 181 | 4 (2 %) | 151 |
+| offset -15, clicks at 0 ms | 181 | 6 (3 %) | 154 |
+| offset -15, no clicks (delay 400) | 180 | 53 (29 %) | 118 |
+
+- With clicks the last rock dies a median 133-150 ms after our own Transmuter
+  **tap** in every arm. Inferred cause: the clicks do the killing, and they cannot
+  start before that tap is released plus the input gap (so "0 ms" was not earlier).
+- The refill comes 417-433 ms after that, which is 17-34 ms after the **next** tap.
+  Move the offset and the refill moves with it.
+- Without clicks a set lives ~183 ms, a cycle is ~616 ms and drifts against the
+  ~543 ms landings, so a tap tied to the landing meets a live set only by chance.
+- Share of sets still alive after the refill, all arms: 96-100 % at 40 ms,
+  94-99 % at 60 ms, 83-98 % at 100 ms.
+
+So the tap has to be timed from the refill, not from the landing. Not built.
+Only floor 84 was measured; yield was not compared.

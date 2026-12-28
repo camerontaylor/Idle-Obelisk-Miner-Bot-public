@@ -11,6 +11,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-28
+### Transmuter pulse timing trial: no offset works with clicks on (docs only)
+
+- Five arms on floor 84: with clicks on, offsets -40, 0 and +10 and earlier clicks
+  marked 2-3 % of the taps; with clicks off, 29 %. The refill follows our own tap,
+  so the offset cannot fix it; the tap has to be timed from the refill (not built).
+- Corrects the 20-30 ms lead estimate in [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
+- `TRANSMUTE_HOLD_PULSE_OFFSET_MS` and `TRANSMUTE_HOLD_CLICKS_DELAY_MS` were changed
+  live during the trial and are back at -40 and 40.
+
 ### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
 
 - Owner: "Why is Contracts: Deep Dive not doing anything when run?" Every run,
