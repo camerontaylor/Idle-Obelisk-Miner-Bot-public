@@ -1,6 +1,6 @@
 # Reactive Transmuter pulse: plan
 
-Status: plan, draft 2 (2026-12-29), after a first review by Fable. Nothing built.
+Status: plan, draft 3 (2026-12-29), agreed with Fable after two reviews. Nothing built.
 Owner authorised a version that uses the emulator's pushed frames (gRPC
 `streamScreenshot`) as the detector.
 
@@ -36,23 +36,28 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
 
   Today's clicks keep the sets in step with Plenty. Without them the sets run on
   their own beat (~600 ms against ~540) and drift.
-- **Clicking at the tag would drift too.** Simulated (`tools/pulse_sim.py`: measured
-  P, R and lifetime; assumed 52 ms refill to tag and 62 ms click to kill). It gives
-  98 sets a minute and Plenty on 34 % for clicks off, as measured.
+- **Clicking at the tag would drift too.** The step comes from timing the kill by
+  Plenty, not from clicking as such. Simulated with `tools/pulse_sim.py`, which gives
+  98 sets a minute and Plenty on 34 % for clicks off, as measured. Shares are upper
+  bounds, with 2 % of sets disturbed:
 
-| Floor | Clicks start | First tap | Sets a minute | Both marks |
+| Clicks start | First tap | Touch delay | 84, 87: both marks | 89-92: both marks |
 |---|---|---|---|---|
-| 84, 87 | off | on sight | 98 | 34 % |
-| 84, 87 | at the tag | on sight | 108 | 23 % |
-| 84, 87 | after both marks | on sight | 107 | 18 % |
-| 84, 87 | **after both marks** | **predicted** | **111** | **96 %** |
-| 89, 90 | after both marks | on sight or predicted | 83 | 100 % |
-| Worlds 1, 2 | any | any | 139-152 | 18-33 % |
+| at the tag | on sight | 40 ms | 22 % | 16 % |
+| after both marks | on sight | 35 ms | 96 % | 95 % |
+| after both marks | on sight | 45 ms | **16 %** | 94 % |
+| after both marks | on sight | 55 ms | 22 % | 83 % |
+| after both marks | predicted | 45 ms | 99 % | 98 % |
+| after both marks | predicted | 55 ms | 90 % | 98 % |
+| after both marks | predicted | 65 ms | 48 % | 99 % |
 
-  On floors 84 and 87 a cycle must fit in ~541 ms, of which 430 are the refill. The
-  touch delay alone breaks that, so the first tap must be sent **before** the rocks
-  appear. In Worlds 1 and 2 this method cannot keep step; the clock stays there
-  (35 of 39 taps marked on floor 39).
+  This is a cliff: a cycle either fits into the 111 ms that floors 84 and 87 leave
+  between refill and landing, or it slips. The touch delay (DOWN to effect on screen,
+  33-47 ms for a bomb selection) decides it and has **not been measured** for a
+  Fire tap or a click. So measure first, then choose between "on sight" and
+  "predicted".
+- In Worlds 1 and 2 no rule keeps step (13-34 %); the clock stays there (35 of 39
+  taps marked on floor 39).
 
 ## Detection facts
 
@@ -71,8 +76,7 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
   within one clip, a live set only 0.03-0.09 below. Rock positions differ per set.
 - Dead rocks lose their icon. No icon stood before any of the 36 checked refills.
 - Our computing is under 1 ms a frame. What counts is the path of a tap: ~4 ms to
-  reach us, 8-11 ms to send in the crosshair mode (p95 22-28), then 33-47 ms until
-  the game shows it. Refill to tag is therefore ~45-60 ms: an estimate to measure.
+  reach us, 8-11 ms to send in the crosshair mode (p95 22-28), then the touch delay.
 - The refill comes at R after the last death within one frame in 79-93 % of sets.
 
 ## Design
@@ -92,20 +96,27 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
 
 | Event | Action |
 |---|---|
-| Last set died at D | plan a Fire tap to land at D + R + 20 ms |
-| Refill seen, no Fire tap sent for this set | Fire at once |
-| No tag 100 ms after our Fire DOWN, set still standing | one more Fire; at most 2 a set |
-| Tag seen, and Plenty has landed on this set | click |
-| Tag seen, Plenty's next landing falls after the set's own death | click |
+| Refill seen, and no Fire tap has counted for this set | Fire at once |
+| No tag 100 ms after our Fire DOWN, no death seen | one more Fire |
 | Still no tag 100 ms after the second Fire | click anyway |
-| No icon left after a tagged set | stop; the set is dead at D; run the gate |
-| Mine just came back, or frames were missed | Fire once if no icon shows, then as above |
+| Tag seen, and Plenty has landed on this set | click until dead |
+| Tag seen, Plenty due within the wait budget | wait for it, then click |
+| Tag seen, Plenty not due within the budget | click, or let the set die by itself if that brings the sets back into step sooner |
+| No icon on two frames in a row after a tagged set | dead since the first of them (D); stop; run the gate |
+| Mine just came back, or frames were missed | wait up to R for a refill, else Fire once if no icon shows |
 
-- R is learned from the last sets (median of D to refill), starting at 1.0 s / speed.
-- A set that dies before it was tagged gives D from its own rise in dark share.
-- Every wait ends by time as well as by sight, so a detector miss costs one set.
-- No refill and no icon for 5 s while armed: use `phase` on this floor, log it, and
-  try again after 60 s.
+- **Wait budget:** 0.3 s / speed after the refill. The set's own death cannot be
+  seen while we click, so the limit is fixed.
+- **At most 2 Fire taps a set**, not counting a predicted tap that came too early.
+- **Prediction, only if the measured delay needs it** (less than ~15 ms to spare on
+  sight): after a death at D, send a Fire tap for D + R plus a small aim. It counts for
+  the set only if the Fire button darkens on or after the refill frame; otherwise the
+  first row applies. The aim comes from the measured delay and its spread.
+- **R** is the median of the last sets' D to refill, starting at 1.0 s / speed.
+- **D of an untagged set** is its latest rise in dark share; rocks die in steps, so
+  each rise plans again. Without one there is no prediction, and the first row covers it.
+- **Back to the clock** (`phase`, logged, tried again after 60 s): no refill and no icon
+  for 5 s while armed, or 10 sets in a row without a tag.
 
 ### Loop
 
@@ -144,7 +155,7 @@ extended. The rule simulation is `tools/pulse_sim.py`.
 | `report --by floor\|mode\|hour` | no | marks, delays and reasons from the always-on log |
 
 **Always-on record.** One line a minute in `temp/pulse_react.jsonl`: share of mine time
-armed, sets, tag / Plenty / both, Fire taps, second taps, blind clicks, refill-to-tag
+armed, sets, tag / Plenty / both, tag before Plenty, sets needed to get back into step, Fire taps, second taps, blind clicks, refill-to-tag
 and frame-to-tap delays (median, p95), prediction error, and why each set missed a mark
 (died too soon, tap early, tap late, not armed, lock, stream gap, tap without tag). One
 log warning when fewer than half the sets carry both marks for 3 minutes. It changes
@@ -157,26 +168,29 @@ icons on floors 87-90 are unlabelled; labelling them is part of phase 0.
 
 | Phase | Work | Done when |
 |---|---|---|
-| 0 | Clips of 84, 87, 90, 96, a World 1/2 floor, a dark zone, menus and events; panel icons labelled | hand labels exist |
+| 0a | Present pulse with a 25 ms Fire press, clicks at the landing, offset about -15: may keep step with no new code | trial result in TRANSMUTE_STATS.md |
+| 0b | Clips of 84, 87, 90, 96, a World 1/2 floor, a dark zone, menus and events; panel icons labelled | hand labels exist |
 | 1 | Detector, `replay`, `watch` | every labelled refill found, none invented, no `on_mine` on any menu frame |
-| 2 | Loop, Fire taps only, no clicks | live on a held floor: >= 85 % of sets tagged; real delays known; simulation rerun with them |
-| 3 | Clicks after both marks, with prediction | >= 80 % of sets carry both marks on 87 and 90 |
+| 2 | Loop, Fire taps on sight, no clicks | live on a held floor: >= 85 % of sets tagged; touch delay measured; simulation rerun with it |
+| 3 | Clicks after both marks; prediction if phase 2 shows the need | >= 80 % of sets carry both marks on 87 and 90 |
 | 4 | Clicks against hold on a tough floor (96); easy floors | click style and `TRANSMUTE_REACT_FROM` chosen from data |
 
 **Main trial** (floors 87 and 90, >= 200 sets an arm, 3 rounds, ~12 minutes a floor):
-today's clicks, clicks off, react without clicks, react with clicks.
+today's clicks, clicks off, the best clock settings of phase 0a, react without clicks,
+react with clicks.
 
 - Primary: sets with both marks a minute (today 0-3, clicks off ~20-25).
 - The chosen arm must hold: median time from refill to refill at most 5 % above the
-  clicks-on arm; ore and bar income not below the better of the two present arms; no
+  clicks-on arm; ore and bar income not below the better present arm; no
   tap outside the mine; star taps no later.
 
 ## Risks and open questions
 
 | Point | Handling |
 |---|---|
-| The two assumed delays decide whether floors 84 and 87 can keep step | phase 2 measures them before any click is built |
-| Thread delays (crosshair mode: p95 22-28 ms) | prediction hides most of it; p95 is in the record |
+| The touch delay decides whether floors 84 and 87 can keep step | phase 2 measures it before any click is built; above ~55 ms the clock settings of 0a or clicks off stay |
+| Thread delays (crosshair mode: p95 22-28 ms) | they hit predicted taps too; median and p95 are in the record |
+| Plenty kills weak rocks as it lands, so a later tag misses them | reported as "tag before Plenty" |
 | Predicted tap lands early | marks nothing; the reactive rule catches it; the aim point is tuned from the recorded error |
 | Unknown floors | time limits and the fallback to `phase` |
 | Does the game take a second Fire tap 100 ms after the first? The button shows pressed for ~160 ms | phase 1 probe on a held floor |
