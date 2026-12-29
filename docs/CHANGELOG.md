@@ -11,6 +11,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### Star park survives an open menu
+
+- Owner: "Star holds and i think other holds appear to be being reset. Maybe
+  because of panels open?"
+- Cause: `floors.star_buff_active` ended 10 s after the last sighting, also when a
+  menu had hidden the buff column since. The next floor check then claimed `climb`,
+  the floor Auto guard switched Auto on when the menu closed, and the miner left
+  the star floor until the next check (04:15-04:51: about ten times, e.g. 68 -> 80
+  at 04:40). A build target could take the floor the same way.
+- Change: a buff the last look still showed (`BUFF_LAST_LOOK_S`, 2 s) stays on while
+  the column is hidden, at most `BUFF_HIDDEN_MAX_S` (600 s); the first mine frame
+  without the icon ends it. A move to a star floor still needs a sighting within
+  10 s (`star_buff_seen_recently`).
+- Not this bug: 14:02-14:05 the star park was switched off by an agent's clip
+  recording (`DEEP_HOLD_FLOOR` 96/90/20 with the floor activities off), restored at
+  14:05:20.
+- Verified: `tests/test_buff_zone.py`, `tests/test_floor_actuator.py`. Live
+  after the restart: a menu covered the floor checks at 14:14:01 and 14:14:31, the
+  claim stayed `star_park` and floor Auto was still off at 14:15:02.
+
 ### Transmuter pulse: three settings together mark the rocks (settings only)
 
 - Owner: the top-right panel mostly shows no bar rows. Confirmed: floor 87 marked
