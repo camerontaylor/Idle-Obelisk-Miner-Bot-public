@@ -380,7 +380,7 @@ SETTINGS = (
                  'and rank by the stats export instead; the deepest floor breaks a tie. A floor whose glyph '
                  'is unread is skipped by the ranking, and only when no usable floor can be ranked do the '
                  'zone and deepest rules pick instead. roman_or_w2w1: the deepest star floor 79 or deeper '
-                 'first, then the deepest 72 or shallower, and floors 73-78 last; the Veinmorpher saves '
+                 'first, then the deepest 66 or shallower, and floors 67-78 last; the Veinmorpher saves '
                  'charges as with deepest',
             # most_left / least_level rank by star level, not by floor range:
             # features/floors.py star_rank_mode() and pick_sign() (owner 2026-12-25).

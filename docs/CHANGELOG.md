@@ -10,6 +10,14 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-30
+### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
+
+- Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the
+  deepest star floor 79 or deeper, then the deepest 66 or shallower, and floors 67-78
+  last (`STAR_FLOOR_TIERS` in `features/floors.py`). Nothing else changes.
+- Verified: `tests.test_zodiac`. Deploy: bot restart. Not verified in game.
+
 ## 2026-12-29
 ### Star zone choice `roman_or_w2w1` (branch `runtime`)
 
