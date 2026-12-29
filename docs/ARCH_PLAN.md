@@ -230,15 +230,42 @@ separate file cannot.
 ### Running the optimizer: `features/arch_search.py`
 
 The *Calculate* button starts `tools/arch_optimizer.py search` as its own
-process: `nice -n 19`, a small `--jobs` (2 by default, 8 at most), both
+process: `nice -n 19`, a small `--jobs` (4 by default, 8 at most), both
 targets in one pass, and `--json` so nothing has to parse the human table.
 One run at a time.
+
+It sends the **cheap recipe** of [ARCHAEOLOGY.md](ARCHAEOLOGY.md) step 5 and
+gives every pass its size (`arch_search.command`): `--step 2 --runs 15`, then
+`--radius 2 --refine-runs 200`, then `--top 10 --final-runs 20000`. A flag
+left out takes the tool's default, and those are the exhaustive ones: the
+first live press of the button (2026-12-28) sent neither `--step` nor
+`--runs`, which at 66 points is 511,070 splits x 60 runs, and was stopped
+after 2 h 21 min with the first pass unfinished. Measured with the flags, at
+67 points on 4 jobs beside the running emulator: **39 minutes** (2,358 s: 14
+for the first pass, 25 for the other two).
+
+Two of those sizes are there because the builds are written without anyone
+reading the table first:
+
+* The finalists run 20,000 times each, the count `compare` uses, not the
+  tool's 3,000. `reach` was 0.1% of runs that night, three runs in 3,000: one
+  split led another 0.267% to 0.034%, and 20,000 runs put them at 0.11% and
+  0.12%. Ten finalists per target instead of forty pay for it.
+* `--target floor` is searched too, though no build is named after it. At 15
+  and 200 runs almost every split scores 0 on `reach`, so the deep builds
+  only reached the final pass by luck; mean deepest stage is measurable at
+  those counts and carries them there, where `reach` is then measured.
+
+What it does **not** do is compare the winner with the split in use. A winner
+inside the 1% tie band of the current one is still written as the build
+(2026-12-29: `21/5/16/0/25` over the live `22/5/15/0/25`, +0.7%). Pressing
+*Set* on it would move two points for nothing; `compare` the two first.
 
 * It is **deterministic** - fixed seeds per pass - so no judgement is
   delegated. The judgement is which target to live by, and that is the two
   buttons.
-* It is minutes of pure CPU **on the same Mac as the emulator**, which is why
-  it runs nice and on few cores: a starved emulator misses taps.
+* It is most of an hour of pure CPU **on the same Mac as the emulator**,
+  which is why it runs nice and on few cores: a starved emulator misses taps.
 * It runs in its own session, so a bot restart does not kill it half-done.
   `status()` collects a finished run instead of a thread waiting on it, and
   is idempotent (`applied_at`).
