@@ -30,6 +30,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   only the next level as proof and reads again otherwise. The stored level was
   corrected to 23 through the API. This holds for every Upgrades page target.
 
+### Transmute pulse: resumes as soon as a menu closes
+
+- Owner: "Why is bot not firing transmute pulse now?" An auto-fire check that ran
+  while a menu hid the mine cleared the decision the pulse reads, so the pulse
+  stayed off until the next successful check, ~30 s or more. Between 10:00 and
+  10:52, 25 of 112 checks were skipped; the pulse was stopped 1311 s, 921 s of it
+  after a skipped check (part of that with the menu still open).
+- `floors.manage_autofire` keeps the decision when the mine is hidden, with its own
+  timestamp (it still expires after `HAND_MAX_AGE_S`, 90 s). No screenshot, an
+  error, a failed decision and a forced (prestige) check clear it as before. The
+  hold's gates on its own frame are unchanged. `floors.check_decision()` gives the
+  journal only a decision made by the check itself.
+- The hold's log names the real reason: a changed one is logged once it has held
+  for 3 s (`WAIT_SETTLE_S`), in place of at most one waiting line a minute.
+- Verified by `tests.test_arbiter_cutover` and `tests.test_transmute_hold`. What
+  opened some of the menus is not known (no bot tap in the log).
+
 ## 2026-12-28
 ### The Currencies reader knows Vaporium and Palmite
 
