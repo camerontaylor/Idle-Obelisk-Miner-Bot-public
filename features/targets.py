@@ -47,6 +47,7 @@ plan starts without anyone watching for it.
 """
 import copy
 import json
+import math
 import os
 import threading
 import time
@@ -1671,13 +1672,23 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
 
 
 def _fmt_amount(value):
-    """Log number like the game's cost line: 9.9e9, 2.39e9, 6.85e11."""
-    if value is None:
-        return "?"
+    """Amount the way the game and the dashboard (fmtGame) write it: engineering
+    notation, exponent a multiple of 3, three digits: 9.90e9, 685e9, 13.6e12, 79275."""
     try:
-        return f"{float(value):.3g}".replace("e+0", "e").replace("e+", "e").replace("e-0", "e-")
+        number = float(value)
     except (TypeError, ValueError):
         return "?"
+    if not math.isfinite(number):
+        return "?"
+    if abs(number) < 1e5:
+        return str(round(number))
+    exp = math.floor(math.log10(abs(number)) / 3) * 3
+    mantissa = float(f"{number / 10 ** exp:.2e}")      # three significant digits
+    if abs(mantissa) >= 1000:                           # 999.6e3 rounds up to 1.00e6
+        exp += 3
+        mantissa = float(f"{number / 10 ** exp:.2e}")
+    decimals = 2 if abs(mantissa) < 10 else 1 if abs(mantissa) < 100 else 0
+    return f"{mantissa:.{decimals}f}e{exp}"
 
 
 def _cost_met(have, need):

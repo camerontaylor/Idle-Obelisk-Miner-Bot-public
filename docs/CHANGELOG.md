@@ -34,6 +34,23 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tools/cut_resource_icons.py --check` (186 icons, 0 differ; no existing icon changed),
   and the card in `tools/dashboard_preview.py` at 390 px, closed and open (page width
   390, no overflow). Not checked on the live dashboard.
+### Amounts in the game's engineering notation on the Targets tab and in target status text
+
+- Problem: the Resources tab wrote amounts the way the game does (exponent a multiple of
+  3: `13.6e12`), but the Targets tab cost lines wrote plain scientific (`1.36e13`) and the
+  build-target status and log text used `%.3g` (`1.2e11`). The owner asked for the game's
+  notation in the resource listings.
+- `fmtGame` moved from `dashboard-resources.js` to the new `dashboard-format.js` (loaded
+  after `dashboard-core.js`); the Targets tab's `tgtAmount` now calls it. `_fmt_amount` in
+  `features/targets.py` follows the same rule (plain integer below 1e5, otherwise three
+  digits and an exponent that is a multiple of 3), so "held for ..." reasons and
+  `[TARGET]` log lines read `120e9/685e9` instead of `1.2e11/6.85e11`.
+- Deploy needs a bot restart: the page template is cached by the running process, and
+  the old page does not load `dashboard-format.js`.
+- Verified: `tests.test_upgrade_targets` (new `AmountFormatTest`), `tests.test_targets`,
+  `tests.test_build_targets`, all `tests/*.cjs`; `tools/dashboard_preview.py` at phone
+  size (Resources values render, `tgtAmount(1e13)` gives `10.0e12` in the page). The
+  preview had no read cost amounts, so a Targets cost line was not seen rendered there.
 
 ### The instant crosshair mode is on while the Digsite shows
 
