@@ -28,6 +28,24 @@ Local, unversioned changes (`config/user_workflows.json`,
   (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and
   whether it beats the clock settings of phase 0a. Files and deviations:
   [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "As built".
+### Build targets: Pick & Bomb Damage
+
+- Owner: "add Pick & Bomb Damage upgrade to targets."
+- New upgrade `pick_bomb_damage` (Upgrades page, World 3, +0.06x per level, cap 50,
+  unlocks at player level 245, Cognite + gold, farmed on floor 85). Row crop
+  `w3_pick_bomb_damage.png`; the level comes from the stats export
+  (`regular_upgrades_array[61]`).
+- Local `config/build_targets.json`: `pick_bomb_damage`, level 25, second in the
+  list, after Galactic Rainbow Chance. The level is the agent's choice (costs in
+  [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md), section 7).
+- Verified on a frame an agent job took at 19/50 (`tests/test_upgrade_rows.py`).
+  Buy All bought level 20 right after it: Cognite went from 9.057e12 to 0.621e12,
+  the 8.436e12 of the row, and the export then read 20. Live at 12:48 the target
+  bought levels 21-23 itself.
+- Fix: that visit read "23/50" as 29 in the flash after the last buy, so the target
+  counted as done at 23. One tap buys one level: `targets._buy_upgrade` now takes
+  only the next level as proof and reads again otherwise. The stored level was
+  corrected to 23 through the API. This holds for every Upgrades page target.
 
 ### Transmute pulse: resumes as soon as a menu closes
 
