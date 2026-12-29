@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core.adb_helper import get_active_device  # noqa: E402
 from features import hold_phase, pulse_record  # noqa: E402  (after the path fix)
 from features import transmute_hold as th  # noqa: E402
 from features.mine_holds import HOLDS  # noqa: E402
@@ -181,6 +182,7 @@ class Game:
                 "pulse_wait": lambda sec: self.to(self.t + sec) or True}
 
     def open(self):
+        self.device = get_active_device()
         pulse_record._sinks = [self]
         return self
 
@@ -244,10 +246,10 @@ def shares(floor, seconds, touch=0.042, runs=12, speed_off=1.0, **over):
     """play() over `runs` short runs that start at random points of Plenty's cycle."""
     out = []
     for seed in range(runs):
-        phase = random.Random(seed).uniform(0, 0.5)
+        phase = random.Random(seed).uniform(0, FLOORS[floor]["period"])
         out.append(play(Game(touch=touch, phase=phase, seed=seed, **FLOORS[floor], **NOISE), seconds / runs, speed_off, **over))
     total = sum(x[4] for x in out) or 1
-    return [sum(x[i] * x[4] for x in out) / total for i in range(4)]
+    return [sum(x[i] * x[4] for x in out) / total for i in range(3)] + [sum(x[3] for x in out) / runs]
 
 
 def main():

@@ -311,6 +311,16 @@ def arm_state(before, name):
             "rows": {k: with_clicks(v) for k, v in before["rows"].items()}}
 
 
+def check_steps(before, now):
+    """Stop before an arm writes its clicks over those of a step added since the start:
+    the restore file does not have them."""
+    for name, value in now["rows"].items():
+        known = {step["from"] for step in before["rows"].get(name, {}).get("steps") or []}
+        new = [step["from"] for step in value.get("steps") or [] if step["from"] not in known]
+        if new:
+            raise RuntimeError(f"row {name} got a new step from floor {new[0]} during the trial")
+
+
 def restored(before, now):
     """`now` with the arm's settings and clicks as they were in `before`; whatever else
     changed in the rows meanwhile stays."""
@@ -415,7 +425,9 @@ def trial(args):
                 emu_grpc.get_client(args.device).screenshot_stream() as stream:
             for i in range(args.rounds):
                 for name in names[i % len(names):] + names[:i % len(names)]:
-                    bot.write(arm_state(bot.read(), name))
+                    now = bot.read()
+                    check_steps(before, now)
+                    bot.write(arm_state(now, name))
                     time.sleep(SETTLE_S)
                     floor = args.floor or bot.now()[0]
                     left = min(args.arm_seconds, end - time.monotonic())

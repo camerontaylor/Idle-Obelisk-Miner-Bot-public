@@ -12,6 +12,7 @@ sent and why it sent nothing (`note`, from its `_trace`). Read only, no input.
 import threading
 import time
 from collections import Counter, deque
+from dataclasses import replace
 
 from features import pulse_react, rock_frame
 from features.pulse_react import mono_of
@@ -119,6 +120,7 @@ class Recorder:
             if key != self.key:
                 out += self._flush()
                 self.key = key
+                self.st = replace(self.st, refill=None)      # the set on screen belongs to neither
         if self.start is None:
             self.start = o.ts
         if o.on_mine and not o.gap and self.last is not None:
@@ -276,10 +278,11 @@ class Watch(Sink):
     """The reactive loop's stream: every frame's `Seen` in order, and the newest
     frame itself for the full gate."""
 
-    def __init__(self, client, recorder=None):
+    def __init__(self, client, recorder=None, device=None):
         self._new, self._cond = deque(maxlen=600), threading.Condition()
         self._here = False
         self._gate_no = 0
+        self.device = device
         self.last_seen = time.monotonic()             # when the newest frame arrived (or the stream was opened)
         super().__init__(recorder)
         self._stream = client.screenshot_stream(on_frame=self.feed)

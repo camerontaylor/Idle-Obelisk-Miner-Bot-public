@@ -559,6 +559,24 @@ class InputGapTests(unittest.TestCase):
         self.assertAlmostEqual(self.tapper.next_free_at(25), 1000.025)
         self.assertAlmostEqual(self.tapper.next_free_at(0), 1000.12)    # 0 = INPUT_MIN_GAP_MS
 
+    def test_the_down_time_is_the_callers_own(self):
+        """Another sender touches between the tap's return and the question."""
+        import threading
+        self.assertEqual(self.tapper.last_down_at(), 0.0)
+        self.tapper.passive_tap(1, 2, since_ts=1e12)
+        own = self.tapper.last_down_at()
+        self.assertGreater(own, 0.0)
+        other = []
+
+        def sender():
+            self.tapper.passive_tap(3, 4, since_ts=1e12)
+            other.append(self.tapper.last_down_at())
+        thread = threading.Thread(target=sender)
+        thread.start()
+        thread.join()
+        self.assertGreater(other[0], own)
+        self.assertEqual(self.tapper.last_down_at(), own)
+
     def test_input_busy_sees_the_gate_held_or_waited_for(self):
         for method in ("grpc", "adb"):
             with self.subTest(method=method):

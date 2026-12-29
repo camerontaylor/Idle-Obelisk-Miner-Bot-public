@@ -9,7 +9,8 @@ refill past the Transmuter pulse, so most pulses mark nothing
 
 With `TRANSMUTE_HOLD_PULSE_TIMING` react (live since 2026-12-29 on floors 73+) the clicks are not
 a fixed burst: the first takes effect just after Plenty's landing, and they end with the set. The
-delay, window, reserve, count and gate keys below are then not read
+delay, window, reserve and gate keys below are then not read. `TRANSMUTE_HOLD_CLICKS` (or the combo
+row's clicks) then only switches: 0 means no clicks, any number above 0 means clicks until the set is dead
 ([TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md)).
 
 ## Problem and requirement

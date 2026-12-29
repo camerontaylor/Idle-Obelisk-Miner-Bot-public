@@ -2477,7 +2477,14 @@ REACT_CLOSE_S = 5.0       # the stream closes when the loop has not run for this
 def _react_open():
     from core import emu_grpc
     from core.adb_helper import get_active_device
-    return pulse_record.Watch(emu_grpc.get_client(get_active_device()))
+    device = get_active_device()
+    return pulse_record.Watch(emu_grpc.get_client(device), device=device)
+
+
+def _react_elsewhere(host):
+    """The open stream shows another device than the one that gets the taps."""
+    from core.adb_helper import get_active_device
+    return host.react is not None and host.react.device != get_active_device()
 
 
 def _react_from():
@@ -2530,6 +2537,9 @@ def _react_frame(host, clock):
     (no stream, or it has shown nothing new for GATE_VALID_S)."""
     if host.react is None or pulse_timing() != "react":
         return None
+    if _react_elsewhere(host):
+        _react_close(host)                       # _react_ready opens the new device's
+        return None
     got = host.react.frame()
     return got if got is not None and clock() - got[1] <= GATE_VALID_S else None
 
@@ -2554,7 +2564,7 @@ def _react_wait(host, wait):
     return 0.0
 
 
-def _react_refusal(io, floor, row, since, until):
+def _react_refusal(host, io, floor, row, since, until):
     """Why no reactive input may go out now ("" when it may), from memory only."""
     from core import tapper
     if _stop_evt.is_set():
@@ -2567,6 +2577,8 @@ def _react_refusal(io, floor, row, since, until):
         return "gate expired"
     if _known_floor() != floor:
         return "the floor changed"
+    if _react_elsewhere(host):
+        return "the device changed"
     if _row() != row:
         return "the combo row changed"
     if pulse_timing() != "react" or tapper.input_method() != "grpc":
@@ -2623,7 +2635,7 @@ def _pulse_react(host, io, img, ts, floor, row, log):
             return (io.get("click_free_at") or tapper.next_free_at)(gap_ms)
         return (io.get("free_at") or tapper.next_free_at)()
     why, fall_back = pulse_react.run(host.react, host.react_mem, rules, gate,
-                                     lambda: _react_refusal(io, floor, row, ts, until), send,
+                                     lambda: _react_refusal(host, io, floor, row, ts, until), send,
                                      state.ingame_action_lock.locked, free_at, mono)
     host.react_used = mono()
     if fall_back:

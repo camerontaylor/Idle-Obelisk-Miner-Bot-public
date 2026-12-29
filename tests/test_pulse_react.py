@@ -12,6 +12,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from core import adb_helper
 from features import pulse_react as pr, pulse_record, rock_frame, transmute_hold as th
 from features.rock_frame import Seen
 from tests.test_pulse_clicks import _Env
@@ -243,6 +244,16 @@ class DecideTest(unittest.TestCase):
         st, _ = play(pr.Rocks(since=T - 1, landing=T - 0.54, lost=""), Seen(T, refill=True, icons=0, landing=True))
         self.assertIsNone(st.landed)
 
+    def test_a_death_and_the_next_refill_in_one_batch_still_ask_for_the_gate(self):
+        st = play(fired(), Seen(T + 0.06, icons=12))[0]
+        batch = [Seen(T + 0.20, icons=0), Seen(T + 0.22, icons=0), Seen(T + 0.63, refill=True, icons=0)]
+        st, act = play(st, *batch, T + 0.64)
+        self.assertEqual(self.kinds(act), ("end", "dead"))
+        self.assertEqual(self.kinds(play(st, pr.Gate(T + 0.65))[1]), ("fire", "refill"))
+        # with the gate in the dark time nothing holds the tap up
+        self.assertEqual(self.kinds(play(fired(), Seen(T + 0.06, icons=12), *batch[:2], pr.Gate(T + 0.3), batch[2])[1]),
+                         ("fire", "refill"))
+
     def test_two_frames_without_an_icon_are_a_death_since_the_first(self):
         st = play(fired(), Seen(T + 0.06, icons=12))[0]
         st, act = play(st, Seen(T + 0.10, icons=0))
@@ -428,6 +439,16 @@ class LoopTest(unittest.TestCase):
             both = pulse_sim.shares(floor, 180, runs=6, TRANSMUTE_REACT_PREDICT=predict)[2]
             self.assertGreater(both, least, (floor, predict))
 
+    def test_shares_sample_the_whole_cycle_and_average_the_rate_by_time(self):
+        floor, games = list(pulse_sim.FLOORS)[2], []
+        rates = iter([(1, 1, 1, 90, 30), (0, 0, 0, 0, 0), (0, 0, 0, 30, 10)])
+        with mock.patch.object(pulse_sim, "play", lambda g, *_a, **_k: games.append(g) or next(rates)):
+            got = pulse_sim.shares(floor, 30, runs=3)
+        self.assertEqual(got, [0.75, 0.75, 0.75, 40])
+        with mock.patch.object(pulse_sim, "play", lambda g, *_a, **_k: games.append(g) or (0, 0, 0, 0, 1)):
+            pulse_sim.shares(floor, 30, runs=40)
+        self.assertGreater(max(g.next_landing - g.t for g in games), 0.1 + 0.9 * pulse_sim.FLOORS[floor]["period"])
+
     def test_back_in_step_after_an_interruption(self):
         """A menu of 1-4 s at a random point: few sets go by before one gets both marks."""
         for floor in list(pulse_sim.FLOORS)[1:3]:
@@ -480,13 +501,28 @@ class LoopTest(unittest.TestCase):
                 self.assertEqual(len([m for m in self.logs if "for 5 s; the clock (phase) taps" in m]), 1, self.logs)
                 self.assertTrue(self.host.react_off)
 
+    def test_another_device_gets_no_tap_from_this_ones_frames(self):
+        g, active = Game(), ["one"]
+        opened, real = [], g.open
+
+        def open_():
+            opened.append(active[0])
+            return real()
+        g.hooks[1002.0] = lambda: active.__setitem__(0, "two")
+        with mock.patch.object(adb_helper, "get_active_device", lambda: active[0]), \
+                mock.patch.object(pulse_sim, "get_active_device", lambda: active[0]):
+            self.run_game(4, g, io={"react_open": open_})
+        self.assertEqual((opened, g.closed), (["one", "two"], 1))
+        self.assertIn("the device changed", self.refused)
+        self.assertTrue([x for x in g.sent if x[1] > 1002.5])
+
     def test_the_gates_frame_is_the_streams_while_it_is_fresh(self):
         shots = []
         g = Game()
         self.run_game(3, g, io={"screen": lambda: shots.append(g.t) or (np.zeros((4, 4, 3), np.uint8), g.t)})
         self.assertEqual(len(shots), 1)                            # before the stream was open
         host = th._Host()
-        host.react = mock.Mock(**{"frame.return_value": ("img", 100.0)})
+        host.react = mock.Mock(device=adb_helper.get_active_device(), **{"frame.return_value": ("img", 100.0)})
         with _Env(TRANSMUTE_HOLD_PULSE_TIMING="react"):
             self.assertEqual(th._react_frame(host, lambda: 100.5), ("img", 100.0))
             self.assertIsNone(th._react_frame(host, lambda: 100.7))
@@ -693,7 +729,7 @@ class LoopTest(unittest.TestCase):
             took = []
             for _ in range(200):
                 began = time.perf_counter()
-                self.assertEqual(th._react_refusal({}, 87, None, time.time(), time.monotonic() + 1), "")
+                self.assertEqual(th._react_refusal(th._Host(), {}, 87, None, time.time(), time.monotonic() + 1), "")
                 took.append(time.perf_counter() - began)
         self.assertLess(statistics.median(took), 0.001)
 
@@ -749,6 +785,17 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(got["why"], {"no tap: late": 1, "died before Plenty": 1, "tap late": 1, "tap without tag": 1,
                                       "no tap: none planned": 1, "no tap: lock": 1})
         self.assertEqual(got["to_step"], [6])
+
+    def test_a_set_across_a_change_of_the_tag_counts_for_neither(self):
+        tag = ["a"]
+        self.rec = pulse_record.Recorder(self.out.append, self.out.append, lambda: (87, "react", tag[0]))
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        for i in range(8):
+            if i == 4:
+                tag[0] = "b"
+            self.cycle(T + 0.5 * i, True, True)
+        self.rec.close()                                   # the 5th was on screen when the change was read
+        self.assertEqual([(x["tag"], x["sets"]) for x in self.out], [("a", 4), ("b", 2)])
 
     def test_a_tap_before_the_refill_is_early(self):
         self.rec.frame(Seen(T - F, icons=0, pressed=False))
@@ -867,7 +914,8 @@ class SettingsTest(unittest.TestCase):
                              ("TRANSMUTE_REACT_AIM_MS", 15), ("TRANSMUTE_REACT_CLICK_AIM_MS", 15)):
             self.assertEqual(registry.by_key(key).default, default)
             self.assertIn(key, registry.LIVE_KEYS)
-            self.assertEqual(getattr(s, key), default)
+            if not (Path(__file__).parents[1] / "config" / "user_settings.json").exists():       # else its value
+                self.assertEqual(getattr(s, key), default)
 
 
 if __name__ == "__main__":

@@ -86,8 +86,9 @@ def see(st, o):
         # a tap whose press showed on an earlier frame marked nothing; one that
         # shows now, or has not shown yet, counts for the new set
         tap = st.unseen_tap if st.unseen_tap and o.ts - st.unseen_tap < NO_TAG_S else None
-        st = Rocks(since=o.ts, refill=o.ts, fires=(tap,) if tap else (), unseen_tap=tap,
-                   landing=st.landing, pressed=st.pressed, lost=st.lost, gated=st.gated)
+        ungated = st.dead is not None and st.gated < st.dead     # both in one batch of frames
+        st = Rocks(since=o.ts, refill=o.ts, fires=(tap,) if tap else (), unseen_tap=tap, landing=st.landing,
+                   pressed=st.pressed, lost=st.lost or ("dead" if ungated else ""), gated=st.gated)
     if shows:
         st = replace(st, unseen_tap=None)
     if o.icons:

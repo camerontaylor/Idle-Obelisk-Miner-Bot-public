@@ -188,6 +188,18 @@ class TrialTest(unittest.TestCase):
         want["other"]["steps"].append({"from": 95, "extra": {"clicks": 2}})
         self.assertEqual(rows, want)
 
+    def test_a_step_added_between_two_arms_stops_the_trial(self):
+        """The next arm would write its clicks over it, and the restore file has no copy."""
+        def owner_edits(stream, bot, name, *a):
+            bot.rows["other"]["steps"].append({"from": 95, "extra": {"clicks": 2}})
+            return self.note(stream, bot, name, *a)
+        with self.assertRaisesRegex(RuntimeError, "new step from floor 95"):
+            self.trial(owner_edits)
+        want = json.loads(json.dumps(ROWS))
+        want["other"]["steps"].append({"from": 95, "extra": {"clicks": 2}})
+        self.assertEqual((len(self.seen), self.bot.read()["rows"]), (1, want))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "restore.json")))
+
     def test_another_preset_keeps_its_rows_and_the_restore_file(self):
         def switched(*_a):
             self.bot.preset = "other preset"

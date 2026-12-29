@@ -98,7 +98,7 @@ On sight, by click aim (5 / 15 / 25 ms after the landing), with the late-set rul
 |---|---|---|---|
 | 81: P 531, R 417 | 91 / 92 / 90 % | 86 / 87 / 84 % | 94 / 93 % |
 | 84, 87: P 531, R 417, life 183 | 88 / 88 / 88 % | 66 / 66 / 66 % | 96 / 95 % |
-| 90: P 709, R 566, life 233 | 91 / 97 / 97 % | 86 / 94 / 95 % | 96 / 96 % |
+| 90: P 709, R 566, life 233 | 93 / 96 / 97 % | 79 / 95 / 97 % | 96 / 96 % |
 
 - A tough set (4 landings): 99 %.
 - **The weak spot is on sight on 84 and 87:** the click waits for the tag to show, so it goes out late
@@ -117,7 +117,7 @@ the sets that pass before one has both marks (mean / 90th percentile):
 |---|---|---|---|
 | 81 | 1.3 / 3 | 0.0 / 0, 0.1 / 1 | 0.2 / 1, 0.1 / 1 |
 | 84, 87 | 3.2 / 5 | 1.8 / 4, 1.3 / 3 | 1.8 / 4, 1.6 / 3 |
-| 90 | 3.6 / 7 | 3.5 / 5, 2.4 / 3 | 4.2 / 6, 2.4 / 4 |
+| 90 | 3.7 / 5 | 3.7 / 6, 2.5 / 4 | 3.5 / 6, 2.2 / 3 |
 
 - Without interruptions, both marks: 84/87 on sight 77-81 -> 88-89 %, predicted 91-92 -> 95-96 %;
   90 and tough sets the same within a point.
