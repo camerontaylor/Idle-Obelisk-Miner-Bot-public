@@ -68,6 +68,13 @@ function comboSuitName(id, data){
   const suit = comboSuits(data).find(item => item.id === id);
   return (suit && suit.label) || String(id || '');
 }
+/* The suit's icon as an <img>, or '' for a suit without one (the API names an
+   icon only when the file exists). The name is always written beside it. */
+function comboSuitIconHtml(id, data){
+  const suit = comboSuits(data).find(item => item.id === id);
+  return suit && suit.icon
+    ? `<img class="cbo-suit-icon" src="/static/images/game/${encodeURIComponent(suit.icon)}.png" alt="">` : '';
+}
 function comboBombIcon(id, data){
   const bomb = comboBombById(id, data);
   return bomb && bomb.icon ? bomb.icon : '';
@@ -496,7 +503,7 @@ function cboDronesControl(rowId, stepKey, drones, readonly, focusKey){
     const at = list.indexOf(suit.id);
     return `<label class="cbo-chip">
       <input type="checkbox" value="${esc(suit.id)}" ${cboAttrs('drone', rowId, stepKey, focusKey + '-' + suit.id)}${at >= 0 ? ' checked' : ''}${readonly || (full && at < 0) ? ' disabled' : ''}>
-      <span>${esc(suit.label || suit.id)}</span></label>`;
+      ${comboSuitIconHtml(suit.id)}<span>${esc(suit.label || suit.id)}</span></label>`;
   }).join('')}</div><p class="cbo-hint">${esc(note)}</p>`;
 }
 function cboPartControl(part, rowId, stepKey, value, readonly){
@@ -681,7 +688,7 @@ function cboRowHtml(row){
   const id = row.id, open = cboOpen.has(id), readonly = !comboData.actuate;
   const now = comboData.now && comboData.now.row === id ? comboNowText(comboData) : null;
   const drones = Array.isArray(row.value.drones) ? row.value.drones : [];
-  const pills = drones.length ? drones.map(suit => `<span class="cbo-pill">${esc(comboSuitName(suit))}</span>`).join('')
+  const pills = drones.length ? drones.map(suit => `<span class="cbo-pill">${comboSuitIconHtml(suit)}${esc(comboSuitName(suit))}</span>`).join('')
     : `<span class="cbo-pill cbo-pill-none">${esc(comboDronesText('leave'))}</span>`;
   return `<div class="cbo-row${now ? ' cbo-now-row' : ''}" data-row="${esc(id)}" data-dirty="${comboDirty(id) ? '1' : '0'}">
     <button class="cbo-head" type="button" data-act="toggle" data-row="${esc(id)}" data-focus="head-${esc(id)}"

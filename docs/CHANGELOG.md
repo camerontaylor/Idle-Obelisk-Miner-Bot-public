@@ -11,6 +11,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### Drone icons on the Bombs & drones card (branch `ui/drone-suit-icons`)
+
+- Problem: the card named the drones in text only, while the bombs beside them had their
+  game icon (owner 2026-12-29: "Add icons for the drones selections on the bot UI").
+- A closed row's drone pills and the drone chips of an open row now show the suit's art
+  from the game's Suits tab before the name. `GET /api/combos` sends `icon` per suit
+  (`suit_<id>`), and only when `web/static/images/game/suit_<id>.png` exists; a suit
+  without one keeps its name alone. Nothing the bot does changes.
+- Eight icons, cut by `tools/cut_resource_icons.py` (new `SUIT_FRAMES`, tiles located by
+  `drone_suits.read_grid`): Bomb Bear, Chain Bomber, Midas, Frogger, Veinseeker,
+  Starburst, Elixir, Void. New fixture `tests/data/drones/suits_chain_elixir_void_three_slots.png`
+  (three slots worn; the Void source).
+- No icon yet: Angler (only ever seen dimmed under "Capped!"), Prism and Minotaur (locked
+  silhouettes). The game draws a tile in full colour only while the suit is worn or a
+  slot is free. To add one: save a Suits frame with it worn to `tests/data/drones/`, add
+  it to `SUIT_FRAMES`, run the tool, and update the set in `tests/test_combos_api.py`.
+- Deploy: needs a bot restart (the icon names come from the API; the script and styles
+  alone show no icon).
+- Verified: `tests.test_combos_api`, `tests.test_drone_suits`, all `tests/*.cjs` (192),
+  `tools/cut_resource_icons.py --check` (186 icons, 0 differ; no existing icon changed),
+  and the card in `tools/dashboard_preview.py` at 390 px, closed and open (page width
+  390, no overflow). Not checked on the live dashboard.
+
 ### The instant crosshair mode is on while the Digsite shows
 
 - Problem: the owner asked for the fast crosshair clicking to apply by itself while the

@@ -120,6 +120,14 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual([s["id"] for s in data["suits"]], list(strategies.SUITS))
         self.assertTrue(all(suit["label"] and suit["label"] != suit["id"]
                             for suit in data["suits"]))
+        icons = {suit["id"]: suit["icon"] for suit in data["suits"]}
+        for suit, icon in icons.items():       # an icon is named only when its file exists
+            if icon:
+                self.assertEqual(icon, f"suit_{suit}")
+                self.assertTrue((ROOT / "web" / "static" / "images" / "game"
+                                 / (icon + ".png")).exists(), suit)
+        self.assertEqual({suit for suit, icon in icons.items() if not icon},
+                         {"angler", "prism", "minotaur"})   # never seen worn: no art yet
         self.assertEqual(data["pulses"], ["transmuter", "off"])
         self.assertEqual((data["clicks_max"], data["max_suits"], data["max_steps"]),
                          (12, 3, 8))
