@@ -95,6 +95,8 @@ def report(args):
             pulses.setdefault(group_key(rec, args.by), []).append(rec)
     for key, records in pulses.items():
         show_pulse(merge_pulse(records), f"pulse, {args.by} {key}")
+    if args.by == "floor":
+        show_model({key: merge_pulse(records) for key, records in pulses.items()})
     if not groups and not pulses:
         sys.exit("no records (is TRANSMUTE_STATS on?)")
 
@@ -108,7 +110,11 @@ def group_key(rec, by):
 def merge_pulse(records):
     """One record of many; a delay is the median of the lines' medians (and p95s)."""
     out, why, steps, delays = Counter(), Counter(), [], {}
+    again, used = {}, [rec["used"] for rec in records if rec.get("used")]
     for rec in records:
+        for gap, (n, tagged) in rec.get("second_taps", {}).items():
+            old = again.get(gap, (0, 0))
+            again[gap] = (old[0] + n, old[1] + tagged)
         why.update(rec.get("why", {}))
         steps += rec.get("to_step", [])
         for key, value in rec.items():
@@ -116,8 +122,52 @@ def merge_pulse(records):
                 delays.setdefault(key, []).extend([value] if value else [])
             elif key not in ("ts", "floor") and isinstance(value, (int, float)):
                 out[key] += value
-    return {**out, "why": why, "to_step": steps,
+    return {**out, "why": why, "to_step": steps, "second_taps": again, "used": used[-1] if used else None,
+            **{key: merge_timing([rec[key] for rec in records if rec.get(key)]) for key in TIMINGS},
             **{k: [round(statistics.median(x)) for x in zip(*v)] if v else None for k, v in delays.items()}}
+
+
+TIMINGS = ("period", "refill", "life")
+FRAME_MS = 1000 / 60
+
+
+def merge_timing(parts):
+    """One of the record's timings (pulse_record.timing) out of many lines: means by their
+    number, the model's by the same weights (GAME_SPEED can change). None without any."""
+    n = sum(p["n"] for p in parts)
+    if not n:
+        return None
+    frames = Counter()
+    for p in parts:
+        frames.update(p.get("frames", {}))
+    known = [p for p in parts if p.get("model")]
+    weight = sum(p["n"] for p in known)
+    return {"ms": sum(p["ms"] * p["n"] for p in parts) / n, "n": n, "frames": frames,
+            "model": sum(p["model"] * p["n"] for p in known) / weight if weight else None}
+
+
+def show_model(by_floor, out=print):
+    """The model's times against the measured ones, floor by floor."""
+    rows = [(floor, rec) for floor, rec in by_floor.items() if any(rec.get(key) for key in TIMINGS)]
+    if not rows:
+        return
+
+    def cell(got):
+        if not got:
+            return "-"
+        text = f"{got['model']:.0f} / " if got["model"] else "? / "
+        off = got["model"] and abs(got["ms"] - got["model"]) > FRAME_MS
+        return text + f"{got['ms']:.0f} ({got['n']})" + (" !" if off else "")
+    out("model / measured mean in ms (n); ! = more than a frame (17 ms) apart")
+    out(f"  {'floor':>5}  {'period':20} {'last death to refill':22} {'set life':12} {'estimate + aim':15} refill, in frames")
+    for floor, rec in rows:
+        life, used = rec.get("life"), rec.get("used")
+        frames = rec["refill"]["frames"] if rec.get("refill") else {}
+        total = sum(frames.values())
+        out(f"  {str(floor):>5}  {cell(rec.get('period')):20} {cell(rec.get('refill')):22} "
+            + f"{'%.0f (%d)' % (life['ms'], life['n']) if life else '-':12} "
+            + f"{'%d + %d' % (used['refill'], used['aim']) if used else '-':15} "
+            + ", ".join(f"{k}: {n / total:.0%}" for k, n in sorted(frames.items(), key=lambda x: int(x[0])) if n >= 0.03 * total))
 
 
 def show_pulse(rec, title, sent=True, out=print):
@@ -138,6 +188,11 @@ def show_pulse(rec, title, sent=True, out=print):
     out("  ms, median / p95: " + ", ".join(
         f"{name.replace('_', ' ')} " + ("{} / {}".format(*rec[name + "_ms"]) if rec.get(name + "_ms") else "-")
         for name in pulse_record.DELAYS))
+    if rec.get("second_taps"):
+        out("  second Fire taps that tagged, by ms after the first: " + ", ".join(
+            f"{gap}-{int(gap) + pulse_record.AGAIN_STEP_MS}: {tagged} of {n}"
+            for gap, (n, tagged) in sorted(rec["second_taps"].items(), key=lambda x: int(x[0])))
+            + f"; {rec.get('early', 0)} followed a predicted tap that came too early")
     if rec["why"]:
         out("  a mark is missing: " + ", ".join(f"{k} {n}" for k, n in rec["why"].most_common()))
 
