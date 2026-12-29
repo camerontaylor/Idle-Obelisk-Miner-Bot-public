@@ -2545,9 +2545,10 @@ def star_rank_mode():
 # STAR_PREFER_ZONE choices that order the star floors by floor band: the
 # deepest usable floor inside the first band that has one, then the deepest
 # outside every band. Owner 2026-12-29, "roman_or_w2w1": floors 79 and deeper
-# (Roman on) first, then 72 and shallower, and Jurassic (73-78) last.
+# (Roman on) first, then 66 and shallower, and 67-78 last (the lower bound was
+# 72 until the owner moved it on 2026-12-30).
 STAR_FLOOR_TIERS = {
-    "roman_or_w2w1": ((79, 10 ** 6), (1, 72)),
+    "roman_or_w2w1": ((79, 10 ** 6), (1, 66)),
 }
 
 

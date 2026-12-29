@@ -11,6 +11,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
+
+- Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the
+  deepest star floor 79 or deeper, then the deepest 66 or shallower, and floors 67-78
+  last (`STAR_FLOOR_TIERS` in `features/floors.py`). Nothing else changes.
+- Verified: `tests.test_zodiac`. Deploy: bot restart. Not verified in game.
 ### Readers name the latest resources (branch `feat/resource-readers-latest`)
 
 - Problem (owner 2026-12-30: "Add resource collection reading for the latest resources"):
@@ -46,6 +52,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   and Neon veins) are still unknown and will be saved by the watcher when they appear.
   `bar_blue` (an older look of the Mithril bar) sits 22.03 from `bar_runite`, just above
   the match limit of 22.
+||||||| parent of ada950c0 (feat(stars): roman_or_w2w1 lower band ends at floor 66 (was 72))
 
 ## 2026-12-29
 ### Star zone choice `roman_or_w2w1` (branch `runtime`)

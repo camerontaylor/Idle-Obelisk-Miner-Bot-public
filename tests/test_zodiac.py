@@ -180,13 +180,14 @@ class PickSignTest(unittest.TestCase):
             self.assertIsNone(floors.star_rank_mode())
 
     def test_roman_or_w2w1_orders_the_floors_by_band(self):
-        """Owner 2026-12-29: 79 and deeper first, then 72 and shallower, and
+        """Owner 2026-12-29: 79 and deeper first, then 66 and shallower (72 until
+        2026-12-30), and
         the floors between last; the deepest inside the winning band."""
         with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
              mock.patch.object(s, "STAR_PREFER_ZONE", "roman_or_w2w1", create=True), \
              mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
             self.assertEqual(floors.pick_sign([22, 59, 75, 79, 83]), 83)
-            self.assertEqual(floors.pick_sign([22, 72, 73, 78]), 72)
+            self.assertEqual(floors.pick_sign([22, 66, 67, 72, 78]), 66)
             self.assertEqual(floors.pick_sign([22, 59, 75]), 59)
             self.assertEqual(floors.pick_sign([73, 75]), 75)
             # an explicit range (platinize, the Veinmorpher spend) still wins
