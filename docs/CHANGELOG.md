@@ -10,6 +10,31 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-29
+### CI stops repeating itself, and runs the whole JavaScript suite
+
+- Problem: a small merge waits 10-15 min for CI. Measured over the last 1000
+  runs: 365 tested a git tree an earlier run had already tested (the push run
+  on `main` after a pull request merged), and 307 were already superseded by a
+  newer push to the same branch while they were still running.
+- Change (`.github/workflows/tests.yml`): a `concurrency` group per workflow
+  and ref with `cancel-in-progress`, so a newer push supersedes an older run;
+  `main` removed from the `push` trigger, because the `pull_request` run has
+  already tested the merge result (`runtime` stays, as those commits have no
+  pull request); `paths-ignore` for `docs/**` and `**.md`, so a documentation
+  commit does not run the suite. There is no branch protection and no ruleset
+  on this repository, so a skipped run cannot block a merge.
+- Also: the Node step now runs `node --test "tests/*.cjs"`. Node expands the
+  glob itself, so the list cannot go stale on Windows. Four dashboard test
+  files (combos, incidents, strategy, workflow_conditions: 80 tests, 0.2 s) had
+  never run in CI because they were missing from the old explicit list.
+- Verified: YAML parsed and the trigger and concurrency blocks checked; the
+  four previously unrun files pass locally (80 tests, 195 ms). The anchor form
+  of the two `paths-ignore` lists was expanded by hand, because GitHub Actions
+  does not support YAML aliases.
+- Not changed here: the suite itself. The slow modules and the test-level
+  findings of the audit are a separate change.
+
 ## 2026-12-28
 ### The Currencies reader knows Vaporium and Palmite
 
