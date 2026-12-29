@@ -4,6 +4,7 @@ The job steps run against a fake game built from recorded frames: a tap at a
 known place changes which frame `screen()` returns, exactly as the real menu
 does. No device, no workflow engine, no web server.
 """
+import functools
 import json
 import math
 import os
@@ -25,10 +26,21 @@ from features import agent_jobs as aj  # noqa: E402
 DATA = Path(__file__).resolve().parent / "data"
 
 
-def frame(name):
-    img = cv2.imread(str(DATA / name))
-    assert img is not None, name
+@functools.lru_cache(maxsize=None)
+def _decode(path):
+    """One PNG decode per file for the whole module. The fixtures never change
+    while the tests run, and this module asked for 5005 decodes of 533 distinct
+    files: decoding each once and handing out copies is the single biggest
+    saving in the suite. The cached array is never handed out, so a test that
+    draws on its frame cannot affect the next one."""
+    img = cv2.imread(str(path))
+    assert img is not None, path
+    img.flags.writeable = False
     return img
+
+
+def frame(name):
+    return _decode(DATA / name).copy()
 
 
 MINE = "currency_panel/mine_hud.png"
@@ -2461,9 +2473,7 @@ DIGSITE = "archaeology/digsite_3red.png"
 
 def strip(name):
     """A saved scrollbar strip (x 870-900, full height)."""
-    img = cv2.imread(str(THUMB_DIR / f"{name}.png"))
-    assert img is not None, name
-    return img
+    return _decode(THUMB_DIR / f"{name}.png").copy()
 
 
 def strip_frame(name, base=None, shift=0):
@@ -2486,9 +2496,7 @@ SCAN_BASE = {"cards": CARDS, "contracts": CONTRACTS, "archaeology": ARCH, "stats
 
 def list_crop(name):
     """A list-area crop saved from the 2026-12-27 live scans."""
-    img = cv2.imread(str(LIST_MOTION / name))
-    assert img is not None, name
-    return img
+    return _decode(LIST_MOTION / name).copy()
 
 
 def scan_view(page, strip_name, crop=None, shift=0, strip_shift=0):
@@ -6271,7 +6279,21 @@ class Cli(unittest.TestCase):
 
             do_GET = do_POST = respond
 
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # HTTP/1.1 so the client reuses one connection instead of opening a
+        # fresh socket per request. Both times `main` went red (runs
+        # 51811036047 and 51781141432) it was this class exiting 4
+        # (UNREACHABLE: the request never completed), never a wrong exit code,
+        # and HTTP/1.0's connection-per-request is the churn that makes a
+        # transient refusal possible on the runner. Every answer already sends
+        # Content-Length, which is what keep-alive needs.
+        Handler.protocol_version = "HTTP/1.1"
+
+        class Server(http.server.ThreadingHTTPServer):
+            daemon_threads = True        # no handler thread outlives the class
+            allow_reuse_address = True
+            request_queue_size = 32
+
+        cls.server = Server(("127.0.0.1", 0), Handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls.server.server_address[1]}"
 
@@ -6279,6 +6301,14 @@ class Cli(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+
+    def assertExit(self, got, want, err, argv=()):
+        """`got` is the CLI's exit code. On a mismatch the CLI's own stderr is
+        part of the message: code 4 is UNREACHABLE, which means the request to
+        the fake server never completed, and that reads nothing like a wrong
+        exit code until you can see it."""
+        self.assertEqual(got, want,
+                         f"exit {got} (wanted {want}) for {list(argv)}; stderr:\n{err}")
 
     def run_cli(self, *argv):
         import io as _io
@@ -6298,22 +6328,22 @@ class Cli(unittest.TestCase):
                 "captures": [{"name": "archaeology", "path": "/tmp/01_archaeology.png"}]}
         type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": done}),
                               "/api/agent_jobs": (202, {"ok": True, "job": done})}
-        code, out, _err = self.run_cli("look", "archaeology", "--why", "test")
-        self.assertEqual(code, 0)
+        code, out, err = self.run_cli("look", "archaeology", "--why", "test")
+        self.assertExit(code, 0, err)
         self.assertIn("01_archaeology.png", out)
 
     def test_a_job_that_failed_exits_one(self):
         failed = {"id": "x", "status": "failed", "error": "page did not open", "ended_on": "mine"}
         type(self).answers = {"/api/agent_jobs/": (200, {"ok": True, "job": failed}),
                               "/api/agent_jobs": (202, {"ok": True, "job": failed})}
-        code, out, _err = self.run_cli("look", "archaeology")
-        self.assertEqual(code, 1)
+        code, out, err = self.run_cli("look", "archaeology")
+        self.assertExit(code, 1, err)
         self.assertIn("page did not open", out)
 
     def test_a_refused_job_exits_two_and_says_why(self):
         type(self).answers = {"/api/agent_jobs": (400, {"ok": False, "error": "unknown page 'nope'"})}
         code, _out, err = self.run_cli("look", "nope")
-        self.assertEqual(code, 2)
+        self.assertExit(code, 2, err)
         self.assertIn("unknown page", err)
 
     def test_a_job_still_waiting_exits_three_and_warns_against_resubmitting(self):
@@ -6321,14 +6351,14 @@ class Cli(unittest.TestCase):
         type(self).answers = {"/api/agent_jobs/1225": (200, {"ok": True, "job": queued}),
                               "/api/agent_jobs": (202, {"ok": True, "job": queued})}
         code, _out, err = self.run_cli("look", "archaeology")
-        self.assertEqual(code, 3)
+        self.assertExit(code, 3, err)
         self.assertIn("do not submit it again", err)
 
     def test_a_server_error_is_not_read_as_an_empty_answer(self):
         type(self).answers = {"/api/agent_jobs": (503, {"error": "restarting"})}
         for argv in (["pages"], ["list"], ["wait", "1225-0951-k3f"]):
             code, out, err = self.run_cli(*argv)
-            self.assertEqual(code, 4, argv)
+            self.assertExit(code, 4, err, argv)
             self.assertIn("answered with an error", err)
             self.assertEqual(out, "")
 
@@ -6340,8 +6370,8 @@ class Cli(unittest.TestCase):
         with _tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             json.dump({"id": "1225-0951-own", "by": "a", "why": "b",
                        "steps": [{"type": "capture"}]}, handle)
-        code, _out, _err = self.run_cli("run", handle.name)
-        self.assertEqual(code, 0)
+        code, _out, err = self.run_cli("run", handle.name)
+        self.assertExit(code, 0, err)
         self.assertIn(("GET", "/api/agent_jobs/1225-0951-own?wait=0"), type(self).seen)
 
     def test_run_dry_run_prints_the_answer_and_never_submits(self):
@@ -6375,7 +6405,7 @@ class Cli(unittest.TestCase):
         type(self).seen, type(self).bodies = [], []
         code, out, err = self.run_cli(
             "run", "--dry-run", "--step", '{"type": "goto", "page": "cards"}')
-        self.assertEqual(code, 2)
+        self.assertExit(code, 2, err)
         self.assertEqual(err, "")
         got = json.loads(out)
         self.assertEqual(got["problems"], answer["problems"])
@@ -6407,7 +6437,7 @@ class Cli(unittest.TestCase):
         code, out, err = self.run_cli(
             "run", "--dry-run", "--print", "--step",
             '{"type": "goto", "page": "archaeology"}')
-        self.assertEqual(code, 2)
+        self.assertExit(code, 2, err)
         self.assertEqual(out, "")
         self.assertIn("--dry-run and --print", err)
         self.assertEqual(type(self).seen, [])

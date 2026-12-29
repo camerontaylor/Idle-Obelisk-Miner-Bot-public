@@ -11,6 +11,65 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### The test suite runs in two lanes, and the slow readers got faster
+
+- Problem (same audit as the entry above): the Python step was 9-14.5 min in
+  one process, and `tests/test_agent_jobs.py` alone was 36% of it.
+- Faster, measured on ceres over the same tests, all passing:
+  `test_agent_jobs` 222.8 -> 156.0 s, `test_targets` 54.9 -> 13.1,
+  `test_arch_plan` 20.1 -> 2.1, `test_currency_panel` 16.9 -> 7.8,
+  `test_upgrade_rows` 15.2 -> 6.7, `test_game_data` 17.0 -> 2.4,
+  `test_star_levels` 6.9 -> 1.3. 353.8 s -> 189.4 s for those seven.
+  - `core/digit_reader._cost_class` compares a cost glyph against all of its
+    height class's templates and all 9 shifts in one array operation, from a
+    stack built once per class, instead of one small numpy call per template
+    and shift. **The live bot reads cost lines with this**, so its cost checks
+    get the same saving. Verified bit-identical, not merely close: with both
+    implementations answering every call across five suites, 33756 glyphs gave
+    0 character mismatches and a maximum score difference of exactly 0.0.
+  - `features/agent_jobs._back_to_mine` passes `io["sleep"]` to
+    `ui_nav.back_to_mine` instead of its own `time.sleep`. It was the one wait
+    in that file that ignored `io`; the engine's sleep is cancellable on stop,
+    and the `min(s, 1.0)` cap it replaces never bound (back_to_mine polls in
+    0.15 s steps). 378 real sleeps, 56 s, left the tests.
+  - `features/arch_actions` gained `_poll_steps`, which caps a wait at
+    `ceil(timeout/step)+1` iterations as `core/poll.poll_frames` already does.
+    With a real clock the deadline still binds first; with a mocked sleep the
+    loop now ends instead of spinning at full speed until the real deadline
+    passes (that spin was ~50000 frame allocations in `tests/test_arch_plan.py`).
+  - `tests/test_agent_jobs.py` decodes each PNG once (5005 decodes of 533
+    files) and hands out copies; the cached array is read-only.
+- Two lanes (`tools/shard_tests.py`, `.github/workflows/tests-slow.yml`): the
+  `fast` lane is four parallel shards and gates every merge; the `slow` lane is
+  eight modules that cost minutes and run nightly, on request, and on a pull
+  request touching the code they cover. Measured: fast 70 s wall for 3958
+  tests, slow 163 s for 499. Modules are never split, so each module keeps the
+  test order `discover` gave it, and the split is discovery-based, so a new
+  `tests/test_*.py` always runs. `--check` proves the partition: 148 modules,
+  4457 tests both through the shards and through plain `discover`.
+- `tests/test_watch_display.py::test_check_steps_report_hits` was the one
+  order-dependent test in the suite: it passed only when an earlier module had
+  left a floor in `detect_floor`, and run alone reached the real
+  `_step_floor_confirm` and died on its own `floors` stub. `_floor_for_move` is
+  now pinned shut, which is what the test meant all along; the module passes
+  alone (10 tests) and in the suite.
+- `tests/test_agent_jobs.py::Cli` is the flake that put `main` red twice (runs
+  51811036047, 51781141432). Both were exit code 4, UNREACHABLE: the request to
+  the in-process fake server never completed, never a wrong exit code. The fake
+  server now speaks HTTP/1.1 so the client reuses one connection instead of a
+  socket per request, and every exit-code assertion prints the CLI's stderr, so
+  a recurrence explains itself. Not reproduced locally, so this is a mitigation,
+  not a proven fix; the module is in the slow lane now, off the merge path.
+- Not removed, against the audit's first reading: the slow tests in
+  `tests/test_blob_list_parity.py`. Over 12 hand-written mutants of
+  `features/catcher.py`, its labelled-set and static-mask tests killed two
+  ("area bound <= -> <", "cluster_min drop") that its 3 s synthetic tests miss.
+  A narrower 10-mutant set had suggested they were redundant. They stay, in the
+  slow lane.
+- Verified: all of the above, plus the four fast shards and the slow lane green
+  on ceres and atlas. Not verified on Windows except by this change's own CI
+  run, and the digit reader has not yet run in the live bot.
+
 ### CI stops repeating itself, and runs the whole JavaScript suite
 
 - Problem: a small merge waits 10-15 min for CI. Measured over the last 1000

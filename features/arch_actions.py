@@ -18,6 +18,7 @@ The result of a run is saved to temp/archaeology/apply_latest.json (and a
 timestamped copy), which also carries the balances and the time of the next
 worthwhile check: `due()` reads it for the accrual tick.
 """
+import math
 import shutil
 import time
 from pathlib import Path
@@ -80,6 +81,24 @@ BUY_RETRY_HOLD_MS = 640
 FRAMES_KEEP = 3
 STAT_WAIT_S = 1.5
 TAP_GAP_S = 0.25
+
+
+def _poll_steps(timeout_s, step_s=TAP_GAP_S):
+    """Iterate until `timeout_s` has elapsed, at most `ceil(timeout_s/step_s)+1`
+    times. The count is what ends the loop when the caller's `sleep` does not
+    advance the clock -- a mocked sleep in a test -- which is the same rule
+    core/poll.poll_frames follows and for the same reason: without it such a
+    caller spins at full speed until the real deadline passes (that spin was
+    ~50000 frame allocations and 10.5 s of the 13 s of tests/test_arch_plan.py).
+    With a real clock a step costs at least `step_s` plus a capture, so the
+    deadline binds first and the count never does."""
+    deadline = time.time() + timeout_s
+    for _ in range(int(math.ceil(timeout_s / step_s)) + 1):
+        if time.time() >= deadline:
+            return
+        yield
+
+
 MAX_LIST_SCROLLS = arch.MAX_LIST_SCROLLS
 STAT_TAP_BUDGET = 400              # a whole respec is ~100 taps; a runaway loop is not
 RESULTS_KEEP = 20
@@ -239,8 +258,7 @@ def apply_split(screen, tap, sleep, target, log, cancelled=None, dry_run=False, 
                 record["taps"] += 1
                 want = split[key] + step
                 moved = False
-                deadline = time.time() + STAT_WAIT_S
-                while time.time() < deadline:
+                for _ in _poll_steps(STAT_WAIT_S):
                     sleep(TAP_GAP_S)
                     img, top, now_split, unspent = _read_split(screen)
                     if now_split[key] == want:
@@ -282,8 +300,7 @@ def _wait_for_level(screen, sleep, row, want, cap, cancelled, frames=None, label
     must stop the plan rather than let it tap on across a dialog.
     `frames` collects this attempt's frames; the frame that decides the
     outcome is always kept, however many were taken before it."""
-    deadline = time.time() + BUY_WAIT_S
-    while time.time() < deadline:
+    for _ in _poll_steps(BUY_WAIT_S):
         sleep(TAP_GAP_S)
         if cancelled and cancelled():
             raise ApplyError("cancelled")
