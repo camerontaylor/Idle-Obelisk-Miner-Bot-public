@@ -28,6 +28,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and
   whether it beats the clock settings of phase 0a. Files and deviations:
   [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "As built".
+
 ### Build targets: Pick & Bomb Damage
 
 - Owner: "add Pick & Bomb Damage upgrade to targets."
