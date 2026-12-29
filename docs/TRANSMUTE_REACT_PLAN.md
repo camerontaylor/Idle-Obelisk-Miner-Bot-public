@@ -1,6 +1,8 @@
 # Reactive Transmuter pulse: plan
 
-Status: plan, agreed with Fable after three rounds of review (2026-12-29). Nothing built.
+Status: agreed with Fable after three rounds of review; the owner ordered the build on
+2026-12-29. Phase 0a is done. Where the "Build contract" at the end is more exact than
+the text above it, the contract wins.
 Owner authorised a version that uses the emulator's pushed frames (gRPC
 `streamScreenshot`) as the detector.
 
@@ -22,7 +24,8 @@ The next section shows why.
 Speeds: auto-fire period P = 1.25 s / speed; a new set stands R = 1.0 s / speed after
 the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
-- **Today's clock settings cannot do it on floors 84-90.** With a 100 ms Fire press
+- **The clock settings of 2026-12-28 cannot do it on floors 84-90** (three settings
+  changed together can: "Phase 0a result"). With a 100 ms Fire press
   and clicks 40 ms after the landing, a set dies ~150 ms after our own tap, so the next
   one stands 0-36 ms after the next tap, whatever the offset.
 - **A set lives only so long.** Without clicks it dies ~183 ms after it appears on
@@ -166,12 +169,12 @@ nothing.
 **Truth.** The present `Tracker` uses the same refill rule, so it cannot prove the
 detector. Refills on the fixture clips are labelled by hand from contact sheets. In
 trials the second witness is income: ore and bar rows of the resource panel. Their
-icons on floors 87-90 are unlabelled; labelling them is part of phase 0.
+icons on floors 87-90 are unlabelled, so compare by icon id.
 
 | Phase | Work | Done when |
 |---|---|---|
-| 0a | Present pulse with a 25 ms Fire press, clicks at the landing, offset about -15: may keep step with no new code | trial result in TRANSMUTE_STATS.md |
-| 0b | Clips of 84, 87, 90, 96, a World 1/2 floor, a dark zone, menus and events; panel icons labelled | hand labels exist |
+| 0a | Present pulse with a 25 ms Fire press, clicks at the landing, offset about -15 | **done**, see below |
+| 0b | Clips of 84, 87, 90, 96, a World 1/2 floor, a dark zone, menus and events; (panel icon labels dropped) | hand labels exist |
 | 1 | Detector, `replay`, `watch` | every labelled refill found, none invented, no `on_mine` on any menu frame |
 | 2 | Loop, Fire taps on sight, no clicks | live on a held floor: >= 85 % of sets tagged; touch delay measured; simulation rerun with it |
 | 3 | Clicks after both marks; prediction if phase 2 shows the need | >= 80 % of sets carry both marks on 87 and 90 |
@@ -181,10 +184,109 @@ icons on floors 87-90 are unlabelled; labelling them is part of phase 0.
 today's clicks, clicks off, the best clock settings of phase 0a, react without clicks,
 react with clicks.
 
-- Primary: sets with both marks a minute (today 0-3, clicks off ~20-25).
+- Primary: sets with both marks a minute, against the phase 0a clock settings (98-112 on
+  85 and 87, ~71 on 90), not only against the old settings (4 and 23).
 - The chosen arm must hold: median time from refill to refill at most 5 % above the
   clicks-on arm; ore and bar income not below the better present arm; no
   tap outside the mine; star taps no later.
+
+## Phase 0a result (2026-12-29): the clock can nearly do it
+
+Fire press 25 ms, clicks at the landing (delay 0), offset -15, together. Share of sets
+with both marks, and such sets a minute:
+
+| Floor | Old clicks (100 ms, +40, -40) | Clicks off | 25 ms, 0, -15 | Sets, new arm |
+|---|---|---|---|---|
+| 78 | 87 %, 102 | 81 %, 95 | 77 %, 86 | 52 |
+| 85 | - | 39 %, 41 | **98 %, 112** | 80 |
+| 87 | 3 %, 4 | 27 %, 27 (15 sets) | **80-88 %, 88-98** | 49 + 73 |
+| 90 | 27 %, 23 | 21-24 %, 16-18 | **72-89 %, 71-74** | 71 + 156 |
+
+- Each setting alone does nothing: inputs are serial, so clicks cannot start before the
+  Fire press lifts, and a short press gains nothing while the clicks wait 40 ms.
+- Offset -5 on floor 85: 87 % (218 sets). Offset -30 on floor 87: 68 %.
+- Most sets missed on 87 and 90 had **no Fire tap at all**; why is open (B14 records it).
+- So `react` has to beat this, and `phase` with these settings is the fallback.
+
+## Build contract
+
+Each item is checked one by one against the code.
+
+**Scope and safety**
+
+- B1. With `TRANSMUTE_HOLD_PULSE_TIMING` at `phase` or `interval` nothing changes: same
+  taps, same timing, same status tags. The default stays as it is.
+- B2. `react` runs only with `INPUT_METHOD` grpc, an open stream, fire mode `pulse`, and
+  a floor known and >= `TRANSMUTE_REACT_FROM`; otherwise `_pulse_phase` runs.
+- B3. `_step`'s chain (blocked, hand, `read`, slot, counts, Cherry, setup) runs unchanged
+  before the first tap and whenever the gate has expired. `_pulse_react` is called where
+  `_pulse_phase` is called now, and returns to `_step` for a new gate. It copies none of
+  the chain's rules. `_step` takes its frame from the open stream when there is one.
+- B4. Before every tap, from memory only (no capture, no wait): stop event, pause flag,
+  `busy()`, `input_wanted()`, `blocked()` for the current row and floor, gate not expired.
+  Any refusal ends the set's inputs and is recorded with its reason.
+- B5. Taps go through the existing passive paths (`ptap` for Fire at `FIRE`, `cptap` for
+  clicks at `mine_holds.HOLDS[0]`), never a new input path, never the action lock.
+- B6. A frame that is not `on_mine` stops taps at once. No tap before a newer frame is
+  `on_mine` again and the gate has run.
+
+**Behaviour**
+
+- B7. Every row of the decision table is one tested branch of the pure `decide`. It takes
+  a state and an event or time and returns the actions; no clock, device or settings
+  access inside.
+- B8. Times: frame `ts` is wall-clock (when the emulator produced it). One helper converts
+  between that and the monotonic clock; all of `decide` uses one time base.
+- B9. Clicks are on when `_clicks_on(floor, row)`. In `react` the click **count** is not a
+  limit: clicks go on until the set is dead. Press and gap come from the existing
+  `_clicks_press_ms()` and `_clicks_gap_ms()`, the Fire press from
+  `TRANSMUTE_HOLD_HAND_PRESS_MS`, the style (`taps` or `hold`) from
+  `TRANSMUTE_HOLD_CLICKS_STYLE`. Clicks off means Fire taps only.
+- B10. Tough floors: a set may outlive several landings. Clicks go on; when the gate
+  expires during a live set it runs between two clicks. If clicks light the field or hide
+  icons, that must not read as a death (two frames in a row, and tested on a clip).
+- B11. A hold ends within one frame of the death, a gate expiry or any B4 refusal.
+- B12. Prediction is built, behind the live setting `TRANSMUTE_REACT_PREDICT` (`off` by
+  default, `on`), with the aim in `TRANSMUTE_REACT_AIM_MS`: effect wanted this long after
+  the predicted refill, using the measured touch delay. An unmeasured delay means no
+  prediction.
+- B13. The touch delay is measured all the time: DOWN sent to the first frame with the
+  Fire button dark, median and p95 of the last 50; the same for frame produced to DOWN.
+  Clicks get DOWN to the first change it causes where that can be told; else say so.
+- B14. The always-on record of "Testing" is written for `phase` too, whenever the stats
+  collector or the react loop has the stream open, including "no Fire tap sent" with the
+  reason (`_trace` reasons: late, frame expired, input busy, blocked).
+- B15. Fallback: the two conditions of the table's last bullet, plus a failed stream. Then
+  `phase` for 60 s, one log line each way. Never a floor where neither fires.
+- B16. Both new settings and `react` are in `config/registry.py`, validated, in the
+  dashboard, and in `LIVE_KEYS`.
+
+**Tool and tests**
+
+- B17. `tools/transmute_stats.py record|replay|watch|trial|report` as in "Testing"; `run`
+  and the present `report` output keep working. `trial` never overwrites an existing
+  restore file, restores on normal exit, SIGTERM and exception, and drops samples whose
+  status tag or floor does not match the arm. It also takes combo-row click changes.
+- B18. `watch`, `record` and `replay` send nothing to the game: a test proves no input
+  function is reachable from them.
+- B19. The detector takes at most 1 ms a frame at the median on saturn (bench in `replay`).
+- B20. Tests: detector on small committed clips (labelled refills all found, none
+  invented, menus never `on_mine`), each `decide` row, `_pulse_react` with a fake stream
+  and fake io (tag at once, second tap, blind click, Plenty first, Plenty late, menu
+  mid-set, lock mid-set, gate expiry, stream gap, fallback and return), and B1.
+- B21. Committed clips show only the rock field and bomb panel, never account data, and stay under
+  3 MB together.
+
+**Not in this build:** panel icon labels for floors 67-90 (income is compared by icon id,
+which is enough), extra pulses on floors that do not clear at once, other bombs on auto.
+
+**Who does what.** The builder writes code, tests and docs, and may read the live stream
+(`record`, `watch`). Restarts, floor holds, live settings and trials are done by the
+coordinating session, after the spec check. Phases 2-4 are therefore live gates on the
+finished build, with the clicks switched off first.
+
+**Going live.** `react` becomes the live value only on floors where it beats phase 0a's
+settings in the main trial; elsewhere the clock with those settings stays.
 
 ## Risks and open questions
 
