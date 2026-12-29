@@ -82,7 +82,7 @@ class Game:
         for effect in [e for e in self.effects if e[0] <= t]:
             self.effects.remove(effect)
             _at, kind, ms = effect
-            if kind == "fire" and t - self.took < self.refuses:
+            if kind == "fire" and t - self.took < self.refuses - 0.001:
                 pass
             elif kind == "fire":
                 self.down_until, self.took = t + 0.065 + ms / 1000, t      # clips: 5-6 frames at 25 ms, 10-11 at 100
