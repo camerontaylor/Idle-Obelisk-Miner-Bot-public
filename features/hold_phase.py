@@ -57,7 +57,6 @@ FULL_PHASE = RAMP0 + RAMP            # the bar is full from here to the reset
 REFILL = 0.450 / PERIOD_S            # field refill after a clear, in periods
 
 
-
 def refill_s(period):
     """Last rock death to the next set, for this auto-fire period, both in seconds: the
     line through the means of floors 39/41, 78-87 at two game speeds, and 90 (2026-12-29;

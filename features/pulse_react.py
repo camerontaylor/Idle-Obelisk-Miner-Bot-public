@@ -19,6 +19,7 @@ from features.hold_phase import refill_s
 from features.rock_frame import Seen
 
 NO_TAG_S = 0.10          # a tap without a sign of its press missed, this long after its DOWN at the latest
+PRESS_MIN_S = 0.03       # no press shows, and no tap takes effect, sooner after its DOWN (median 41-45 ms)
 REPEAT_S = 2 / 60        # ... or this long after the touch delay's p95
 DEAD_FRAMES = 2          # frames without an icon that make a tagged set dead (a click's flash hides them for one)
 SETTLED_S = 0.06         # an untagged set with no further death for this long counts as dead
@@ -88,7 +89,8 @@ def see(st, o):
     if not o.on_mine or o.gap:
         return Rocks(since=o.ts, landing=st.landing, gated=st.gated, tag=o.ts if o.icons else None,
                      pressed=o.pressed, lost="stream gap" if o.on_mine else "off the mine")
-    shows = o.pressed and st.pressed is False    # the button went down on this frame
+    # the button went down on this frame, and not for a tap before the last one
+    shows = bool(o.pressed and st.pressed is False and st.unseen_tap and o.ts - st.unseen_tap >= PRESS_MIN_S)
     if o.pressed is not None:
         st = replace(st, pressed=o.pressed)
     if o.landing:                                # (one on the refill's own frame did not hit the new set)
@@ -100,7 +102,7 @@ def see(st, o):
         ungated = st.dead is not None and st.gated < st.dead     # both in one batch of frames
         st = Rocks(since=o.ts, refill=o.ts, fires=(tap,) if tap else (), unseen_tap=tap, landing=st.landing,
                    pressed=st.pressed, lost=st.lost or ("dead" if ungated else ""), gated=st.gated)
-    elif shows and st.unseen_tap and o.ts > st.unseen_tap:       # (else the press of a tap before it)
+    elif shows:
         st = replace(st, shown=o.ts, unseen_tap=None)
     elif st.shown and o.icons == 0:
         st = replace(st, missed=True)            # an icon comes on the press's own frame, if at all

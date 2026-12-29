@@ -346,13 +346,13 @@ class Bot:
             raise RuntimeError("the bot did not take the values")
 
     def now(self):
-        """(floor, status tag) of the last panel line, (None, "") when it is old."""
+        """(floor, status tag, time) of the last panel line, floor None when it is old."""
         with open(self.panel, "rb") as fh:
             fh.seek(max(0, os.path.getsize(self.panel) - 400))
             row = fh.read().decode(errors="replace").strip().splitlines()[-1].split(",")
         if time.time() - float(row[0]) > 6 or not row[2].isdigit():
-            return None, ""
-        return int(row[2]), row[10]
+            return None, "", 0.0
+        return int(row[2]), row[10], float(row[0])
 
 
 def arm_state(before, name):
@@ -424,10 +424,12 @@ def arm_matches(name, status):
 
 
 def measure(stream, bot, name, floor, sets, seconds, out, clock=time.monotonic):
-    """One arm: Tracker records while the status tag and the floor are the arm's."""
-    tracker, number, checked, good = ts.Tracker(), 0, -1e9, False
-    n, end = Counter(), clock() + seconds
-    while n["set"] < sets and clock() < end:
+    """One arm: Tracker records while the status tag is the arm's, {floor: Counter}, and
+    out(record, floor) for each. Only on `floor` when it is given. The bot names its floor
+    every second or so: a record counts once a later line still has the same one."""
+    tracker, number, checked, here = ts.Tracker(), 0, -1e9, None
+    total, waiting, end = {}, [], clock() + seconds
+    while sum(n["set"] for n in total.values()) < sets and clock() < end:
         got = stream.next(after=number, timeout=0.5)
         if got is None:
             if stream.error:
@@ -435,22 +437,29 @@ def measure(stream, bot, name, floor, sets, seconds, out, clock=time.monotonic):
             continue
         number, img, at = got
         if clock() - checked > 0.5:
-            checked, was, now = clock(), good, bot.now()
-            good = now[0] == floor and arm_matches(name, now[1])
-            if not good or not was:
+            checked, was, now = clock(), here, bot.now()
+            here = now[0] if floor in (None, now[0]) and arm_matches(name, now[1]) else None
+            if here is None or here != was:
                 tracker.reset()                          # a set across the change belongs to no arm
-        if img is None or not good:
-            n["dropped"] += 1
+                waiting = []
+            for rec in [rec for seen, rec in waiting if seen <= now[2]]:
+                out(rec, here)
+                count(total.setdefault(here, Counter()), rec)
+            waiting = [(seen, rec) for seen, rec in waiting if seen > now[2]]
+        if img is None or here is None:
+            total.setdefault(floor if here is None else here, Counter())["dropped"] += 1
             continue
-        for rec in tracker.feed(at, img):
-            out(rec)
-            n[rec["kind"]] += 1
-            if rec["kind"] == "set":
-                n["tag"] += rec["transmuter"] > 0
-                n["plenty"] += rec["bombed"]
-                n["both"] += bool(rec["bombed"] and rec["transmuter"] > 0)
-                n["cycle_ms"] += 1000 * (rec["life"] + rec["after_death"])
-    return n
+        waiting += [(at, rec) for rec in tracker.feed(at, img)]
+    return total
+
+
+def count(n, rec):
+    n[rec["kind"]] += 1
+    if rec["kind"] == "set":
+        n["tag"] += rec["transmuter"] > 0
+        n["plenty"] += rec["bombed"]
+        n["both"] += bool(rec["bombed"] and rec["transmuter"] > 0)
+        n["cycle_ms"] += 1000 * (rec["life"] + rec["after_death"])
 
 
 def trial(args):
@@ -485,14 +494,14 @@ def trial(args):
                     check_steps(before, now)
                     bot.write(arm_state(now, name))
                     time.sleep(SETTLE_S)
-                    floor = args.floor or bot.now()[0]
                     left = min(args.arm_seconds, end - time.monotonic())
-                    if floor is None or left <= 0:
+                    if left <= 0:
                         continue
-                    n = measure(stream, bot, name, floor, args.sets, left,
-                                lambda rec: log.write(json.dumps({**rec, "arm": name, "round": i, "floor": floor}) + "\n"))
-                    total.setdefault((name, floor), Counter()).update(n)
-                    print(f"round {i} {name} floor {floor}: {dict(n)}", flush=True)
+                    by_floor = measure(stream, bot, name, args.floor, args.sets, left, lambda rec, floor: log.write(
+                        json.dumps({**rec, "arm": name, "round": i, "floor": floor}) + "\n"))
+                    for floor, n in by_floor.items():
+                        total.setdefault((name, floor), Counter()).update(n)
+                        print(f"round {i} {name} floor {floor or 'unknown'}: {dict(n)}", flush=True)
     finally:
         for number in signals:
             signal.signal(number, signal.SIG_IGN)                # nothing may cut the restore short
@@ -501,8 +510,10 @@ def trial(args):
         finally:
             for number, handler in old.items():
                 signal.signal(number, handler)
-    for (name, floor), n in total.items():
-        sets = n["set"] or 1
+    for (name, floor), n in sorted(total.items(), key=lambda x: (x[0][1] or 0, names.index(x[0][0]))):
+        if not n["set"]:
+            continue
+        sets = n["set"]
         cycle = n["cycle_ms"] / sets
         print(f"{name:14} floor {floor}: {n['set']} sets, tag {n['tag'] / sets:.0%}, Plenty {n['plenty'] / sets:.0%}, "
               f"both {n['both'] / sets:.0%}, both a minute {60000 / cycle * n['both'] / sets if cycle else 0:.0f}, "
@@ -548,7 +559,7 @@ def main(argv=None):
     t.add_argument("--sets", type=int, default=80)
     t.add_argument("--arm-seconds", type=float, default=70)
     t.add_argument("--minutes", type=float, default=14)
-    t.add_argument("--floor", type=int, help="count this floor only; default: the one at the arm's start")
+    t.add_argument("--floor", type=int, help="count this floor only; default: every floor, each by itself")
     t.add_argument("--restore", action="store_true")
     t.add_argument("--base-url", default="http://127.0.0.1:6001")
     t.add_argument("--panel", default=os.path.expanduser("~/repos/Idle-Obelisk-Miner-Bot/temp/resource_panel.csv"))
