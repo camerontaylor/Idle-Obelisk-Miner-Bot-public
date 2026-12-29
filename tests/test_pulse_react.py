@@ -21,7 +21,8 @@ from tools import pulse_clip
 DATA = Path(__file__).parent / "data"
 CLIPS = DATA / "pulse_react"
 # Frames on which a new set stands, read by eye from contact sheets (2026-12-29).
-LABELS = {"floor84.clip": [16, 50, 82, 111], "floor87.clip": [5, 29, 65, 93], "floor95.clip": [30], "floor95_clicks.clip": []}
+LABELS = {"floor84.clip": [16, 50, 82, 111], "floor87.clip": [5, 29, 65, 93], "floor95.clip": [30], "floor95_clicks.clip": [],
+          "floor96_banner.clip": [14], "floor20_flash.clip": [3, 25]}
 F = 1 / 60
 
 
@@ -61,6 +62,24 @@ class DetectorTest(unittest.TestCase):
             self.assertIsNone(st.dead, i)
             self.assertNotEqual(act and act.kind, "end", i)
         self.assertEqual(act.kind, "click")
+
+    def test_a_banner_and_flickering_portals_are_no_event(self):
+        """Floor 96: the banner goes two frames after the refill (frame 16); portals
+        flicker on the dead field before it."""
+        clip = self.seen["floor96_banner.clip"]
+        self.assertEqual([i for i, o in enumerate(clip) if o.rise and i <= 16], [])
+        self.assertTrue(any(o.rise for o in clip[17:]))
+
+    def test_a_banner_alone(self):
+        """Drawn: 5 grid rows go dark at full width and come back."""
+        ground = np.full(64, 3)
+        banner = ground.copy()
+        banner[20:25] = 49
+        rocks = ground + 5
+        self.assertEqual(rock_frame.change(ground, banner), (False, False))
+        self.assertEqual(rock_frame.change(banner, ground), (False, False))
+        self.assertEqual(rock_frame.change(rocks, ground), (True, False))
+        self.assertEqual(rock_frame.change(ground, rocks), (False, True))
 
     def test_no_menu_frame_is_the_mine(self):
         """Every committed full frame without the mine's floor arrows."""
@@ -265,6 +284,9 @@ class DecideTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ the loop
 
+ROW = {"auto": "plenty", "pulse": "transmuter", "drones": [], "extra": {"clicks": 4}, "steps": []}
+ROW_OFF = {**ROW, "pulse": None}
+
 class Game:
     """Rock sets, Plenty and what our inputs do, 60 frames a second. It is also
     the loop's stream (take, frame, on_mine, error, rec)."""
@@ -278,6 +300,7 @@ class Game:
         self.error, self.menu, self.hole = None, None, None
         self.hooks, self.closed = {}, 0
         self.sets = []                             # [tag, Plenty] of each
+        self.wall = 0.0                            # wall clock - our clock
         self.rec = pulse_record.Recorder(self.lines.append, self.lines.append, lambda: (87, "react", "t"))
         self.here = True
 
@@ -337,7 +360,7 @@ class Game:
         return out
 
     def frame(self):
-        shot = np.zeros((4, 4, 3), np.uint8), (self.queue[-1].ts if self.queue else self.t)
+        shot = np.zeros((4, 4, 3), np.uint8), (self.queue[-1].ts if self.queue else self.t) + self.wall
         self.to(self.t + 0.011)                    # what the full gate costs
         return shot
 
@@ -387,7 +410,7 @@ class Game:
 
 
 class LoopTest(unittest.TestCase):
-    def run_game(self, seconds=6.0, game=None, floor=87, io=None, idle=True, **over):
+    def run_game(self, seconds=6.0, game=None, floor=87, io=None, view_mine=False, **over):
         self.game = g = game or Game()
         self.logs, self.host, self.refused = [], th._Host(), []
         settings = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, "TRANSMUTE_REACT_PREDICT": "off",
@@ -404,7 +427,7 @@ class LoopTest(unittest.TestCase):
             pulse_record.note(event, **f)
         try:
             with _Env(floor=floor, **settings) as self.env, mock.patch.object(th, "_trace", trace), \
-                    mock.patch.object(th, "read", lambda img, bomb="transmuter": {**self.env.view, "on_mine": g.here}):
+                    mock.patch.object(th, "read", lambda img, bomb="transmuter": {**self.env.view, "on_mine": view_mine or g.here}):
                 self.before_run()
                 while g.t < 1000 + seconds:
                     self.steps += 1
@@ -425,6 +448,80 @@ class LoopTest(unittest.TestCase):
     def after_refills(self, kind):
         """ms from each set's start to its first `kind`."""
         return [e for e in self.game.sent if e[0] == kind]
+
+    def first_click(self, landing):
+        """ms from the refill of the second set to the first click on it, with Plenty
+        landing `landing` s after that refill and one period earlier."""
+        g = Game(life=None)
+
+        def between_sets():
+            g.alive, g.changed, g.next_landing = False, g.t, g.t + 0.4333 + landing - g.period
+        g.hooks[1000.55] = between_sets
+        self.run_game(1.5, g, floor=95)                            # no known life there
+        fire = next(t for k, t, _ in g.sent if k == "fire" and t > 1000.9)
+        return 1000 * (next(t for k, t, _ in g.sent if k == "click" and t > fire) - fire)
+
+    def test_plenty_first(self):
+        """Plenty lands before our tag: click at the tag, not before."""
+        self.assertTrue(35 < self.first_click(0.02) < 75)
+
+    def test_plenty_late(self):
+        """Due within the budget: the tagged set waits for it. Later: it does not."""
+        after = self.first_click(0.115)
+        self.assertTrue(100 < after < 150, after)
+        after = self.first_click(0.30)
+        self.assertTrue(35 < after < 75, after)
+
+    def test_an_expired_gate_runs_again_before_the_next_tap(self):
+        g = Game(life=None, kill=False)
+        gates, real = [], g.frame
+        g.frame = lambda: gates.append(g.t) or real()
+        self.run_game(4, g)
+        self.assertIn("gate expired", self.refused)
+        for _k, t, _ms in g.sent:
+            self.assertLess(t - max(x for x in gates if x <= t), pr.GATE_S + 0.02)
+
+    def test_a_detector_that_never_agrees_with_the_gate_falls_back(self):
+        """The gate reads the mine, the detector never does (a changed panel)."""
+        for menu_from in (0, 1002.0):
+            with self.subTest(menu_from):
+                g = Game()
+                g.menu = (menu_from, 1e9)
+                self.run_game(20, g, view_mine=True)
+                self.assertEqual(len([m for m in self.logs if "no refill and no icon for 5 s; the clock" in m]), 1)
+                self.assertTrue([x for x in g.sent if x[1] > max(menu_from, 1000) + 5.5])     # the clock taps
+
+    def test_the_gates_frame_is_the_streams_while_it_is_fresh(self):
+        shots = []
+        g = Game()
+        self.run_game(3, g, io={"screen": lambda: shots.append(g.t) or (np.zeros((4, 4, 3), np.uint8), g.t)})
+        self.assertEqual(len(shots), 1)                            # before the stream was open
+        host = th._Host()
+        host.react = mock.Mock(**{"frame.return_value": ("img", 100.0)})
+        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="react"):
+            self.assertEqual(th._react_frame(host, lambda: 100.5), ("img", 100.0))
+            self.assertIsNone(th._react_frame(host, lambda: 100.7))
+            host.react.frame.return_value = None
+            self.assertIsNone(th._react_frame(host, lambda: 100.0))
+        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="phase"):
+            self.assertIsNone(th._react_frame(host, lambda: 100.0))
+
+    def test_with_the_real_clock_conversion(self):
+        """Frame stamps and the tap's `since` on the wall clock, the loop on the
+        monotonic one, 5000 s apart; no to_mono of the test's own."""
+        g = Game()
+        g.wall = 5000.0
+        since = []
+
+        def ptap(x, y, at, ms, gap=0):
+            since.append(at - g.t)
+            return g.press(x, y, at, ms)
+        with mock.patch.object(pr.time, "time", lambda: g.t + g.wall), \
+                mock.patch.object(pr.time, "monotonic", lambda: g.t):
+            self.run_game(5, g, io={"to_mono": None, "clock": lambda: g.t + g.wall, "ptap": ptap, "cptap": ptap,
+                                    "screen": lambda: (np.zeros((4, 4, 3), np.uint8), g.t + g.wall)})
+        self.assertTrue(all(5000 - pr.GATE_S - 0.02 < x <= 5000 for x in since))
+        self.assertGreater(sum(a and b for a, b in g.sets[3:-1]) / len(g.sets[3:-1]), 0.9)
 
     def test_both_marks_then_clicks(self):
         g = self.run_game()
@@ -525,20 +622,27 @@ class LoopTest(unittest.TestCase):
         cases = {"paused": lambda: setattr(state, "automation_paused", True),
                  "input wanted": lambda: self.wanted.append(1),
                  "another input since the gate": lambda: self.active.append(1e12),
-                 "the floor changed": lambda: th._known_floor.configure_mock(return_value=88),
+                 # floor 40 is below TRANSMUTE_REACT_FROM and the clock's tap comes later
+                 "the floor changed": lambda: (th._known_floor.configure_mock(return_value=40),
+                                               setattr(s, "TRANSMUTE_HOLD", "off")),
+                 "the combo row changed": lambda: self.rows.append(ROW_OFF),
                  "stopping": th._stop_evt.set}
         for reason, act in cases.items():
             with self.subTest(reason):
-                self.wanted, self.active = [], [0.0]
+                self.wanted, self.active, self.rows = [], [0.0], [ROW if "row" in reason else None]
                 g = Game(life=None, kill=False)
                 g.hooks[1002.0] = act
+                rows = mock.patch.object(th, "_row", lambda now=None: self.rows[-1])
+                rows.start()
+                self.addCleanup(rows.stop)
                 try:
                     self.run_game(2.3, g, io={"wanted": lambda: bool(self.wanted), "last_active": lambda: self.active[-1]})
                 finally:
+                    rows.stop()
                     th._stop_evt.clear()
+                self.assertTrue(self.quiet(1001, 1002))
                 self.assertIn(reason, self.refused)
-                if reason != "the floor changed":                  # floor 88 pulses as well
-                    self.assertEqual(self.quiet(1002.0 + F, 1003), [])
+                self.assertEqual(self.quiet(1002.0 + F, 1003), [])
 
     def test_a_stream_gap_runs_the_gate_again(self):
         g = Game(life=None, kill=False)
@@ -574,8 +678,9 @@ class LoopTest(unittest.TestCase):
     def test_where_react_does_not_run(self):
         opened = []
         io = {"react_open": lambda: opened.append(1)}
-        self.run_game(2, floor=40, io=io)
-        self.run_game(2, io=io, input_method="adb")
+        for case in ({"floor": 40}, {"input_method": "adb"}):
+            self.run_game(2, io=io, **case)
+            self.assertTrue(self.of("fire"), case)                 # the clock does tap
         self.run_game(2, io=io, TRANSMUTE_HOLD_PULSE_TIMING="phase")
         self.assertTrue(self.of("fire"))
         self.assertNotIn("react", self.status)
@@ -664,6 +769,15 @@ class RecorderTest(unittest.TestCase):
         self.cycle(T + 1.0, True, True)
         self.assertEqual(self.line()["why"], {"tap early": 1})
 
+    def test_a_set_cut_by_a_gap_is_named(self):
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        self.rec.frame(Seen(T, refill=True, icons=0, pressed=False))
+        self.rec.frame(Seen(T + 0.1, gap=True, icons=0, pressed=False))
+        self.cycle(T + 1, True, True)
+        self.cycle(T + 1.5, True, True)
+        got = self.line()
+        self.assertEqual((got["cut"], got["why"]), (1, {"set cut by: stream gap": 1}))
+
     def test_one_warning_when_most_sets_miss_a_mark(self):
         self.rec.frame(Seen(T - F, icons=0, pressed=False))
         for i in range(500):
@@ -689,6 +803,34 @@ class RecorderTest(unittest.TestCase):
             self.assertEqual(pulse_record._sinks, [])
         finally:
             pulse_record._sinks = old
+
+
+class CollectorTest(unittest.TestCase):
+    def test_the_stats_collector_attaches_a_sink(self):
+        """TRANSMUTE_STATS on: its stream feeds a Sink, gone again afterwards."""
+        from features import transmute_stats as ts
+        fed = []
+
+        class Client:
+            def screenshot_stream(self, on_frame):
+                fed.append((on_frame, list(pulse_record._sinks)))
+                return mock.MagicMock()
+
+        def collect(*_a, **_k):
+            ts._stop_evt.set()
+            return "stopped"
+        with mock.patch.object(ts, "enabled", return_value=True), mock.patch.object(ts, "_on_mine", return_value=True), \
+                mock.patch.object(ts, "collect", collect), mock.patch("core.tapper.input_method", return_value="grpc"), \
+                mock.patch("core.emu_grpc.get_client", return_value=Client()), \
+                mock.patch("core.adb_helper.get_active_device", return_value="d"), \
+                mock.patch("core.file_logger.bot_log"), mock.patch.object(ts._stop_evt, "wait", lambda _s: ts._stop_evt.is_set()):
+            try:
+                ts._worker()
+            finally:
+                ts._stop_evt.clear()
+        (on_frame, sinks), = fed
+        self.assertEqual((len(sinks), sinks[0].feed), (1, on_frame))
+        self.assertNotIn(sinks[0], pulse_record._sinks)
 
 
 class StreamTest(unittest.TestCase):

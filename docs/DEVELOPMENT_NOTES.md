@@ -762,11 +762,15 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   bomb icon is on. The value-label detector of 2026-12-16 (`count_labels`) is
   gone; why it was wrong: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
 - The Fire button darkens (~160 ms) on the frame the hand bomb lands.
-- Per frame (clips of floors 84, 87, 95; 2026-12-29): a refill takes 0.029-0.143 off
-  the dark share, nothing else on the mine more than 0.007. The icon's key colour covers
+- Per frame (clips of floors 20, 84, 87, 95, 96; 2026-12-29): a refill lowers the dark pixels
+  in 29 or more of 64 rows of the field, anything else in 18 at most. The size of the drop
+  does not tell: 0.015 on the dark ground of floor 20, while a vanishing banner takes 0.035.
+  Banners ("+3:57 3x Vein Spawn Rate") slide from y 550 up to 340 and fade; vein
+  portals move the dark share by up to 0.019 a frame. The icon's key colour covers
   11-14 pixels an icon and nothing else in the field. Clicks light the whole field but
-  hide no icon. Three fixed pixels of the bomb panel tell mine from menu
-  (`features/rock_frame.PANEL`: 617 mine frames, 431 menu frames, no error).
+  hide no icon. Three pixels on the bomb panel's fixed parts tell mine from menu
+  (`features/rock_frame.PANEL`: 573 mine frames, 431 menu frames, no error). Pixels on
+  bomb icons do not: an effect covers them (floor 20, five frames).
 - Pitfall: `ScreenshotStream.next` returns the newest frame only. A tap blocks for its
   press, so a frame loop that also taps misses frames; use `on_frame`.
 - Open (reactive pulse): the touch delay of Fire and of a click, a second Fire within

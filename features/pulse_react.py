@@ -71,7 +71,6 @@ class Rocks:
     bare: tuple = ()                 # frames without an icon since the last one with
     rise: Optional[float] = None     # the latest rock death
     dead: Optional[float] = None
-    clicked: Optional[float] = None  # first click on it
     landing: Optional[float] = None  # the last auto landing, on any set
     pressed: Optional[bool] = None
     lost: str = "off the mine"       # why no input may go out before a new gate ("" when it may)
@@ -98,7 +97,7 @@ def see(st, o):
         st = replace(st, unseen_tap=None)
     if o.icons:
         if st.tag and st.dead is not None:       # icons after the death: a set whose refill was missed
-            st = replace(st, since=o.ts, refill=None, tag=None, landed=None, spare=False, clicked=None, rise=None)
+            st = replace(st, since=o.ts, refill=None, tag=None, landed=None, spare=False, rise=None)
         return replace(st, tag=st.tag or o.ts, bare=(), dead=None)
     if st.tag:
         if o.icons == 0 and st.dead is None:
@@ -191,8 +190,6 @@ def decide(st, event, k):
     elif isinstance(event, Sent):
         if event.kind == "fire":
             st = replace(st, fires=st.fires + (now,), unseen_tap=now)
-        else:
-            st = replace(st, clicked=st.clicked or now)
     elif isinstance(event, Gate):
         st = replace(st, gated=now, lost="")
     if st.lost:
@@ -213,7 +210,6 @@ class Memory:
         self.st = Rocks()
         self.period = None
         self.refills = deque(maxlen=9)   # last death to refill
-        self.lives = deque(maxlen=9)     # of sets nobody clicked
         self.untagged = 0
         self.sign = self.left = -1e9     # last refill or icon; when the last call returned
 
@@ -221,10 +217,7 @@ class Memory:
         if self.period is None or abs(period - self.period) > 0.05 * self.period:
             self.period = period         # another floor's speed
             self.refills.clear()
-            self.lives.clear()
         refill = sorted(self.refills)[len(self.refills) // 2] if self.refills else 0.8 * period
-        if len(self.lives) >= 3:
-            life = sorted(self.lives)[len(self.lives) // 2]
         return Rules(period, refill, clicks, life, predict, aim, touch)
 
     def learn(self, before, after):
@@ -236,8 +229,6 @@ class Memory:
                 self.refills.append(after.refill - before.dead)
             if before.refill is not None:
                 self.untagged = 0 if before.tag else self.untagged + 1
-        elif after.dead is not None and before.dead is None and after.tag and after.refill and not after.clicked:
-            self.lives.append(after.dead - after.refill)
 
 
 def run(watch, mem, k, gate, refuse, send, locked, free_at, mono=time.monotonic):
@@ -267,12 +258,13 @@ def run(watch, mem, k, gate, refuse, send, locked, free_at, mono=time.monotonic)
             mem.untagged = 0                     # sets that passed without us are no evidence
         while True:
             now = mono()
-            if act is not None and act.kind == "end":
-                return act.why, False
+            # these two first: a detector that never agrees with the gate ends every call
             if watch.error:
                 return f"the frame stream ended: {watch.error}", True
             if now - quiet_from > SILENT_S:
                 return f"no refill and no icon for {SILENT_S:.0f} s", True
+            if act is not None and act.kind == "end":
+                return act.why, False
             if mem.untagged >= UNTAGGED_MAX:
                 mem.untagged = 0
                 return f"{UNTAGGED_MAX} sets in a row without a tag", True

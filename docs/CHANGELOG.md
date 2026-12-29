@@ -23,8 +23,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   and floor checks again. Without a stream, a refill or tags it goes back to `phase` for 60 s.
 - New record `temp/pulse_react.jsonl`, also for `phase` while `TRANSMUTE_STATS` is on, and
   `tools/transmute_stats.py record | replay | watch | trial`, `report --by mode`.
-- Verified: detector on four labelled clips (all 9 refills, none invented, 0.41-0.48 ms a
-  frame), unit tests with a simulated game, a 25 s read-only shadow run on the live stream
+- After the spec check: mine test on fixed panel parts instead of bomb icons; a detector that
+  never agrees with the gate falls back to `phase`; refills and deaths told by how many
+  rows of the field change (banners, vein portals, dark ground); `trial` puts back only
+  its own click changes and also handles SIGHUP.
+- Verified: detector on six labelled clips (all 12 refills, none invented, ~0.45 ms a
+  frame), on recordings of floors 20 and 96, unit tests with a simulated game, a 25 s read-only shadow run on the live stream
   (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and
   whether it beats the clock settings of phase 0a. Files and deviations:
   [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "As built".

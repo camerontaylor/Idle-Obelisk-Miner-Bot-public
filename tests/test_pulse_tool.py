@@ -91,6 +91,7 @@ ROWS = {"target_ore": {"auto": "plenty", "pulse": "transmuter", "extra": {"click
 
 class FakeBot(tool.Bot):
     """The web API over a dict."""
+    preset = "deep"
 
     def __init__(self, base="", panel=""):
         super().__init__(base, panel)
@@ -101,7 +102,7 @@ class FakeBot(tool.Bot):
         if (method, where) == ("GET", "config/settings"):
             return {"transmute_hold": dict(self.settings)}
         if (method, where) == ("GET", "combos"):
-            return {"preset": "deep", "rows": [{"id": k, "value": v} for k, v in self.rows.items()] + [{"id": "star", "value": {}}]}
+            return {"preset": self.preset, "rows": [{"id": k, "value": v} for k, v in self.rows.items()] + [{"id": "star", "value": {}}]}
         self.writes.append((method, where))
         if where == "config/settings/patch":
             self.settings.update(body["transmute_hold"])
@@ -148,7 +149,12 @@ class TrialTest(unittest.TestCase):
 
         def killed(*_a, **_k):
             signal.raise_signal(signal.SIGTERM)      # os.kill would end the process on Windows
-        for measure, error in ((broken, RuntimeError), (killed, SystemExit)):
+
+        def hung_up(*_a, **_k):
+            signal.raise_signal(signal.SIGHUP)
+        cases = [(broken, RuntimeError), (killed, SystemExit)]
+        cases += [(hung_up, SystemExit)] if hasattr(signal, "SIGHUP") else []
+        for measure, error in cases:
             with self.assertRaises(error):
                 self.trial(measure)
             self.assertEqual(self.bot.read(), self.before)
@@ -168,6 +174,28 @@ class TrialTest(unittest.TestCase):
         self.assertNotEqual(self.bot.read(), self.before)
         self.assertIn("restored", run("trial", "--restore", "--out", self.out))
         self.assertEqual(self.bot.read(), self.before)
+
+    def test_a_change_made_during_the_trial_is_kept(self):
+        def owner_edits(stream, bot, name, *a):
+            bot.rows["target_ore"]["auto"] = "exp"
+            bot.rows["other"]["steps"].append({"from": 95, "extra": {"clicks": 2}})
+            return self.note(stream, bot, name, *a)
+        with self.assertRaises(IndexError):                      # it ends right after the edit
+            self.trial(lambda *a: (owner_edits(*a), [][0]))
+        rows = self.bot.read()["rows"]
+        want = json.loads(json.dumps(ROWS))
+        want["target_ore"]["auto"] = "exp"
+        want["other"]["steps"].append({"from": 95, "extra": {"clicks": 2}})
+        self.assertEqual(rows, want)
+
+    def test_another_preset_keeps_its_rows_and_the_restore_file(self):
+        def switched(*_a):
+            self.bot.preset = "other preset"
+            raise KeyError
+        with self.assertRaisesRegex(RuntimeError, "the clicks are not"):
+            self.trial(switched)
+        self.assertEqual(self.bot.read()["settings"], self.before["settings"])
+        self.assertTrue(os.path.exists(os.path.join(self.out, "restore.json")))
 
     def test_clicks_change_on_every_floor_of_the_rows(self):
         rows = tool.arm_state(self.before, "off")["rows"]

@@ -298,7 +298,7 @@ settings in the main trial; elsewhere the clock with those settings stays.
 | The record, `Watch` (the loop's stream), `Sink` (the stats collector's) | `features/pulse_record.py` |
 | Stream, gate frame, checks before a tap, fallback | `features/transmute_hold.py`, "pulse timing react" |
 | `record`, `replay`, `watch`, `trial`, `report` | `tools/transmute_stats.py`, `tools/pulse_clip.py` |
-| Clips of floors 84, 87, 95 with labelled refills | `tests/data/pulse_react/` |
+| Clips of floors 20, 84, 87, 95, 96 with labelled refills | `tests/data/pulse_react/` |
 
 Where it differs from the text above, or makes it exact:
 
@@ -314,6 +314,17 @@ Where it differs from the text above, or makes it exact:
   is recorded only while `TRANSMUTE_STATS` is on.
 - `click effect` in the record is the first click's DOWN to the first rock death that is
   not on a landing. Rocks that die by themselves just then are in it.
+- **A refill is told by its spread, not by a 0.02 drop of the dark share.** On dark ground
+  (floor 20) two real refills took only 0.015 and 0.018. A refill now needs 0.012 and 24 of
+  the 64 grid rows losing two dark pixels or more. Measured: refills 29 rows or more,
+  anything else 18 at most (portals, banners, effects). An event flash reached 28-31 rows,
+  0.1 s after a refill: nothing within 0.2 s of a refill counts as another.
+- **Banners slide up the field (y 550 to 340) while they fade**, so no fixed rows can be left out. A
+  row counts for at most 12 of its 49 pixels, and a banner covers only 2-7 rows.
+- **A rise needs 0.012 in one frame and 10 rows.** Real deaths: 0.014 and 13 rows or more;
+  portal flicker above 0.012 stays in 6 rows. An event's animation on a dead field can still
+  read as one (floor 20, frames 187-198) and then only moves the predicted tap.
+- **The natural life comes from the table only** (`REACT_LIFE`, floors 84-90).
 - An icon reading of 0 for 40 frames is read again: the refill was missed then.
 - The simulated game (`tests/test_pulse_react.py`) shows the cliff of `pulse_sim.py`: on
   sight all sets get both marks at 45 ms touch delay, about a third at 55 ms.

@@ -297,7 +297,7 @@ class Bot:
 
 
 def arm_state(before, name):
-    """The bot's values for an arm: the arm's settings, its clicks on every floor of the rows."""
+    """The bot's values `before`, with an arm's settings and its clicks on every floor of the rows."""
     values, clicks = ARMS[name]
 
     def with_clicks(row):
@@ -306,6 +306,41 @@ def arm_state(before, name):
         return {**row, "extra": {**row.get("extra", {}), "clicks": clicks}, "steps": steps}   # (`extra` is optional)
     return {"settings": dict(zip(ARM_KEYS, values)), "preset": before["preset"],
             "rows": {k: with_clicks(v) for k, v in before["rows"].items()}}
+
+
+def restored(before, now):
+    """`now` with the arm's settings and clicks as they were in `before`; whatever else
+    changed in the rows meanwhile stays."""
+    def put_back(part, old):
+        extra = {k: v for k, v in part.get("extra", {}).items() if k != "clicks"}
+        if "clicks" in old.get("extra", {}):
+            extra["clicks"] = old["extra"]["clicks"]
+        part = {k: v for k, v in part.items() if k != "extra"}
+        return {**part, "extra": extra} if extra or "extra" in old else part
+
+    def row(name, value):
+        old = before["rows"].get(name)
+        if old is None:
+            return value
+        steps = {step["from"]: step for step in old.get("steps") or []}
+        out = put_back(value, old)
+        if "steps" in value:
+            out["steps"] = [put_back(step, steps[step["from"]]) if step["from"] in steps else step
+                            for step in value["steps"]]
+        return out
+    return {**now, "settings": before["settings"], "rows": {k: row(k, v) for k, v in now["rows"].items()}}
+
+
+def put_back(bot, restore):
+    """Restore from the file and mark it done; it stays when the rows cannot be."""
+    before, now = json.loads(restore.read_text()), bot.read()
+    if now["preset"] != before["preset"]:
+        bot.write({**now, "settings": before["settings"]})
+        raise RuntimeError(f"the settings are restored, the clicks are not: the preset is now {now['preset']}, "
+                           f"not {before['preset']}. Switch back and run trial --restore")
+    bot.write(restored(before, now))
+    restore.replace(restore.with_suffix(".done.json"))
+    print("restored")
 
 
 def arm_matches(name, status):
@@ -353,9 +388,7 @@ def trial(args):
     bot, folder = Bot(args.base_url, args.panel), Path(args.out)
     restore = folder / "restore.json"
     if args.restore:
-        bot.write(json.loads(restore.read_text()))
-        restore.replace(restore.with_suffix(".done.json"))
-        print("restored")
+        put_back(bot, restore)
         return
     names = args.arms.split(",")
     if not set(names) <= set(ARMS):
@@ -371,14 +404,15 @@ def trial(args):
 
     def stop(*_):
         raise SystemExit("stopped")
-    old = signal.signal(signal.SIGTERM, stop)
+    signals = [getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    old = {number: signal.signal(number, stop) for number in signals}
     end, total = time.monotonic() + 60 * args.minutes, {}
     try:
         with open(folder / "events.jsonl", "a", encoding="utf-8", buffering=1) as log, \
                 emu_grpc.get_client(args.device).screenshot_stream() as stream:
             for i in range(args.rounds):
                 for name in names[i % len(names):] + names[:i % len(names)]:
-                    bot.write(arm_state(before, name))
+                    bot.write(arm_state(bot.read(), name))
                     time.sleep(SETTLE_S)
                     floor = args.floor or bot.now()[0]
                     left = min(args.arm_seconds, end - time.monotonic())
@@ -389,13 +423,13 @@ def trial(args):
                     total.setdefault((name, floor), Counter()).update(n)
                     print(f"round {i} {name} floor {floor}: {dict(n)}", flush=True)
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)            # nothing may cut the restore short
+        for number in signals:
+            signal.signal(number, signal.SIG_IGN)                # nothing may cut the restore short
         try:
-            bot.write(before)
-            restore.replace(restore.with_suffix(".done.json"))
-            print("restored")
+            put_back(bot, restore)
         finally:
-            signal.signal(signal.SIGTERM, old)
+            for number, handler in old.items():
+                signal.signal(number, handler)
     for (name, floor), n in total.items():
         sets = n["set"] or 1
         cycle = n["cycle_ms"] / sets

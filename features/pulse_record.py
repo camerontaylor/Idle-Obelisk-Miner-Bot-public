@@ -135,7 +135,9 @@ class Recorder:
         if self.st.tag and not before.tag and self.st.refill:
             self._delays["refill_to_tag"].append(self.st.tag - self.st.refill)
         if self.st.lost and (o.gap or not o.on_mine):
-            self.n["cut"] += before.refill is not None and before.dead is None
+            if before.refill is not None and before.dead is None:       # what became of it is not known
+                self.n["cut"] += 1
+                self.why[f"set cut by: {self.st.lost}"] += 1
             self.taps, self.click, self.guess = [], None, None
             self.reason, self.dark_reason = self.st.lost, ""
         elif o.refill:
@@ -231,7 +233,8 @@ def _where():
 
 # ------------------------------------------------------------------ the streams
 
-_sinks = []                  # open ones; the reactive loop's comes first
+_sinks = []                  # open ones; the reactive loop's comes first. Readers take the list as it is
+_sinks_lock = threading.Lock()
 
 
 def note(event, **fields):
@@ -250,7 +253,8 @@ class Sink:
 
     def _attach(self):
         global _sinks
-        _sinks = _sinks + [self]
+        with _sinks_lock:
+            _sinks = _sinks + [self]
 
     def feed(self, number, rgb, ts):
         if _sinks and _sinks[0] is not self:
@@ -262,7 +266,8 @@ class Sink:
 
     def close(self):
         global _sinks
-        _sinks = [x for x in _sinks if x is not self]
+        with _sinks_lock:
+            _sinks = [x for x in _sinks if x is not self]
         self.rec.close()
 
 
@@ -284,7 +289,8 @@ class Watch(Sink):
 
     def _attach(self):
         global _sinks
-        _sinks = [self] + _sinks
+        with _sinks_lock:
+            _sinks = [self] + _sinks
 
     def feed(self, number, rgb, ts):
         seen = super().feed(number, rgb, ts)

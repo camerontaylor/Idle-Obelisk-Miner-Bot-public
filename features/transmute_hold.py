@@ -1183,7 +1183,7 @@ def _step(host, io, log, now):
         host.frame_capture_s = arrived_wall - ts
         host.frame_source = "stream"
     else:
-        img, ts = _react_frame(host) or io["screen"]()
+        img, ts = _react_frame(host, clock) or io["screen"]()
         # phase timing stamps the frame at its arrival, on the monotonic clock
         # (docs/INVERTED_HOLD.md 12); `ts` (wall, before the capture) stays the
         # passive tap's `since`
@@ -2526,11 +2526,13 @@ def _react_tidy(host, io):
         _react_close(host)
 
 
-def _react_frame(host):
-    """The full gate's frame from the open stream, (img, wall time) or None."""
+def _react_frame(host, clock):
+    """The full gate's frame from the open stream, (img, wall time). None: capture one
+    (no stream, or it has shown nothing new for GATE_VALID_S)."""
     if host.react is None or pulse_timing() != "react":
         return None
-    return host.react.frame()
+    got = host.react.frame()
+    return got if got is not None and clock() - got[1] <= GATE_VALID_S else None
 
 
 def _react_wait(host, wait):
@@ -2684,15 +2686,17 @@ def _worker():
     bot_log("[TRANSMUTE_HOLD] worker started", "TXT")
     host = _Host()
     _stop_evt.wait(5.0)
-    while not _stop_evt.is_set():
-        try:
-            wait = step(host)
-        except Exception as exc:
-            bot_log(f"[TRANSMUTE_HOLD] error: {type(exc).__name__}: {exc}", "FULL")
-            wait = IDLE_S
-        _resume_wake.wait(_react_wait(host, wait))   # a lock release on an inverted floor ends it early
-        _resume_wake.clear()
-    _react_close(host)
+    try:
+        while not _stop_evt.is_set():
+            try:
+                wait = _react_wait(host, step(host))
+            except Exception as exc:
+                bot_log(f"[TRANSMUTE_HOLD] error: {type(exc).__name__}: {exc}", "FULL")
+                wait = IDLE_S
+            _resume_wake.wait(wait)   # a lock release on an inverted floor ends it early
+            _resume_wake.clear()
+    finally:
+        _react_close(host)
 
 
 def start():
