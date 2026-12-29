@@ -114,7 +114,8 @@ def _grpc_touch(client, x, y, down):
     global _grpc_last_xy, _grpc_down, _last_down
     _grpc_last_xy = (int(x), int(y))
     if down:
-        _last_down = time.monotonic()
+        if _grpc_down is None or _grpc_down[0] is not client:      # not a move
+            _last_down = time.monotonic()
         device = getattr(getattr(client, "endpoint", None), "device", None)
         _grpc_down = (client, int(x), int(y), device)
     client.touch(int(x), int(y), down)

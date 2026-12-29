@@ -762,6 +762,15 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   bomb icon is on. The value-label detector of 2026-12-16 (`count_labels`) is
   gone; why it was wrong: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
 - The Fire button darkens (~160 ms) on the frame the hand bomb lands.
+- Per frame (clips of floors 84, 87, 95; 2026-12-29): a refill takes 0.029-0.143 off
+  the dark share, nothing else on the mine more than 0.007. The icon's key colour covers
+  11-14 pixels an icon and nothing else in the field. Clicks light the whole field but
+  hide no icon. Three fixed pixels of the bomb panel tell mine from menu
+  (`features/rock_frame.PANEL`: 617 mine frames, 431 menu frames, no error).
+- Pitfall: `ScreenshotStream.next` returns the newest frame only. A tap blocks for its
+  press, so a frame loop that also taps misses frames; use `on_frame`.
+- Open (reactive pulse): the touch delay of Fire and of a click, a second Fire within
+  ~160 ms, whether a hold strikes repeatedly. The first live run records the delay.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed

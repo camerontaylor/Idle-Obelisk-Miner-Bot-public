@@ -20,6 +20,22 @@ bot's log only counts the taps it sent. This counts what they did.
 
 Both only read: no taps, no lock.
 
+**The pulse's own record** (2026-12-29, `features/pulse_record.py`): one line a minute in
+`temp/pulse_react.jsonl` while the reactive pulse or `TRANSMUTE_STATS` has the stream
+open, for the timings `react` and `phase`. It adds what was sent and why not: marks per
+set, delays (median, p95 of the last 50) and the reason a set missed a mark ("no tap:
+late", "tap early", "died before Plenty", ...). `report --by mode` compares the timings.
+A `[PULSE]` line warns once when fewer than half the sets of 3 minutes got both marks.
+
+| Command | Does |
+|---|---|
+| `record FLOOR SECONDS --out X.clip` | lossless clip of the rock field and bomb panel |
+| `replay CLIP... [--clicks]` | detector, decisions and ms a frame over clips (also raw `.bin`) |
+| `watch SECONDS [--clicks]` | live shadow: what the bot did, what the reactive loop would send |
+| `trial --arms old,off,fast,react-off,react --out DIR` | rotates arms by settings and combo rows, restores them; after a crash `trial --restore --out DIR` |
+
+`trial` changes the running bot's settings; the others send nothing.
+
 ## What is measured
 
 The emulator pushes every frame the game draws (`streamScreenshot`, 60 a

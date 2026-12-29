@@ -11,6 +11,24 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### Reactive Transmuter pulse built, not live (branch `feat/transmute-react`)
+
+- Problem: timed by the clock, the pulse misses the Transmuter mark or Plenty on many
+  rock sets of floors 84-90. Owner ordered the frame-driven version.
+- New value `react` of `TRANSMUTE_HOLD_PULSE_TIMING` (default stays `interval`): Fire on
+  the frame the set comes back, mine clicks once it carries both marks, until it is dead.
+  New live settings `TRANSMUTE_REACT_FROM` (73), `TRANSMUTE_REACT_PREDICT` (off) and
+  `TRANSMUTE_REACT_AIM_MS` (15). With `phase` and `interval` taps, timing and tags are unchanged.
+- Every tap needs the full gate within the last second and passes the pause, lock, input
+  and floor checks again. Without a stream, a refill or tags it goes back to `phase` for 60 s.
+- New record `temp/pulse_react.jsonl`, also for `phase` while `TRANSMUTE_STATS` is on, and
+  `tools/transmute_stats.py record | replay | watch | trial`, `report --by mode`.
+- Verified: detector on four labelled clips (all 9 refills, none invented, 0.41-0.48 ms a
+  frame), unit tests with a simulated game, a 25 s read-only shadow run on the live stream
+  (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and
+  whether it beats the clock settings of phase 0a. Files and deviations:
+  [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "As built".
+
 ### Transmute pulse: resumes as soon as a menu closes
 
 - Owner: "Why is bot not firing transmute pulse now?" An auto-fire check that ran

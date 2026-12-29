@@ -194,6 +194,9 @@ class DecideTest(unittest.TestCase):
         self.assertFalse(play(fired(landing=T - 0.37), tag, k=k._replace(life=0.6))[0].spare)
         st, act = play(fired(landing=T - 0.44 + 0.2), tag, k=k)                # clicking is as good
         self.assertEqual((st.spare, self.kinds(act)), (False, ("click", "alone")))
+        st = play(fired(landing=T - 0.38), tag, k=k)[0]                        # Plenty at 0.16: past the budget,
+        self.assertIsNone(play(st, T + 0.15, k=k)[1])                          # before the set's own death
+        self.assertEqual(self.kinds(play(st, Seen(T + 0.16, icons=9, landing=True), k=k)[1]), ("click", "both"))
 
     def test_two_frames_without_an_icon_are_a_death_since_the_first(self):
         st = play(fired(), Seen(T + 0.06, icons=12))[0]

@@ -7,6 +7,11 @@ deviations are at the end. Measured 2026-12-28: on floor 84 the clicks delay the
 refill past the Transmuter pulse, so most pulses mark nothing
 ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
+With `TRANSMUTE_HOLD_PULSE_TIMING` react (built 2026-12-29, not live) the clicks are not
+timed from the landing: they start when the set carries both marks and end with it. The
+delay, window, reserve, count and gate keys below are then not read
+([TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md)).
+
 ## Problem and requirement
 
 On deep floors (World 3, 73+) a rock set no longer dies in one bomb round, so a

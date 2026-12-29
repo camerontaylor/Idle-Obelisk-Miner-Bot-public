@@ -197,7 +197,8 @@ class GrpcInputTests(unittest.TestCase):
 
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
-        clock = iter([0.0, 0.0, 0.05, 0.1, 0.2, 0.2])   # the last: the lift time (INPUT_MIN_GAP_MS)
+        # the first: the DOWN (last_down_at), the last: the lift time (INPUT_MIN_GAP_MS)
+        clock = iter([0.0, 0.0, 0.0, 0.05, 0.1, 0.2, 0.2])
         self.tapper.time.monotonic = lambda: next(clock)
         self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
         ev = self.client.events

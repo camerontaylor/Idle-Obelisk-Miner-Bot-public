@@ -1,7 +1,8 @@
 # Reactive Transmuter pulse: plan
 
-Status: agreed with Fable after three rounds of review; the owner ordered the build on
-2026-12-29. Phase 0a is done. Where the "Build contract" at the end is more exact than
+Status: **built 2026-12-29, not live** (`TRANSMUTE_HOLD_PULSE_TIMING` keeps its value;
+phases 2-4 are live gates on the finished build). Agreed with Fable after three rounds
+of review; the owner ordered the build on 2026-12-29. Phase 0a is done. Where the "Build contract" at the end is more exact than
 the text above it, the contract wins.
 Owner authorised a version that uses the emulator's pushed frames (gRPC
 `streamScreenshot`) as the detector.
@@ -287,6 +288,35 @@ finished build, with the clicks switched off first.
 
 **Going live.** `react` becomes the live value only on floors where it beats phase 0a's
 settings in the main trial; elsewhere the clock with those settings stays.
+
+## As built (2026-12-29)
+
+| Part | Where |
+|---|---|
+| Detector, on the stream's reader thread, raw RGB | `features/rock_frame.py` |
+| `see`, `decide` (pure), the loop `run`, `Memory` (R, natural life) | `features/pulse_react.py` |
+| The record, `Watch` (the loop's stream), `Sink` (the stats collector's) | `features/pulse_record.py` |
+| Stream, gate frame, checks before a tap, fallback | `features/transmute_hold.py`, "pulse timing react" |
+| `record`, `replay`, `watch`, `trial`, `report` | `tools/transmute_stats.py`, `tools/pulse_clip.py` |
+| Clips of floors 84, 87, 95 with labelled refills | `tests/data/pulse_react/` |
+
+Where it differs from the text above, or makes it exact:
+
+- **A refusal ends the inputs until the full gate has passed again, not for the rest of
+  the set** (B4 says "the set's inputs"). A star tap that wants the gate would otherwise
+  silence a tough set for seconds. After a menu or a gap the set counts as unknown.
+- **The hold style uses `tapper.hold_until`**, not `cptap`: only that can lift on the
+  frame of the death (B11). It is an existing passive path.
+- **The let-it-die row also covers a Plenty that is due after the wait budget but before
+  the set's own death.** Without it the simulated game stayed out of step with 55 ms
+  touch delay and prediction (both marks 67 %, now 100 %).
+- **The fallback minute closes the stream**, so `phase` runs exactly as set. That minute
+  is recorded only while `TRANSMUTE_STATS` is on.
+- `click effect` in the record is the first click's DOWN to the first rock death that is
+  not on a landing. Rocks that die by themselves just then are in it.
+- An icon reading of 0 for 40 frames is read again: the refill was missed then.
+- The simulated game (`tests/test_pulse_react.py`) shows the cliff of `pulse_sim.py`: on
+  sight all sets get both marks at 45 ms touch delay, about a third at 55 ms.
 
 ## Risks and open questions
 

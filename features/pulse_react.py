@@ -122,13 +122,26 @@ def _next_landing(st, after, period):
 def _in_step(st, died, k):
     """When a set first has room for the tag before Plenty again, if this one
     dies at `died` and every later one is clicked at its tag."""
-    tag = SEND_S + (k.touch or TOUCH_GUESS_S)
+    click = SEND_S + (k.touch or TOUCH_GUESS_S)
+    tag = k.aim if k.predict and k.touch else click
     came = died + k.refill
     for _ in range(12):
         if tag <= _next_landing(st, came, k.period) - came <= k.budget:
             return came
-        came += tag + tag + k.refill             # tagged, then clicked
+        came += tag + click + k.refill           # tagged, then clicked
     return float("inf")
+
+
+def _spare(st, now, k):
+    """Let this set, just tagged, die by itself: that has the sets in step with Plenty
+    sooner than clicking it now. Only where the life of a set is known and shorter
+    than a period."""
+    if not (k.clicks and k.life and k.life < k.period and st.refill and st.landing) or st.landed:
+        return False
+    died = st.refill + k.life
+    if _next_landing(st, st.refill, k.period) < died:
+        return True                              # Plenty still hits this one
+    return _in_step(st, died, k) < _in_step(st, now + SEND_S + (k.touch or TOUCH_GUESS_S), k)
 
 
 def _tagged(st, now, k):
@@ -173,10 +186,8 @@ def decide(st, event, k):
     if isinstance(event, Seen):
         had = st.tag
         st = see(st, event)
-        if st.tag and not had and st.refill and not st.landed and k.clicks and k.life and k.life < k.period \
-                and st.landing is not None:
-            sooner = _in_step(st, st.refill + k.life, k) < _in_step(st, now + SEND_S + (k.touch or TOUCH_GUESS_S), k)
-            st = replace(st, spare=sooner)
+        if st.tag and not had:
+            st = replace(st, spare=_spare(st, now, k))
     elif isinstance(event, Sent):
         if event.kind == "fire":
             st = replace(st, fires=st.fires + (now,), unseen_tap=now)

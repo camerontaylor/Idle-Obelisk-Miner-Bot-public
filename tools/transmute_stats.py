@@ -120,13 +120,17 @@ def merge_pulse(records):
             **{k: [round(statistics.median(x)) for x in zip(*v)] if v else None for k, v in delays.items()}}
 
 
-def show_pulse(rec, title, out=print):
+def show_pulse(rec, title, sent=True, out=print):
+    """`sent`: the record also has what the bot sent (not only what the frames show)."""
     minutes, sets = rec["seconds"] / 60 or 1, rec.get("sets", 0) or 1
-    out(f"{title}  ({minutes:.1f} min on the mine, armed {rec['armed_s'] / (rec['seconds'] or 1):.0%})")
+    out(f"{title}  ({minutes:.1f} min on the mine"
+        + (f", armed {rec['armed_s'] / (rec['seconds'] or 1):.0%})" if sent else ")"))
     out(f"  {rec.get('sets', 0)} sets ({rec.get('sets', 0) / minutes:.0f}/min): "
         + ", ".join(f"{name} {rec.get(key, 0) / sets:.0%}" for name, key in (
             ("tag", "tagged"), ("Plenty", "plenty"), ("both", "both"), ("tag before Plenty", "tag_first")))
         + f"; {rec.get('both', 0) / minutes:.0f} with both/min")
+    if not sent:
+        return
     steps = rec["to_step"]
     out(f"  {rec.get('fires', 0)} Fire taps ({rec.get('second', 0)} second, {rec.get('predicted', 0)} predicted), "
         f"{rec.get('clicks', 0)} clicks ({rec.get('blind', 0)} blind), {rec.get('skips', 0)} refused; back in step after "
@@ -236,8 +240,7 @@ def watch(args):
         print(f"ended early: {stream.error}")
     if not lines:
         sys.exit("nothing measured")
-    # (why a mark is missing needs the bot's own reasons: its record has them)
-    show_pulse({**merge_pulse(lines), "why": Counter()}, f"what the bot did ({taps} presses of Fire seen)")
+    show_pulse(merge_pulse(lines), f"what the bot did ({taps} presses of Fire seen)", sent=False)
     shadow.show()
 
 
