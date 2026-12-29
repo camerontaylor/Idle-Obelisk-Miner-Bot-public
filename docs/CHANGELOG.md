@@ -30,6 +30,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_triggers`, `tests.test_config_safety`, all `tests/*.cjs`; the Arch tab in
   `tools/dashboard_preview.py` at 390 px. Not verified in game: nothing ran on the live bot.
   Open: the 15 minute limit sends a still-open Digsite back to the mine.
+- Live since 2026-12-29 17:55 (PR #288 merged, `runtime` rebased onto `main`, one restart). Local state, not in
+  git: Auto for `arch_crosshairs_fast` switched on (`wf_auto`, kept in `temp/workflow_auto.json`). The watcher
+  ran without errors (0.1 ms a check); no auto-started run has been seen yet.
 
 ### Reactive Transmuter pulse, live since 15:47 (PR #286)
 
