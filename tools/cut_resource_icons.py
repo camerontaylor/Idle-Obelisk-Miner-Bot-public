@@ -9,6 +9,9 @@ Sources, all already in tests/data/ as regression fixtures:
                     tools/cut_currency_names.py.
   mine HUD          gold, gems and XP.
   bomb panel        the box of the selected bomb (BOMB_FRAMES).
+  Suits tab         the tile of a drone suit (SUIT_FRAMES), where it is drawn
+                    in full colour: worn, or owned with a slot free. A suit
+                    that no frame shows that way has no icon yet.
 
 The background is made transparent from the outside in, so dark pixels inside
 an icon stay. Icons are saved at the game's screen size.
@@ -26,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from features import currency_panel as cp     # noqa: E402
+from features import drone_suits as ds        # noqa: E402
 from tools.cut_currency_names import FRAMES     # noqa: E402
 from web.resources import BOMBS               # noqa: E402
 
@@ -56,6 +60,18 @@ BOMB_FRAMES = {
     "cherry": "hud/super_star_with_telescope_and_autocatch.png", "gem": "metrics/bomb_panel_counts.png",
 }
 BASIC_BOMB = ("currency_panel/mine_hud.png", (107, 1205, 173, 1256))
+# One Suits tab fixture per drone suit. A tile shows the art in full colour only
+# while the suit is worn (grey tile) or owned with a slot free (panel fill); a
+# capped tile is dimmed under "Capped!" and a locked one is a silhouette under
+# a padlock. Angler has only been seen capped, Prism and Minotaur only locked:
+# they get an icon when a frame shows them worn.
+SUIT_FRAMES = {
+    "bombbear": "suits_panel_high_midas_only.png", "chain": "suits_chain_midas_equipped.png",
+    "midas": "suits_chain_midas_equipped.png", "frogger": "suits_midas_frogger_veinseeker_owned.png",
+    "veinseeker": "suits_midas_veinseeker.png", "starburst": "suits_row2_starburst_elixir.png",
+    "elixir": "suits_row2_starburst_elixir.png", "void": "suits_chain_elixir_void_three_slots.png",
+}
+SUIT_RING = 8        # the white ring of a worn tile and its corner dots, left out of the crop
 BG_TOL = 10
 
 
@@ -112,9 +128,28 @@ def bomb_icons():
     return icons
 
 
+def suit_icons():
+    icons = {}
+    for suit, name in SUIT_FRAMES.items():
+        img = cv2.imread(str(DATA / "drones" / name))
+        grid = ds.read_grid(img)
+        if grid is None:
+            raise SystemExit(f"{name}: does not show the Suits tab")
+        tile = grid[suit]
+        if tile["locked"] or tile["capped"]:
+            raise SystemExit(f"{name}: the {suit} tile is locked or capped")
+        cx, cy = ds.tile_at(suit, grid["_pt"])
+        top, pad = cy - ds.TILE_MID, SUIT_RING
+        icon = cutout(img[top + pad:top + ds.TILE_H - pad, cx - ds.TILE_HALF_W + pad:cx + ds.TILE_HALF_W - pad])
+        if icon is None:
+            raise SystemExit(f"no icon in the {suit} tile")
+        icons["suit_" + suit] = icon
+    return icons
+
+
 def main():
     check = "--check" in sys.argv[1:]
-    icons = {**panel_icons(), **hud_icons(), **bomb_icons()}
+    icons = {**panel_icons(), **hud_icons(), **bomb_icons(), **suit_icons()}
     OUT.mkdir(parents=True, exist_ok=True)
     differ = 0
     for name, icon in sorted(icons.items()):
