@@ -21,6 +21,7 @@ function harness(reply) {
     document:{hidden:false, addEventListener(){}, getElementById:id=>els[id]??=element()},
     fetch:async()=>{fetches++;if(context.fail) throw new Error('down');return {json:async()=>reply.data};},
   });
+  vm.runInContext(read('web/static/js/dashboard-format.js'), context);
   vm.runInContext(read('web/static/js/dashboard-resources.js'), context);
   return {context, els, commands, timers, get fetches(){return fetches;}};
 }

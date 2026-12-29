@@ -6,6 +6,7 @@ const {join} = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
 const source = readFileSync(join(__dirname, '../web/static/js/dashboard-targets.js'), 'utf8');
+const format = readFileSync(join(__dirname, '../web/static/js/dashboard-format.js'), 'utf8');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const row = (upgrade, over) => ({upgrade, label: upgrade, enabled: true, level: 5, mode: 'collect_and_buy',
@@ -21,6 +22,7 @@ function view(rows, fetchReply) {
     document: {activeElement: null, getElementById: () => null, querySelectorAll: () => []},
     fetch: (url, options) => { sent.push([options.method, url, JSON.parse(options.body)]);
       return fetchReply ? fetchReply() : Promise.resolve({json: () => ({ok: true, targets: rows})}); }});
+  vm.runInContext(format, context);
   vm.runInContext(source, context);
   const drawn = context.drawn = [];
   vm.runInContext("tgtRender=()=>{drawn.push('render');};tgtShow=data=>{drawn.push(data.mark||'show');};", context);
@@ -147,7 +149,7 @@ test('a row shows its level, chips and escaped text; per-prestige options only w
   const html = v.run('tgtRowHtml(r,1)');
   assert.ok(html.includes('&lt;b&gt;') && !html.includes('<b><b>'));
   assert.ok(html.includes('farming floor 70 for Volcano veins'));
-  assert.ok(html.includes('5 at a time') && html.includes('every prestige') && html.includes('5.00e12 / 1.00e13'));
+  assert.ok(html.includes('5 at a time') && html.includes('every prestige') && html.includes('5.00e12 / 10.0e12'));
   assert.ok(v.run('tgtOptions(r)').includes('Level for this run only'));
   v.context.r = row('p', {per_prestige: false});
   assert.ok(!v.run('tgtOptions(r)').includes('Level for this run only'));
