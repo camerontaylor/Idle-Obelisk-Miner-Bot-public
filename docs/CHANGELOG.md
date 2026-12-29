@@ -11,12 +11,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
-### Transmuter pulse: every live setting tried, none fixes the missed marks (docs only)
+### Transmuter pulse: only clicks off marks more rocks (docs only)
 
 - Owner: the top-right panel mostly shows no bar rows. Confirmed: floor 87 marked
   2 of 159 taps. Clicks, click delay, Fire press length and pulsing every other
-  tick were all measured on floors 87, 89 and 90; only switching the clicks off
-  helps (33 %), and then nothing clears the rocks.
+  tick were all measured on floors 87 and 90; only switching the clicks off helps:
+  about 28 marked sets a minute against 0-3, for 14-17 % fewer sets.
 - The cause is an invariant: the set dies ~150 ms after our own tap and the next
   one appears ~420-570 ms later, which is just past the next tap on every floor.
 - No bot change. Settings were patched live during the trials and restored

@@ -147,12 +147,13 @@ Floor 84, five arms in rotation, up to 60 taps an arm a round, samples up to
 - Without clicks a set lives ~183 ms, a cycle is ~616 ms and drifts against the
   ~543 ms landings, so a tap tied to the landing meets a live set only by chance.
 - Share of sets still alive after the refill, all arms: 96-100 % at 40 ms,
-  94-99 % at 60 ms, 83-98 % at 100 ms.
+  94-99 % at 60 ms, 83-98 % at 100 ms. (Floor 90 is lower: 79 % at 60 ms when
+  pulsing every other tick, 2026-12-29.)
 
 So the tap has to be timed from the refill, not from the landing. Not built.
 Only floor 84 was measured; yield was not compared.
 
-## Every live setting tried, none fixes it (2026-12-29, floors 87, 89, 90)
+## Clicks, press length and pulse rate tried (2026-12-29, floors 87, 89, 90)
 
 The owner's report: the top-right panel mostly shows no bar rows, so marks are rare.
 Confirmed. On floor 87, 2 of 159 taps marked anything, and both marks appeared
@@ -186,10 +187,19 @@ it and the sum never changes. That is why no offset helps.
 - Shortening the Fire press does not move `d`: the clicks are timed from the
   Plenty landing (`CLICKS_DELAY_MS`), not from the tap, and the set needs about
   two clicks, so it dies ~150 ms after the tap whatever the press length.
-- Pulsing every other tick does not help either: on floor 90 Plenty clears the set
-  on its own, so the set cycle stays near one tick and the tap still lands in the
-  gap.
-- Only switching the clicks off raises the share, and then nothing finishes the
-  rocks on the floors that need the clicks.
+- Pulsing every other tick does not help either. Sets still cycle at about one a
+  tick there (84 a minute against 82). Why is not established.
+- Switching the clicks off raises the share, and costs less than first thought:
 
-So no live setting fixes this. The tap has to be timed from the refill in code.
+| Floor | Clicks | Sets a minute | Marked sets a minute |
+|---|---|---|---|
+| 84 | on (live) | 108 | 3 |
+| 84 | off | 93 (-14 %) | 29 |
+| 87 | on (live) | 109 | 0 |
+| 87 | off | 91 (-17 %) | 28 |
+
+  Floor 87 is one round of ~28 s an arm; floor 84 three rounds. Bars were not
+  compared (the panel's bar icons are not labelled on floors 87-90).
+
+So no offset fixes this. Clicks off is the best live setting for marks; timing the
+tap from the refill is the way to keep both.
