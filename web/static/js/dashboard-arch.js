@@ -24,8 +24,8 @@ const ARCH_BUILD_WHY={
   farming:'most of the fragment tier still being spent',
   depth:'most likely to pass the highest stage reached'};
 const ARCH_XHAIRS=[
-  {slug:'arch_crosshairs_fast',name:'Fast',
-   why:'taps between two frames of the shared loop'},
+  {slug:'arch_crosshairs_fast',name:'Fast',auto:true,
+   why:'taps between two frames of the shared loop; with Auto on it runs while you have the Digsite open'},
   {slug:'arch_crosshairs',name:'Slice',
    why:'holds the action lock for its whole slice'}];
 let _archTimer=null, _archBusy=false, _archRead=null, _archReadAt=0;
@@ -200,6 +200,8 @@ function renderArchXhairs(){
         <div class="arch-build-name">${esc(item.name)}</div>
         <div class="arch-build-sub">${esc(item.why)} — ${esc(sub)}</div>
       </div>
+      ${item.auto&&wf?_switchHtml(!!wf.enabled,'wf_auto:'+item.slug,'Auto for '+item.name+' crosshairs',
+        'Start by itself while the Digsite is open: '+(wf.enabled?'on (tap to switch off)':'off (tap to switch on)')):''}
       <button class="btn warn" type="button" onclick="cmd(${jsArg('wf_run:'+item.slug)})"
         title="Run ${esc(item.name)} crosshairs once">Run</button>
     </div>`;

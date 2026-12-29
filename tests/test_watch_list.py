@@ -37,6 +37,7 @@ TABLE = {
     "lootbug_visible": ("features.lootbug", "check", 2.0, False),
     "founders_crate": ("features.founders", "check", 10.0, False),
     "notice_visible": ("features.notices", "check", 30.0, False),
+    "digsite_open": ("features.arch_crosshairs_fast", "detect", 1.0, False),
 }
 ORDER = tuple(TABLE)
 CHECKS = TABLE

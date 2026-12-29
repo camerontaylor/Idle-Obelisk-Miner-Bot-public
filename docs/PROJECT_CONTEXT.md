@@ -146,7 +146,7 @@ conditions read these values.
   One frame authorises taps for at most `TAP_WINDOW_S` (0.25 s), so the last
   tap of a busy frame cannot rest on a much older check. Gold crosshairs are
   not detected yet. Details in DEVELOPMENT_NOTES "Digsite crosshairs".
-- **Archaeology crosshairs, instant** (2026-12-28, on demand only): workflow
+- **Archaeology crosshairs, instant** (2026-12-28; on demand, or by itself on the Digsite): workflow
   "Archaeology: tap the crosshairs (instant)" (`arch_crosshairs_fast`,
   `features/arch_crosshairs_fast.py`) is the same mode for spending banked
   seconds. It subscribes to the emulator's frames
@@ -156,6 +156,17 @@ conditions read these values.
   holds the action lock until it is done (15 min at most): other workflows
   wait, a prestige too. Leaving the Digsite for 1 s ends it for good (the off
   switch), as do a pause and a cancel.
+  **On while the Digsite shows** (owner 2026-12-29): with the workflow's Auto
+  switch on (off by default; also on the Arch tab), the `digsite_open` watcher
+  (every 1 s, `needs_mine=False`: the "Stage:" label, the action lock free,
+  gRPC input) queues it urgently when the Digsite was opened by hand. That
+  run takes the action lock before its first frame, opens no page, and after
+  "the screen left the Digsite", a pause or a Digsite that is gone by the
+  time it starts it leaves the screen where it is (`navigate=False` in
+  `arch_crosshairs.session`). The 15 minutes still apply, and then it goes
+  back to the mine: a screen left on the Digsite cannot hold the bot for
+  good. A bot workflow that visits the Digsite holds the lock, so it does not
+  start the mode. Not checked in game yet.
 - **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the

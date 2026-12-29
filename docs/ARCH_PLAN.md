@@ -199,7 +199,9 @@ read did not name every card the card says so in red, because a card the
 reader cannot see is a card the engine is not given.
 
 **Crosshairs.** *Run* for `arch_crosshairs_fast` and `arch_crosshairs`, with
-each one's enabled state and last result.
+each one's enabled state and last result. The fast row also has the workflow's
+Auto switch: on, the mode starts by itself while the Digsite is open by hand
+(watcher `digsite_open`, PROJECT_CONTEXT "Archaeology crosshairs, instant").
 
 **Recalculate builds.** Runs `tools/arch_optimizer.py search` itself; see
 below.

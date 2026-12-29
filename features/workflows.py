@@ -1570,7 +1570,11 @@ def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
     However if the screen navigates away, it can fully abort." So one session
     holds the action lock to its end, a waiting workflow (a prestige too) waits,
     and nothing resumes it. Leaving the Digsite by hand is the off switch;
-    a pause and a cancel end it as well."""
+    a pause and a cancel end it as well.
+
+    Owner 2026-12-29: with Auto on, the `digsite_open` watcher starts it while
+    the Digsite shows. Such a run does not open the page and, when the screen
+    leaves the Digsite, does not go back to the mine either."""
     from features import arch_crosshairs
     from features import arch_crosshairs_fast as fast
     screen, tap_, sleep = _game_io()
@@ -1582,12 +1586,15 @@ def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
     if why:
         log(f"[XHAIR] instant crosshair mode not started: {why}")
         return False
+    navigate = _current_run_origin("arch_crosshairs_fast") != "watcher"
+    if not navigate:
+        take_lock()        # no navigation tap takes it, and the first crosshair may be minutes away
     out = arch_crosshairs.session(
         screen, tap_, sleep, log, minutes=float(step.get("minutes") or fast.DEFAULT_MINUTES), cancelled=_cancelled,
-        watch=lambda record, why_stop: fast.watch(record, why_stop, _tap_crosshair, log))
+        watch=lambda record, why_stop: fast.watch(record, why_stop, _tap_crosshair, log), navigate=navigate)
     if out["taps"]:
         _note_hit(f"{out['taps']} crosshair tap(s) in {out['seconds']:.0f}s")
-    if out["ended_on"] != "mine":
+    if out["ended_on"] not in ("mine", arch_crosshairs.LEFT_ALONE):
         log(f"[XHAIR] ended on {out['ended_on']}, not the mine")
         return False
     return True

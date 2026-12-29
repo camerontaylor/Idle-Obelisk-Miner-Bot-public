@@ -236,6 +236,61 @@ class WatchTests(unittest.TestCase):
         self.assertGreaterEqual(out["taps"], 4)
 
 
+class OnTheDigsiteTests(unittest.TestCase):
+    """Owner 2026-12-29: the mode is on while the Digsite shows. A session
+    started by the `digsite_open` watcher opens and closes nothing."""
+
+    def session(self, game, screen, **kw):
+        def no_open(*a, **k):
+            raise AssertionError("it opened the Digsite")
+        with mock.patch.object(xh, "_open_digsite", no_open), \
+                mock.patch.object(fast, "_active_device", lambda: game.active), \
+                mock.patch("features.ui_nav.back_to_mine", lambda *a, **k: "mine"):
+            return xh.session(lambda: screen, None, None, game.logs.append, minutes=5, navigate=False,
+                              now=lambda: game.t,
+                              watch=lambda out, why: fast.watch(out, why, game.tap, game.logs.append,
+                                                                open_stream=game.stream, now=lambda: game.t), **kw)
+
+    def test_it_taps_where_it_is_and_leaving_leaves_the_screen_alone(self):
+        game = Game((0.3, FOUR), (3.0, OTHER))
+        out = self.session(game, FOUR)
+        self.assertEqual((out["ended"], out["ended_on"]), (xh.LEFT, xh.LEFT_ALONE))
+        self.assertGreaterEqual(out["taps"], 4)
+
+    def test_off_the_digsite_it_does_nothing(self):
+        for screen in (OTHER, None):
+            game = Game((0.3, FOUR))
+            out = self.session(game, screen)
+            self.assertEqual((out["ended"], out["ended_on"], out["taps"]), (xh.NOT_SHOWING, xh.LEFT_ALONE, 0))
+            self.assertEqual(game.taps, [])
+
+    def test_a_pause_leaves_the_screen_alone_and_the_time_limit_goes_back_to_the_mine(self):
+        game = Game((0.3, FOUR))
+        with mock.patch.object(xh.state, "automation_paused", True, create=True):
+            self.assertEqual(self.session(game, FOUR)["ended_on"], xh.LEFT_ALONE)
+        game = Game((400.0, CLEAR))
+        out = self.session(game, CLEAR)
+        self.assertEqual((out["ended"], out["ended_on"]), ("the time was up", "mine"))
+
+    def test_the_watcher_sees_a_digsite_nobody_is_working_on(self):
+        class Frame:
+            def __init__(self, img):
+                self.img = img
+        lock = mock.Mock()
+        with mock.patch.object(xh.state, "ingame_action_lock", lock), \
+                mock.patch.object(tapper, "input_method", return_value="grpc") as method:
+            lock.holder.return_value = None
+            self.assertIn("Digsite", fast.detect(Frame(FOUR)))
+            self.assertIn("Digsite", fast.detect(Frame(CLEAR)))
+            for seen in (Frame(OTHER), Frame(None), None):
+                self.assertIsNone(fast.detect(seen))
+            lock.holder.return_value = ("a workflow", 0.0)     # the bot's own visit, or this mode running
+            self.assertIsNone(fast.detect(Frame(FOUR)))
+            lock.holder.return_value = None
+            method.return_value = "adb"
+            self.assertIsNone(fast.detect(Frame(FOUR)))
+
+
 def encoded(value, timestamp=1234):
     fmt = eg._field_varint(1, 2) + eg._field_varint(3, 900) + eg._field_varint(4, 1600)
     return (eg._field_bytes(1, fmt) + eg._field_bytes(4, bytes([value]) * (900 * 1600 * 3))
@@ -339,11 +394,13 @@ class WiringTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_step(self, method="grpc", paused=False, **out):
+    def run_step(self, method="grpc", paused=False, origin="manual", **out):
         out = {"taps": 1, "seconds": 3.0, "ended": "the screen left the Digsite", "ended_on": "mine",
                "resumable": False, **out}
         with mock.patch.object(tapper, "input_method", return_value=method), \
                 mock.patch.object(self.w.state, "automation_paused", paused, create=True), \
+                mock.patch.object(self.w, "_current_run_origin", lambda slug, fallback="feature": origin), \
+                mock.patch.object(self.w, "take_lock") as self.take_lock, \
                 mock.patch.object(xh, "session", return_value=out) as session:
             return self.w._step_arch_crosshairs_fast({"minutes": 15}, {}), session
 
@@ -366,12 +423,22 @@ class WiringTests(unittest.TestCase):
     def test_ending_in_a_menu_is_a_failure(self):
         self.assertFalse(self.run_step(ended_on="main_menu")[0])
 
+    def test_a_watcher_run_takes_the_lock_first_and_does_not_navigate(self):
+        ok, session = self.run_step(origin="watcher", ended_on=xh.LEFT_ALONE)
+        self.assertTrue(ok)
+        self.assertFalse(session.call_args.kwargs["navigate"])
+        self.take_lock.assert_called_once_with()
+        ok, session = self.run_step()
+        self.assertTrue(session.call_args.kwargs["navigate"])
+        self.take_lock.assert_not_called()
+
     def test_the_shipped_workflow_is_valid_on_demand_and_restored(self):
         import config.config_workflows as cw
         from config.validation import validate_workflows
         wf = cw._DEFAULT_WORKFLOWS["arch_crosshairs_fast"]
         validate_workflows({"arch_crosshairs_fast": wf})
-        self.assertEqual((wf["triggers"], wf["enabled_default"]), ([], False))
+        self.assertEqual([t["watcher"] for t in wf["triggers"]], ["digsite_open"])
+        self.assertFalse(wf["enabled_default"])                 # Auto is the owner's switch
         self.assertIn("arch_crosshairs_fast", cw.RESTORED_WORKFLOWS)
         self.assertIn("arch_crosshairs_fast", self.w._STEP_EXECUTORS)
 
