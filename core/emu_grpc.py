@@ -300,11 +300,10 @@ def find_endpoint(device) -> Endpoint:
 
 # ---------------------------------------------------------------- client
 
-def _bgr_frame(data, what) -> tuple:
-    """(BGR uint8 array with rows top-down, Unix time the emulator produced
-    it) of one encoded Image; GrpcCallError unless it is a whole portrait
-    900 x 1600 RGB888 frame."""
-    import cv2
+def _rgb_frame(data, what) -> tuple:
+    """(RGB uint8 array with rows top-down, a read-only view, Unix time the
+    emulator produced it) of one encoded Image; GrpcCallError unless it is a
+    whole portrait 900 x 1600 RGB888 frame."""
     import numpy as np
     try:
         image = decode_image(data)
@@ -322,8 +321,14 @@ def _bgr_frame(data, what) -> tuple:
     pixels = image["pixels"]
     if len(pixels) != w * h * 3:
         raise GrpcCallError(f"frame has {len(pixels)} bytes, expected {w * h * 3}")
-    rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 3)
-    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), image["timestamp_us"] / 1e6
+    return np.frombuffer(pixels, dtype=np.uint8).reshape(h, w, 3), image["timestamp_us"] / 1e6
+
+
+def _bgr_frame(data, what) -> tuple:
+    """_rgb_frame as a writable BGR image."""
+    import cv2
+    rgb, ts = _rgb_frame(data, what)
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), ts
 
 
 class Client:
@@ -383,9 +388,9 @@ class Client:
         return _bgr_frame(self.call("getScreenshot", encode_image_format_rgb888(), FRAME_DEADLINE_S),
                           "getScreenshot")[0]
 
-    def screenshot_stream(self):
+    def screenshot_stream(self, on_frame=None):
         """A ScreenshotStream of this emulator (a context manager)."""
-        return ScreenshotStream(self)
+        return ScreenshotStream(self, on_frame)
 
     def get_clipboard(self) -> str:
         """The guest's primary clipboard text ("" when empty). Android 14
@@ -419,9 +424,14 @@ class ScreenshotStream:
 
         with client.screenshot_stream() as stream:
             got = stream.next(after=n, timeout=0.25)    # (n, img or None, ts) or None
+
+    `on_frame(number, rgb, ts)` gets every frame, on the reader thread, as a
+    read-only RGB view: it must take far less than a frame (16 ms). An
+    exception in it ends the stream (`error`).
     """
 
-    def __init__(self, client: Client):
+    def __init__(self, client: Client, on_frame=None):
+        self._on_frame = on_frame
         self._client = client
         self.device = client.endpoint.device
         self._cond = threading.Condition()
@@ -459,6 +469,12 @@ class ScreenshotStream:
                 with self._cond:
                     self._newest = (count, data, time.time())
                     self._cond.notify_all()
+                if self._on_frame is not None:
+                    try:
+                        rgb, ts = _rgb_frame(data, "streamScreenshot")
+                    except GrpcCallError:
+                        continue
+                    self._on_frame(count, rgb, ts or time.time())
         except Exception as exc:        # also the cancel of close()
             code = exc.code() if hasattr(exc, "code") else None
             error = getattr(code, "name", None) or f"{type(exc).__name__}: {exc}"

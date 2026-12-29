@@ -540,8 +540,22 @@ SETTINGS = (
                  'blind to the auto-fire cycle; phase: timed from the auto-fire timer bar so the Transmuter '
                  'lands TRANSMUTE_HOLD_PULSE_OFFSET_MS against the auto-fire Plenty (an unreadable bar falls '
                  'back to the interval). Uses GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS and '
-                 '_HAND_PRESS_MS',
-            choices=("interval", "phase")),
+                 '_HAND_PRESS_MS; react: from the frames the emulator pushes (gRPC input only, from '
+                 'TRANSMUTE_REACT_FROM on): Fire when the set comes back, mine clicks once it carries both '
+                 'marks, until it is dead (docs/TRANSMUTE_REACT_PLAN.md); phase wherever that cannot run',
+            choices=("interval", "phase", "react")),
+    # Owner 2026-12-29 (docs/TRANSMUTE_REACT_PLAN.md).
+    Setting("TRANSMUTE_REACT_FROM", "transmute_hold", 73, "int",
+            hint='pulse timing react: from this read floor on; below it the pulse is timed as with phase',
+            min=0, max=1000),
+    Setting("TRANSMUTE_REACT_PREDICT", "transmute_hold", "off", "choice",
+            hint='pulse timing react: on = send the first Fire tap ahead of the refill, for when the next set '
+                 'is due (only once the touch delay has been measured); off (default) = when it is seen',
+            choices=("off", "on")),
+    Setting("TRANSMUTE_REACT_AIM_MS", "transmute_hold", 15, "int",
+            hint='pulse timing react with TRANSMUTE_REACT_PREDICT: the tap should take effect this long after '
+                 'the predicted refill (before it, it marks nothing)',
+            unit="ms", min=-50, max=200),
     Setting("TRANSMUTE_HOLD_PULSE_OFFSET_MS", "transmute_hold", -60, "int",
             hint='pulse, timing phase: when the Transmuter should land against the auto-fire Plenty landing; '
                  'negative = before it. -60: it marks the fresh set 60 ms before Plenty clears it (the set '
@@ -581,7 +595,7 @@ SETTINGS = (
                  'window (comparison, owner 2026-12-20)',
             choices=("taps", "hold")),
     Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
-            hint='pulse clicks: off = click after every phase pulse; marks = click only when a fresh '
+            hint='pulse clicks (phase): off = click after every phase pulse; marks = click only when a fresh '
                  'frame shows the set Transmuter-marked (count_icons)',
             choices=("off", "marks")),
     Setting("TRANSMUTE_HOLD_CYCLE_MS", "transmute_hold", 1250, "int",
@@ -663,6 +677,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED", "STATS_EXPORT_GAME_SPEED",
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
+    "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT", "TRANSMUTE_REACT_AIM_MS",
     "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",

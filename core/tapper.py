@@ -64,6 +64,7 @@ _waiters = 0                  # senders queued on _input_lock (hold_until gives 
 _waiters_lock = threading.Lock()
 _last_active_input_ts = 0.0   # end of the last input that may have changed the UI
 _active_inputs = 0            # active inputs sent so far (send_input, path), any thread
+_last_down = 0.0              # monotonic start of the last gRPC touch (last_down_at)
 _last_lift = 0.0              # monotonic end of the last touch of any kind (INPUT_MIN_GAP_MS)
 # Replay seam (core/replay.py): while set, inputs go to sink(kind, args) and
 # never reach ADB.
@@ -110,9 +111,10 @@ def _grpc_touch(client, x, y, down):
     """One touch event. A down (or move) counts as a finger down before the
     call (a failed call may have landed); only a lift that returned, on the
     same emulator, clears it (a start-up lift on another device must not)."""
-    global _grpc_last_xy, _grpc_down
+    global _grpc_last_xy, _grpc_down, _last_down
     _grpc_last_xy = (int(x), int(y))
     if down:
+        _last_down = time.monotonic()
         device = getattr(getattr(client, "endpoint", None), "device", None)
         _grpc_down = (client, int(x), int(y), device)
     client.touch(int(x), int(y), down)
@@ -407,6 +409,12 @@ def next_free_at(gap_ms=None) -> float:
         return 0.0                      # as _pace(): no pacing under the sink or over adb
     gap = _gap_s(gap_ms)
     return _last_lift + gap if gap > 0 else 0.0
+
+
+def last_down_at() -> float:
+    """When (time.monotonic) the last gRPC touch DOWN was sent, 0.0 before any.
+    A tap call can wait for the gate and the gap first, so its start is not it."""
+    return _last_down
 
 
 def input_busy() -> bool:
