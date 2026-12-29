@@ -901,10 +901,15 @@ WORKFLOWS = {
     # Owner 2026-12-28: the same mode at frame rate, for spending banked
     # seconds (60 a second), where crosshairs come and go within the 0.43 s
     # between two frames of the shared loop (features/arch_crosshairs_fast.py).
+    # Owner 2026-12-29: "while digsite is [detected] the fast crosshair
+    # clicking is enabled, until it is detected as off the digsite". Auto on:
+    # the `digsite_open` watcher (the Digsite showing, the action lock free)
+    # starts it within a second, ahead of the queue. Run still opens the page.
     'arch_crosshairs_fast': {
-        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. It holds the action lock until its time is up, and every other workflow waits, a prestige too. TO STOP IT, leave the Digsite: a second later it ends for good. A pause, a cancel or a failed tap also ends it',
+        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. It holds the action lock until its time is up, and every other workflow waits, a prestige too. TO STOP IT, leave the Digsite: a second later it ends for good. A pause, a cancel or a failed tap also ends it. WITH AUTO ON it starts by itself whenever you open the Digsite by hand and stops when you leave it, without opening or closing any page; after its time is up it goes back to the mine',
         'enabled_default': False,
-        'triggers': [],
+        'triggers': [{'watcher': 'digsite_open', 'cooldown_s': 5.0, 'priority': 'urgent',
+                      'expires_s': 10}],
         'log_level': 'TXT',
         'log_level_busy': None,
         'log_level_step': 'TXT',

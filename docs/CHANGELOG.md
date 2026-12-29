@@ -11,6 +11,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### The instant crosshair mode is on while the Digsite shows
+
+- Problem: the owner asked for the fast crosshair clicking to apply by itself while the
+  Digsite is detected, until it is detected as off the Digsite. It was never built:
+  `arch_crosshairs_fast` (PR #265) had no triggers and started only from Run.
+- New watcher `digsite_open` (every 1 s, off the mine too): the Digsite's "Stage:" label,
+  the action lock free (so not a bot workflow's own visit, and not the mode already
+  running) and gRPC input. `arch_crosshairs_fast` has it as a trigger (urgent, cooldown
+  5 s, expires 10 s). Auto stays off by default: switch it on in the workflow list or
+  with the new switch on the Arch tab's Crosshairs card.
+- A run started by the watcher takes the action lock first, opens no page, and leaves the
+  screen alone when the screen left the Digsite, on a pause, or when the Digsite is gone
+  before it starts. After 15 minutes, a failed tap or a dead stream it goes back to the
+  mine as before. Run is unchanged.
+- Verified: `tests.test_arch_crosshairs_fast` (new: taps in place, no navigation, the
+  watcher, the step), `tests.test_watch_list`, `tests.test_arch_crosshairs`,
+  `tests.test_triggers`, `tests.test_config_safety`, all `tests/*.cjs`; the Arch tab in
+  `tools/dashboard_preview.py` at 390 px. Not verified in game: nothing ran on the live bot.
+  Open: the 15 minute limit sends a still-open Digsite back to the mine.
+
 ### Reactive Transmuter pulse, live since 15:47 (PR #286)
 
 - Problem: timed by the clock, the pulse misses the Transmuter mark or Plenty on many

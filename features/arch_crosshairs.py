@@ -333,6 +333,13 @@ RETRY_MAX_S = 1.0
 # timing is per frame"). Neither delays the first tap on a frame.
 HOLD_MS = 25
 GAP_MS = 25
+# A session started because the Digsite is already showing (`navigate=False`,
+# the `digsite_open` watcher) did not open the page, so after these endings it
+# does not close it either: somebody else is using the screen.
+LEFT = "the screen left the Digsite"
+NOT_SHOWING = "the Digsite is not on the screen"
+LEFT_ALONE = "left alone"
+STAYS = (LEFT, NOT_SHOWING, "paused")
 MAX_UNPROVEN_FRAMES = 12       # ~5 s at the frame loop's 0.43 s: then the page really is gone
 
 
@@ -384,7 +391,8 @@ def due(hits, tapped, ts) -> list:
 
 
 def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
-            prestige_due=None, next_frame=None, now=time.time, yield_when=None, watch=None, hit_tap=None):
+            prestige_due=None, next_frame=None, now=time.time, yield_when=None, watch=None, hit_tap=None,
+            navigate=True):
     """Park on the Digsite and tap crosshairs for `minutes`, then back to the
     mine. The bot does not mine for the whole of it.
 
@@ -396,7 +404,11 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
 
     `watch(out, why_stop)` replaces the frame loop below and returns the
     reason it ended (features/arch_crosshairs_fast.py). `hit_tap` taps the
-    crosshairs (default `tap`, which also navigates)."""
+    crosshairs (default `tap`, which also navigates).
+
+    `navigate=False` is the start on a Digsite somebody else opened: it never
+    opens the page (not showing: it ends without a tap), and after an ending
+    in `STAYS` it leaves the screen where it is, `ended_on` `LEFT_ALONE`."""
     minutes = max(0.0, min(float(minutes), MAX_MINUTES))
     cancelled = cancelled or (lambda: False)
     prestige_due = prestige_due or (lambda: False)
@@ -433,7 +445,10 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
         return None
 
     try:
-        _open_digsite(screen, tap, sleep, log, cancelled)
+        if navigate:
+            _open_digsite(screen, tap, sleep, log, cancelled)
+        elif find_fast(screen()) is None:
+            raise SessionError(NOT_SHOWING)
         # `frames.wait_after` honours `max_age` (1.5 s), so asking from 0.0
         # can hand back a frame captured BEFORE the navigation finished - the
         # mine, or the page sliding in. That frame cannot prove the tab, and
@@ -509,7 +524,10 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
         out["resumable"] = out["ended"] in RESUMABLE
         from features import ui_nav
         try:
-            out["ended_on"] = ui_nav.back_to_mine(screen, tap, sleep, log)
+            if not navigate and out["ended"] in STAYS:
+                out["ended_on"] = LEFT_ALONE
+            else:
+                out["ended_on"] = ui_nav.back_to_mine(screen, tap, sleep, log)
         except Exception as exc:                        # never leave the bot in a menu silently
             out["ended_on"] = f"error: {type(exc).__name__}: {exc}"
         log(f"[XHAIR] done: {out['taps']} tap(s) ({out['gold']} gold) on {out['seen']} crosshair(s) in "

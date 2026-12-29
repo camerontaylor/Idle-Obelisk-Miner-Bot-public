@@ -41,6 +41,20 @@ def unavailable():
     return None
 
 
+def detect(frame):
+    """Watcher check `digsite_open`: the Digsite is on the screen and nobody
+    holds the action lock, so it was opened by hand (a workflow that visits
+    the Digsite holds the lock, and so does this mode while it runs). Owner
+    2026-12-29: the instant mode is on while the Digsite shows."""
+    from config import app_state as state
+    img = frame.img if frame is not None else None
+    if img is None or img.ndim != 3 or not xh.shows_stage_label(img):
+        return None
+    if state.ingame_action_lock.holder() is not None or unavailable():
+        return None
+    return "the Digsite is on the screen"
+
+
 def _active_device():
     from core.adb_helper import get_active_device
     return get_active_device()
@@ -83,7 +97,7 @@ def watch(out, why_stop, tap, log, open_stream=_open_stream, now=time.time):
                 if hits is None:           # not proven: no tap on this frame
                     out["unproven"] += 1
                     if last_frame - proven_at > LEFT_S:
-                        return "the screen left the Digsite"
+                        return xh.LEFT
                     continue
                 proven_at = last_frame
                 ready = xh.due(hits, tapped, ts)

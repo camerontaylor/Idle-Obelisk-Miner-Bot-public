@@ -23,7 +23,7 @@ _LIST = None
 
 def _build():
     from core import game_state
-    from features import (buff_zone, catcher, challenges, detect_floor, detect_level,
+    from features import (arch_crosshairs_fast, buff_zone, catcher, challenges, detect_floor, detect_level,
                           drone_pause, floors, founders, freebies, lootbug, notices,
                           resource_panel, stars)
     W = host.Watcher
@@ -78,6 +78,8 @@ def _build():
           says="Founders crate on the screen"),
         W("notice_visible", notices.check, every_s=30, needs_mine=False,
           says="game notice visible"),
+        W("digsite_open", arch_crosshairs_fast.detect, every_s=1, needs_mine=False,
+          says="the Archaeology Digsite was opened by hand"),
     ]
 
 
