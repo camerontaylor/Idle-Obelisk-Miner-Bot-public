@@ -31,6 +31,65 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tools/dashboard_preview.py` at 390 px. Not verified in game: nothing ran on the live bot.
   Open: the 15 minute limit sends a still-open Digsite back to the mine.
 
+### Archaeology: Legendary III, and a Calculate button that finishes (branch `fix/arch-leg3-search-recipe`)
+
+- Owner: "Go ahead with those open items" (the four left by the 2026-12-28
+  re-run: the card the reader could not name, the Calculate button's flags,
+  the run time written in the docs, the stale `AXOLOTL`).
+- **A 17th card.** `card 15: not identified (nearest leg1 0.42, then leg2
+  0.42)` on every read since 2026-12-29 10:34 was Legendary III, new that
+  night, not a bad frame (first guess) and not a template gone stale (second):
+  17 tiles on screen, 16 templates. Frame saved as
+  `tests/data/agent_jobs/cards_arch_17_cards.png`, labelled `CARD_17` in
+  `tools/cut_arch_cards.py`, all 17 templates re-cut, `leg3` added to the
+  hand-set `CARDS`. Lowest right score 1.000, highest wrong 0.794 (was
+  0.795), smallest margin 0.206 (was 0.205). `leg3` has one occurrence, gold
+  only, like `epic3`: re-cut when it reaches another level. Templates are
+  cached, so the live reader names it after the next restart.
+- **The Calculate button ran the exhaustive search.** `features/arch_search`
+  sent no `--step` and no `--runs`, so the tool used its own defaults:
+  511,070 splits x 60 runs at 66 points. The first live press was stopped
+  after 2 h 21 min with the first pass unfinished (about 13 hours projected on
+  2 jobs); the tool prints three lines in all, so a long first pass looks the
+  same as a hang. It now sends the cheap recipe of ARCHAEOLOGY.md step 5 with
+  every pass sized (`arch_search.command`): `--step 2 --runs 15 --radius 2
+  --refine-runs 200 --top 10 --final-runs 20000`, 4 jobs by default (was 2).
+- **Behaviour changes that go with it**, both because the builds are written
+  without anyone reading the table: the finalists run 20,000 times each
+  instead of 3,000 (at 3,000 one split led another on `reach` 0.267% to
+  0.034%; at 20,000 they were 0.11% and 0.12%, and the button would have
+  replaced the deep build on that), and `floor` is searched as a third
+  target so the deep builds reach the final pass other than by luck. No build
+  is named after `floor`.
+- Measured, not estimated: the new command at 67 points on 4 jobs beside the
+  running emulator took **2,358 s (39 min)**. The docs said "about 15
+  minutes" for the button; that was step 5's figure for a recipe the button
+  did not send. ARCH_PLAN.md, ARCHAEOLOGY.md and the tab's own text now say
+  about 40.
+- **`AXOLOTL` stays 8.** `check` prints `fits AXOLOTL = 10.8`, and three reads
+  show it is not the skin: the engine matched exactly at Perception 0
+  (2026-12-28 14:08) and has been x1.066 low at Perception 25 and 15 since
+  20:56, a multiplier in 1.063-1.066 where rank 10 is x1.047 and rank 11
+  x1.071. `check` now says so when the rank that fits is not a whole number.
+  Cause open (DEVELOPMENT_NOTES.md, Open Items), with the constant 3.0-point
+  `ability_instacharge` gap beside it.
+- Results of the re-run on the 17-card profile (ARCHAEOLOGY.md, "Level 67,
+  Stage 57"): the deep build moves `27/13/0/0/25` -> `34/8/0/0/25` (5.27% of
+  runs past stage 57 against 2.20%, 1,054 hits to 440 in 20,000); farming
+  stays, the best candidate being +0.7% over the split in use.
+- Local config, not tracked: `config/arch_builds.json` rewritten through
+  `PUT /api/arch/builds` at 18:10 (farming `22/5/15/0/25`, depth
+  `34/8/0/0/25`, both 67 points). `config/arch_plan.json`: split
+  `13/3/25/0/25` -> `21/5/15/0/25` at 10:33 (owner: "Apply it now"), enacted
+  in 20 taps and read back in game as `22/5/15/0/25`, unspent 0.
+- Verified: `tests.test_archaeology` (65), `tests.test_arch_search`,
+  `tests.test_arch_optimizer`, `tests.test_arch_builds`; the command checked
+  against the tool's own `--help` in a test, and run once for real.
+- Not verified: the button itself has not been pressed since the change (it
+  needs the restart), and the live reader has not read the 17-card row with
+  the new template. Known gap: the search does not compare its winner with
+  the split in use, so a tie can still be written as the build.
+
 ### Reactive Transmuter pulse, live since 15:47 (PR #286)
 
 - Problem: timed by the clock, the pulse misses the Transmuter mark or Plenty on many

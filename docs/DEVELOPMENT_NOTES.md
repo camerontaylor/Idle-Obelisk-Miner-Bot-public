@@ -439,6 +439,17 @@ them. What was learned about the tiles:
   (`public/core/player.py:345`, `(0.05, 4)`), feeding the damage multiplier at
   line 409. Its sprite is a purple-and-green crystal axe with the numeral III;
   first seen gold (level 2).
+- Archaeology cards, the **17th** (read in game 2026-12-29, level 67, highest
+  stage 57): Legendary III appeared overnight, so the row is Dirt I-III,
+  Common I-III, Rare I-III, Epic I-III, **Legendary I-III**, Mythic I-II. Same
+  course as Epic III: tile 15 matched nothing (nearest `leg1` 0.42, then
+  `leg2` 0.42) and was reported, not misnamed. `leg3` for the same two
+  reasons (tiles 13-15 are the legendary tier; `leg3` is an engine block id,
+  idol influence `(40.0, 0)` in `public/core/player.py:346`). Its sprite is
+  the grey legendary block with a pickaxe head and a gold nugget, numeral
+  III; first seen gold. Two equal low scores do **not** mean a bad frame: the
+  first guess was a failed capture, and what settled it was counting the
+  tiles (17 on screen, 16 templates) rather than reading the scores.
 - **A missing card is not a small error.** On the current split the 15-card
   profile gave 1.15% of runs past stage 53 and the 16-card profile gives
   **2.25%** - the depth tail nearly doubled - with epic/min 0.876 -> 0.938 and
@@ -3766,6 +3777,34 @@ grouped into tracks: tap on the first detection, retap a track still seen
 
 ## Open Items
 
+- Archaeology fragment gain: the game is **x1.066 above the engine** since
+  2026-12-28, and it is **not** the Axolotl rank (measured 2026-12-29, **the
+  cause is open; ask the owner**). `check` says `fragment gain fits AXOLOTL =
+  10.8 (set 8)`, which reads like three skin ranks. Three reads say otherwise:
+
+  | Read | Perception | game | engine | game / engine |
+  | --- | --- | --- | --- | --- |
+  | 2026-12-28 14:08 | 0 | 2.67 | 2.67 | 1.000 |
+  | 2026-12-28 20:56 | 25 | 4.53 | 4.25 | 1.063-1.068 |
+  | 2026-12-29 10:34 | 15 | 3.85 | 3.62 | 1.061-1.066 |
+
+  (ranges from the two-decimal display). The engine's formula is
+  `(1 + F5 + H21 + 0.04 x Per) x M`; the two later reads give the same factor
+  at different Perception, so it is a multiplier, appeared between 14:08 and
+  20:56, and lies in 1.063-1.066. An Axolotl rank is a 3% step on a base of
+  1.27: rank 10 is x1.047 and rank 11 x1.071, both outside. So `AXOLOTL`
+  stays 8. The candidates are the other factors of `frag_loot_gain_mult`
+  (`public/core/player.py:514`): the externals W4, W5, W8 (Geoduck) and W15,
+  and the idol influences of `dirt3` and `leg1`. It is flat, so it does not
+  change which split wins; every fragment rate the optimizer prints is about
+  6% low until it is found.
+- Archaeology `ability_instacharge`: the game is a constant **3.0 points above
+  the engine** (4.8 / 1.8 on 2026-12-28 14:08, 5.4 / 2.4 at 20:56, 6.6 / 3.6
+  on 2026-12-29 10:34, while row 39 went 6 -> 8 -> 12). The row is read
+  right: it also gives +4 max stamina a level and max stamina matches at every
+  read. So 3.0% comes from a source the engine does not model, and has since
+  before these reads. Not looked for. (`atk_speed` 2 vs 1 in the same list is
+  the known hard-coded one.)
 - Every run ends about one `auto_prestige` interval after its target level is
   already reached (measured 2026-12-27, **owner decision, not deployed**). The
   `[RUN]` line's `hindsight best` shortfall is systematic, not noise: 14 of 14
