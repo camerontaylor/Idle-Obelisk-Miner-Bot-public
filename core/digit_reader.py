@@ -318,6 +318,7 @@ COST_MIN_SCORE = 0.85   # below this a glyph is unread (None), never a guess
 # candidates and the templates only choose among them.
 COST_CLASSES = (("digit", 15, 20), ("e", 6, 14), ("slash", 21, 40))
 _cost_cache = {}
+_cost_shift_cache = {}   # _cost_shifted's stacks, built from _cost_cache
 
 
 def _cost_prep(glyph):
@@ -335,6 +336,7 @@ def _cost_templates():
     and glyph height, already on COST_GRID and blurred (the mean of the game's
     instances, tools/cut_cost_glyphs.py), so it is loaded as it is."""
     if not _cost_cache:
+        _cost_shift_cache.clear()      # built from these templates; see below
         for kind, _lo, _hi in COST_CLASSES:
             _cost_cache[kind] = []
         for p in sorted((_DIR / "cost").glob("*.png")):
@@ -374,6 +376,33 @@ def _cost_chunks(norm):
     return out
 
 
+def _cost_shifted(kind, tpls):
+    """((chars, shifted templates)) for one height class: every template of the
+    class, laid into the padded box at each of the (2 * COST_SHIFT + 1) ** 2
+    offsets and flattened to one row. Built once per class, because the
+    templates and the grid are both fixed; `_cost_class` then scores a glyph
+    against all of them in a single array op instead of one small numpy call
+    per template and offset (the hot path of every cost read: ~34k glyphs in
+    the test suite alone, and every cost check in the live bot)."""
+    hit = _cost_shift_cache.get(kind)
+    if hit is None:
+        gh, gw = COST_GRID
+        ph, pw = gh + 2 * COST_SHIFT, gw + 2 * COST_SHIFT
+        chars, rows = [], []
+        for ch, tpl in tpls[kind]:
+            for dy in range(-COST_SHIFT, COST_SHIFT + 1):
+                for dx in range(-COST_SHIFT, COST_SHIFT + 1):
+                    pad_t = np.zeros((ph, pw), np.float32)
+                    pad_t[COST_SHIFT + dy:COST_SHIFT + dy + gh,
+                          COST_SHIFT + dx:COST_SHIFT + dx + gw] = tpl
+                    chars.append(ch)
+                    rows.append(pad_t.ravel())
+        hit = (chars,
+               np.stack(rows) if rows else np.zeros((0, ph * pw), np.float32))
+        _cost_shift_cache[kind] = hit
+    return hit
+
+
 def _cost_class(glyph, tpls):
     """(char, score) of a cost glyph among the templates of its height class."""
     h = glyph.shape[0]
@@ -384,17 +413,16 @@ def _cost_class(glyph, tpls):
     gh, gw = g.shape
     pad_g = np.zeros((gh + 2 * COST_SHIFT, gw + 2 * COST_SHIFT), np.float32)
     pad_g[COST_SHIFT:COST_SHIFT + gh, COST_SHIFT:COST_SHIFT + gw] = g
-    best, best_ch = 0.0, None
-    for ch, tpl in tpls[kind]:
-        for dy in range(-COST_SHIFT, COST_SHIFT + 1):
-            for dx in range(-COST_SHIFT, COST_SHIFT + 1):
-                pad_t = np.zeros_like(pad_g)
-                pad_t[COST_SHIFT + dy:COST_SHIFT + dy + gh,
-                      COST_SHIFT + dx:COST_SHIFT + dx + gw] = tpl
-                score = 1.0 - float(np.abs(pad_t - pad_g).mean())
-                if score > best:
-                    best, best_ch = score, ch
-    return best_ch, best
+    chars, stack = _cost_shifted(kind, tpls)
+    if not chars:
+        return None, 0.0
+    # Same score as one template at a time: 1 - mean(|template - glyph|), and
+    # the first row of the best score wins, which is the template order the
+    # loop used, so a tie resolves to the same character.
+    err = np.abs(stack - pad_g.ravel()).mean(axis=1)
+    i = int(err.argmin())
+    best = 1.0 - float(err[i])
+    return (chars[i], best) if best > 0.0 else (None, 0.0)
 
 
 def read_cost_text(img_bgr, roi, min_score=COST_MIN_SCORE):

@@ -12,7 +12,7 @@ on:
       - 'docs/**'
       - '**.md'
   pull_request:
-    # Same list as above: GitHub Actions does not support YAML anchors.
+    # Same list as above: GitHub Actions does not support YAML aliases.
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -31,10 +31,25 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  # The modules that cost minutes run in the slow lane (tests-slow.yml):
+  # nightly, on request, and on a pull request that touches what they cover.
+  # `tools/shard_tests.py` owns the split; this job proves no module fell out
+  # of it, and costs seconds.
+  shard-plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python tools/shard_tests.py --check
+
   tests:
     runs-on: windows-latest
     strategy:
+      fail-fast: false        # one slow shard's failure must not hide another's
       matrix:
+        shard: [1, 2, 3, 4]
         # 3.13 is what the live bot runs. The others run only on request:
         # gh workflow run tests.yml --ref BRANCH -f all_pythons=true
         python-version: ${{ fromJSON(inputs.all_pythons && '["3.10", "3.13", "3.14"]' || '["3.13"]') }}
@@ -44,7 +59,18 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt
-      - run: python -B -m unittest discover -s tests -v
+      - run: python -B tools/shard_tests.py --lane fast --shards 4 --shard ${{ matrix.shard }}
+
+  javascript:
+    # windows-latest, not ubuntu: some of these tests shell out to Python and
+    # import cv2, and requirements.txt pins `opencv-python`, which needs
+    # libGL on Linux (it is why a Linux checkout of this repo needs
+    # opencv-python-headless). This job has always run on Windows; it runs in
+    # parallel with the shards either way, so there is nothing to gain by
+    # moving it.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -52,4 +78,10 @@ jobs:
       # without the shell and without a list that goes stale. Four files
       # (combos, incidents, strategy, workflow_conditions: 80 tests) had never
       # run in CI because they were missing from the old explicit list.
+      # Some of them shell out to Python, so the project's dependencies have
+      # to be there.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
       - run: node --test "tests/*.cjs"

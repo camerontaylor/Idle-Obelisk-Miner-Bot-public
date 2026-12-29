@@ -58,10 +58,20 @@ class WatchDisplayTests(unittest.TestCase):
         floors = types.SimpleNamespace(manage_autofire=Mock(return_value="switched to exp"),
                                        EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
                                        parse_range=Mock(return_value=None),
+                                       delve_on=Mock(),
                                        star_prefer=Mock(return_value=(None, "")))
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
         claim = {"activity": "target_farm", "floor": 19, "expires": None, "why": "test"}
+        # `_floor_for_move` reads the floor panel for real when the claim wants
+        # a move and no exact floor is known. This test is about the hit
+        # record, not about confirming a floor, so it is pinned shut. Without
+        # the pin the test only passed when an earlier test module happened to
+        # leave a floor in `detect_floor`: run alone it reached the real
+        # `_step_floor_confirm` and died on the `floors` stub ("no attribute
+        # 'on_mine'"), the step logged "floor claim failed" and no hit was
+        # recorded. It was the one order-dependent test in the suite.
         with patch.object(features, "floors", floors, create=True), \
+                patch.object(self.w, "_floor_for_move", return_value=False), \
                 patch.object(beliefs, "snapshot", return_value={}), \
                 patch.object(arbiter, "decide", return_value=Mock(claim=claim)), \
                 patch.object(floor_actuator, "reconcile", return_value="moved to floor 19"):

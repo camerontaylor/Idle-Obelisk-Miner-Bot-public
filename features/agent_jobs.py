@@ -2527,7 +2527,13 @@ def _back_to_mine(io, log):
     try:
         page = ui_nav.where(io["screen"]())
         if page != "mine":
-            page = ui_nav.back_to_mine(io["screen"], io["tap"], lambda s: time.sleep(min(s, 1.0)), log)
+            # The engine's own sleep, like every other wait in this file: it
+            # is cancellable on stop, and a test's fake clock reaches it. The
+            # old `lambda s: time.sleep(min(s, 1.0))` was the one wait here
+            # that ignored `io`; the cap never bound, because back_to_mine
+            # polls in 0.15 s steps.
+            page = ui_nav.back_to_mine(io["screen"], io["tap"],
+                                       io.get("sleep", time.sleep), log)
         return page
     except Exception as exc:
         return f"unknown ({type(exc).__name__}: {exc})"

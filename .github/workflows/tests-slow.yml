@@ -1,0 +1,60 @@
+name: Regression tests (slow lane)
+# The modules that cost minutes rather than seconds. They are kept out of the
+# run that gates every merge, because a small change waited 10-15 min for them
+# and, measured by mutation testing on 2026-12-28/29, they add little that the
+# fast lane does not already catch (the reasoning per module is in
+# tools/shard_tests.py, SLOW_LANE).
+#
+# They still run:
+#   * every night, so a break never survives a day;
+#   * on a pull request that touches the code they actually cover (below);
+#   * on request: gh workflow run tests-slow.yml --ref BRANCH
+#
+# What this gives up: two pull requests that only break in combination surface
+# that in the nightly run rather than at merge time. For a game bot automator
+# that is an accepted cost (owner, 2026-12-29).
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      # What the slow modules cover.
+      - 'features/agent_jobs.py'
+      - 'features/arch*.py'
+      - 'features/catcher.py'
+      - 'features/policy/combos*.py'
+      - 'config/screens.py'
+      - 'core/scrollbar.py'
+      - 'tools/eval_catcher.py'
+      # And the lane itself.
+      - 'tools/shard_tests.py'
+      - 'tests/test_agent_jobs.py'
+      - 'tests/test_archaeology.py'
+      - 'tests/test_blob_list_parity.py'
+      - 'tests/test_combos_grid.py'
+      - 'tests/test_star*.py'
+      - 'tests/test_stars.py'
+      - '.github/workflows/tests-slow.yml'
+  push:
+    branches: [runtime]
+    paths:
+      - 'features/agent_jobs.py'
+      - 'features/arch*.py'
+      - 'features/catcher.py'
+      - 'features/policy/combos*.py'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  slow:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - run: python -B tools/shard_tests.py --lane slow --shards 1 --shard 1
