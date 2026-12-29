@@ -827,6 +827,26 @@ class LoopTest(unittest.TestCase):
         self.assertGreater(sum(tagged for x in rec for _n, tagged in x["second_taps"].values()), 0.8 * early)
         self.assertGreater(sum(a and b for a, b in g.sets[12:-1]) / len(g.sets[12:-1]), 0.9)
 
+    def test_a_tap_that_never_shows_is_repeated_after_the_measured_delay(self):
+        """Every fifth Fire tap is lost on its way: no press, no icon. The loop waits for the
+        measured touch delay's p95 and two frames, not the 100 ms of an unmeasured one."""
+        g, lost = Game(life=None, touch=0.03), []
+        real, count = g.press, [0]
+
+        def ptap(x, y, since, ms, gap=0):
+            result = real(x, y, since, ms, gap)
+            count[0] += 1
+            if count[0] > 10 and count[0] % 5 == 0:                # the delay is measured by then
+                g.effects = [e for e in g.effects if e[1] != "fire"]
+                lost.append(g.down)
+            return result
+        self.run_game(30, g, io={"ptap": ptap})
+        fires = [t for _k, t, _ms in self.of("fire")]
+        waits = [min(t for t in fires if t > at) - at for at in lost[:-1]]
+        self.assertGreater(len(waits), 5)
+        self.assertLess(max(waits), pr.NO_TAG_S - 0.005)
+        self.assertGreater(min(waits), 0.05)
+
     def test_the_record_tells_a_game_that_refuses_quick_second_taps(self):
         got = []
         for refuses in (0.0, 0.15):
