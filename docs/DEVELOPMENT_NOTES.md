@@ -777,7 +777,9 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   45-50. Plenty's landing alone kills ~78 % of the sets there.
 - Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
   fixed R after the death. Time kills from the landing, not from the tag.
-- Open (reactive pulse): a second Fire within ~160 ms, whether a hold strikes repeatedly.
+- Transmuter icons come on the frame on which the Fire button goes dark (36 of 36); a press on the
+  refill's own frame marks nothing (0 of 9). A second Fire tap 100 ms after the first works (floor 90).
+- Open (reactive pulse): a second Fire sooner than 100 ms, whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed

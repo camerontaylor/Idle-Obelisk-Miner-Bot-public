@@ -15,9 +15,11 @@ from collections import deque, namedtuple
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Optional
 
+from features.hold_phase import refill_s
 from features.rock_frame import Seen
 
-NO_TAG_S = 0.10          # an icon shows with the tap's effect: later than this the tap missed
+NO_TAG_S = 0.10          # a tap without a sign of its press missed, this long after its DOWN at the latest
+REPEAT_S = 2 / 60        # ... or this long after the touch delay's p95
 DEAD_FRAMES = 2          # frames without an icon that make a tagged set dead (a click's flash hides them for one)
 SETTLED_S = 0.06         # an untagged set with no further death for this long counts as dead
 LATE_SET = 1 / 4         # a set back within this share of a period after a landing is clicked away at once
@@ -29,6 +31,10 @@ FRAME_S = 0.02           # the loop looks at the clock this often without a fram
 SILENT_S = 5.0           # back to the clock: armed this long without a refill or an icon
 UNTAGGED_MAX = 10        # ... or this many sets in a row without a tag
 FALLBACK_S = 60.0
+REFILLS = 15             # last death to refill, kept of tagged sets
+REFILLS_MIN = 5          # ... fewer than this: the model (hold_phase.refill_s)
+REFILL_SHARE = 0.8       # ... the estimate is this percentile
+REFILL_OFF_S = 2.5 / 60  # ... without the values further than this from the median
 
 Sent = namedtuple("Sent", "kind ts")        # an input went out: "fire" | "click", its DOWN
 Gate = namedtuple("Gate", "ts")             # the full gate passed
@@ -51,6 +57,7 @@ class Rules(NamedTuple):
     aim: float = 0.0                 # a predicted tap's effect, after the predicted refill
     touch: Optional[float] = None    # DOWN to effect, once measured
     click_aim: float = 0.0           # the first click's effect, after the predicted landing
+    repeat: float = NO_TAG_S         # a tap whose press no frame has shown is repeated after this
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,8 @@ class Rocks:
     refill: Optional[float] = None   # None: it stood before we looked
     fires: tuple = ()                # Fire DOWNs for this set
     unseen_tap: Optional[float] = None    # the last DOWN whose button press no frame has shown yet
+    shown: Optional[float] = None    # the frame that showed the press of this set's last Fire tap
+    missed: bool = False             # ... and the frame after it had no icon either
     tag: Optional[float] = None
     landed: Optional[float] = None   # Plenty hit this set
     bare: tuple = ()                 # frames without an icon since the last one with
@@ -83,14 +92,16 @@ def see(st, o):
     if o.landing:                                # (one on the refill's own frame did not hit the new set)
         st = replace(st, landing=o.ts, landed=st.landed or (o.ts if st.dead is None else None))
     if o.refill:
-        # a tap whose press showed on an earlier frame marked nothing; one that
-        # shows now, or has not shown yet, counts for the new set
-        tap = st.unseen_tap if st.unseen_tap and o.ts - st.unseen_tap < NO_TAG_S else None
+        # a tap whose press showed on an earlier frame, or on this one, marked nothing (0 of 9
+        # on clips; else the icon is here too); one not shown yet counts for the new set
+        tap = st.unseen_tap if st.unseen_tap and not shows and o.ts - st.unseen_tap < NO_TAG_S else None
         ungated = st.dead is not None and st.gated < st.dead     # both in one batch of frames
         st = Rocks(since=o.ts, refill=o.ts, fires=(tap,) if tap else (), unseen_tap=tap, landing=st.landing,
                    pressed=st.pressed, lost=st.lost or ("dead" if ungated else ""), gated=st.gated)
-    if shows:
-        st = replace(st, unseen_tap=None)
+    elif shows and st.unseen_tap and o.ts > st.unseen_tap:       # (else the press of a tap before it)
+        st = replace(st, shown=o.ts, unseen_tap=None)
+    elif st.shown and o.icons == 0:
+        st = replace(st, missed=True)            # an icon comes on the press's own frame, if at all
     if o.icons:
         if st.tag and st.dead is not None:       # icons after the death: a set whose refill was missed
             st = replace(st, since=o.ts, refill=None, tag=None, landed=None, rise=None)
@@ -130,7 +141,9 @@ def _untagged(st, now, k):
     """Fire until the set carries the tag, twice at most; then it is clicked without."""
     if st.dead is not None and now < st.dead + k.refill + LATE_S:       # dark: the next set is on its way
         due = st.dead + k.refill + k.aim - (k.touch or 0.0)
-        if not k.predict or k.touch is None or any(f > st.dead for f in st.fires) or now > due + LATE_S:
+        # the death of an untagged set is not known well enough: its successor is taken on sight
+        if (not k.predict or not st.tag or k.touch is None or any(f > st.dead for f in st.fires)
+                or now > due + LATE_S):
             return None
         return Act("fire", "predicted") if now >= due else Act("wait", "predicted", due)
     fires = st.fires if st.dead is None else tuple(f for f in st.fires if f > st.dead)
@@ -140,7 +153,7 @@ def _untagged(st, now, k):
         if st.refill is not None:
             return Act("fire", "refill")
         return Act("fire", "unseen") if now >= st.since + k.refill else None
-    if now - fires[-1] < NO_TAG_S:
+    if not (st.missed and st.dead is None) and now - fires[-1] < (NO_TAG_S if st.shown else k.repeat):
         return None
     if len(fires) < 2 and not (st.dead is None and st.rise):
         return Act("fire", "no tag")
@@ -161,7 +174,7 @@ def decide(st, event, k):
         st = see(st, event)
     elif isinstance(event, Sent):
         if event.kind == "fire":
-            st = replace(st, fires=st.fires + (now,), unseen_tap=now)
+            st = replace(st, fires=st.fires + (now,), unseen_tap=now, shown=None, missed=False)
         else:
             st = replace(st, clicked=st.clicked or now)
     elif isinstance(event, Gate):
@@ -182,13 +195,18 @@ def decide(st, event, k):
 
 # ------------------------------------------------------------------ the loop
 
+def repeat_after(p95):
+    """Rules.repeat from the touch delay's 95th percentile (None: not measured)."""
+    return NO_TAG_S if p95 is None else min(NO_TAG_S, p95 + REPEAT_S)
+
+
 class Memory:
     """What the loop keeps between two calls."""
 
     def __init__(self):
         self.st = Rocks()
         self.period = None
-        self.refills = deque(maxlen=9)   # last death to refill
+        self.refills = deque(maxlen=REFILLS)     # last death to refill, after tagged sets
         self.untagged = 0
         self.sign = self.left = -1e9     # last refill or icon; when the last call returned
 
@@ -196,15 +214,25 @@ class Memory:
         if self.period is None or abs(period - self.period) > 0.05 * self.period:
             self.period = period         # another floor's speed
             self.refills.clear()
-        refill = sorted(self.refills)[len(self.refills) // 2] if self.refills else 0.8 * period
-        return Rules(period, refill, **settings)
+        return Rules(period, self.refill(), **settings)
+
+    def refill(self):
+        """When to count on the next set. The refill comes a whole number of frames after
+        the death, on floor 90 33 or 34 of them, and a tap one frame early marks nothing
+        while one frame late costs 17 ms: so the later arrival, not the median."""
+        if len(self.refills) < REFILLS_MIN:
+            return refill_s(self.period)
+        median = sorted(self.refills)[len(self.refills) // 2]
+        near = sorted(r for r in self.refills if abs(r - median) <= REFILL_OFF_S)
+        return near[min(len(near) - 1, int(REFILL_SHARE * len(near)))]
 
     def learn(self, before, after):
         """From the state before and after one frame."""
         if after.lost:
             self.untagged = 0
         elif after.refill != before.refill and after.refill is not None:
-            if before.dead is not None and 0.6 < (after.refill - before.dead) / (0.8 * self.period) < 1.4:
+            if (before.tag and before.dead is not None
+                    and 0.6 < (after.refill - before.dead) / refill_s(self.period) < 1.4):
                 self.refills.append(after.refill - before.dead)
             if before.refill is not None:
                 self.untagged = 0 if before.tag else self.untagged + 1

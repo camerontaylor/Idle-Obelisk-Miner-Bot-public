@@ -11,6 +11,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### Reactive Transmuter pulse: retry by feedback, later aim, timing record
+
+- Problem: with prediction, floor 90 lost marks (85 % of sets with both, 87: 97 %). The set comes back
+  after 33 or 34 frames there, the median often said 33, and a press that shows on the
+  refill's own frame marks nothing but counted as the tap, with 100 ms until the next. Owner: no fixed 100 ms,
+  a larger aim, and a record of the measured times.
+- **Changes what the live bot does, also with prediction off:** a second Fire tap goes out as soon as a frame
+  shows the first one's press and the next has no icon, or, without a press seen, after the touch
+  delay's p95 plus two frames (100 ms at most). It was 100 ms.
+- With prediction (still off by default): a tap whose press shows on or before the refill frame is
+  repeated on that frame; the refill time is the 80th percentile of the last 15 tagged sets, not
+  the median of nine; nothing is learned or predicted from the death of an untagged set.
+- Model: the last death to refill starts from 0.819 x period - 18.5 ms (`hold_phase.refill_s`), fitted to
+  floors 39-96, instead of 0.8 x period.
+- Record: each line of `temp/pulse_react.jsonl` has the measured period, refill time and set life beside the
+  model's, what the loop used, and second taps by gap and success;
+  `tools/transmute_stats.py report --by floor` prints the comparison and marks differences over a frame.
+- Verified: `tests.test_pulse_react`, `tests.test_transmute_stats`, `tests.test_pulse_clicks`,
+  `tests.test_hold_phase`; the record on a 20 s clip of floor 90 (period 708 against 709 ms, refill 558
+  against 562); the simulated game, prediction on: 84/87 86 -> 96 %, 90 94 -> 94 % of sets with both
+  marks. The detector is unchanged, the record costs ~1 us a frame more.
+- Not verified: nothing ran live. Open: does the game take a second Fire tap less than 100 ms after the
+  first? Tables and choices: [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Second build".
+
 ### The instant crosshair mode is on while the Digsite shows
 
 - Problem: the owner asked for the fast crosshair clicking to apply by itself while the
