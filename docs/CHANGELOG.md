@@ -38,8 +38,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `trial` without `--floor` counts each sample for the floor it was taken on, once a later panel line confirms the
   floor; before, a star park that moved the bot made it drop every sample. New test file in the run: `tests.test_pulse_tool`.
 - Live since 18:29 on `runtime`. Floor 73: both marks react 93 of 95 sets, with prediction 149 of 154; a second Fire tap
-  40-60 ms after the first tagged 7 of 8. Open: the trial on floors 87 and 90. Tables and choices:
+  40-60 ms after the first tagged 7 of 8. Tables and choices:
   [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Second build".
+- Trial 20:02-20:13 (floor 87 held, then floor 60; three arms): sets with both marks, prediction off 100 % of 42 on 87 and
+  96 % of 269 on 60, aim 15 95 % of 80 and 89 % of 315, aim 25 99 % of 82 and 94 % of 298. **Prediction stays off**; if it
+  is ever switched on, aim 25. A predicted tap lands before the refill and marks nothing: `tap without tag` scales with the
+  aim (20 / 12 / 9 on floor 60). The record's model held out of sample on floor 60 (period 372 / 372, R 286 / 284 ms,
+  n=918/802), and `used["repeat"]` was 75-84 ms throughout, the touch delay's p95 plus two frames.
+- Not decided by the trial: floor 90 (another actor set `activities.star_park` and `target_farm` back to `True` at 20:05
+  through the dashboard, so the held floor was lost; a second attempt gave up after 30 min of unbroken star buff), and
+  whether the game takes a second tap inside 100 ms (9 of 42 tagged, but mostly the blind repeat on sets the first tap may
+  already have tagged). No live setting was changed: settings, preset and combo rows were verified back at the baseline.
 
 ### Drone icons on the Bombs & drones card (branch `ui/drone-suit-icons`)
 
