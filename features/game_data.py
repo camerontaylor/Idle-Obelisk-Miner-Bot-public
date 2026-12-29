@@ -23,6 +23,7 @@ chasing (features/zodiac.py: star levels), the `read_currency_panel` step
 Missing means unknown: every getter returns None for data that is absent,
 stale or from a failed read, never 0.
 """
+import fnmatch
 import json
 import os
 import time
@@ -160,14 +161,21 @@ def export_permanent():
 
 
 def export_value(key, permanent=False):
-    """One value of the export's `stats`: "name" or "name[index]" for an
-    array entry. A number (float) or None when absent or not a number.
+    """One value of the export's `stats`: "name", "name[index]" for an array
+    entry, or "statue_*_set2>=1" for how many of the matching values reach the
+    number. A number (float) or None when absent or not a number.
     `permanent`: a prestige does not reset the value, so an export from before
     the last one still counts."""
     data = export_permanent() if permanent else export()
     if not data:
         return None
     name, index = str(key).strip(), None
+    if ">=" in name:
+        pattern, _, least = name.partition(">=")
+        found = [v for k, v in (data.get("stats") or {}).items() if fnmatch.fnmatchcase(k, pattern)]
+        if not found or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in found):
+            return None
+        return float(sum(v >= float(least) for v in found))
     if name.endswith("]") and "[" in name:
         name, _, rest = name.partition("[")
         try:
