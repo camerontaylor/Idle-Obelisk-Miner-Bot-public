@@ -28,7 +28,7 @@ LOCK = ("action lock busy", "a workflow waits for the lock")
 FRAME_S = 1 / 60
 AGAIN_S = 0.2                # a Fire tap this soon after another is a second tap
 AGAIN_STEP_MS = 20           # ... counted by the gap between their DOWNs, in steps of this
-EFFECT_MIN_S = 0.02          # no tap takes effect sooner after its DOWN
+EFFECT_MIN_S = 0.03          # no tap takes effect sooner after its DOWN
 DELAYS = ("touch", "frame_to_tap", "refill_to_tag", "click_effect", "predict_error")
 
 
@@ -80,7 +80,7 @@ class Recorder:
         self.landing, self.periods = None, []    # the last landing; the gaps between them
         self.refills, self.lives = [], []        # of tagged sets: death to the next one, refill to death
         self.used = None                         # the loop's Rules
-        self.again, self.again_n = None, {}      # (gap, DOWN) of a second tap not judged yet; gap -> [taps, tags]
+        self.again, self.again_n = [], {}        # (gap, DOWN) of the second taps not judged yet; gap -> [taps, tags]
 
     def touch(self, share=0.5):
         """The measured touch delay (s), its median or another percentile; None while
@@ -108,7 +108,7 @@ class Recorder:
             elif event == "pulse" and down is not None:
                 again = bool(self.taps) and down - self.taps[-1][0] < AGAIN_S
                 if again:
-                    self.again = (down - self.taps[-1][0], down)
+                    self.again.append((down - self.taps[-1][0], down))
                     self.n["early"] += why == "refill" and self.taps[-1][1] == "predicted"
                     self._judge_again(self.st)
                 self.taps.append((down, why))
@@ -127,16 +127,20 @@ class Recorder:
                     self.click = down
 
     def _judge_again(self, rocks, over=False):
-        """Did the second tap tag the set `rocks`? Not counted: a tag that came too soon
-        for it (the first one's), and a set that was dead before it. `over`: the set ended."""
-        if self.again is None or not (over or rocks.tag):
+        """Which second tap tagged the set `rocks`? The latest that can have taken effect by
+        then; those before it failed, those after it are not judged. Without a tag and the
+        set `over`, all failed that it lived long enough for."""
+        if not self.again or not (over or rocks.tag):
             return
-        (gap, down), self.again = self.again, None
-        if rocks.tag < down + EFFECT_MIN_S if rocks.tag else rocks.dead and rocks.dead < down + TOUCH_GUESS_S:
-            return
-        count = self.again_n.setdefault(int(1000 * gap) // AGAIN_STEP_MS * AGAIN_STEP_MS, [0, 0])
-        count[0] += 1
-        count[1] += bool(rocks.tag)
+        again, self.again = self.again, []
+        if rocks.tag:
+            judged = [gap for gap, down in again if down + EFFECT_MIN_S <= rocks.tag]
+        else:
+            judged = [gap for gap, down in again if not rocks.dead or down + TOUCH_GUESS_S <= rocks.dead]
+        for i, gap in enumerate(judged, 1):
+            count = self.again_n.setdefault(int(1000 * gap) // AGAIN_STEP_MS * AGAIN_STEP_MS, [0, 0])
+            count[0] += 1
+            count[1] += bool(rocks.tag) and i == len(judged)
 
     def _shown(self):
         """The press of `tap` showed: that is its touch delay. (A press the
@@ -192,7 +196,7 @@ class Recorder:
             if before.refill is not None and before.dead is None:       # what became of it is not known
                 self.n["cut"] += 1
                 self.why[f"set cut by: {self.st.lost}"] += 1
-            self.taps, self.click, self.guess, self.again = [], None, None, None
+            self.taps, self.click, self.guess, self.again = [], None, None, []
             self.reason, self.dark_reason = self.st.lost, ""
         elif o.refill:
             self._judge_again(before, over=True)

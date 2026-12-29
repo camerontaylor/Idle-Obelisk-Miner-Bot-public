@@ -944,6 +944,16 @@ class RecorderTest(unittest.TestCase):
         got = self.line()
         self.assertEqual((got["second_taps"], got["early"]), ({"20": [1, 0], "40": [1, 1]}, 1))
 
+    def test_a_failed_second_tap_counts_when_a_third_tags_the_set(self):
+        def note(t):
+            for at, why in ((-0.05, "predicted"), (-0.02, "refill"), (0.03, "no tag")):
+                self.rec.note("pulse", down=t + at, why=why)
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        self.cycle(T, True, True)
+        self.cycle(T + 0.5, True, True, note)                      # the icon comes at 67 ms
+        self.cycle(T + 1.0, True, True)
+        self.assertEqual(self.line()["second_taps"], {"20": [1, 0], "40": [1, 1]})
+
     def test_a_set_across_a_change_of_the_tag_counts_for_neither(self):
         tag = ["a"]
         self.rec = pulse_record.Recorder(self.out.append, self.out.append, lambda: (87, "react", tag[0]))
