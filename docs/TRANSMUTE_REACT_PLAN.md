@@ -1,211 +1,184 @@
 # Reactive Transmuter pulse: plan
 
-Status: plan, draft 1 (2026-12-29). Nothing built. Owner authorised a version that
-uses the emulator's pushed frames (gRPC `streamScreenshot`) as the detector.
+Status: plan, draft 2 (2026-12-29), after a first review by Fable. Nothing built.
+Owner authorised a version that uses the emulator's pushed frames (gRPC
+`streamScreenshot`) as the detector.
 
 ## Goal
 
-Mark every rock set with the Transmuter as soon as it stands, then click it dead,
-then wait for the next one. Driven by what the frame shows, not by a clock.
+Every rock set gets both marks, the Transmuter's (ours) and Plenty's (auto-fire),
+and then dies at once. Driven by what the frames show.
 
-Owner's rules (2026-12-29):
+Owner's rules (2026-12-29): fire when an ore is lit, has no Transmuter tag and we
+have not fired within a small throttle; click or hold as fast as possible until all
+is dark; optimise for speed, with no waits or double checks before a tap; use it on
+the floors that need it, or everywhere with the clicks off where they are not needed.
 
-- Fire when an ore is lit, carries no Transmuter tag, and we have not fired within
-  a small throttle.
-- Click (or hold) as fast as possible until all rocks are dark.
-- Optimise for speed. No extra waits or double checks before a tap: every changed
-  frame is checked already, and taps stop when the mine page goes.
-- Use it only on floors that need it, or everywhere with the clicks off where they
-  are not needed. The data decides.
+One change to these rules: clicks also wait for Plenty when it is about to land.
+The next section shows why.
 
-## Why a clock cannot do it
+## What the data says
 
-The set dies ~150 ms after our own tap (our clicks), and the next one comes
-1.0 s / speed later. That lands 14-36 ms after the next tap on floors 84, 87 and
-89, whatever the offset ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
+Speeds: auto-fire period P = 1.25 s / speed; a new set stands R = 1.0 s / speed after
+the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
-| Live, sets a minute | All | Marked |
-|---|---|---|
-| Floor 84, clicks on / off | 108 / 93 | 3 / 29 |
-| Floor 87, clicks on / off | 109 / 91 | 0 / 28 |
+- **The clock cannot do it.** With clicks a set dies ~150 ms after our own tap, so
+  the next one stands 0-36 ms after the next tap, whatever the offset.
+- **A set lives only so long.** Without clicks it dies ~183 ms after it appears on
+  floors 84 and 87 and ~233 ms on 89 and 90 (about 0.42 s / speed), with or without a
+  Plenty hit. What kills it is not known. A tougher floor (96) behaves differently.
+- **Clicks decide when it dies, and so whether Plenty hits the next one:**
 
-## Measured facts the design rests on
+| Floor | Clicks | Plenty hit live rocks | Transmuter tag | Both | Neither |
+|---|---|---|---|---|---|
+| 84 | on / off | 90 / 34 % | 3 / 31 % | 3 / 25 % | 10 / 60 % |
+| 87 | on / off | 81 / 36 % | 0 / 31 % | 0 / 21 % | 19 / 55 % |
 
-Detection (saturn, 60 recorded frames in memory, 3 passes):
+  Today's clicks keep the sets in step with Plenty. Without them the sets run on
+  their own beat (~600 ms against ~540) and drift.
+- **Clicking at the tag would drift too.** Simulated (`tools/pulse_sim.py`: measured
+  P, R and lifetime; assumed 52 ms refill to tag and 62 ms click to kill). It gives
+  98 sets a minute and Plenty on 34 % for clicks off, as measured.
+
+| Floor | Clicks start | First tap | Sets a minute | Both marks |
+|---|---|---|---|---|
+| 84, 87 | off | on sight | 98 | 34 % |
+| 84, 87 | at the tag | on sight | 108 | 23 % |
+| 84, 87 | after both marks | on sight | 107 | 18 % |
+| 84, 87 | **after both marks** | **predicted** | **111** | **96 %** |
+| 89, 90 | after both marks | on sight or predicted | 83 | 100 % |
+| Worlds 1, 2 | any | any | 139-152 | 18-33 % |
+
+  On floors 84 and 87 a cycle must fit in ~541 ms, of which 430 are the refill. The
+  touch delay alone breaks that, so the first tap must be sent **before** the rocks
+  appear. In Worlds 1 and 2 this method cannot keep step; the clock stays there
+  (35 of 39 taps marked on floor 39).
+
+## Detection facts
 
 | Step | Median | p95 |
 |---|---|---|
-| Dark share, every 12th pixel of the raw RGB frame | 0.03 ms | 0.05 |
-| Icon key colour over the whole field, raw RGB | 0.36 ms | 0.55 |
-| Whole frame RGB to BGR (what `stream.next` does) | 0.20 ms | 0.28 |
-| `transmute_hold.read`, the pulse's full gate | 11.0 ms | 13.1 |
+| Dark share, every 12th pixel of the raw frame | 0.03 ms | 0.05 |
+| Timer bar | 0.03 ms | 0.05 |
+| Icon key colour over the whole field | 0.36 ms | 0.55 |
+| Frame conversion RGB to BGR | 0.20 ms | 0.28 |
+| `transmute_hold.read`, the full gate | 11.0 ms | 13.1 |
 
-- **Refill:** all rocks come back in one frame. The dark share then drops by
-  0.033-0.096; the largest other one-frame drop in a 7 s clip was 0.005 (a click
-  lights the whole field for a frame). The 12-pixel grid found the same 27 refills
-  as the full detector on two floor-84 clips. Other floors: not checked.
-- **Path of one tap:** frame reaches us ~4 ms after it was drawn; the crosshair
-  mode, which works this way, sends its tap a median 8-11 ms after the frame (p95
-  22-28); the game shows a touch 33-47 ms after its DOWN (bomb selection). So a
-  mark should show about 45-60 ms after the refill. **To be measured** (phase 1).
-- **Time available:** share of recorded sets still alive after the refill:
-
-| Floor | 45 ms | 60 ms | 75 ms | 90 ms |
-|---|---|---|---|---|
-| 84, 87, 89 (live) | 96-98 % | 94-98 % | 94-98 % | 94-98 % |
-| 90 (every 2nd tick) | 88 % | 79 % | 67 % | 62 % |
-
-  Those sets were clicked on a clock. With clicks held back until the mark, only
-  the auto bomb can end a set early.
-- **Easy floors are different.** Where Plenty kills in one hit, the set stands for
-  0.25 s / speed: 76 ms at 3.3x (Worlds 1 and 2), 108 ms at 2.3x. A reaction of
-  45-60 ms fits 76 ms only just; the clock hits that window well.
-- **Order counts.** A rock that dies before a bomb marks it loses that bomb's
-  effect; clicks after the marks keep it (owner, 2026-12-20).
-
-So our own computing is under 1 ms. The rest is the game's frame and touch
-handling, thread scheduling, and any wait we add. The design removes the waits.
+- All rocks come back in one frame. Over 27 refills (floor 84) the smallest drop in
+  dark share was 0.029; the largest other drop on the mine was 0.009 (a click lights
+  the field). A closing menu gives 0.61, so non-mine frames must reset the detector.
+- **Only the edge is usable, not the level.** Dead fields stood at 0.087-0.142
+  within one clip, a live set only 0.03-0.09 below. Rock positions differ per set.
+- Dead rocks lose their icon. No icon stood before any of the 36 checked refills.
+- Our computing is under 1 ms a frame. What counts is the path of a tap: ~4 ms to
+  reach us, 8-11 ms to send in the crosshair mode (p95 22-28), then 33-47 ms until
+  the game shows it. Refill to tag is therefore ~45-60 ms: an estimate to measure.
+- The refill comes at R after the last death within one frame in 79-93 % of sets.
 
 ## Design
 
-### 1. Detector: `features/rock_frame.py` (pure)
+### Detector: `features/rock_frame.py` (pure)
 
-`Detector.feed(ts, rgb) -> Rocks(on_mine, refill, lit, tagged, armed)`
+`feed(ts, rgb) -> (on_mine, refill, icons, landing)`
 
-- Reads the raw RGB buffer. `ScreenshotStream.next(raw=True)` returns the view
-  without the colour conversion. Only small crops are touched.
-- Cheapest first, and only what the state needs:
-  1. `on_mine`: a few HUD pixels that a menu covers (timer bar frame, Fire button).
-     Not proven: no input on this frame.
-  2. Dark share on the coarse grid. **Dark -> lit** (a one-frame drop) is a refill.
-  3. Icons, only while rocks are lit and the set is not yet known to be tagged.
-- `lit` compares with the level this floor showed when its last set was dead, not
-  with a fixed number: zones differ in how dark their ground is. Until the first
-  dead field has been seen, only the icon rule fires.
-- `armed`: Transmuter selected and slow mode, from the last full gate (section 3).
+- `on_mine`: exact colours at several HUD points that menus cover. No mean colours:
+  `fire_pressed` accepts 95 of 101 frames of an open craft menu.
+- `refill`: one-frame drop of dark share >= 0.02 between two consecutive mine frames.
+  Any other frame, or a gap over 50 ms, forgets the last value.
+- `icons`: Transmuter icons, read only between a refill and the last death.
+- `landing`: the auto-fire bar reset.
 
-### 2. Decision: `features/pulse_react.py` (pure `decide`, thin loop)
+### Decision: `features/pulse_react.py` (pure `decide`, thin loop)
 
-| State on the newest frame | Action |
+| Event | Action |
 |---|---|
-| Not on the mine, not armed, paused, or action lock taken | nothing |
-| All rocks dark | nothing; run the full gate |
-| Rocks lit, no Transmuter tag, throttle free | Fire tap |
-| Rocks lit, no tag, throttle running | nothing |
-| Rocks lit and tagged, clicks on for this floor | mine click, repeat |
+| Last set died at D | plan a Fire tap to land at D + R + 20 ms |
+| Refill seen, no Fire tap sent for this set | Fire at once |
+| No tag 100 ms after our Fire DOWN, set still standing | one more Fire; at most 2 a set |
+| Tag seen, and Plenty has landed on this set | click |
+| Tag seen, Plenty's next landing falls after the set's own death | click |
+| Still no tag 100 ms after the second Fire | click anyway |
+| No icon left after a tagged set | stop; the set is dead at D; run the gate |
+| Mine just came back, or frames were missed | Fire once if no icon shows, then as above |
 
-- **Throttle:** `REACT_THROTTLE_MS` (start 150) from our last Fire tap. It must
-  exceed tap-to-tag (45-110 ms) and stay below the shortest time to the next set
-  (~290 ms at 3.4x). A refill frees it at once.
-- **At most 2 Fire taps a set.** A rock that can never carry the tag must not drain
-  the bomb. Counted and reported.
-- **A tough rock** can keep its old tag while others stand untagged. `tagged` is
-  "every lit rock seen has a tag" if rock positions prove stable across sets, else
-  "at least 3 tags" (today's rule). Phase 1 decides from clips.
-- **Clicks** follow the tag, so they cannot kill an unmarked rock. They stop on the
-  first all-dark frame; the field is then idle for ~290-570 ms, so no press of ours
-  is in the way when the next set comes.
+- R is learned from the last sets (median of D to refill), starting at 1.0 s / speed.
+- A set that dies before it was tagged gives D from its own rise in dark share.
+- Every wait ends by time as well as by sight, so a detector miss costs one set.
+- No refill and no icon for 5 s while armed: use `phase` on this floor, log it, and
+  try again after 60 s.
 
-### 3. Loop
+### Loop
 
-Same shape as `arch_crosshairs_fast.watch`: newest frame only, one decision a
-frame, tap from the same thread. It runs inside the transmute-hold worker as a third
-value of `TRANSMUTE_HOLD_PULSE_TIMING`: `interval | phase | react`.
+`TRANSMUTE_HOLD_PULSE_TIMING` gets a third value, `react`. `_pulse_react` sits where
+`_step` calls `_pulse_phase`, handles one set and returns 0. The stream stays open on
+the worker between steps and closes when the pulse stops.
 
-- **The slow checks move into the dark time.** `read()` (11 ms: selected bomb, slow
-  mode, counts, Cherry charges, auto-fire slot) runs once per dark field, when no
-  tap can be due, and at least every 1 s on a tough set. No capture of its own.
-- **Kept because they cost nothing:** pause flag, action lock and `passive_tap`'s
-  rule that a tap is dropped if another input has just changed the screen.
-- **Removed on this path:** the capture before each tap, `_pulse_wait`, the bar
-  clock, click delay and window, the reserve, and the 2 s idle after a menu closes.
-- Fire press 25 ms instead of 100, click press 22 ms and gap 25 ms (98-100 % of
-  touches register at 20-25 ms). `INPUT_MIN_GAP_MS` still applies to other senders.
-- Star taps keep their turn: the loop yields when another input waits.
-- Cherry charges, setup and combo rows stay with the existing worker.
+- **The full gate runs in the dark time** (11 ms of ~290-570), on the stream's frame.
+  That is `_step`'s existing chain: selection, slow mode, slot, counts, Cherry charges.
+- **The gate expires by event:** another active input, a non-mine frame, a stream gap,
+  the action lock seen held, or 1 s. Its frame time goes to `passive_tap` as `since`.
+  Star taps are passive and do not expire it.
+- **Removed on this path:** a capture before each tap, `_pulse_wait`, click delay,
+  window and reserve, the 2 s idle after a menu.
+- **Kept, at no cost:** pause flag, action lock, the input gate; star taps keep their turn.
+- Fire press 25 ms (100 today), click press 22 and gap 25 ms.
 
-### 4. Settings (all live, on the Bombs & drones card)
+### Settings
 
-| Key | Start | Meaning |
-|---|---|---|
-| `TRANSMUTE_HOLD_PULSE_TIMING` | `phase` | add `react` |
-| `TRANSMUTE_REACT_FROM` | 0 | with `react`: from this floor; the clock below it |
-| `TRANSMUTE_REACT_CLICKS` | `tagged` | `off`, `tagged`, or `both` (wait for Plenty's mark too) |
-| `TRANSMUTE_REACT_CLICK_STYLE` | `taps` | `taps` or `hold` |
-
-If the stream fails or gRPC input is off, the worker falls back to `phase` and says
-so in the log.
-
-### Later, only if the numbers ask for it
-
-- **Predict the refill.** It comes 1.0 s / speed after the last rock goes dark,
-  within one frame in 79-93 % of sets. Sending the tap ~40 ms before that would save
-  most of the touch delay. The reactive rule then catches every miss.
-- **Second finger.** The emulator takes 10 contacts; whether the game does is
-  untested. If so, a held or clicking finger need not lift for the Fire tap.
+- `TRANSMUTE_HOLD_PULSE_TIMING`: add `react`.
+- `TRANSMUTE_REACT_FROM`: with `react`, from this floor; the clock below it.
+- Clicks on or off stay with the combo rows; taps or hold with
+  `TRANSMUTE_HOLD_CLICKS_STYLE`. No new switches for them.
 
 ## Testing
 
-One tool, `tools/pulse_lab.py`, for the first tests and for later diagnosis. It
-takes over the scratch scripts of 2026-12-28/29 and `transmute_stats.py`'s commands.
+One tool for the first tests and for later diagnosis: `tools/transmute_stats.py`,
+extended. The rule simulation is `tools/pulse_sim.py`.
 
-| Command | Taps? | Answers |
+| Command | Touches the game? | Use |
 |---|---|---|
-| `record FLOOR SECONDS` | no | Saves lossless crops of the field and HUD with times: a clip for the corpus |
-| `replay CLIP...` | no | Runs detector and decision over clips: missed or false refills, late decisions |
-| `watch SECONDS` | no | Shadow run on the live game: what the loop would do beside what the bot did |
-| `latency SECONDS` | no | Time from refill to frame seen, decision, DOWN, tag visible, from the trace |
-| `trial --arms A,B` | settings | Alternating arms with automatic restore |
-| `report --by floor\|mode\|hour` | no | Same numbers from the always-on log |
-| `restore` | settings | Puts settings back from the saved file after a crash or bot restart |
+| `record FLOOR SECONDS` | no | lossless field and HUD crops with times: a clip for the corpus |
+| `replay CLIP...` | no | detector and decisions over clips |
+| `watch SECONDS` | no | shadow run: what the loop would do beside what the bot did |
+| `trial --arms A,B` | settings only | rotating arms, restore file written first, `--restore` after a crash |
+| `report --by floor\|mode\|hour` | no | marks, delays and reasons from the always-on log |
 
-**Judge.** `transmute_stats.Tracker` stays separate from the new detector, so a
-detector bug cannot hide itself. Both read the same icons, so a second witness is
-needed: bar rows in the resource panel. Their icons are unlabelled on floors 87-90;
-labelling them is part of phase 1.
+**Always-on record.** One line a minute in `temp/pulse_react.jsonl`: share of mine time
+armed, sets, tag / Plenty / both, Fire taps, second taps, blind clicks, refill-to-tag
+and frame-to-tap delays (median, p95), prediction error, and why each set missed a mark
+(died too soon, tap early, tap late, not armed, lock, stream gap, tap without tag). One
+log warning when fewer than half the sets carry both marks for 3 minutes. It changes
+nothing.
 
-**Trial rules learned the hard way:** count by sets, not seconds; rotate the arm
-order; keep only samples whose floor and settings tag match; wait out menus; write
-the restore file before the first patch; flush records as they come.
-
-**Always-on record.** The loop writes one line a minute to
-`temp/transmute_stats.jsonl`: sets, marked sets, Fire taps, second taps, clicks,
-latency median and p95, and the reason for each unmarked set (died too soon, late,
-not armed, lock, stream gap, tap without tag). The bot log warns when fewer than
-half the sets are marked for 3 minutes. Information only; it changes nothing.
-
-### Phases
+**Truth.** The present `Tracker` uses the same refill rule, so it cannot prove the
+detector. Refills on the fixture clips are labelled by hand from contact sheets. In
+trials the second witness is income: ore and bar rows of the resource panel. Their
+icons on floors 87-90 are unlabelled; labelling them is part of phase 0.
 
 | Phase | Work | Done when |
 |---|---|---|
-| 0 | `record` on floors 84, 87, 89, 90, a World 1/2 floor and a dark zone; small fixtures | clips exist; refills labelled by the judge |
-| 1 | Detector, `replay`, `watch`, `latency`; bar icons labelled | no missed and no false refill on every clip; shadow run agrees with the judge on >= 98 % of sets |
-| 2 | Loop behind `react`, clicks off | tests pass; live on one held floor, >= 80 % of sets marked |
-| 3 | Clicks: `tagged`, `both`, `hold`, off | the best arm by bars and marked sets a minute |
-| 4 | `react` against `phase` on an easy floor | `TRANSMUTE_REACT_FROM` chosen from data |
+| 0 | Clips of 84, 87, 90, 96, a World 1/2 floor, a dark zone, menus and events; panel icons labelled | hand labels exist |
+| 1 | Detector, `replay`, `watch` | every labelled refill found, none invented, no `on_mine` on any menu frame |
+| 2 | Loop, Fire taps only, no clicks | live on a held floor: >= 85 % of sets tagged; real delays known; simulation rerun with them |
+| 3 | Clicks after both marks, with prediction | >= 80 % of sets carry both marks on 87 and 90 |
+| 4 | Clicks against hold on a tough floor (96); easy floors | click style and `TRANSMUTE_REACT_FROM` chosen from data |
 
-**Main trial** (floors 87 and 90, >= 200 sets an arm, 3 rounds, about 12 minutes a
-floor): today's settings; clicks off; react without clicks; react with clicks.
+**Main trial** (floors 87 and 90, >= 200 sets an arm, 3 rounds, ~12 minutes a floor):
+today's clicks, clicks off, react without clicks, react with clicks.
 
-- Primary: marked sets a minute. Today 0-3; clicks off gives ~28.
-- Must hold: sets a minute at least 95 % of today's (~108); no tap outside the mine;
-  star taps no later than today.
-- Also reported: bars a minute, Plenty-marked share, Fire taps per marked set,
-  refill-to-tag median and p95, CPU of the bot process.
+- Primary: sets with both marks a minute (today 0-3, clicks off ~20-25).
+- The chosen arm must hold: median time from refill to refill at most 5 % above the
+  clicks-on arm; ore and bar income not below the better of the two present arms; no
+  tap outside the mine; star taps no later.
 
-## Risks
+## Risks and open questions
 
-| Risk | Handling |
+| Point | Handling |
 |---|---|
-| Other threads delay the loop (crosshair mode: p95 22-28 ms) | measured in phase 1; if it costs marks, move the detector to its own process |
-| Zones with dark ground or dark ore | level learned per floor; dark zone in the corpus |
-| Effects cover the field (rainbow, star, banners) | a frame without `on_mine` or with a jump both ways gives no refill; the icon rule still fires on the next frame |
-| Bomb rotation changes selection or fire mode between gates | the selection is re-read each dark field; exposure is one set |
-| Clicking before Plenty lands loses its bonus | arm `both` measures it |
+| The two assumed delays decide whether floors 84 and 87 can keep step | phase 2 measures them before any click is built |
+| Thread delays (crosshair mode: p95 22-28 ms) | prediction hides most of it; p95 is in the record |
+| Predicted tap lands early | marks nothing; the reactive rule catches it; the aim point is tuned from the recorded error |
+| Unknown floors | time limits and the fallback to `phase` |
+| Does the game take a second Fire tap 100 ms after the first? The button shows pressed for ~160 ms | phase 1 probe on a held floor |
+| Does a hold strike repeatedly? | phase 4 |
 | ~25 % of a core while the stream is open | open only while this mode pulses |
-
-## Open questions
-
-1. Does the game accept Fire taps faster than one a tick?
-2. Does holding on the mine strike repeatedly, and faster than ~21 clicks a second?
-3. Does every rock take the Transmuter tag, veins included?
