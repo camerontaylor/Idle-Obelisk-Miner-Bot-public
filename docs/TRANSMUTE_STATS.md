@@ -151,3 +151,45 @@ Floor 84, five arms in rotation, up to 60 taps an arm a round, samples up to
 
 So the tap has to be timed from the refill, not from the landing. Not built.
 Only floor 84 was measured; yield was not compared.
+
+## Every live setting tried, none fixes it (2026-12-29, floors 87, 89, 90)
+
+The owner's report: the top-right panel mostly shows no bar rows, so marks are rare.
+Confirmed. On floor 87, 2 of 159 taps marked anything, and both marks appeared
+533 ms after their tap, i.e. they came from the next tap.
+
+**The invariant.** Measured per floor, with clicks on: the rocks die `d` ms after
+our own Transmuter tap, the next set appears `R` ms later, and the taps repeat at
+the auto-fire period `P`. The new set beats the next tap only when `d + R < P`:
+
+| Floor | P | d | R | d + R - P | d must be under |
+|---|---|---|---|---|---|
+| 84 | 547 | 150 | 433 | +36 ms | 115 ms |
+| 87 | 533 | 150 | 417 | +34 ms | 116 ms |
+| 89 | 702 | 150 | 566 | +14 ms | 137 ms |
+
+`d` is measured from our tap, so the offset shifts the death and the refill with
+it and the sum never changes. That is why no offset helps.
+
+**Arms tried, share of taps that marked rocks** (45-90 taps an arm, alternating):
+
+| Arm | Floor 87 | Floor 90 |
+|---|---|---|
+| live (4 clicks at 40 ms, every tick) | 0-3 % | 10 % |
+| 2 clicks | 7 % | - |
+| 1 click | 2 % | - |
+| clicks off (delay 400) | 33 % | - |
+| Fire press 30 ms / 20 ms | 1 % / 5 % | - |
+| every other tick (1250 ms) | - | 8 % |
+| every other tick, clicks at 0 ms | - | 10 % |
+
+- Shortening the Fire press does not move `d`: the clicks are timed from the
+  Plenty landing (`CLICKS_DELAY_MS`), not from the tap, and the set needs about
+  two clicks, so it dies ~150 ms after the tap whatever the press length.
+- Pulsing every other tick does not help either: on floor 90 Plenty clears the set
+  on its own, so the set cycle stays near one tick and the tap still lands in the
+  gap.
+- Only switching the clicks off raises the share, and then nothing finishes the
+  rocks on the floors that need the clicks.
+
+So no live setting fixes this. The tap has to be timed from the refill in code.
