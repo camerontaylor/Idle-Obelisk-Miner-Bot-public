@@ -281,3 +281,25 @@ With the wiki cost formula fitted to the level 20 price, from level 19:
 
 The levels are lost on every prestige; 0 to 19 adds about 2e13 bars. The chance
 only counts when a floor is already a Rainbow floor.
+
+## 7. Pick & Bomb Damage (owner 2026-12-29)
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Row | "Pick & Bomb Damage", 2.14x at level 19 and 2.20x at 20 (+0.06x per level), max 50, unlocks at player level 245, costs Cognite Bar + gold | in game 19/50 at level 245 |
+| Level 20 price | 8.436e12 Cognite, 82.71e15 gold (589.8e18 held) | agent job frame 2026-12-29 12:39 |
+| Farm floor | 85 (80 % Cognite) | `ore_map.best_floor` |
+
+With the wiki cost formula fitted to the level 20 price, from level 20:
+
+| To level | Cognite Bars |
+| ---: | ---: |
+| 25 | 1.2e14 |
+| 28 | 3.4e14 |
+| 30 | 6.4e14 |
+| 35 | 2.9e15 |
+| 40 | 1.3e16 |
+| 50 | 2.2e17 |
+
+The levels are lost on every prestige. Cognite income was not measured. World 3
+statues 5, 7 and 9 also cost Cognite.

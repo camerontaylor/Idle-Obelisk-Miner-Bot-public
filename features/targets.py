@@ -1805,9 +1805,9 @@ def _buy_upgrade(screen, tap, sleep, log, cfg, library, info, cancelled):
         if t is None:
             return "gone"
         lv, _ = upgrade_rows.level_cap_at(im, t)
-        if lv is not None and lv > level:
-            return lv
-        return None
+        # One tap buys one level. A bigger jump is a misread: on 2026-12-29 the
+        # flash after a buy turned "23/50" into 29, and the target stopped at 23.
+        return lv if lv == level + 1 else None
 
     # Wait the whole window for a level rise: right after a buy the row
     # is briefly not found (2026-12-16 11:20:50 live: "row gone" ~1 s
