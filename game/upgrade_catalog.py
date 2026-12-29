@@ -198,6 +198,9 @@ ALL = (
     # Unlocks at player level 240; Guardium drops on floors 83-84.
     _run("galactic_rainbow_chance", "Galactic Rainbow Chance", "w3_galactic_rainbow_chance", "Guardium", 50,
          start_at_floor=84, export=("regular_upgrades_array[60]", 1)),    # 0 until it unlocked (2026-12-28)
+    # Unlocks at player level 245; Cognite drops on floors 85-86.
+    _run("pick_bomb_damage", "Pick & Bomb Damage", "w3_pick_bomb_damage", "Cognite", 50,
+         start_at_floor=85, export=("regular_upgrades_array[61]", 1)),    # 20 after a buy at 19/50 (2026-12-29)
 
     # --- A challenge that counts mined ore; the target names the ore ---
     Upgrade(CHALLENGE, "Challenge: mine an ore", CHALLENGE_PAGE, ()),

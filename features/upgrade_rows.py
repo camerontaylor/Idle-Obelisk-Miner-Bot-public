@@ -94,6 +94,7 @@ KNOWN_CAPS = {
     PICKAXE_ROW: 171,       # "92/171" on the 2026-12-20 list-top frame
     "w3_pickaxe_damage": 50,        # wiki Upgrades (read 2026-12-20); level 0 shows no box
     "w3_galactic_rainbow_chance": 50,   # "19/50" in game 2026-12-28
+    "w3_pick_bomb_damage": 50,          # "19/50" in game 2026-12-29
 }
 
 
