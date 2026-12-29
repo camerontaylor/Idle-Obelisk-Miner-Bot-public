@@ -20,6 +20,7 @@ from features.rock_frame import Seen
 NO_TAG_S = 0.10          # an icon shows with the tap's effect: later than this the tap missed
 DEAD_FRAMES = 2          # frames without an icon that make a tagged set dead (a click's flash hides them for one)
 SETTLED_S = 0.06         # an untagged set with no further death for this long counts as dead
+LATE_SET = 1 / 4         # a set back within this share of a period after a landing is clicked away at once
 LATE_S = 0.10            # a refill this long after it was due was missed
 UNREAD_PERIODS = 2.2     # no landing seen for this long: a live set is clicked anyway
 GATE_S = 1.0             # the full gate vouches for the screen this long
@@ -32,7 +33,7 @@ FALLBACK_S = 60.0
 Sent = namedtuple("Sent", "kind ts")        # an input went out: "fire" | "click", its DOWN
 Gate = namedtuple("Gate", "ts")             # the full gate passed
 Act = namedtuple("Act", "kind why at", defaults=(None,))
-#   fire: why = refill | no tag | unseen | predicted      click: tagged | blind | unread
+#   fire: why = refill | no tag | unseen | predicted      click: tagged | blind | unread | late
 #   end: why = dead | off the mine | stream gap           wait: until `at`
 
 
@@ -64,6 +65,7 @@ class Rocks:
     bare: tuple = ()                 # frames without an icon since the last one with
     rise: Optional[float] = None     # the latest rock death
     dead: Optional[float] = None
+    clicked: Optional[float] = None  # the click that should clear a late set
     landing: Optional[float] = None  # the last auto landing, on any set
     pressed: Optional[bool] = None
     lost: str = "off the mine"       # why no input may go out before a new gate ("" when it may)
@@ -144,6 +146,13 @@ def _untagged(st, now, k):
     return _click(st, now, k, "blind")
 
 
+def _late(st, k):
+    """Back just after a landing: left alone such a set dies long before the next one, and
+    the sets drift only slowly back. Killed on sight, the next comes earlier than it did."""
+    return (k.clicks and st.dead is None and st.landed is None and st.refill and st.landing
+            and st.refill - st.landing <= LATE_SET * k.period)
+
+
 def decide(st, event, k):
     """(state, action or None) after `event`: a Seen, a Sent, a Gate or the time."""
     now = event if isinstance(event, float) else event.ts
@@ -152,12 +161,19 @@ def decide(st, event, k):
     elif isinstance(event, Sent):
         if event.kind == "fire":
             st = replace(st, fires=st.fires + (now,), unseen_tap=now)
+        else:
+            st = replace(st, clicked=st.clicked or now)
     elif isinstance(event, Gate):
         st = replace(st, gated=now, lost="")
     if st.lost:
         return st, Act("end", st.lost)
     if st.dead is not None and st.gated < st.dead:
         return st, Act("end", "dead")            # the full gate runs in the dark time
+    if _late(st, k):
+        if st.clicked is None:
+            return st, Act("click", "late")
+        if now - st.clicked < NO_TAG_S:
+            return st, None                      # does it survive? then as any other set
     if st.tag and st.dead is None:
         return st, _click(st, now, k, "tagged")
     return st, _untagged(st, now, k)

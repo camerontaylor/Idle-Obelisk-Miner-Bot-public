@@ -91,20 +91,43 @@ without effect are fitted to the live trial. Sets with both marks:
 | game, old rule | 92 % | 91 % | 57 % | 21 % |
 | game, new rule | 92 % | 91 % | 92 % | 91 % |
 
-On sight, by click aim (5 / 15 / 25 ms after the landing):
+On sight, by click aim (5 / 15 / 25 ms after the landing), with the late-set rule below:
 
 | Floor model | Touch 42 ms | Touch 50 ms | Predicted, aim 15, touch 42 / 50 |
 |---|---|---|---|
-| 81: P 531, R 417 | 91 / 91 / 90 % | 89 / 89 / 86 % | 92 / 92 % |
-| 84, 87: P 541, R 433, life 183 | 88 / 84 / 81 % | 61 / 63 / 63 % | 93 / 90 % |
-| 90: P 722, R 575, life 233 | 83 / 92 / 92 % | 77 / 89 / 87 % | 93 / 91 % |
+| 81: P 531, R 417 | 91 / 92 / 90 % | 86 / 87 / 84 % | 94 / 93 % |
+| 84, 87: P 531, R 417, life 183 | 88 / 88 / 88 % | 66 / 66 / 66 % | 96 / 95 % |
+| 90: P 709, R 566, life 233 | 91 / 97 / 97 % | 86 / 94 / 95 % | 96 / 96 % |
 
-- A tough set (4 landings): 98 %.
+- A tough set (4 landings): 99 %.
 - **The weak spot is on sight on 84 and 87:** the click waits for the tag to show, so it goes out late
   and takes the next set's margin. Prediction closes it. So would a click that does not
   wait for the tag to be seen (it takes effect after the Fire tap anyway): 92 % at 42 ms and 85 %
-  at 50, but up to 7 points fewer on floor 90. Not built.
-- `GAME_SPEED` 2 % too high costs floor 90 18 points (clicks 14 ms early), 2 % too low 3 on 84/87.
+  at 50, but up to 7 points fewer on floor 90 (measured before the late-set rule). Not built.
+- `GAME_SPEED` 2 % too high costs floor 90 15 points (clicks 14 ms early); 2 % too low costs 2 at most.
+
+**Late sets.** Live, an interruption (menu, stream gap) was followed by up to 8 sets with the
+tag but without Plenty. A set that comes back just after a landing dies by itself before the next one,
+and the following one comes only 70-100 ms later in the cycle. Killed on sight, it
+comes 60-90 ms earlier instead. The game with a menu of 1-4 s about every 50 sets, and
+the sets that pass before one has both marks (mean / 90th percentile):
+
+| Floor model | fast | react before / with the rule | react-predict before / with |
+|---|---|---|---|
+| 81 | 1.3 / 3 | 0.0 / 0, 0.1 / 1 | 0.2 / 1, 0.1 / 1 |
+| 84, 87 | 3.2 / 5 | 1.8 / 4, 1.3 / 3 | 1.8 / 4, 1.6 / 3 |
+| 90 | 3.6 / 7 | 3.5 / 5, 2.4 / 3 | 4.2 / 6, 2.4 / 4 |
+
+- Without interruptions, both marks: 84/87 on sight 80 -> 89 %, predicted 92 -> 95 %; 90 and
+  tough sets the same within a point.
+- **It costs up to 2 points on 81 on sight** (94 -> 92 %; predicted 0-1). Sets there do not die by
+  themselves, so a late one would have got both marks at the next landing.
+- P / 3 is as good on 90 but slower with prediction on 84/87 (2.2 sets against 1.8); P / 2 is
+  worse (3.7). Clicking also the sets that come back too close before a landing is worse.
+- The rule also holds for a set that a predicted tap has tagged already.
+- **The model is not exact here:** live, `fast` was back after 1-2 sets, the game says about 3
+  on 84-90. The cause is not known, so the comparison with `fast` after an interruption
+  is not to be trusted. The rule has not run live.
 
 **How well the landing is known.** Last seen reset plus one period: error 0 +- 6 ms on 14
 live runs of floor 81 (2nd to 98th percentile -16 to +5), sd 7-9 ms and at most 19 ms on
@@ -148,6 +171,7 @@ the clips. Most of it is the frame grid. The live period there is 531.4 ms, whic
 
 | Event | Action |
 |---|---|
+| Refill seen up to P / 4 after a landing (a late set), clicks on | one click at once, before any Fire tap; if the set stands 100 ms later, the rows below |
 | Refill seen, and no Fire tap has counted for this set | Fire at once |
 | No tag 100 ms after our Fire DOWN, no death seen | one more Fire |
 | Tag seen | click so that the first one takes effect `TRANSMUTE_REACT_CLICK_AIM_MS` after the next landing on this set (DOWN one touch delay earlier; with an unmeasured delay on the seen landing), then until dead |
@@ -157,8 +181,8 @@ the clips. Most of it is the frame grid. The live period there is 531.4 ms, whic
 | No icon on two frames in a row after a tagged set | dead since the first of them (D); stop; run the gate |
 | Mine just came back, or frames were missed | wait up to R for a refill, else Fire once if no icon shows |
 
-- **Never off the beat:** a set that Plenty has not hit waits for the next landing or
-  dies by itself. The next landing is the last seen bar reset plus whole periods of the pulse's
+- **Never off the beat**, but for the late set above: a set that Plenty has not hit waits
+  for the next landing or dies by itself. The next landing is the last seen bar reset plus whole periods of the pulse's
   clock (`GAME_SPEED` and the floor).
 - **At most 2 Fire taps a set**, not counting a predicted tap that came too early.
 - **Prediction, only if the measured delay needs it** (less than ~15 ms to spare on

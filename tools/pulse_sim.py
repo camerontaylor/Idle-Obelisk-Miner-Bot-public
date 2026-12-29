@@ -30,11 +30,13 @@ class Game:
     the loop's stream (take, frame, on_mine, error, rec)."""
 
     def __init__(self, period=0.54, refill=0.43, life=0.18, touch=0.035, kill=True, deaf=0, phase=0.0,
-                 plenty_kills=0.0, touch_sd=0.0, disturbed=0.0, hits=1, missed=0.0, seed=1):
+                 plenty_kills=0.0, touch_sd=0.0, disturbed=0.0, hits=1, missed=0.0, cuts=0.0, seed=1):
         self.t, self.period, self.refill, self.life, self.touch = 1000.0, period, refill, life, touch
         self.kill, self.deaf = kill, deaf          # clicks kill | Fire taps that mark nothing
         self.plenty_kills = plenty_kills           # share of landings that kill the set by themselves
         self.touch_sd, self.disturbed, self.hits = touch_sd, disturbed, hits     # hits: landings a set survives, clicks or not
+        self.cuts, self.cut_ends = cuts, []        # chance per set that a menu of 1-4 s follows
+        self.starts = []                           # when each of `sets` came
         self.missed = missed                       # share of Fire taps that mark nothing
         self.rnd, self.left, self.cut = random.Random(seed), hits, None
         self.next_frame, self.next_landing = self.t, self.t + 0.1 + phase
@@ -55,6 +57,11 @@ class Game:
         if not self.alive and t - self.changed >= self.refill:
             self.alive, self.tag, self.changed, refill = True, False, t, True
             self.sets.append([False, False])
+            self.starts.append(t)
+            if self.rnd.random() < self.cuts and not (self.menu and t < self.menu[1]):
+                begin = t + self.rnd.uniform(0, self.period)
+                self.menu = (begin, begin + self.rnd.uniform(1, 4))
+                self.cut_ends.append(self.menu[1])
             self.left = self.hits
             self.cut = t + self.rnd.uniform(0.02, 0.15) if self.rnd.random() < self.disturbed else None
         elif self.alive and landing:
@@ -99,6 +106,15 @@ class Game:
         self.t = max(self.t, t)
         for at in [a for a in self.hooks if a <= self.t]:
             self.hooks.pop(at)()
+
+    def to_step(self):
+        """For each interruption: the sets that came after it before one got both marks."""
+        out = []
+        for end in self.cut_ends:
+            after = [both for start, both in zip(self.starts, map(all, self.sets)) if start > end]
+            if True in after:
+                out.append(after.index(True))
+        return out
 
     # the stream
     def take(self, timeout):
@@ -179,8 +195,8 @@ SETTINGS = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, 
             "TRANSMUTE_HOLD_TAP_EVERY_MS": 607}
 # Measured: period, R, a set's life without clicks, share of landings that kill it.
 FLOORS = {"81 (live 2026-12-29)": dict(period=0.5314, refill=0.417, life=None, plenty_kills=0.78),
-          "84, 87": dict(period=0.541, refill=0.433, life=0.183),
-          "90": dict(period=0.722, refill=0.575, life=0.233),
+          "84, 87": dict(period=0.5314, refill=0.417, life=0.183),
+          "90": dict(period=0.7086, refill=0.566, life=0.233),
           "tough: 4 landings": dict(period=0.5314, refill=0.417, life=None, hits=4)}
 NOISE = dict(touch_sd=0.004, disturbed=0.05, missed=0.05)     # fitted to the live trial on floor 81
 ARMS = {"fast": {"TRANSMUTE_HOLD_PULSE_TIMING": "phase"}, "react-off": {"TRANSMUTE_HOLD_CLICKS": 0},

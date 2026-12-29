@@ -31,7 +31,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   to Plenty's landing, planned to take effect `TRANSMUTE_REACT_CLICK_AIM_MS` (15, live) after
   it, never off the beat. Wait budget, let-it-die and the table of natural lives are gone.
   `tools/pulse_sim.py` is now a simulated game that plays the bot's own step; it
-  reproduces the trial (21 %) and gives 91 % with the new rule. The new rule has not run live.
+  reproduces the trial (21 %) and gives 91 % with the new rule. A later live trial: both marks
+  on 87 react 96, react-predict 91, `fast` 90 %; on 90 81, 93 and 88 %.
+- A set that comes back up to a quarter period after a landing is clicked once on sight, so
+  that the pulse is back in step sooner after an interruption. Simulated only, with menus
+  added to the game: on floor 90 2.4 sets instead of 3.5-4.2, on 84/87 without interruptions
+  3-9 points more sets with both marks, on 81 up to 2 fewer. Not run live.
 - Verified: detector on six labelled clips (all 12 refills, none invented, ~0.45 ms a
   frame), on recordings of floors 20 and 96, unit tests with a simulated game, a 25 s read-only shadow run on the live stream
   (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and

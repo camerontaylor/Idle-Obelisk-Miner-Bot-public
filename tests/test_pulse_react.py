@@ -175,10 +175,10 @@ class DecideTest(unittest.TestCase):
         act = play(st, T + 0.21)[1]
         self.assertIsNone(act)                                                 # the second tap may still show
         self.assertEqual(self.kinds(play(st, T + 0.225)[1]), ("click", "blind"))
-        st = play(fired(T - 0.1), pr.Sent("fire", T + 0.12))[0]                # the landing is at T + 0.44
+        st = play(fired(T - 0.2), pr.Sent("fire", T + 0.12))[0]                # the landing is at T + 0.34
         act = play(st, T + 0.23)[1]
-        self.assertEqual((self.kinds(act), round(act.at, 6)), (("wait", "blind"), round(T + 0.44 + 0.015 - 0.04, 6)))
-        self.assertIsNone(play(st, T + 0.43, k=K._replace(clicks=False))[1])
+        self.assertEqual((self.kinds(act), round(act.at, 6)), (("wait", "blind"), round(T + 0.34 + 0.015 - 0.04, 6)))
+        self.assertIsNone(play(st, T + 0.33, k=K._replace(clicks=False))[1])
 
     def test_an_untagged_set_at_a_landing_waits_for_the_tap_first(self):
         st = play(fired(T - 0.50), Seen(T + 0.05, icons=0, landing=True))[0]
@@ -207,12 +207,30 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.kinds(play(st, Seen(T + 0.24, icons=12, landing=True), k=k)[1]), ("click", "tagged"))
 
     def test_never_off_the_beat(self):
-        """Tagged right after a landing: it waits for the next one, a period later."""
-        st, act = play(fired(T - 0.01), Seen(T + 0.05, icons=12))
-        self.assertEqual((act.kind, round(act.at - T, 3)), ("wait", 0.505))
-        # and a landing on the refill's own frame belongs to the set before
-        st, act = play(fired(T), Seen(T + 0.05, icons=12))
-        self.assertEqual((act.kind, round(act.at - T, 3)), ("wait", 0.515))
+        """Tagged between two landings: it waits for the next one."""
+        st, act = play(fired(T - 0.14), Seen(T + 0.05, icons=12))
+        self.assertEqual((act.kind, round(act.at - T, 3)), ("wait", 0.375))
+
+    def test_a_set_back_just_after_a_landing_is_clicked_once_on_sight(self):
+        for landing in (T, T - 0.13):                                          # P / 4 = 0.135
+            st, act = live(landing)
+            self.assertEqual(self.kinds(act), ("click", "late"))
+            self.assertIsNone(play(st, pr.Sent("click", T + 0.01))[1])
+            # it survives (a tough set): a Fire tap, then its landing, as any other
+            st, act = play(st, pr.Sent("click", T + 0.01), T + 0.12)
+            self.assertEqual(self.kinds(act), ("fire", "refill"))
+            st, act = play(st, pr.Sent("fire", T + 0.12), Seen(T + 0.17, icons=12))
+            self.assertEqual((act.kind, round(act.at, 6)), ("wait", round(landing + 0.54 + 0.015 - 0.04, 6)))
+
+    def test_a_late_set_the_predicted_tap_has_tagged_is_clicked_too(self):
+        st = live(T - 0.05)[0]
+        act = play(st, Seen(T + 0.017, icons=12))[1]
+        self.assertEqual(self.kinds(act), ("click", "late"))
+
+    def test_a_set_in_step_or_later_than_a_quarter_or_without_clicks_is_not_late(self):
+        for landing in (T - 0.14, T - 0.44, None):
+            self.assertEqual(self.kinds(live(landing)[1]), ("fire", "refill"))
+        self.assertEqual(self.kinds(play(live(T - 0.05)[0], T + 0.001, k=K._replace(clicks=False))[1]), ("fire", "refill"))
 
     def test_clicks_on_sight_without_a_readable_landing(self):
         for landing in (None, T - 5):
@@ -364,6 +382,17 @@ class LoopTest(unittest.TestCase):
                                       (floors[2], "off", 0.84), (floors[3], "off", 0.90)):
             both = pulse_sim.shares(floor, 180, runs=6, TRANSMUTE_REACT_PREDICT=predict)[2]
             self.assertGreater(both, least, (floor, predict))
+
+    def test_back_in_step_after_an_interruption(self):
+        """A menu of 1-4 s at a random point: few sets go by before one gets both marks."""
+        for floor in list(pulse_sim.FLOORS)[1:3]:
+            after = []
+            for seed in range(4):
+                g = Game(touch=0.042, seed=seed, cuts=1 / 20, **pulse_sim.FLOORS[floor], **pulse_sim.NOISE)
+                pulse_sim.play(g, 60, **pulse_sim.ARMS["react"])
+                after += g.to_step()
+            self.assertGreater(len(after), 8, floor)
+            self.assertLess(sum(after) / len(after), 3, (floor, after))
 
     def test_a_click_never_holds_up_a_fire_tap(self):
         """Every set's first Fire goes out within a frame or so of its refill."""
