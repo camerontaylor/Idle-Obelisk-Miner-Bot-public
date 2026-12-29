@@ -357,6 +357,7 @@ def _worker():
     from core import emu_grpc, tapper
     from core.adb_helper import get_active_device
     from core.file_logger import bot_log
+    from features import pulse_record       # it reads this module
     recent, logged = [], time.monotonic()
     said = None
 
@@ -391,11 +392,15 @@ def _worker():
                         return True
                     off_since = off_since or time.monotonic()
                     return time.monotonic() - off_since < 5.0     # a menu: end the subscription
-                with emu_grpc.get_client(get_active_device()).screenshot_stream() as stream:
-                    if said != "on":
-                        bot_log(f"[TRANSMUTE_STATS] measuring, to temp/{FILE}", "TXT")
-                        said = "on"
-                    why = collect(stream, write, go_on, _context, _on_mine)
+                sink = pulse_record.Sink()          # the pulse's own record, from the same frames
+                try:
+                    with emu_grpc.get_client(get_active_device()).screenshot_stream(sink.feed) as stream:
+                        if said != "on":
+                            bot_log(f"[TRANSMUTE_STATS] measuring, to temp/{FILE}", "TXT")
+                            said = "on"
+                        why = collect(stream, write, go_on, _context, _on_mine)
+                finally:
+                    sink.close()
                 if why == "stopped":
                     continue
         except Exception as exc:

@@ -197,7 +197,8 @@ class GrpcInputTests(unittest.TestCase):
 
     def test_a_swipe_moves_along_the_line_and_lifts_at_the_end(self):
         self.tapper._grpc_lifted_devices.add("emulator-5554")
-        clock = iter([0.0, 0.0, 0.05, 0.1, 0.2, 0.2])   # the last: the lift time (INPUT_MIN_GAP_MS)
+        # the first: the DOWN (last_down_at), the last: the lift time (INPUT_MIN_GAP_MS)
+        clock = iter([0.0, 0.0, 0.0, 0.05, 0.1, 0.2, 0.2])
         self.tapper.time.monotonic = lambda: next(clock)
         self.tapper.send_input("swipe", 450, 1000, 450, 600, 200)
         ev = self.client.events
@@ -557,6 +558,24 @@ class InputGapTests(unittest.TestCase):
         self.tapper._last_lift = 1000.0
         self.assertAlmostEqual(self.tapper.next_free_at(25), 1000.025)
         self.assertAlmostEqual(self.tapper.next_free_at(0), 1000.12)    # 0 = INPUT_MIN_GAP_MS
+
+    def test_the_down_time_is_the_callers_own(self):
+        """Another sender touches between the tap's return and the question."""
+        import threading
+        self.assertEqual(self.tapper.last_down_at(), 0.0)
+        self.tapper.passive_tap(1, 2, since_ts=1e12)
+        own = self.tapper.last_down_at()
+        self.assertGreater(own, 0.0)
+        other = []
+
+        def sender():
+            self.tapper.passive_tap(3, 4, since_ts=1e12)
+            other.append(self.tapper.last_down_at())
+        thread = threading.Thread(target=sender)
+        thread.start()
+        thread.join()
+        self.assertGreater(other[0], own)
+        self.assertEqual(self.tapper.last_down_at(), own)
 
     def test_input_busy_sees_the_gate_held_or_waited_for(self):
         for method in ("grpc", "adb"):

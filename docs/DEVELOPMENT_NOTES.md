@@ -762,6 +762,22 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   bomb icon is on. The value-label detector of 2026-12-16 (`count_labels`) is
   gone; why it was wrong: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
 - The Fire button darkens (~160 ms) on the frame the hand bomb lands.
+- Per frame (clips of floors 20, 84, 87, 95, 96; 2026-12-29): a refill lowers the dark pixels
+  in 29 or more of 64 rows of the field, anything else in 18 at most. The size of the drop
+  does not tell: 0.015 on the dark ground of floor 20, while a vanishing banner takes 0.035.
+  Banners ("+3:57 3x Vein Spawn Rate") slide from y 550 up to 340 and fade; vein
+  portals move the dark share by up to 0.019 a frame. The icon's key colour covers
+  11-14 pixels an icon and nothing else in the field. Clicks light the whole field but
+  hide no icon. Three pixels on the bomb panel's fixed parts tell mine from menu
+  (`features/rock_frame.PANEL`: 573 mine frames, 431 menu frames, no error). Pixels on
+  bomb icons do not: an effect covers them (floor 20, five frames).
+- Pitfall: `ScreenshotStream.next` returns the newest frame only. A tap blocks for its
+  press, so a frame loop that also taps misses frames; use `on_frame`.
+- Touch delay, live on floor 81 (2026-12-29): 41-43 ms median for Fire and for a click, p95
+  45-50. Plenty's landing alone kills ~78 % of the sets there.
+- Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
+  fixed R after the death. Time kills from the landing, not from the tag.
+- Open (reactive pulse): a second Fire within ~160 ms, whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed

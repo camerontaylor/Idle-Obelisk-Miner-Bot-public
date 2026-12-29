@@ -20,6 +20,22 @@ bot's log only counts the taps it sent. This counts what they did.
 
 Both only read: no taps, no lock.
 
+**The pulse's own record** (2026-12-29, `features/pulse_record.py`): one line a minute in
+`temp/pulse_react.jsonl` while the reactive pulse or `TRANSMUTE_STATS` has the stream
+open, for the timings `react` and `phase`. It adds what was sent and why not: marks per
+set, delays (median, p95 of the last 50) and the reason a set missed a mark ("no tap:
+late", "tap early", "died before Plenty", ...). `report --by mode` compares the timings.
+A `[PULSE]` line warns once when fewer than half the sets of 3 minutes got both marks.
+
+| Command | Does |
+|---|---|
+| `record FLOOR SECONDS --out X.clip` | lossless clip of the rock field and bomb panel |
+| `replay CLIP... [--clicks]` | detector, decisions and ms a frame over clips (also raw `.bin`) |
+| `watch SECONDS [--clicks]` | live shadow: what the bot did, what the reactive loop would send |
+| `trial --arms old,off,fast,react-off,react --out DIR` | rotates arms by settings and combo rows, restores them; after a crash `trial --restore --out DIR` |
+
+`trial` changes the running bot's settings; the others send nothing.
+
 ## What is measured
 
 The emulator pushes every frame the game draws (`streamScreenshot`, 60 a
@@ -226,4 +242,5 @@ clicks 4, from floor 90 3):
 - Most rows are one or two runs; 78 is a single run an arm. The bot was restarted during
   the first run on 87 (73 sets).
 - Most sets missed on 87 and 90 had no Fire tap at all. Why is open.
-- Live since 2026-12-29 13:00. The reactive pulse has to beat it.
+- Live from 2026-12-29 13:00 to 15:47; since then the reactive pulse runs on floors 73 and up and
+  these settings are its fallback ([TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Live results").

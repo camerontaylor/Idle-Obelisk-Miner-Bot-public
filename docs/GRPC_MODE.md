@@ -266,7 +266,10 @@ critical).
 
 `streamScreenshot` (push frames) has one user since 2026-12-28, the instant
 crosshair mode (`ScreenshotStream`; features/arch_crosshairs_fast.py), on its
-own connection. The shared frame loop still asks for its frames.
+own connection. The shared frame loop still asks for its frames. Since 2026-12-29 also
+the pulse statistics and, with `TRANSMUTE_HOLD_PULSE_TIMING` react, the Transmuter pulse
+(features/pulse_record.py): `screenshot_stream(on_frame=...)` hands every frame to a
+callback on the reader thread, as raw RGB, so none is lost while a press blocks.
 
 Out of scope: lower-resolution frames (ROIs,
 coordinates and templates are 900 x 1600; frames are already cheap), real

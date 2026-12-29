@@ -11,6 +11,52 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### Reactive Transmuter pulse, live since 15:47 (PR #286)
+
+- Problem: timed by the clock, the pulse misses the Transmuter mark or Plenty on many
+  rock sets of floors 84-90. Owner ordered the frame-driven version.
+- New value `react` of `TRANSMUTE_HOLD_PULSE_TIMING` (default stays `interval`): Fire on
+  the frame the set comes back, mine clicks with Plenty's landing, until it is dead.
+  New live settings `TRANSMUTE_REACT_FROM` (73), `TRANSMUTE_REACT_PREDICT` (off) and
+  `TRANSMUTE_REACT_AIM_MS` (15). With `phase` and `interval` taps, timing and tags are unchanged.
+- Every tap needs the full gate within the last second and passes the pause, lock, input
+  and floor checks again. Without a stream, a refill or tags it goes back to `phase` for 60 s.
+- New record `temp/pulse_react.jsonl`, also for `phase` while `TRANSMUTE_STATS` is on, and
+  `tools/transmute_stats.py record | replay | watch | trial`, `report --by mode`.
+- After the spec check: mine test on fixed panel parts instead of bomb icons; a detector that
+  never agrees with the gate falls back to `phase`; refills and deaths told by how many
+  rows of the field change (banners, vein portals, dark ground); `trial` puts back only
+  its own click changes and also handles SIGHUP.
+- After the first live trial (floor 81: both marks on 20 % of sets, the clock 94 %): clicks belong
+  to Plenty's landing, planned to take effect `TRANSMUTE_REACT_CLICK_AIM_MS` (15, live) after
+  it, never off the beat. Wait budget, let-it-die and the table of natural lives are gone.
+  `tools/pulse_sim.py` is now a simulated game that plays the bot's own step; it
+  reproduces the trial (21 %) and gives 91 % with the new rule. A later live trial: both marks
+  on 87 react 96, react-predict 91, `fast` 90 %; on 90 81, 93 and 88 %.
+- A set that comes back up to a quarter period after a landing is clicked once on sight, so
+  that the pulse is back in step sooner after an interruption. Simulated only, with menus
+  added to the game: on floor 90 2.2-2.5 sets instead of 3.5-3.7, on 84/87 without interruptions
+  3-9 points more sets with both marks, on 81 up to 2 fewer. Live on floor
+  90 (180 sets an arm): both marks react 96 % (82 % before), `fast` 91, react-predict 90 %.
+- Fixed after the re-check: with click style `hold`, a death or landing seen during the hold of a
+  late set stopped the worker for 2 s or counted the hold as a Fire tap, and that hold could last until the next
+  landing (now 0.1 s); a stream that hangs without an error now falls back to `phase`
+  after 5 s however slow the captures are. Not run live.
+- After CodeRabbit's review: a tap's DOWN time is the calling thread's own; a death and the next
+  refill in one batch of frames still ask for the full gate; the stream is bound to its device
+  (closed and reopened when the active one changes); a set across a change of floor or tag is in
+  no record; `trial` stops when a row gets a new step. Tested offline only.
+- Verified: detector on six labelled clips (all 12 refills, none invented, ~0.45 ms a
+  frame), on recordings of floors 20 and 96, unit tests with a simulated game, a 25 s read-only shadow run on the live stream
+  (48 sets, one Fire decision each).
+- Live trials on held floors, 90-180 sets an arm, share of sets with both marks against the
+  clock settings of 13:00: 87 92 / 91 %, 90 96 / 91 %, 96 49 / 27 %; main bar income about
+  +32 %, +10 % and double. Clicks and hold are level on 96.
+- Local settings: `TRANSMUTE_HOLD_PULSE_TIMING` phase -> react (15:47), `TRANSMUTE_REACT_FROM`
+  73, prediction off. Back: set it to `phase` (live).
+- Not tested live: floors 97 and up, Worlds 1 and 2, a real stream failure. Details:
+  [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Live results" and "As built".
+
 ### Star park survives an open menu
 
 - Owner: "Star holds and i think other holds appear to be being reset. Maybe

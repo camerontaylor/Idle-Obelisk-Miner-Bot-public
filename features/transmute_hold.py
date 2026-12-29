@@ -8,6 +8,9 @@ it replace plain Plenty or Transmuter auto-fire. Variants to compare
 "Remove long as a mechanism, for simplicity. Just pulse now."; a saved
 "long" reads as "pulse", features/policy/hold_bands.RETIRED):
   pulse      one Fire tap every TRANSMUTE_HOLD_TAP_EVERY_MS;
+             With TRANSMUTE_HOLD_PULSE_TIMING phase timed from the auto-fire
+             bar (_pulse_phase), with react from the emulator's pushed frames
+             (_pulse_react, docs/TRANSMUTE_REACT_PLAN.md);
   alternate  one Fire tap, then a mine-field hold of TRANSMUTE_HOLD_MINE_MS,
              once per TRANSMUTE_HOLD_CYCLE_MS (a variant for hard floors).
   inverted   (docs/INVERTED_HOLD.md, off by default) the Transmuter on
@@ -91,6 +94,7 @@ import cv2
 import config.app_state as state
 import config.settings as s
 from core.file_logger import bot_log
+from features import pulse_react, pulse_record
 
 SLOT = "transmute_hold_scr"
 MODES = ("pulse", "alternate", "inverted")
@@ -238,6 +242,12 @@ class _Host:
         self.click_bursts = 0     # bursts that sent at least one press
         self.click_gate_off = 0   # bursts skipped by the marks gate
         self.click_refreshes = 0  # fresh frames taken mid-burst (the pulse frame aged out)
+        # pulse timing react (features/pulse_react.py)
+        self.react = None         # the open frame stream (pulse_record.Watch)
+        self.react_mem = None     # pulse_react.Memory
+        self.react_used = -1e9    # last time the loop ran (monotonic)
+        self.react_off_until = 0.0    # back on the clock until then (monotonic)
+        self.react_off = False    # ... and that was logged
 
 
 def _row(now=None):
@@ -742,6 +752,8 @@ def _note(host, reason, log, row=_UNSET):
     host.step_why = reason                 # this step's reason, yields included (step())
     if reason:
         _trace(host, "refused", reason=reason)
+    else:
+        pulse_record.note("armed")
     if reason in _YIELDS:
         return
     now = time.time()
@@ -932,10 +944,15 @@ def _default_io():
     def cptap(x, y, since, ms, gap_ms):   # pulse clicks: passive press with the clicks' own gap
         return tapper.passive_tap(x, y, since, SETTLE_S, 3, hold_ms=ms, gap_ms=gap_ms)
 
+    def chold(x, y, since, stop, max_s):  # pulse react: a mine press that ends on the frame of the death
+        return tapper.hold_until(x, y, since, stop, max_s, SETTLE_S, 3, poll_s=0.004)
+
     return {"screen": screen, "tap": tap, "ptap": ptap, "hold": hold, "sleep": _stop_evt.wait,
             "wait": _phase_wait, "mono": time.monotonic, "default": True,
             "clock": time.time, "input_busy": tapper.input_busy, "free_at": tapper.next_free_at,
-            "wanted": tapper.input_wanted, "cptap": cptap, "click_free_at": tapper.next_free_at}
+            "wanted": tapper.input_wanted, "cptap": cptap, "click_free_at": tapper.next_free_at,
+            "last_active": tapper.last_active_input_ts, "down_at": tapper.last_down_at,
+            "chold": chold, "react_open": _react_open}
 
 
 WAKE_WORKFLOW = "floor_manager"   # the auto-fire / floor check (buff_zone.FLOOR_WORKFLOW)
@@ -980,6 +997,7 @@ def step(host, io=None, log=None, now=None):
             # pass the whole gate chain - a refusal, a yield, a setup, another
             # mode, an exception - stops the press scheduler at once
             _disarm(host)
+        _react_tidy(host, io)
     ready = _ready_seq != before
     if host.in_pressing and not ready and _held_by_hold_decider():
         # the auto-fire check (floor_manager) holds the lock to make the
@@ -1165,7 +1183,7 @@ def _step(host, io, log, now):
         host.frame_capture_s = arrived_wall - ts
         host.frame_source = "stream"
     else:
-        img, ts = io["screen"]()
+        img, ts = _react_frame(host, clock) or io["screen"]()
         # phase timing stamps the frame at its arrival, on the monotonic clock
         # (docs/INVERTED_HOLD.md 12); `ts` (wall, before the capture) stays the
         # passive tap's `since`
@@ -1313,7 +1331,9 @@ def _step(host, io, log, now):
         return _press(host, io, ts, start, clock, tag, phase, kind, row=row)
     _note(host, "", log, row=row)
     # the variant is the floor's band mode (TRANSMUTE_HOLD is then only "on")
-    if fm == "pulse" and pulse_timing() == "phase":
+    if fm == "pulse" and pulse_timing() == "react" and _react_ready(host, io, floor, log):
+        return _pulse_react(host, io, img, ts, floor, row, log)
+    if fm == "pulse" and pulse_timing() in CLOCKED:
         return _pulse_phase(host, io, img, ts, start, clock, row=row, floor=floor)
     if fm in ("pulse", "alternate"):
         return _fire(host, io, fm, ts, start, clock, row=row)
@@ -1998,6 +2018,7 @@ def _trace(host, event, **fields):
     landing skipped for busy input), landing (the clear observation of a press: bracket,
     marks, fields, bars), sched-blocked (reason, on change), refused (the
     frame gates' reasons, including the silent yields)."""
+    pulse_record.note(event, **fields)
     path = os.environ.get("OBELISK_PHASE_TRACE")
     if not path:
         return
@@ -2038,10 +2059,14 @@ def _note_fire(host, at):
 
 def pulse_timing():
     """TRANSMUTE_HOLD_PULSE_TIMING: "interval" (a Transmuter tap every
-    TRANSMUTE_HOLD_TAP_EVERY_MS) or "phase" (timed from the auto-fire timer
-    bar against the auto-fire Plenty); unknown reads as interval."""
+    TRANSMUTE_HOLD_TAP_EVERY_MS), "phase" (timed from the auto-fire timer
+    bar against the auto-fire Plenty) or "react" (from what the emulator's frames
+    show, phase where it cannot run); unknown reads as interval."""
     value = str(getattr(s, "TRANSMUTE_HOLD_PULSE_TIMING", "interval")).strip().lower()
-    return value if value in ("interval", "phase") else "interval"
+    return value if value in ("interval", *CLOCKED) else "interval"
+
+
+CLOCKED = ("phase", "react")    # timings under which _pulse_phase may tap
 
 
 def _pulse_offset_ms():
@@ -2237,7 +2262,7 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap, row=_UNSET, floo
     # after the wait: live re-checks, as the phase tap does before it fires
     why = (blocked(floor, row=row)
            or ("not a pulse floor" if _mode_at(floor, row) != "pulse" else "")
-           or ("not phase timing" if pulse_timing() != "phase" else "")
+           or ("not phase timing" if pulse_timing() not in CLOCKED else "")
            or ("clicks off here" if not _clicks_on(floor, row) else "")
            or ("input is " + tapper.input_method() if tapper.input_method() != "grpc" else ""))
     if why:
@@ -2328,6 +2353,7 @@ def _click_burst(host, io, ts, arrived, landing, clk, next_tap, row=_UNSET, floo
         result = press(ms)
         presses.append([t_down, result] if style == "taps" else [t_down, result, ms])
         if result == "tapped":
+            pulse_record.note("click", down=_down_at(io, t_down))
             sent += 1
             host.clicks_sent += 1
         else:
@@ -2401,7 +2427,7 @@ def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
     # be on time and within GATE_VALID_S of its frame (a late wake-up skips it)
     why = (blocked(floor, row=row)
            or ("not a pulse floor" if _mode_at(floor, row) != "pulse" else "")
-           or ("not phase timing" if pulse_timing() != "phase" else ""))
+           or ("not phase timing" if pulse_timing() not in CLOCKED else ""))
     free_at = (io.get("free_at") or (lambda: 0.0))()
     now = mono()
     if not why:
@@ -2425,13 +2451,199 @@ def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
     host.pulse_late_sum += late
     host.pulse_last_landing = landing
     _note_fire(host, clock())
-    _trace(host, "pulse", tap_at=tap_at, landing=landing, offset=offset, late=late,
+    _trace(host, "pulse", down=_down_at(io, host.tap_start), tap_at=tap_at, landing=landing, offset=offset, late=late,
            late_ctl=host.pulse_late, latency=clk.latency, period=clk.period,
            frame_age=host.tap_start - arrived, rainbow=host.rainbow_frame)
     nxt = landing + ticks * clk.period + offset - clk.latency - host.pulse_late
     if _clicks_n(floor, row) > 0:
         _click_burst(host, io, ts, arrived, landing, clk, nxt, row=row, floor=floor)
     return max(0.02, nxt - mono() - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
+
+
+def _down_at(io, called):
+    """When the DOWN of a tap called at `called` was sent (it may have waited for
+    the gate and the gap first)."""
+    return max(called, (io.get("down_at") or (lambda: 0.0))())
+
+
+# ---------------------------------------------------- pulse timing react
+# features/pulse_react.py decides from the emulator's pushed frames; here is what
+# ties it to this worker: the stream, the full gate's frame, the checks before
+# every tap, the taps. docs/TRANSMUTE_REACT_PLAN.md
+
+REACT_CLOSE_S = 5.0       # the stream closes when the loop has not run for this long
+
+
+def _react_open():
+    from core import emu_grpc
+    from core.adb_helper import get_active_device
+    device = get_active_device()
+    return pulse_record.Watch(emu_grpc.get_client(device), device=device)
+
+
+def _react_elsewhere(host):
+    """The open stream shows another device than the one that gets the taps."""
+    from core.adb_helper import get_active_device
+    return host.react is not None and host.react.device != get_active_device()
+
+
+def _react_from():
+    return int(getattr(s, "TRANSMUTE_REACT_FROM", 73))
+
+
+def _react_ready(host, io, floor, log):
+    """The reactive pulse can run on this step: gRPC input, a known floor from
+    TRANSMUTE_REACT_FROM on, not in its fallback minute, and an open stream."""
+    from core import tapper
+    now = _mono(io)()
+    if floor is None or int(floor) < _react_from() or tapper.input_method() != "grpc" or now < host.react_off_until:
+        return False
+    if host.react_off:
+        host.react_off = False
+        log("[TRANSMUTE_HOLD] react: trying the reactive pulse again")
+    if host.react is None:
+        try:
+            host.react = io["react_open"]()
+        except Exception as exc:
+            _react_fall_back(host, now, f"no frame stream: {type(exc).__name__}: {exc}", log)
+            return False
+        host.react_mem = host.react_mem or pulse_react.Memory()
+        host.react_mem.st = pulse_react.Rocks()      # nothing goes out before a frame of this stream
+        host.react_used = now
+    return True
+
+
+def _react_fall_back(host, now, why, log):
+    _react_close(host)
+    host.react_off, host.react_off_until = True, now + pulse_react.FALLBACK_S
+    log(f"[TRANSMUTE_HOLD] react: {why}; the clock (phase) taps for {pulse_react.FALLBACK_S:.0f} s")
+
+
+def _react_close(host):
+    watch, host.react = host.react, None
+    if watch is not None:
+        watch.close()
+
+
+def _react_tidy(host, io):
+    """Close the stream once the reactive pulse has stopped."""
+    if host.react is not None and (pulse_timing() != "react"
+                                   or _mono(io or {})() - host.react_used > REACT_CLOSE_S):
+        _react_close(host)
+
+
+def _react_frame(host, clock):
+    """The full gate's frame from the open stream, (img, wall time). None: capture one
+    (no stream, or it has shown nothing new for GATE_VALID_S)."""
+    if host.react is None or pulse_timing() != "react":
+        return None
+    if _react_elsewhere(host):
+        _react_close(host)                       # _react_ready opens the new device's
+        return None
+    got = host.react.frame()
+    return got if got is not None and clock() - got[1] <= GATE_VALID_S else None
+
+
+def _react_wait(host, wait):
+    """The worker's wait after a step. With the reactive pulse, a wait for a menu
+    or another feature to end stops once it did, not at the next IDLE_S."""
+    if wait < IDLE_S or pulse_timing() != "react" or not (busy() or host.step_why == "not on the mine"):
+        return wait
+    from core import frames
+    began, end = time.time(), time.monotonic() + wait
+    while time.monotonic() < end and not _stop_evt.wait(0.02):
+        if busy():
+            continue
+        if host.react is not None:
+            here = host.react.on_mine()
+        else:
+            frame = frames.latest(max_age=1.0)
+            here = frame is not None and frame.ts > began and frame.on_mine
+        if here:
+            break
+    return 0.0
+
+
+def _react_refusal(host, io, floor, row, since, until):
+    """Why no reactive input may go out now ("" when it may), from memory only."""
+    from core import tapper
+    if _stop_evt.is_set():
+        return "stopping"
+    if (io.get("wanted") or tapper.input_wanted)():
+        return "input wanted"
+    if (io.get("last_active") or tapper.last_active_input_ts)() > since:
+        return "another input since the gate"
+    if _mono(io)() > until:
+        return "gate expired"
+    if _known_floor() != floor:
+        return "the floor changed"
+    if _react_elsewhere(host):
+        return "the device changed"
+    if _row() != row:
+        return "the combo row changed"
+    if pulse_timing() != "react" or tapper.input_method() != "grpc":
+        return "not react timing"
+    return blocked(floor, row=row)
+
+
+def _pulse_react(host, io, img, ts, floor, row, log):
+    """One rock set, on a frame (`ts`, wall clock) that passed the whole gate of
+    `_step`. Returns to `_step` for a new gate when the set is dead or anything
+    refuses. The rules are in pulse_react.decide."""
+    from core import tapper
+    from features import hold_phase, mine_holds
+    mono = _mono(io)
+    clk = _pulse_clock(host)                 # for the period: GAME_SPEED and the floor, checked on the bar
+    clk.observe(host.frame_arrival, hold_phase.read_fill(img))
+    clicks, style = _clicks_on(floor, row), _clicks_style()
+    predict = str(getattr(s, "TRANSMUTE_REACT_PREDICT", "off")).strip().lower() == "on"
+    rules = host.react_mem.rules(
+        clk.period, clicks=clicks, predict=predict, touch=host.react.rec.touch(),
+        aim=int(getattr(s, "TRANSMUTE_REACT_AIM_MS", 15)) / 1000.0,
+        click_aim=int(getattr(s, "TRANSMUTE_REACT_CLICK_AIM_MS", 15)) / 1000.0)
+    _set_status(host, "tapping", "pulse@react" + (f"+{style}" if clicks else "") + ("+predict" if predict else ""),
+                row=row)
+    gate = (io.get("to_mono") or pulse_react.mono_of)(ts)
+    until = gate + pulse_react.GATE_S
+    fire_ms, click_ms, gap_ms = (int(getattr(s, "TRANSMUTE_HOLD_HAND_PRESS_MS", 100)), _clicks_press_ms(),
+                                 _clicks_gap_ms())
+    mine = mine_holds.HOLDS[0]
+
+    def send(act, going):
+        called = mono()
+        if act.kind == "fire":
+            result = io["ptap"](*FIRE, ts, fire_ms)
+        elif style == "hold":
+            result = io["chold"](*mine, ts, lambda: not going(), max(0.0, until - called))[0]
+            result = "tapped" if result == "held" else result
+        else:
+            result = io["cptap"](*mine, ts, click_ms, gap_ms)
+        down = _down_at(io, called)
+        if result != "tapped":
+            host.skipped += 1
+        elif act.kind == "fire":
+            host.taps += 1
+            _note_fire(host, io.get("clock", time.time)())
+            _trace(host, "pulse", down=down, why=act.why)
+        else:
+            host.clicks_sent += 1
+            _trace(host, "click", down=down, why=act.why)
+        return result, down
+
+    def free_at(kind):
+        if kind == "click" and style == "taps":
+            return (io.get("click_free_at") or tapper.next_free_at)(gap_ms)
+        return (io.get("free_at") or tapper.next_free_at)()
+    why, fall_back = pulse_react.run(host.react, host.react_mem, rules, gate,
+                                     lambda: _react_refusal(host, io, floor, row, ts, until), send,
+                                     state.ingame_action_lock.locked, free_at, mono)
+    host.react_used = mono()
+    if fall_back:
+        _react_fall_back(host, host.react_used, why, log)
+    elif why not in ("dead", "gate due"):
+        _trace(host, "pulse-skipped", reason=why)
+        return 0.0 if why == "gate expired" else 0.005
+    return 0.0
 
 
 def _pulse_wait(seconds):
@@ -2485,14 +2697,17 @@ def _worker():
     bot_log("[TRANSMUTE_HOLD] worker started", "TXT")
     host = _Host()
     _stop_evt.wait(5.0)
-    while not _stop_evt.is_set():
-        try:
-            wait = step(host)
-        except Exception as exc:
-            bot_log(f"[TRANSMUTE_HOLD] error: {type(exc).__name__}: {exc}", "FULL")
-            wait = IDLE_S
-        _resume_wake.wait(wait)   # a lock release on an inverted floor ends it early
-        _resume_wake.clear()
+    try:
+        while not _stop_evt.is_set():
+            try:
+                wait = _react_wait(host, step(host))
+            except Exception as exc:
+                bot_log(f"[TRANSMUTE_HOLD] error: {type(exc).__name__}: {exc}", "FULL")
+                wait = IDLE_S
+            _resume_wake.wait(wait)   # a lock release on an inverted floor ends it early
+            _resume_wake.clear()
+    finally:
+        _react_close(host)
 
 
 def start():
