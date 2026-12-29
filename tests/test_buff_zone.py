@@ -581,6 +581,32 @@ class ExpBuffDetectorTests(unittest.TestCase):
         floors.note_buffs(self.gray("star_gen_buff_active.png"), now=106.0)
         self.assertTrue(floors.star_buff_active(106.0))
 
+    def test_a_menu_over_the_mine_does_not_end_the_star_buff(self):
+        """2026-12-29 04:39:49: a menu hid the buff column for 40 s; the star
+        park fell back to `climb` and the miner left the star floor."""
+        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
+        for now in (110.0, 110.5, 121.0, 140.0):
+            self.assertTrue(floors.star_buff_active(now), now)
+        self.assertFalse(floors.star_buff_seen_recently(121.0))      # no new move on it
+        self.assertFalse(floors.star_buff_active(100.0 + floors.BUFF_HIDDEN_MAX_S + 1))
+
+    def test_a_missed_frame_before_the_menu_does_not_end_it_either(self):
+        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
+        floors.note_buffs(self.gray("no_star_gen_buff.png"), now=100.4)
+        for now in (110.2, 111.0, 130.0):
+            self.assertTrue(floors.star_buff_active(now), now)
+
+    def test_a_visible_column_without_the_icon_ends_the_star_buff(self):
+        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
+        for k in range(1, 12):
+            floors.note_buffs(self.gray("no_star_gen_buff.png"), now=100.0 + k)
+        self.assertFalse(floors.star_buff_active(111.0))
+        # and when it ended behind the menu: the first look afterwards says so
+        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=200.0)
+        self.assertTrue(floors.star_buff_active(240.0))
+        floors.note_buffs(self.gray("no_star_gen_buff.png"), now=241.0)
+        self.assertFalse(floors.star_buff_active(241.0))
+
     def test_rising_edge_queues_the_floor_manager_unless_exp_is_on(self):
         on, off = frame("exp_3x_buff_floor58.png"), frame("no_star_gen_buff.png")
         out = [buff_zone.exp_buff_detect(make_frame(i, ts=1000.0 + k))

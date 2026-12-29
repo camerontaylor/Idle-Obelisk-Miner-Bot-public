@@ -98,6 +98,8 @@ STARBURST_BUFF = "workflows/hud/starburst_buff_tpl.png"
 STARBURST_BUFF_ROI = (0, 500, 80, 1000)
 STARBURST_BUFF_THR = 0.8
 BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
+BUFF_LAST_LOOK_S = 2.0      # the last look "still showed" it: at most this long without the icon before it
+BUFF_HIDDEN_MAX_S = 600.0   # a star buff the last look still showed stays on this long while a menu hides the column
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
 PANEL_TITLE = "workflows/hud/floor_select_title_tpl.png"
@@ -2967,11 +2969,26 @@ def exp_buff_active(now=None):
     return bool(ts) and now - ts <= BUFF_SEEN_S
 
 
-def star_buff_active(now=None):
+def star_buff_seen_recently(now=None):
     """A star buff (telescope 2x or 3x Super Star) was seen within BUFF_SEEN_S."""
     now = time.time() if now is None else now
     ts = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
     return bool(ts) and now - ts <= BUFF_SEEN_S
+
+
+def star_buff_active(now=None):
+    """A star buff is on: seen within BUFF_SEEN_S, or still there at the last
+    look at the buff column while a menu has hidden it since (at most
+    BUFF_HIDDEN_MAX_S). Not looking is no sign that the buff ended: on
+    2026-12-29 every menu open for over 10 s dropped the star park to `climb`,
+    floor Auto came back on and the miner left the star floor. A move to a
+    star floor needs `star_buff_seen_recently`."""
+    now = time.time() if now is None else now
+    if star_buff_seen_recently(now):
+        return True
+    seen = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
+    looked = float(getattr(state, "buff_frame_ts", 0.0) or 0.0)
+    return bool(seen and looked) and looked - seen <= BUFF_LAST_LOOK_S and now - seen <= BUFF_HIDDEN_MAX_S
 
 
 def exp_buff_autofire():
