@@ -17,6 +17,9 @@ field; all writes go through features.policy.strategy._commit.
 from flask import Blueprint, jsonify, request
 
 import json
+from pathlib import Path
+
+GAME_ICONS = Path(__file__).resolve().parent / "static" / "images" / "game"
 
 combos_bp = Blueprint("combos_api", __name__)
 
@@ -25,6 +28,14 @@ def _actuate():
     """Read at call time: COMBO_ROWS_ACTUATE is a live key."""
     from config import settings as s
     return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
+
+
+def _suit_icon(suit):
+    """The suit's icon file name without ".png", or "" while the game has not
+    shown the suit in full colour (tools/cut_resource_icons.py SUIT_FRAMES):
+    the card then shows the name alone."""
+    name = f"suit_{suit}"
+    return name if (GAME_ICONS / f"{name}.png").is_file() else ""
 
 
 def _log(text):
@@ -128,7 +139,8 @@ def _payload():
     bombs = [{"id": bomb, "label": bomb_facts.BOMB_NAMES.get(bomb, bomb),
               "icon": bomb_facts.BOMB_ICONS.get(bomb, f"bomb_{bomb}")}
              for bomb in combos.AUTO_CHOICES]
-    suits = [{"id": suit, "label": getattr(strategies, "SUIT_LABELS", {}).get(suit, suit)}
+    suits = [{"id": suit, "label": getattr(strategies, "SUIT_LABELS", {}).get(suit, suit),
+              "icon": _suit_icon(suit)}
              for suit in strategies.SUITS]
     pause_below = getattr(record.drones, "pause_below_floor", 0)
     try:

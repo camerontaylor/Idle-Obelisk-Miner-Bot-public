@@ -109,6 +109,8 @@ class ResourcesTests(unittest.TestCase):
         for tab, rows in currency_panel.TAB_ROWS.items():
             suffixes = ("_ore", "_bar") if tab.startswith("ores_") else ("",)
             icons |= {slug + suffix for slug, _display in rows for suffix in suffixes}
+        from tools.cut_resource_icons import SUIT_FRAMES     # the Bombs & drones card's suits
+        icons |= {"suit_" + suit for suit in SUIT_FRAMES}
         self.assertEqual({path.stem for path in ICONS.glob("*.png")}, icons)
 
     def test_route(self):

@@ -17,12 +17,13 @@ const BOMBS = [
   {id: 'transmuter', label: 'Transmuter Bomb', icon: 'bomb_transmuter'},
   {id: 'veinmorph', label: 'Veinmorpher Bomb', icon: 'bomb_veinmorph'},
 ];
+/* As the API sends them: an icon only for a suit whose file exists. */
 const SUITS = [
-  {id: 'bombbear', label: 'Bomb Bear'}, {id: 'chain', label: 'Chain Bomber'},
-  {id: 'midas', label: 'Midas'}, {id: 'frogger', label: 'Frogger'},
-  {id: 'veinseeker', label: 'Veinseeker'}, {id: 'starburst', label: 'Starburst'},
-  {id: 'elixir', label: 'Elixir'}, {id: 'void', label: 'Void'},
-  {id: 'angler', label: 'Angler'}, {id: 'prism', label: 'Prism'},
+  {id: 'bombbear', label: 'Bomb Bear', icon: 'suit_bombbear'}, {id: 'chain', label: 'Chain Bomber', icon: 'suit_chain'},
+  {id: 'midas', label: 'Midas', icon: 'suit_midas'}, {id: 'frogger', label: 'Frogger', icon: 'suit_frogger'},
+  {id: 'veinseeker', label: 'Veinseeker', icon: 'suit_veinseeker'}, {id: 'starburst', label: 'Starburst', icon: 'suit_starburst'},
+  {id: 'elixir', label: 'Elixir', icon: 'suit_elixir'}, {id: 'void', label: 'Void', icon: 'suit_void'},
+  {id: 'angler', label: 'Angler', icon: ''}, {id: 'prism', label: 'Prism', icon: ''},
   {id: 'minotaur', label: 'Minotaur'},
 ];
 const row = (over = {}) => ({
@@ -217,7 +218,7 @@ test('the card renders four rows, what is in use, and every setting with its own
   assert.ok(names[0] >= 0);
   assert.equal((rows().match(/class="cbo-badge-now"/g) || []).length, 1);
   assert.ok(names[3] < rows().indexOf('cbo-badge-now'));
-  assert.match(rows(), /class="cbo-pill">Starburst<\/span>/);
+  assert.match(rows(), /class="cbo-pill"><img class="cbo-suit-icon" src="\/static\/images\/game\/suit_starburst\.png" alt="">Starburst<\/span>/);
   assert.match(rows(), /class="cbo-now">Floor 71: /);
   assert.match(rows(), /<img class="cbo-bomb-icon" src="\/static\/images\/game\/bomb_plenty\.png" alt="">/);
   // Saved combos and the reset are folded away until asked for.
@@ -278,6 +279,10 @@ test('bombs are radio tiles in the API order with icons; drones are checkboxes t
   assert.match(full.html, /3 of 3 picked\. Tap one to take it off\./);
   assert.equal(drones(['elixir']).disabled.length, 0);
   assert.match(drones('leave').html, /None picked: the suits stay as they are\./);
+  // Every chip keeps its name; the icon is drawn only where the API names one.
+  assert.match(full.html, /<img class="cbo-suit-icon" src="\/static\/images\/game\/suit_void\.png" alt="">\s*<span>Void<\/span>/);
+  assert.equal((full.html.match(/class="cbo-suit-icon"/g) || []).length, 8);
+  for (const name of ['Angler', 'Prism', 'Minotaur']) assert.match(full.html, new RegExp(`disabled>\\s*<span>${name}</span>`));
 });
 
 function actionHarness(replies, options = {}) {

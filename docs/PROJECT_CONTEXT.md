@@ -631,7 +631,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   "Not named yet". The icons in `web/static/images/game/` are cut from the test
   fixtures by `tools/cut_resource_icons.py`; after adding a row to
   `currency_panel.TAB_ROWS`, run it and `tools/cut_currency_names.py`
-  (`tests/test_resources.py` checks that every row has its icon).
+  (`tests/test_resources.py` checks that every row has its icon). The same tool cuts
+  the bomb icons and the drone suit icons (`suit_<id>.png`, `SUIT_FRAMES`) of the
+  Bombs & drones card; `/api/combos` names a suit icon only when its file exists,
+  and Angler, Prism and Minotaur have none yet (never seen worn).
 - **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
   and Smart Craft use one fixed on-then-off order computed at page load, when
   the Workflows tab opens, or when row membership changes; running and queued
