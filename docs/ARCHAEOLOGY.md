@@ -1509,13 +1509,17 @@ Use this after level-ups, fragment upgrades, new cards or a damage change.
 About 15 minutes; the tool is `tools/arch_optimizer.py`.
 
 Since 2026-12-28 the search itself is one button: **Calculate**, in the
-*Recalculate builds* card on the dashboard's Arch tab. It runs steps 5-7
-(`search --target mythic --target reach --json`) on the read already saved,
+*Recalculate builds* card on the dashboard's Arch tab. It runs step 5's cheap
+recipe on the read already saved, with the finalists at step 6's 20,000 runs,
 and writes the two winners into `config/arch_builds.json`, where the tab's
 two build buttons set them ([ARCH_PLAN.md](ARCH_PLAN.md), "The Archaeology
-tab").
+tab"). That takes about 40 minutes, not this section's 15: the last pass is
+the long one. (Until 2026-12-29 the button left out `--step` and `--runs` and
+so ran the exhaustive search, which does not finish in an evening.)
 
-It does **not** read the game first and it does not run `compare`. Press
+It does **not** read the game first and it does not compare its winner with
+the split in use: a winner within 1% of that is a tie, so `compare` the two
+before a respec. Press
 *Read now* on the same tab and let it finish, or the search answers for
 whatever profile was last saved. The tab refuses to start one on a read that
 did not name every card, but it cannot tell a merely old read from a fresh
@@ -1567,7 +1571,10 @@ than acted on.
 4. **Check** `python3 tools/arch_optimizer.py --from-game check`: damage, max stamina,
    crit, fragment gain (1 + 4% per Perception) and exp gain must match the
    game's numbers. If fragment gain is off by a 3% step, set `AXOLOTL` (Axolotl skin rank, -1 = not owned); otherwise the pet-skin rows (6-7) are
-   wrong; if damage differs, an upgrade row is wrong.
+   wrong. The tool prints the rank that would fit; a rank that is not a whole
+   number (10.8 on 2026-12-29) means some other multiplier moved, and setting
+   `AXOLOTL` to the nearest rank would hide it (open item in
+   [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md)); if damage differs, an upgrade row is wrong.
    The reader only names the rows the list still shows, so start from **every
    other unlocked row at its cap** - the game hides a maxed row - and then pin
    what is left with single popup values (Super Crit Chance is 0.35% per level
@@ -1619,6 +1626,60 @@ than acted on.
    hits to 1 (Str 26 vs 27 on 2026-12-11), so check the neighbours of a
    winner and, after a respec, the in-game damage. Record the run in a
    dated "Re-run" section above and in the changelog.
+
+## Level 67, Stage 57: Legendary III Moves the Deep Build (2026-12-29)
+
+Two runs a day apart, and the second matters more than the first.
+
+**2026-12-28 23:26, level 66, stage 57, 16 cards** (read 20:56). Cheap recipe,
+880 s on 5 jobs, then seven builds at 20,000 runs:
+
+| Build | mythic/min | mean stage | past 57 | xp/min |
+| --- | --- | --- | --- | --- |
+| `13/3/25/0/25` (in use) | 0.30505 | 45.67 | 0.00% | 790 |
+| `21/5/15/0/25` | **0.31179** | 49.42 | 0.00% | 997 |
+| `21/6/14/0/25` | 0.31052 | 49.81 | 0.00% | 1012 |
+| `22/6/13/0/25` | 0.30878 | 49.99 | 0.00% | 1023 |
+| `27/13/0/0/25` (depth build) | 0.23205 | 52.95 | 0.12% | 1132 |
+| `31/15/0/0/20` | 0.22800 | 52.96 | 0.11% | 1112 |
+| `29/15/1/1/20` | 0.23031 | 52.42 | 0.04% | 1125 |
+
+Farming moved from all-Perception to `21/5/15/0/25` (+2.2% mythic, +3.8
+stages, +26% xp; applied 2026-12-29 10:33 as `22/5/15/0/25` with the
+remainder point): at stage 57 the damage to clear deeper stages earns more
+than Perception's fragment gain. The three leaders are within 0.97% of each
+other, a tie. The depth build did **not** move, and that is the lesson of the
+run: the search's 3,000-run finalists had `31/15/0/0/20` at 0.267% past
+stage 57 against 0.034%, eight times better, and at 20,000 runs it is 22 hits
+against 24. A rare event cannot be ordered at 3,000 runs.
+
+**2026-12-29 17:11, level 67, stage 57, 17 cards** (read 10:34 with `leg3: 2`
+added by hand: the live reader had no template for the new card yet; rows 37
+and 39 had also gone 16 -> 17 and 8 -> 12). The button's new command, 2,358 s
+on 4 jobs, then seven builds at 20,000 runs:
+
+| Build | mythic/min | mean stage | past 57 | xp/min |
+| --- | --- | --- | --- | --- |
+| `22/5/15/0/25` (in use) | 0.33631 | 50.57 | 0.00% | 1076 |
+| `21/5/16/0/25` | 0.33866 | 50.37 | 0.00% | 1060 |
+| `21/3/18/0/25` | 0.33768 | 49.59 | 0.00% | 1020 |
+| `28/13/0/0/25` (depth build + 1) | 0.24298 | 54.22 | 2.20% | 1232 |
+| `34/8/0/0/25` | **0.26554** | 54.72 | **5.27%** | 1351 |
+| `33/9/0/0/25` | 0.26052 | 54.73 | 5.20% | 1326 |
+| `31/11/0/0/25` | 0.25536 | 54.76 | 4.86% | 1297 |
+
+- **One card took the depth tail from 0.12% to 2.2% on the same split**, and
+  to 5.3% on the best one. Legendary III is the reason; nothing else that
+  changed is that large. A search on a read without it answers a different
+  question (see "A missing card is not a small error" in the notes).
+- **The deep build is now `34/8/0/0/25`**: 1,054 hits in 20,000 against 440,
+  which no noise explains, and it is also ahead on mythic, xp and mean stage.
+  Strength over Agility: with the card's damage the build needs less crit to
+  clear and more raw damage to go on.
+- **Farming stays.** The best candidate is +0.7% over the split in use, a
+  tie. The search does not know that, and would have written the candidate.
+- Every fragment rate here is about 6% low (fragment gain x1.066 unexplained,
+  open item in the notes); the order is unaffected.
 
 ## Level 65, Stage 53: Mythic Is the Only Currency Left (2026-12-28)
 

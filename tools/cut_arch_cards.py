@@ -70,6 +70,20 @@ CARD_16 = (
     ("leg1", 3), ("leg2", 2),
     ("myth1", 3), ("myth2", 2),
 )
+# Legendary III appeared on 2026-12-29 (level 67, highest stage 57): the first
+# 17-card row. Tiles 13-15 are the legendary tier, so the new one is leg3, an
+# engine block id like epic3. Its sprite is the grey legendary block with a
+# pickaxe head and a gold nugget, numeral III. One occurrence, gold only, so
+# the same caveat as epic3 applies: re-cut when it reaches another level.
+# Common III is polychrome here (it was gold in the 16-card row).
+CARD_17 = (
+    ("dirt1", 3), ("dirt2", 3), ("dirt3", 3),
+    ("com1", 3), ("com2", 2), ("com3", 3),
+    ("rare1", 3), ("rare2", 2), ("rare3", 2),
+    ("epic1", 3), ("epic2", 2), ("epic3", 2),
+    ("leg1", 3), ("leg2", 2), ("leg3", 2),
+    ("myth1", 3), ("myth2", 2),
+)
 
 LABELS = {
     "tests/data/agent_jobs/cards_arch_section.png": CARD_15,
@@ -81,6 +95,7 @@ LABELS = {
     "tests/data/agent_jobs/cards_tooltip_leg2_standard.png": CARD_15,
     "tests/data/agent_jobs/cards_tooltip_myth2_standard.png": CARD_15,
     "tests/data/agent_jobs/cards_arch_16_cards.png": CARD_16,
+    "tests/data/agent_jobs/cards_arch_17_cards.png": CARD_17,
     "tests/data/archaeology/cards_bottom.png": CARD_4,
     "tests/data/archaeology/cards_gold_stray.png": CARD_4,
 }

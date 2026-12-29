@@ -116,6 +116,7 @@ CARDS = {'dirt1': 3, 'dirt2': 3, 'dirt3': 3,
          'epic1': 3, 'epic2': 2,   # epic2 gilded between 22:02 and 23:38 on 2026-12-26
          'epic3': 2,               # first seen 2026-12-28 (level 65, stage 53), gold
          'leg1': 3, 'leg2': 1,
+         'leg3': 2,                # first seen 2026-12-29 (level 67, stage 57), gold
          'myth1': 2, 'myth2': 1}
 # Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
 # not show them). Engine externals 12/13/14: damage and max stamina +1% per
@@ -474,6 +475,11 @@ def main():
                 rank = (popup['fragment_gain'] / base - 1) / 0.03 - 1
                 if abs(rank - AXOLOTL) >= 0.5:
                     print(f"fragment gain fits AXOLOTL = {rank:.1f} (set {AXOLOTL}); update AXOLOTL if the rank changed")
+                    if abs(rank - round(rank)) > 0.15:
+                        # A rank is a whole number. 10.8 on 2026-12-29 was a x1.066
+                        # factor that fits no rank (10 is x1.047, 11 x1.071).
+                        print(f"  {rank:.1f} is not a whole rank: another fragment-gain multiplier "
+                              "changed, not (only) the skin; setting AXOLOTL would hide it")
         print(line('current', CURRENT, evaluate(CURRENT, 2000, 21, upg), upg))
     elif args.cmd == 'search':
         targets = args.target or ['rare']

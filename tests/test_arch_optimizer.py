@@ -194,3 +194,18 @@ class SearchJsonFlagTests(unittest.TestCase):
     def test_the_other_commands_do_not(self):
         self.assertNotIn("--json", self.help_text("compare", "--help"))
 
+    def test_the_dashboard_s_command_is_one_the_tool_takes(self):
+        """Every flag features/arch_search.py sends has to exist here, with a
+        value the parser accepts: a renamed flag would otherwise show up as a
+        search that fails the moment the button is pressed."""
+        from features import arch_search
+        cmd = arch_search.command(4, 2, None, "out.json")
+        argv = cmd[cmd.index("tools/arch_optimizer.py") + 1:]
+        text = self.help_text("search", "--help") + self.help_text("--help")
+        for flag in (a for a in argv if a.startswith("--")):
+            self.assertIn(flag, text, flag)
+        targets = [argv[i + 1] for i, a in enumerate(argv) if a == "--target"]
+        self.assertEqual(targets, list(arch_search.SEARCH_TARGETS))
+        for target in targets:
+            self.assertIn(target, opt.TIER.keys() | {"xp", "floor", "reach"}, target)
+

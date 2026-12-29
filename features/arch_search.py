@@ -39,7 +39,30 @@ OUT_DIR = None                  # tests and the dashboard preview set a director
 # Both targets come out of ONE search: the coarse pass is the same for either,
 # so asking for the second costs nothing but the final re-runs.
 TARGETS = ("mythic", "reach")
-DEFAULT_JOBS = 2                # the emulator has the rest of the cores
+# `floor` (mean deepest stage) is searched as well, though no build is named
+# after it. `reach` is a rare event - 0.1% of runs at stage 57 - so at the 15
+# and 200 runs of the first two passes nearly every split scores 0 and the
+# deep builds only reach the finalists by luck. `floor` asks the same question
+# less strictly and is measurable at those run counts, so it is what carries
+# them into the final pass, where `reach` is then measured properly.
+SEARCH_TARGETS = TARGETS + ("floor",)
+# The cheap recipe of docs/ARCHAEOLOGY.md step 5, not the tool's own defaults.
+# Those are the exhaustive ones (--step 1 --runs 60): at 66 points that is
+# 511,070 splits x 60 runs, and the first live press of the button was stopped
+# after 2 h 21 min with the first pass unfinished (2026-12-28, about 13 hours
+# projected on 2 jobs). With every pass sized as below a search at 67 points
+# took 39 minutes on 4 jobs beside the running emulator (2026-12-29).
+STEP = 2                        # first pass: every 2nd point of the grid
+DEFAULT_RUNS = 15               # first pass: runs per split
+REFINE_RUNS = 200               # second pass: runs per neighbour of a leader
+# The finalists are re-run at the count `compare` uses (step 6), because the
+# builds are written without anyone reading the table first. At the tool's
+# default of 3,000 a 0.1% event is three runs: that night one split led on
+# `reach` 0.267% to 0.034%, and at 20,000 runs the two were 0.11% and 0.12%.
+# Fewer finalists pay for it: 10 per target instead of 40.
+FINAL_TOP = 10
+FINAL_RUNS = 20000
+DEFAULT_JOBS = 4                # of saturn's 10 cores; `nice` yields to the emulator
 MAX_JOBS = 8
 DEFAULT_RADIUS = 2              # refine within 2 moves of the coarse leaders
 MAX_RUNS = 10000                # runs per split in the coarse pass
@@ -272,6 +295,22 @@ def running():
     return status().get("state") == "running"
 
 
+def command(jobs, radius, runs, result):
+    """The optimizer command line. Every pass is given its size here: a flag
+    left out takes the tool's default, and those are sized for a provable
+    answer, not for a button (see STEP)."""
+    cmd = ["nice", "-n", "19", "python3", "tools/arch_optimizer.py",
+           "--from-game", "--game-cards", "search",
+           "--jobs", str(int(jobs)), "--step", str(STEP),
+           "--runs", str(int(runs or DEFAULT_RUNS)),
+           "--radius", str(int(radius)), "--refine-runs", str(REFINE_RUNS),
+           "--top", str(FINAL_TOP), "--final-runs", str(FINAL_RUNS),
+           "--json", str(result)]
+    for target in SEARCH_TARGETS:
+        cmd += ["--target", target]
+    return cmd
+
+
 def start(jobs=DEFAULT_JOBS, radius=DEFAULT_RADIUS, runs=None, force=False):
     """Start a search. Raises ValueError when one must not start."""
     global _proc
@@ -306,14 +345,7 @@ def start(jobs=DEFAULT_JOBS, radius=DEFAULT_RADIUS, runs=None, force=False):
         directory = out_dir()
         directory.mkdir(parents=True, exist_ok=True)
         log, result = directory / f"{stamp}.log", directory / f"{stamp}.json"
-        cmd = ["nice", "-n", "19", "python3", "tools/arch_optimizer.py",
-               "--from-game", "--game-cards", "search",
-               "--radius", str(int(radius)), "--jobs", str(jobs),
-               "--json", str(result)]
-        for target in TARGETS:
-            cmd += ["--target", target]
-        if runs:
-            cmd += ["--runs", str(int(runs))]
+        cmd = command(jobs, radius, runs, result)
         with open(log, "w") as fh:
             fh.write(" ".join(cmd) + "\n")
             fh.flush()

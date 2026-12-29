@@ -120,6 +120,41 @@ class ArgumentTests(_Fake):
                 arch_search.start(jobs=1, runs=runs)
             self.assertIn("runs", str(caught.exception))
 
+    def test_every_pass_of_the_search_is_given_its_size(self):
+        """The tool's own defaults are the exhaustive search: --step 1 and
+        --runs 60, 30 million runs at 66 points. The first live press of the
+        button was stopped after 2 h 21 min for leaving them out."""
+        cmd = arch_search.command(4, 2, None, "out.json")
+
+        def value(flag):
+            return cmd[cmd.index(flag) + 1]
+        self.assertEqual(cmd[:3], ["nice", "-n", "19"])
+        self.assertEqual(value("--step"), "2")
+        self.assertEqual(value("--runs"), "15")
+        self.assertEqual(value("--refine-runs"), "200")
+        self.assertEqual(value("--radius"), "2")
+        self.assertEqual(value("--jobs"), "4")
+        self.assertEqual(value("--json"), "out.json")
+
+    def test_the_finalists_are_run_often_enough_to_order_a_rare_event(self):
+        """`reach` was 0.1% of runs at stage 57. At 3,000 runs that is three
+        of them, and one split led another eightfold that 20,000 runs put
+        level; the builds are written without anyone reading the table."""
+        cmd = arch_search.command(4, 2, None, "out.json")
+        self.assertGreaterEqual(int(cmd[cmd.index("--final-runs") + 1]), 20000)
+
+    def test_floor_is_searched_so_the_deep_builds_reach_the_final_pass(self):
+        cmd = arch_search.command(4, 2, None, "out.json")
+        targets = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--target"]
+        self.assertEqual(targets, ["mythic", "reach", "floor"])
+        # ... and it names no build: only the two targets do
+        self.assertEqual(set(arch_builds.BUILD_TARGETS.values()), set(arch_search.TARGETS))
+
+    def test_runs_asked_for_replace_the_default(self):
+        cmd = arch_search.command(2, 0, 40, "out.json")
+        self.assertEqual(cmd[cmd.index("--runs") + 1], "40")
+        self.assertEqual(cmd[cmd.index("--radius") + 1], "0")
+
     def test_an_unknowable_pid_is_not_ours(self):
         """Off POSIX there is nothing to ask, and the answer must be "not
         ours" rather than a hang: the `ps` call does not fail on Windows, it

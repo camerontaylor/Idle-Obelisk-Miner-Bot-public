@@ -253,8 +253,8 @@ function renderArchSearch(search){
 
 function archSearch(){
   const field=document.getElementById('arch-search-jobs');
-  const jobs=Math.max(1,Math.min(8,Number(field&&field.value)||2));
-  if(!confirm(`Run the stat optimizer with ${jobs} CPU job(s)?\n\nIt takes minutes of CPU on the same Mac as the emulator, and overwrites both builds when it finishes.`)) return;
+  const jobs=Math.max(1,Math.min(8,Number(field&&field.value)||4));
+  if(!confirm(`Run the stat optimizer with ${jobs} CPU job(s)?\n\nIt takes about 40 minutes of CPU on the same Mac as the emulator, and overwrites both builds when it finishes.`)) return;
   _archErr('arch-search-error','');
   fetch('/api/arch/search',{method:'POST',headers:{'Content-Type':'application/json'},
                             body:JSON.stringify({jobs})})

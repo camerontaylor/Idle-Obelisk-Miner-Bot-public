@@ -61,6 +61,16 @@ CARD_LEVELS_16 = {
     "leg1": 3, "leg2": 2,
     "myth1": 3, "myth2": 2,
 }
+# Legendary III appeared on 2026-12-29 at level 67 / highest stage 57: the
+# first 17-card row. Common III is polychrome in this frame.
+CARD_LEVELS_17 = {
+    "dirt1": 3, "dirt2": 3, "dirt3": 3,
+    "com1": 3, "com2": 2, "com3": 3,
+    "rare1": 3, "rare2": 2, "rare3": 2,
+    "epic1": 3, "epic2": 2, "epic3": 2,
+    "leg1": 3, "leg2": 2, "leg3": 2,
+    "myth1": 3, "myth2": 2,
+}
 CARD_LEVELS_13 = {
     "dirt1": 3, "dirt2": 3, "dirt3": 2,
     "com1": 3, "com2": 2, "com3": 2,
@@ -236,6 +246,10 @@ class ReaderTests(unittest.TestCase):
             cards, failed = arch.read_cards(frame(name))
             self.assertEqual(failed, [], name)
             self.assertEqual(cards, CARD_LEVELS_4, name)
+        # the rows that each added a card: Epic III, then Legendary III
+        for name, levels in (("cards_arch_16_cards", CARD_LEVELS_16),
+                             ("cards_arch_17_cards", CARD_LEVELS_17)):
+            self.assertEqual(arch.read_cards(frame(name)), (levels, []), name)
 
     def test_rare3_inserted_later_guards_names_by_art_not_positions(self):
         # rare3 did not exist on 2026-12-26 when cards_arch_13_cards.png was
@@ -362,10 +376,11 @@ class ReaderTests(unittest.TestCase):
         base = arch._card_templates()
         # Every template is left out in turn, so this must be the whole set:
         # a card added to the templates and not here would never be dropped.
-        self.assertEqual(sorted(base), sorted(CARD_LEVELS_16))
+        self.assertEqual(sorted(base), sorted(CARD_LEVELS_17))
         rows = (("cards_arch_section", CARD_LEVELS_15),
                 ("cards_arch_13_cards", CARD_LEVELS_13),
-                ("cards_arch_16_cards", CARD_LEVELS_16))
+                ("cards_arch_16_cards", CARD_LEVELS_16),
+                ("cards_arch_17_cards", CARD_LEVELS_17))
         for missing in base:
             reduced = {k: v for k, v in base.items() if k != missing}
             for name, levels in rows:
