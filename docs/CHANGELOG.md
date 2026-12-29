@@ -28,11 +28,14 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Record: each line of `temp/pulse_react.jsonl` has the measured period, refill time and set life beside the
   model's, what the loop used, and second taps by gap and success;
   `tools/transmute_stats.py report --by floor` prints the comparison and marks differences over a frame.
+- Detector: a dead vein portal's flicker no longer moves the death of an untagged set (floor 90 clip:
+  18 of 21 deaths right instead of 12; the other clips as before).
+- `trial` has an arm `react-predict25` (aim 25 ms) and restores `TRANSMUTE_REACT_AIM_MS`.
 - Verified: `tests.test_pulse_react`, `tests.test_transmute_stats`, `tests.test_pulse_clicks`,
   `tests.test_hold_phase`; the record on a 20 s clip of floor 90 (period 708 against 709 ms, refill 558
   against 562); the simulated game, prediction on: 84/87 86 -> 96 %, 90 94 -> 94 % of sets with both
-  marks. The detector is unchanged, the record costs ~1 us a frame more.
-- Not verified: nothing ran live. Open: does the game take a second Fire tap less than 100 ms after the
+  marks. The detector's cost is unchanged, the record costs ~1 us a frame more.
+- Live since 18:29 on `runtime` (7239d305) without the portal fix; no trial yet. Open: does the game take a second Fire tap less than 100 ms after the
   first? Tables and choices: [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Second build".
 
 ### The instant crosshair mode is on while the Digsite shows

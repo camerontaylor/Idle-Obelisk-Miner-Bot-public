@@ -306,15 +306,16 @@ def watch(args):
 
 ARM_KEYS = ("TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
             "TRANSMUTE_HOLD_PULSE_OFFSET_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GAP_MS",
-            "TRANSMUTE_HOLD_CLICKS_STYLE", "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT")
-#        timing, Fire press, click delay, offset, click press, gap, style, react from, predict | clicks of the rows
-ARMS = {"old": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off"), 4),
-        "off": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off"), 0),
-        "fast": (("phase", 25, 0, -15, 22, 25, "taps", 0, "off"), 4),
-        "react-off": (("react", 25, 0, -15, 22, 25, "taps", 0, "off"), 0),
-        "react": (("react", 25, 0, -15, 22, 25, "taps", 0, "off"), 4),
-        "react-hold": (("react", 25, 0, -15, 22, 25, "hold", 0, "off"), 4),
-        "react-predict": (("react", 25, 0, -15, 22, 25, "taps", 0, "on"), 4)}
+            "TRANSMUTE_HOLD_CLICKS_STYLE", "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT", "TRANSMUTE_REACT_AIM_MS")
+#        timing, Fire press, click delay, offset, click press, gap, style, react from, predict, aim | clicks of the rows
+ARMS = {"old": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off", 15), 4),
+        "off": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off", 15), 0),
+        "fast": (("phase", 25, 0, -15, 22, 25, "taps", 0, "off", 15), 4),
+        "react-off": (("react", 25, 0, -15, 22, 25, "taps", 0, "off", 15), 0),
+        "react": (("react", 25, 0, -15, 22, 25, "taps", 0, "off", 15), 4),
+        "react-hold": (("react", 25, 0, -15, 22, 25, "hold", 0, "off", 15), 4),
+        "react-predict": (("react", 25, 0, -15, 22, 25, "taps", 0, "on", 15), 4),
+        "react-predict25": (("react", 25, 0, -15, 22, 25, "taps", 0, "on", 25), 4)}
 ROWS = ("target_ore", "other")
 SETTLE_S = 3.0
 
@@ -413,7 +414,7 @@ def put_back(bot, restore):
 
 def arm_matches(name, status):
     """The status tag is this arm's (transmute_hold._pulse_phase, _pulse_react)."""
-    (timing, _press, delay, offset, *_rest, style, _from, predict), clicks = ARMS[name]
+    (timing, _press, delay, offset, *_rest, style, _from, predict, _aim), clicks = ARMS[name]
     tag, _, phase = status.partition(":")
     if timing == "phase":
         want = f"pulse@phase{offset:+d}"

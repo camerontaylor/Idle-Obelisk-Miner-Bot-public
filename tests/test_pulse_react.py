@@ -79,7 +79,9 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(rock_frame.change(ground, banner), (False, False))
         self.assertEqual(rock_frame.change(banner, ground), (False, False))
         self.assertEqual(rock_frame.change(rocks, ground), (True, False))
-        self.assertEqual(rock_frame.change(ground, rocks), (False, True))
+        refill, rise = rock_frame.change(ground, rocks)
+        self.assertFalse(refill)
+        self.assertGreater(rise, pr.BIG_RISE)
 
     def test_no_menu_frame_is_the_mine(self):
         """Every committed full frame without the mine's floor arrows."""
@@ -295,6 +297,20 @@ class DecideTest(unittest.TestCase):
         st = play(st, Seen(T + 0.17, icons=0, rise=True))[0]
         self.assertIsNone(st.dead)
         self.assertEqual(play(st, Seen(T + 0.24, icons=0))[0].dead, T + 0.17)
+
+    def test_a_portals_flicker_does_not_move_the_death(self):
+        """Floor 90: the rocks at 34 frames before the refill, then small rises."""
+        dead = play(fired(), Seen(T + 0.08, icons=0, rise=0.057))[0]
+        for after in (2, 3, 13, 28):
+            st = play(dead, *[Seen(T + 0.08 + i * F, icons=0, rise=0.015 if i == after else 0.0) for i in range(1, 33)])[0]
+            self.assertEqual((st.rise, st.dead), (T + 0.08, T + 0.08), after)
+
+    def test_a_last_small_rock_moves_the_death(self):
+        """Floor 96: the last rock dies 5-10 frames after the others, by as little as 0.016."""
+        for after, size in ((5, 0.016), (10, 0.017), (3, 0.03), (20, 0.03)):
+            st = play(fired(), Seen(T + 0.08, icons=0, rise=0.05),
+                      *[Seen(T + 0.08 + i * F, icons=0, rise=size if i == after else 0.0) for i in range(1, after + 6)])[0]
+            self.assertAlmostEqual(st.dead, T + 0.08 + after * F, msg=str(after))
 
     def test_back_on_the_mine_waits_one_refill_time_then_fires_once(self):
         st, act = play(pr.Rocks(), Seen(T, on_mine=False))

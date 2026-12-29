@@ -198,7 +198,7 @@ the clips. Most of it is the frame grid. The live period there is 531.4 ms, whic
   marked nothing and the first row applies at once. The aim comes from the measured delay and its spread.
 - **R** is the 80th percentile of the last 15 tagged sets' D to refill, without values more than
   2.5 frames off their median; the model (`hold_phase.refill_s`) until 5 are known.
-- **D of an untagged set** is its latest rise in dark share; rocks die in steps, so
+- **D of an untagged set** is its latest rise in dark share, but for a portal's flicker ("Second build"); rocks die in steps, so
   each rise plans again. It is not exact enough: R is not learned from it and nothing is
   predicted from it, the next set is taken on sight.
 - **Back to the clock** (`phase`, logged, tried again after 60 s): no refill and no icon
@@ -455,11 +455,20 @@ expected times. Built and simulated, **not yet run live**; prediction stays off 
   | 87 (915) | 19 / 0 % | 17 / 1 % | **15 / 1 %** | 12 / 10 % | 8 / 24 % |
   | 90 (1292) | 21 / 1 % | 5 / 1 % | **5 / 1 %** | 5 / 2 % | 4 / 3 % |
 
-- **Untagged deaths** are told wrong by small extra rises, which move the death later: a dead vein
-  portal flickering (11 rows) and a last rise 3 frames after the rocks (14 rows). The real deaths beside them took
-  51 and 56 rows. A cure without cost for the hot path: keep the time of the last rise of 24 rows or
-  more, from the row count `rock_frame.change` has already. Not built, nothing depends on it now. (A third case, R of
-  "30 frames", was a clip with four dropped frames; by time it was 34.)
+- **Untagged deaths** were told too late by small extra rises on floor 90: a dead vein portal's flicker
+  (11 rows, dark share 0.015) and a last rise 3 frames after the rocks. (A third case, R of "30 frames", was a
+  clip with four dropped frames; by time it was 34.) Now a rise of 0.0185 or more always counts, a smaller one only
+  58-190 ms after the last that counted. No size alone separates them: on floor 96 the last rock
+  dies with 0.016-0.03, so "24 rows or more" was right on 8 of 20 sets there. Deaths right, with the icons hidden:
+
+  | Clip (sets) | Latest rise (before) | 24 rows or more | **Built** |
+  |---|---|---|---|
+  | 90 (21) | 12, 9 late | 21 | **18, 3 late** |
+  | 96 (20) | 15, 5 early | 8, 12 early | **15, 5 early** |
+  | 20 (23), 84 (16), 87 (2) | 39, 2 late | 38, 2 late, 1 early | **39, 2 late** |
+
+  A late death costs nothing (the refill is seen first), an early one would waste a predicted tap, so the
+  successor of an untagged set is still taken on sight. The detector hands over the size it had computed anyway.
 
 **Simulated** (`tools/pulse_sim.py`, corrected: R in measured frames with its split, no mark from a press on the
 refill frame, the button dark for as long as measured). Sets with both marks, 4000 s of game a value:

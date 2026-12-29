@@ -22,6 +22,8 @@ NO_TAG_S = 0.10          # a tap without a sign of its press missed, this long a
 REPEAT_S = 2 / 60        # ... or this long after the touch delay's p95
 DEAD_FRAMES = 2          # frames without an icon that make a tagged set dead (a click's flash hides them for one)
 SETTLED_S = 0.06         # an untagged set with no further death for this long counts as dead
+BIG_RISE = 0.0185        # dark share: a rise this large is rocks dying, whenever it comes
+STEP_S = (0.058, 0.19)   # ... a smaller one is the set's last rocks only this long after the one before
 LATE_SET = 1 / 4         # a set back within this share of a period after a landing is clicked away at once
 LATE_S = 0.10            # a refill this long after it was due was missed
 UNREAD_PERIODS = 2.2     # no landing seen for this long: a live set is clicked anyway
@@ -111,8 +113,8 @@ def see(st, o):
             bare = st.bare + (o.ts,)
             return replace(st, bare=bare, dead=bare[0] if len(bare) >= DEAD_FRAMES else None)
         return st
-    if o.rise:
-        return replace(st, rise=o.ts, dead=None)
+    if o.rise and (st.rise is None or o.rise >= BIG_RISE or STEP_S[0] <= o.ts - st.rise <= STEP_S[1]):
+        return replace(st, rise=o.ts, dead=None)     # (any other is a dead vein portal's flicker)
     if st.rise and st.dead is None and o.ts - st.rise >= SETTLED_S:
         return replace(st, dead=st.rise)
     return st
