@@ -1,14 +1,33 @@
 name: Regression tests
 on:
   push:
-    branches: [main, runtime]
+    # `main` is deliberately absent. Every change to `main` arrives through a
+    # pull request, and the pull_request run already tested the merge result,
+    # so a push run here only repeats it: 365 of 1000 runs tested a tree that
+    # an earlier run had already tested. `runtime` stays, because quick tweaks
+    # are committed straight to it with no pull request (AGENTS.md, "Two
+    # branches").
+    branches: [runtime]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   pull_request:
+    # Same list as above: GitHub Actions does not support YAML anchors.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
     inputs:
       all_pythons:
         description: Test every supported Python version, not only the one the bot runs (3.13)
         type: boolean
         default: false
+# One run per branch or pull request. A newer push supersedes an older run
+# instead of queueing behind it; 307 of 1000 runs were already obsolete when
+# they finished.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -29,4 +48,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/test_dashboard_connection.cjs tests/test_dashboard_editors.cjs tests/test_dashboard_gem_stats.cjs tests/test_dashboard_notices.cjs tests/test_dashboard_status.cjs tests/test_dashboard_escaping.cjs tests/test_dashboard_shell.cjs tests/test_dashboard_targets.cjs tests/test_dashboard_resources.cjs
+      # Node expands this glob itself, so every tests/*.cjs file is covered
+      # without the shell and without a list that goes stale. Four files
+      # (combos, incidents, strategy, workflow_conditions: 80 tests) had never
+      # run in CI because they were missing from the old explicit list.
+      - run: node --test "tests/*.cjs"
