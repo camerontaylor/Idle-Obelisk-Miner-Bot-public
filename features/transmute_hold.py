@@ -136,7 +136,7 @@ SUMMARY_EVERY_S = 300.0
 # the whole stock) or the selection without a tapper input this worker sees,
 # so every Fire tap needs "Transmuter selected + slow" on a fresh frame.
 # (Was REUSE_S = 3.0: a verified frame reused for up to 3 s.)
-WAIT_LOG_EVERY_S = 60.0
+WAIT_SETTLE_S = 3.0                # a new blocking reason is logged once it held this long
 MARK_POLL_S = 0.02                 # timing mark: the next frame is captured almost at once
 
 CHAIN = (232, 1231)                # the Chain bomb slot (docs/AUTOPLAY.md bomb panel)
@@ -159,7 +159,8 @@ _UNSET = object()                  # argument omitted: read the fresh decision /
 class _Host:
     def __init__(self):
         self.reason = None        # last blocked reason (logged on change)
-        self.wait_log_ts = 0.0    # last "waiting" line (at most one a minute)
+        self.reason_ts = 0.0      # when `reason` was first seen
+        self.logged_reason = None # the reason the log shows now
         self.phase = "idle"
         self.repause_ts = 0.0     # last re-pause attempt (the resume transition)
         self.repauses = 0         # re-pauses done by the worker (since the last summary)
@@ -733,15 +734,24 @@ _YIELDS = ("action lock busy", "a workflow waits for the lock", CHERRY_WAIT)
 
 def _note(host, reason, log, row=_UNSET):
     """Log each change of reason (start, stop, what it waits for); giving
-    way to another feature is counted in the summary, not logged."""
+    way to another feature is counted in the summary, not logged. A start and
+    a stop are logged at once. Another reason while stopped is logged when it
+    has held for WAIT_SETTLE_S: a menu a workflow flips open stays silent, and
+    the last line always names what really blocks (2026-12-29: a limit of one
+    line a minute left "not on the mine" standing long after the mine was back)."""
     host.step_why = reason                 # this step's reason, yields included (step())
     if reason:
         _trace(host, "refused", reason=reason)
-    if reason in _YIELDS or reason == host.reason:
+    if reason in _YIELDS:
+        return
+    now = time.time()
+    if reason == host.reason:
+        if reason and reason != host.logged_reason and now - host.reason_ts >= WAIT_SETTLE_S:
+            host.logged_reason = reason
+            log(f"[TRANSMUTE_HOLD] waiting: {reason}")
         return
     if row is _UNSET:
         row = _row()
-    now = time.time()
     if not reason:
         if getattr(host, "pressing", None):
             log(f"[TRANSMUTE_HOLD] transmute+pulse: pressing {NAMES.get(host.pressing, host.pressing)} (slow) "
@@ -751,14 +761,13 @@ def _note(host, reason, log, row=_UNSET):
                 f"{NAMES.get(_slot_bomb(), _slot_bomb())} auto-fires")
     elif host.reason == "":
         log(f"[TRANSMUTE_HOLD] stopped: {reason}")
-    elif not (reason == "off" and host.reason is None):
-        # what it waits for flips with every menu a workflow opens: at most one line a minute
-        if now - host.wait_log_ts < WAIT_LOG_EVERY_S:
-            host.reason = reason
-            return
-        log(f"[TRANSMUTE_HOLD] waiting: {reason}")
-    host.wait_log_ts = now if reason else host.wait_log_ts
-    host.reason = reason
+    elif host.reason is None:              # the worker's first step
+        if reason != "off":
+            log(f"[TRANSMUTE_HOLD] waiting: {reason}")
+    else:                                  # still stopped, another reason: logged once it settles
+        host.reason, host.reason_ts = reason, now
+        return
+    host.reason, host.reason_ts, host.logged_reason = reason, now, reason
 
 
 def _summary(host, now, log, row=_UNSET):
