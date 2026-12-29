@@ -354,7 +354,7 @@ def trial(args):
     restore = folder / "restore.json"
     if args.restore:
         bot.write(json.loads(restore.read_text()))
-        restore.rename(restore.with_suffix(".done.json"))
+        restore.replace(restore.with_suffix(".done.json"))
         print("restored")
         return
     names = args.arms.split(",")
@@ -392,7 +392,7 @@ def trial(args):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)            # nothing may cut the restore short
         try:
             bot.write(before)
-            restore.rename(restore.with_suffix(".done.json"))
+            restore.replace(restore.with_suffix(".done.json"))
             print("restored")
         finally:
             signal.signal(signal.SIGTERM, old)
