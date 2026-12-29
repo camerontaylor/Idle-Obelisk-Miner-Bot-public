@@ -7,7 +7,7 @@ deviations are at the end. Measured 2026-12-28: on floor 84 the clicks delay the
 refill past the Transmuter pulse, so most pulses mark nothing
 ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
-With `TRANSMUTE_HOLD_PULSE_TIMING` react (built 2026-12-29, not live) the clicks are not
+With `TRANSMUTE_HOLD_PULSE_TIMING` react (live since 2026-12-29 on floors 73+) the clicks are not
 a fixed burst: the first takes effect just after Plenty's landing, and they end with the set. The
 delay, window, reserve, count and gate keys below are then not read
 ([TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md)).

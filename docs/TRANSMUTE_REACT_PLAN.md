@@ -1,7 +1,8 @@
 # Reactive Transmuter pulse: plan
 
-Status: **built 2026-12-29, not live** (`TRANSMUTE_HOLD_PULSE_TIMING` keeps its value;
-phases 2-4 are live gates on the finished build). Agreed with Fable after three rounds
+Status: **built and live since 2026-12-29 15:47** on floors 73 and up
+(`TRANSMUTE_HOLD_PULSE_TIMING` react, prediction off, taps; results in "Live results").
+To go back: set it to `phase`, live, no restart. Agreed with Fable after three rounds
 of review; the owner ordered the build on 2026-12-29. Phase 0a is done. Where the "Build contract" at the end is more exact than
 the text above it, the contract wins.
 Owner authorised a version that uses the emulator's pushed frames (gRPC
@@ -402,6 +403,31 @@ Where it differs from the text above, or makes it exact:
   portal flicker above 0.012 stays in 6 rows. An event's animation on a dead field can still
   read as one (floor 20, frames 187-198) and then only moves the predicted tap.
 - An icon reading of 0 for 40 frames is read again: the refill was missed then.
+
+## Live results (2026-12-29, floors held, arms rotating)
+
+Share of sets with both marks, and such sets a minute. "Clock" is phase 0a's settings
+(25 ms, 0, -15). Final rules (clicks with the landing, late sets clicked away):
+
+| Floor | Clock | react (live) | react, prediction | react, hold | Sets an arm |
+|---|---|---|---|---|---|
+| 87 | 91 %, 99 | 92 %, 99 | 97 %, 111 | - | 180 |
+| 90 | 91 %, 77 | **96 %, 83** | 90 %, 75 | - | 180 |
+| 96 | 27 %, 26 | **47-49 %, 43-46** | - | 41-47 %, 39-45 | 90; react, hold also 135 |
+
+- Main bar income of react against the clock: about +32 % on 87, +10 % on 90, double on 96
+  (3, 3 and 2 rounds; each round of react at least level with the clock's).
+- Floor 78 needs no clicks (vein farm row): react marked 93 of the first 96 sets live.
+- Rules on the way, react on 90: 81-84 % before the late-set rule. On 81: 20 % with the
+  first rules, which clicked off the beat.
+- In step nearly every set gets both marks; misses follow interruptions (menus, star taps).
+- Floor 96: a set needs about three clicks and lives ~183 ms with them, so its cycle (~600 ms)
+  is longer than the period (533) and it cannot stay in step.
+- Taps against hold on 96: level (47 and 41 %, same income), so taps stay.
+- Prediction is better on 87 and worse on 90: off. It is the first thing to try if the
+  touch delay ever rises towards 50 ms (`touch_ms` in `temp/pulse_react.jsonl`).
+- Touch delay: 41-43 ms median, 45-50 p95. Frame to DOWN: 8-10 ms.
+- Not tested live: floors 97 and up, Worlds 1 and 2, a real stream failure.
 
 ## Risks and open questions
 

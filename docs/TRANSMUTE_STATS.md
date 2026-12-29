@@ -242,4 +242,5 @@ clicks 4, from floor 90 3):
 - Most rows are one or two runs; 78 is a single run an arm. The bot was restarted during
   the first run on 87 (73 sets).
 - Most sets missed on 87 and 90 had no Fire tap at all. Why is open.
-- Live since 2026-12-29 13:00. The reactive pulse has to beat it.
+- Live from 2026-12-29 13:00 to 15:47; since then the reactive pulse runs on floors 73 and up and
+  these settings are its fallback ([TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Live results").

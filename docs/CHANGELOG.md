@@ -11,12 +11,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
-### Reactive Transmuter pulse built, not live (branch `feat/transmute-react`)
+### Reactive Transmuter pulse, live since 15:47 (PR #286)
 
 - Problem: timed by the clock, the pulse misses the Transmuter mark or Plenty on many
   rock sets of floors 84-90. Owner ordered the frame-driven version.
 - New value `react` of `TRANSMUTE_HOLD_PULSE_TIMING` (default stays `interval`): Fire on
-  the frame the set comes back, mine clicks once it carries both marks, until it is dead.
+  the frame the set comes back, mine clicks with Plenty's landing, until it is dead.
   New live settings `TRANSMUTE_REACT_FROM` (73), `TRANSMUTE_REACT_PREDICT` (off) and
   `TRANSMUTE_REACT_AIM_MS` (15). With `phase` and `interval` taps, timing and tags are unchanged.
 - Every tap needs the full gate within the last second and passes the pause, lock, input
@@ -44,9 +44,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   after 5 s however slow the captures are. Not run live.
 - Verified: detector on six labelled clips (all 12 refills, none invented, ~0.45 ms a
   frame), on recordings of floors 20 and 96, unit tests with a simulated game, a 25 s read-only shadow run on the live stream
-  (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and
-  whether it beats the clock settings of phase 0a. Files and deviations:
-  [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "As built".
+  (48 sets, one Fire decision each).
+- Live trials on held floors, 90-180 sets an arm, share of sets with both marks against the
+  clock settings of 13:00: 87 92 / 91 %, 90 96 / 91 %, 96 49 / 27 %; main bar income about
+  +32 %, +10 % and double. Clicks and hold are level on 96.
+- Local settings: `TRANSMUTE_HOLD_PULSE_TIMING` phase -> react (15:47), `TRANSMUTE_REACT_FROM`
+  73, prediction off. Back: set it to `phase` (live).
+- Not tested live: floors 97 and up, Worlds 1 and 2, a real stream failure. Details:
+  [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Live results" and "As built".
 
 ### Star park survives an open menu
 
