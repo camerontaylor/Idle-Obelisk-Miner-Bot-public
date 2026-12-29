@@ -36,7 +36,12 @@ Local, unversioned changes (`config/user_workflows.json`,
 - A set that comes back up to a quarter period after a landing is clicked once on sight, so
   that the pulse is back in step sooner after an interruption. Simulated only, with menus
   added to the game: on floor 90 2.4 sets instead of 3.5-4.2, on 84/87 without interruptions
-  3-9 points more sets with both marks, on 81 up to 2 fewer. Not run live.
+  3-9 points more sets with both marks, on 81 up to 2 fewer. Live on floor
+  90 (180 sets an arm): both marks react 96 % (82 % before), `fast` 91, react-predict 90 %.
+- Fixed after the re-check: with click style `hold`, a death or landing seen during the hold of a
+  late set stopped the worker for 2 s or counted the hold as a Fire tap, and that hold could last until the next
+  landing (now 0.1 s); a stream that hangs without an error now falls back to `phase`
+  after 5 s however slow the captures are. Not run live.
 - Verified: detector on six labelled clips (all 12 refills, none invented, ~0.45 ms a
   frame), on recordings of floors 20 and 96, unit tests with a simulated game, a 25 s read-only shadow run on the live stream
   (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and

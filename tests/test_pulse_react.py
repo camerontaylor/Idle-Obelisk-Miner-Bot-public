@@ -313,6 +313,51 @@ class DecideTest(unittest.TestCase):
 ROW = {"auto": "plenty", "pulse": "transmuter", "drones": [], "extra": {"clicks": 4}, "steps": []}
 ROW_OFF = {**ROW, "pulse": None}
 
+class HoldTest(unittest.TestCase):
+    """What the frames show during a hold does not change what was sent."""
+
+    def hold(self, frames, **st):
+        """One late-set hold with `frames` during it: (state after it, seconds held)."""
+        now, queue, held = [T], [], []
+
+        def take(timeout):
+            if not queue:
+                now[0] += timeout
+                return []
+            now[0] = max(now[0], queue[0].ts)
+            return [queue.pop(0)]
+
+        def send(act, going):
+            if held:
+                return "enough", now[0]
+            self.assertEqual(act[:2], ("click", "late"))
+            down = now[0]
+            queue.extend(frames)
+            while going() and now[0] < T + 2:
+                now[0] += F
+            held.append(now[0] - down)
+            return "tapped", down
+        mem = pr.Memory()
+        mem.left = mem.sign = T
+        mem.st = pr.Rocks(**{**dict(since=T - 0.05, refill=T - 0.05, landing=T - 0.08, lost=""), **st})
+        watch = mock.Mock(error=None, last_seen=T, take=take)
+        pr.run(watch, mem, K, T, lambda: "", send, lambda: False, lambda _kind: 0.0, lambda: now[0])
+        return mem.st, held[0]
+
+    def test_a_death_that_settles_during_the_hold(self):
+        st, _held = self.hold([Seen(T + i * F, icons=0) for i in range(1, 8)], rise=T - 0.01)
+        self.assertEqual((st.dead, st.clicked, st.fires), (T - 0.01, T, ()))
+
+    def test_a_landing_during_the_hold_does_not_make_it_a_fire_tap(self):
+        st, _held = self.hold([Seen(T + 0.05, icons=0, landing=True)])
+        self.assertEqual((st.landed, st.clicked, st.fires), (T + 0.05, T, ()))
+
+    def test_a_late_set_that_survives_is_held_for_one_click_only(self):
+        st, held = self.hold([Seen(T + i * F, icons=0) for i in range(1, 20)])
+        self.assertIsNone(st.dead)
+        self.assertTrue(0.09 < held < 0.15, held)
+
+
 class LoopTest(unittest.TestCase):
     def run_game(self, seconds=6.0, game=None, floor=87, io=None, view_mine=False, **over):
         self.game = g = game or Game()
@@ -418,6 +463,22 @@ class LoopTest(unittest.TestCase):
                 self.run_game(20, g, view_mine=True)
                 self.assertEqual(len([m for m in self.logs if "no refill and no icon for 5 s; the clock" in m]), 1)
                 self.assertTrue([x for x in g.sent if x[1] > max(menu_from, 1000) + 5.5])     # the clock taps
+
+    def test_a_stream_that_hangs_without_an_error_falls_back(self):
+        """Also when the capture between two calls takes longer than the 0.5 s of `away`."""
+        for capture in (0.007, 0.7):
+            with self.subTest(capture):
+                g = Game()
+                g.hangs_at = 1002.0
+                real = g.frame
+                g.frame = lambda: real() if g.t < 1002 else None
+
+                def screen():
+                    g.to(g.t + capture)
+                    return np.zeros((4, 4, 3), np.uint8), g.t
+                self.run_game(12, g, io={"screen": screen})
+                self.assertEqual(len([m for m in self.logs if "for 5 s; the clock (phase) taps" in m]), 1, self.logs)
+                self.assertTrue(self.host.react_off)
 
     def test_the_gates_frame_is_the_streams_while_it_is_fresh(self):
         shots = []
@@ -782,6 +843,7 @@ class StreamTest(unittest.TestCase):
         with mock.patch.object(pulse_record.Recorder, "frame"), \
                 mock.patch.object(pulse_record, "_where", return_value=(87, "react", "")):
             watch = pulse_record.Watch(client)
+            opened, watch.last_seen = watch.last_seen, 0.0
             for i, (ts, rgb) in enumerate(pulse_clip.load(str(CLIPS / "floor84.clip"))):
                 if i == 20:
                     break
@@ -789,6 +851,7 @@ class StreamTest(unittest.TestCase):
             got = watch.take(0)
             self.assertEqual([i for i, o in enumerate(got) if o.refill], [16])
             self.assertEqual((watch.take(0), watch.on_mine()), ([], True))
+            self.assertGreaterEqual(watch.last_seen, opened)
             self.assertEqual((watch.frame(), watch.frame()), (("bgr", 50.0), None))
             watch.close()
         self.assertTrue(watch._stream.closed)

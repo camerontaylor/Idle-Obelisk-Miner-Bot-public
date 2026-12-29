@@ -280,6 +280,7 @@ class Watch(Sink):
         self._new, self._cond = deque(maxlen=600), threading.Condition()
         self._here = False
         self._gate_no = 0
+        self.last_seen = time.monotonic()             # when the newest frame arrived (or the stream was opened)
         super().__init__(recorder)
         self._stream = client.screenshot_stream(on_frame=self.feed)
         try:
@@ -294,6 +295,7 @@ class Watch(Sink):
             _sinks = [self] + _sinks
 
     def feed(self, number, rgb, ts):
+        self.last_seen = time.monotonic()
         seen = super().feed(number, rgb, ts)
         if seen is None:
             return

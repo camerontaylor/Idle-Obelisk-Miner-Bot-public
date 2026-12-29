@@ -118,8 +118,10 @@ the sets that pass before one has both marks (mean / 90th percentile):
 | 84, 87 | 3.2 / 5 | 1.8 / 4, 1.3 / 3 | 1.8 / 4, 1.6 / 3 |
 | 90 | 3.6 / 7 | 3.5 / 5, 2.4 / 3 | 4.2 / 6, 2.4 / 4 |
 
-- Without interruptions, both marks: 84/87 on sight 80 -> 89 %, predicted 92 -> 95 %; 90 and
-  tough sets the same within a point.
+- Without interruptions, both marks: 84/87 on sight 77-81 -> 88-89 %, predicted 91-92 -> 95-96 %;
+  90 and tough sets the same within a point.
+- **The cost: on sight, late sets die untagged.** On 84/87 the tag falls from 99 to 88 % of the sets
+  while both marks rise. A predicted tap tags them first: 100 % either way.
 - **It costs up to 2 points on 81 on sight** (94 -> 92 %; predicted 0-1). Sets there do not die by
   themselves, so a late one would have got both marks at the next landing.
 - P / 3 is as good on 90 but slower with prediction on 84/87 (2.2 sets against 1.8); P / 2 is
@@ -127,7 +129,9 @@ the sets that pass before one has both marks (mean / 90th percentile):
 - The rule also holds for a set that a predicted tap has tagged already.
 - **The model is not exact here:** live, `fast` was back after 1-2 sets, the game says about 3
   on 84-90. The cause is not known, so the comparison with `fast` after an interruption
-  is not to be trusted. The rule has not run live.
+  is not to be trusted.
+- **Live on floor 90** (180 sets an arm): both marks react 96 % (82 % before the rule), `fast`
+  91 %, react-predict 90 %.
 
 **How well the landing is known.** Last seen reset plus one period: error 0 +- 6 ms on 14
 live runs of floor 81 (2nd to 98th percentile -16 to +5), sd 7-9 ms and at most 19 ms on
@@ -145,7 +149,7 @@ the clips. Most of it is the frame grid. The live period there is 531.4 ms, whic
 | `transmute_hold.read`, the full gate | 11.0 ms | 13.1 |
 
 - All rocks come back in one frame. Over 27 refills (floor 84) the smallest drop in
-  dark share was 0.029; the largest other drop on the mine was 0.009 (a click lights
+  dark share was 0.029, on dark ground (floor 20) 0.015; the largest other drop on the mine was 0.009 (a click lights
   the field). A closing menu gives 0.61, so non-mine frames must reset the detector.
 - **Only the edge is usable, not the level.** Dead fields stood at 0.087-0.142
   within one clip, a live set only 0.03-0.09 below. Rock positions differ per set.
@@ -162,7 +166,8 @@ the clips. Most of it is the frame grid. The live period there is 531.4 ms, whic
 
 - `on_mine`: exact colours at several HUD points that menus cover. No mean colours:
   `fire_pressed` accepts 95 of 101 frames of an open craft menu.
-- `refill`: one-frame drop of dark share >= 0.02 between two consecutive mine frames.
+- `refill`: one-frame drop of dark share >= 0.012, with at least 24 of the 64 grid rows losing
+  dark pixels, between two consecutive mine frames.
   Any other frame, or a gap over 50 ms, forgets the last value.
 - `icons`: Transmuter icons, read only between a refill and the last death.
 - `landing`: the auto-fire bar reset.
@@ -215,6 +220,8 @@ the worker between steps and closes when the pulse stops.
 
 - `TRANSMUTE_HOLD_PULSE_TIMING`: add `react`.
 - `TRANSMUTE_REACT_FROM`: with `react`, from this floor; the clock below it.
+- `TRANSMUTE_REACT_PREDICT` (`off`): the predicted Fire tap.
+- `TRANSMUTE_REACT_AIM_MS` (15): the predicted tap's effect after the expected refill.
 - `TRANSMUTE_REACT_CLICK_AIM_MS` (15): the first click's effect after the landing.
 - Clicks on or off stay with the combo rows; taps or hold with
   `TRANSMUTE_HOLD_CLICKS_STYLE`. No new switches for them.
@@ -250,7 +257,7 @@ icons on floors 87-90 are unlabelled, so compare by icon id.
 | 0b | Clips of 84, 87, 90, 96, a World 1/2 floor, a dark zone, menus and events; (panel icon labels dropped) | hand labels exist |
 | 1 | Detector, `replay`, `watch` | every labelled refill found, none invented, no `on_mine` on any menu frame |
 | 2 | Loop, Fire taps on sight, no clicks | live on a held floor: >= 85 % of sets tagged; touch delay measured; simulation rerun with it |
-| 3 | Clicks after both marks; prediction if phase 2 shows the need | >= 80 % of sets carry both marks on 87 and 90 |
+| 3 | Clicks from Plenty's landing on, late sets on sight; prediction if phase 2 shows the need | >= 80 % of sets carry both marks on 87 and 90 |
 | 4 | Clicks against hold on a tough floor (96); easy floors | click style and `TRANSMUTE_REACT_FROM` chosen from data |
 
 **Main trial** (floors 87 and 90, >= 200 sets an arm, 3 rounds, ~12 minutes a floor):
@@ -329,9 +336,10 @@ Each item is checked one by one against the code.
 - B14. The always-on record of "Testing" is written for `phase` too, whenever the stats
   collector or the react loop has the stream open, including "no Fire tap sent" with the
   reason (`_trace` reasons: late, frame expired, input busy, blocked).
-- B15. Fallback: the two conditions of the table's last bullet, plus a failed stream. Then
+- B15. Fallback: the two conditions of the table's last bullet, plus a stream that failed or sent no
+  frame for 5 s. Then
   `phase` for 60 s, one log line each way. Never a floor where neither fires.
-- B16. Both new settings and `react` are in `config/registry.py`, validated, in the
+- B16. The four `TRANSMUTE_REACT_*` settings and `react` are in `config/registry.py`, validated, in the
   dashboard, and in `LIVE_KEYS`.
 
 **Tool and tests**

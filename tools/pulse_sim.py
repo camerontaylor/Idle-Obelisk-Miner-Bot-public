@@ -36,6 +36,7 @@ class Game:
         self.plenty_kills = plenty_kills           # share of landings that kill the set by themselves
         self.touch_sd, self.disturbed, self.hits = touch_sd, disturbed, hits     # hits: landings a set survives, clicks or not
         self.cuts, self.cut_ends = cuts, []        # chance per set that a menu of 1-4 s follows
+        self.last_seen, self.hangs_at = self.t, 1e18     # the stream sends nothing from `hangs_at` on
         self.starts = []                           # when each of `sets` came
         self.missed = missed                       # share of Fire taps that mark nothing
         self.rnd, self.left, self.cut = random.Random(seed), hits, None
@@ -96,7 +97,8 @@ class Game:
         while self.next_frame <= t:
             self.t = max(self.t, self.next_frame)
             o = self._frame(self.next_frame)
-            if o is not None:
+            if o is not None and self.next_frame < self.hangs_at:
+                self.last_seen = self.next_frame
                 if not o.on_mine:
                     self.last = None
                 self.here = o.on_mine

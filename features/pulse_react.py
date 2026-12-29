@@ -239,6 +239,8 @@ def run(watch, mem, k, gate, refuse, send, locked, free_at, mono=time.monotonic)
             # these two first: a detector that never agrees with the gate ends every call
             if watch.error:
                 return f"the frame stream ended: {watch.error}", True
+            if now - watch.last_seen > SILENT_S:      # hung without an error
+                return f"no frame for {SILENT_S:.0f} s", True
             if now - quiet_from > SILENT_S:
                 return f"no refill and no icon for {SILENT_S:.0f} s", True
             if act is not None and act.kind == "end":
@@ -261,13 +263,17 @@ def run(watch, mem, k, gate, refuse, send, locked, free_at, mono=time.monotonic)
             if why:
                 return why, False
 
+            sent = act                           # the frames during a hold change `act`
+
             def going():                         # a hold: still wanted, still allowed
                 look(0)
+                if sent.why == "late" and mono() - now > NO_TAG_S:
+                    return False                 # one click's worth: it survived
                 return act is not None and act.kind == "click" and not refuse()
-            result, down = send(act, going)
+            result, down = send(sent, going)
             if result != "tapped":
                 return result, False
-            st, act = decide(st, Sent(act.kind, down), k)
+            st, act = decide(st, Sent(sent.kind, down), k)
             look(0)
     finally:
         mem.st, mem.left, mem.sign = st, mono(), quiet_from
