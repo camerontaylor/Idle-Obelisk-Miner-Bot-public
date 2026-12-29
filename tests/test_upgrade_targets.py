@@ -263,6 +263,17 @@ class UpgradesPageCheckTest(_Base):
         self.assertIsNone(info["new_level"])
         self.assertEqual(len(self.taps), 1)
 
+    def test_a_jump_of_more_than_one_level_is_a_misread(self):
+        # 2026-12-29 12:48: "23/50" read as 29 in the flash after the buy
+        scan, _top = self.frame_and_top()
+        flash, after = scan.copy(), scan.copy()
+        for last, level, bought in ((after, 14, True), (flash, None, False)):
+            result, info, bought_now = self.check(
+                [scan], {id(scan): (13, 21), id(flash): (19, 21), id(after): (14, 21)},
+                {"bar_have": 9.9e9, "bar_need": 2.39e9, "gold_need": 6.85e11}, 1.2e12,
+                screen=_seq_hold([scan, scan, scan, flash, last]))
+            self.assertEqual((bought_now, info["new_level"]), (bought, level))
+
     def test_a_row_hidden_after_the_last_level_at_max_counts_as_bought(self):
         scan, _top = self.frame_and_top()
         gone = _frame("upgrades_w2_rows_lootbug_statue2_caps.png")

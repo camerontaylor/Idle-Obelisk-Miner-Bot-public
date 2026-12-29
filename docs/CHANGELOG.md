@@ -23,8 +23,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md), section 7).
 - Verified on a frame an agent job took at 19/50 (`tests/test_upgrade_rows.py`).
   Buy All bought level 20 right after it: Cognite went from 9.057e12 to 0.621e12,
-  the 8.436e12 of the row, and the export then read 20. A purchase by the target
-  itself was not seen yet.
+  the 8.436e12 of the row, and the export then read 20. Live at 12:48 the target
+  bought levels 21-23 itself.
+- Fix: that visit read "23/50" as 29 in the flash after the last buy, so the target
+  counted as done at 23. One tap buys one level: `targets._buy_upgrade` now takes
+  only the next level as proof and reads again otherwise. The stored level was
+  corrected to 23 through the API. This holds for every Upgrades page target.
 
 ## 2026-12-28
 ### The Currencies reader knows Vaporium and Palmite
