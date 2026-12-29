@@ -226,7 +226,7 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         result, row = out
         self.assertEqual(row["met"], [False, True, True])
         self.assertIn("short by the data", result)
-        self.assertIn("Jungle veins 2e5/5.85e5", result)
+        self.assertIn("Jungle veins 200e3/585e3", result)
 
     def test_the_page_opens_to_buy_or_when_unknown(self):
         name = VOLCANO["name"]
