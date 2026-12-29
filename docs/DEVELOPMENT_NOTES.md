@@ -55,6 +55,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 
 | [Guides/Grainbow Strategy](https://shminer.miraheze.org/wiki/Guides/Grainbow_Strategy) (read 2026-12-03 via a research summary, revision 31348, edited 2026-11-06) | "Grainbow" means a **Golden Rainbow Floor**: Golden ×5 times Rainbow ×50, so ×250 ore from ore nodes (not veins). The guide says one such floor nets more bars than 30-60 min of offline farming with a maxed Transmuter. Needs a Rainbow Floor Chance Divine Relic (Obelisk 19 rewards / pack / Relic Chest; not before Obelisk 19 since v2.2.50) and a maxed Transmuter Bomb (Obelisk 18). Setup: Options → Gameplay "Make Transmuter Bomb Do No Damage" on, "Chain Bomb Ignores Floor Pauses" off, auto-pause on Golden Rainbow floors only, Autobomb off (ignores the pause). On the floor: one Transmuter + one Plenty, clean up with more Plenty/pickaxe. Chain Drone fuel (5 gems) +50% golden multiplier. No durations, caps or spawn chances given. |
 | [Floors](https://shminer.miraheze.org/wiki/Floors) (special floors, read 2026-12-03 via a research summary) | Golden floor ×5, Rainbow ×50, Galactic Rainbow ×10 (only on a Rainbow floor); ore nodes only, not veins. |
+| [Floors](https://shminer.miraheze.org/wiki/Floors) ("Floor Types", read 2026-12-28 via a subagent) | A Galactic Rainbow floor "ha[s] a chance to spawn when a Rainbow Floor spawns", so every galactic floor should also be a rainbow floor (inferred); Prismatic Rainbow is the next tier on top. No description of how they look. |
 | [Construct](https://shminer.miraheze.org/wiki/Construct) (Statues, "Gilded Statue Costs", read 2026-12-03 via a research summary, page "90% up to date") | Gild costs in order: 1 Stone veins 5.30k + Adamant 283.34m + 1200 gems; 2 Magma 6.88k + Obsidian 410.85m + 1300; 3 Virtual 8.96k + VR-Demonite 595.73m + 1400; 4 Space 11.63k + Meteorite 863.81m + 1500; 5 Cloud 15.12k + Angelite 1.25b + 1600; 6 Atomic 19.66k + Radion-73 1.82b + 1700; 7 Stone 25.55k + Copper 2.63b + 1800; 8 Virtual 33.22k + VR-Tin 3.82b + 1900; 9 Atomic 43.19k + Enemite 5.54b + 2000. Row 3 matches the game's next gild (8960 / 595m / 1400, seen 22:41). Rows 5 and 7 match too (row 7 seen 2026-12-07 14:14: 25592 veins / 2.63e9 Copper / 1800 gems). The row-to-statue names do not match the game (we gilded "Appetite" with row 2's costs). |
 | [Stargazing](https://shminer.miraheze.org/wiki/Stargazing) (read 2026-12-03 in full via a research summary, 261k characters) | Regular star: base 1/50 per floor clear. **Super Star**: 1/100 per regular star spawn, needs no unlock (Star Spawn Rate raises it, Double Star Chance does not); Triple / 10x spawn upgrades. Stars move to one of 5 preset floor sets at xx:00 and xx:30 device time and "slowly travel across the screen". Auto-catch (Taurus, Stargazing upgrades, Lootbugs, Elixir Drone, Starburst drone) covers super stars too. Super stars are the main upgrade currency. **Nothing describes the on-mine look.** Re-read 2026-12-18 (v2.2.64 header, by a fetch agent) for the Stars table: base max levels Aries/Taurus/Gemini/Cancer/Libra/Capricorn 20, Leo 3, Virgo 25, Scorpio 50, Sagittarius 15, Aquarius 10, Pisces 2 (then Ophiuchus ... Hydra, 23 stars); higher effective caps come from super star upgrades ("Star Level Caps +1", "Aries, Gemini, Cancer Cap +2", "Virgo, Aqua, Ophi Cap +1"), skill tree, pets and others. Unlock order: Aries, Taurus, Gemini fixed, Cancer-Aquarius random, then Pisces onward fixed. Used for `zodiac.BASE_CAPS` (maxed stars skipped). The page says nothing about maxed stars on the floors. |
 | [File:Super_Star.png](https://static.wikitide.net/shminerwiki/3/3d/Super_Star.png) (fetched 2026-12-03, 32×32, reuploaded 2026-11-02) | Currency icon only: pale blue star with a violet rim (OpenCV hue ~113). Used as the colour guess for the loose `catcher.SUPER` logger. That the mine sprite looks the same is unverified. |
@@ -399,7 +400,7 @@ them. What was learned about the tiles:
   x 110-296 in the same white as the numbers. The game draws a slot for every
   entry of the tab, empty ones without text (2026-12-23: chests 18 of
   27 filled, stars 13 of 24, World 1 ores 26 of 26, World 2 ores 20 of 20,
-  World 3 ores 12 of 20). Numbers: one column at
+  World 3 ores 18 of 20 on 2026-12-28). Numbers: one column at
   x 328-470 for chests and stars; ore at x 328-470 and bars at x 512-700 for
   the ore tabs. `core.digit_reader.read_cost_text` reads them unchanged.
 - `features/currency_panel.py` names each row by comparing the binarised
@@ -1289,7 +1290,7 @@ screen):
 ### World 2 row caps and hidden maxed rows (2026-12-15, saturn `temp/upgrade_rows.jsonl` 2026-12-14 15:40 to 2026-12-15 14:00)
 
 - Caps this game shows (`upgrade_rows.KNOWN_CAPS`): Bomb Damage 47; P.Dmg Per Statue, P.Dmg Per Statue 2 and Exp Gain 97; Golden Vein Chance, Pickaxe Ultra Crit, Omega Crit and Bar Output 13 (no level above 12 was ever read; the wiki's 16 for Golden Vein Chance and Bar Output does not match); Pickaxe Super Crit, Bomb Ultra Crit and Lootbug Loot Multi 18. Increase Upgrade Caps (+1 per level, never bought yet) can raise them.
-- The cap reader takes an 8 for a 0: "16/10" Bomb Ultra Crit and "13/10" Lootbug Loot Multi are 18 (the cost-font finding above).
+- The cap reader took an 8 for a 0: "16/10" Bomb Ultra Crit and "13/10" Lootbug Loot Multi are 18 (the cost-font finding above). Fixed 2026-12-28: `upgrade_rows.level_cap_at` reads the box with the cost font first (min score 0.85, then 0.80; the box border reads as a leading point or slash) and falls back to the hud font. Verified on the 29 level boxes of the 2026-12-28 19:07 Upgrades scan, transcribed by eye at 3x.
 - One Buy All pass takes a 13- or 18-cap row from 0 to its cap; the game hides it before its level box (drawn from level 1) was ever read, so `maxed_rows` credited 0. Per finished run the stored `w2_total` had a median 87 against 142 rebuilt with the known caps (57 runs, 5086 vs 7862 levels).
 - A row missing from a "complete" scan far below its cap is a missed read, not a maxed row (Exp Gain and P.Dmg Per Statue dropped out of the 15:40-16:20 scans on 2026-12-14, before the heading-anchored scan): `maxed_level` credits the cap only within 20 levels (`MAX_MAXED_JUMP`).
 - Per-run report: `python tools/w2_upgrade_report.py [--rows]` (run splits from the level drops in `temp/metrics.csv`).
@@ -1820,6 +1821,25 @@ are also a different colour now."
   telescope + zodiac glyph box at about (12, 524) and shifts the buff rows
   about 45 px down. Bomb Recharge buff icon: no frame captured yet (see
   BUFF_ZONE_DETECTOR.md).
+
+### How a Galactic Rainbow floor looks (2026-12-28, saved frames)
+
+- Solid crimson, yellow and teal stars plus sparkles over the backdrop, at the
+  same place on the screen in every biome seen (three, World 3 floor 113
+  included). A plain rainbow floor has stars striped red to blue instead.
+- The violet rings around ore nodes are not a sign of it: plain and plain
+  rainbow floors show them too.
+- `catcher.galactic_burst` counts crimson and teal pixels and needs both; its
+  docstring has the measured gap. The striped-star rule of
+  `catcher.rainbow_burst` misses these floors (no green stripe, and the overlay
+  pulses across its saturation limit of 180), so `rainbow_burst` also asks
+  `galactic_burst` (owner 2026-12-28): `rainbow_lasting()` runs on them and
+  `mine_holds` does not hold there, as on any rainbow floor.
+- The drone pause button has a fifth look, "Drones Paused on Galactic Floors",
+  which `drone_pause.classify` does not know (distance 5.2, logged as "looks
+  different"). Not added: `floors._manage_drone_mode` switches every known
+  pause mode off.
+- Not seen yet: a golden or a prismatic galactic floor.
 
 ## Local Workflow Setup (not versioned)
 

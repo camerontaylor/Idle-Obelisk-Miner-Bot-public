@@ -195,7 +195,10 @@ def read_fraction(img_bgr, roi, font="hud"):
     return (int(a), int(b)) if a.isdigit() and b.isdigit() else None
 
 
-XP_ROI = (118, 40, 360, 80)   # HUD "XP 6.72t/7.07t" (after the XP label)
+# HUD "XP 6.72t/7.07t" (after the XP label). With four significant digits
+# (game option, 2026-12-28) "2.443e21/2.519e21" ends at x 377, past its box; the
+# old right edge 360 cut it to "2.519e2". The miner sprite starts near x 398.
+XP_ROI = (118, 40, 390, 80)
 _SUFFIX = {"": 1.0, "k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}
 
 
@@ -254,6 +257,18 @@ def parse_amount(text):
         return None
 
 
+def is_clipped(text):
+    """True when an amount lost its end to the box edge ("2.519e2" or "52.50"
+    of "2.519e21", "52.50e12"): the game's exponents are multiples of 3, and an
+    amount with a point always carries an exponent or a unit letter. Such a
+    prefix still parses, so a reader has to reject it. A cut inside the leading
+    digits ("52" of "52.50e12") cannot be told from a whole number."""
+    if "e" in (text or ""):
+        exp = text.partition("e")[2]
+        return not exp.isdigit() or int(exp) % 3 != 0
+    return bool(text) and "." in text and not text[-1].isalpha()
+
+
 GOLD_ROI = (540, 6, 670, 38)   # HUD gold balance "3.74e9" / "170e6" (left of the coin)
 
 
@@ -268,9 +283,9 @@ def read_gold(img_bgr, roi=GOLD_ROI):
 
 
 def read_xp(img_bgr, roi=XP_ROI):
-    """(xp, xp_needed) as floats from the HUD, or None."""
+    """(xp, xp_needed) as floats from the HUD, or None (also when clipped)."""
     text = read_xp_text(img_bgr, roi)
-    if not text or text.count("/") != 1:
+    if not text or text.count("/") != 1 or any(is_clipped(s) for s in text.split("/")):
         return None
     a, b = (parse_amount(s) for s in text.split("/"))
     return (a, b) if a is not None and b is not None else None

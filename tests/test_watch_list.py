@@ -30,6 +30,7 @@ TABLE = {
     "drone_pause": ("features.drone_pause", "detect", 2.0, True),
     "super_star_log": ("features.catcher", "super_star_detect", 2.0, True),
     "rainbow": ("features.catcher", "rainbow_detect", 2.0, True),
+    "galactic_rainbow": ("features.catcher", "galactic_detect", 0.0, True),
     "stats_panel_closed": ("features.buff_zone", "panel_closed_detect", 30.0, True),
     "challenge_ready": ("features.challenges", "detect", 30.0, True),
     "freebie_gauge": ("features.freebies", "check", 10.0, True),

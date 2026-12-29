@@ -31,8 +31,8 @@ def num(text):
     return value
 
 
-# The values on the four fixture frames, read off the screenshots (2026-12-18,
-# tests/data/currency_panel/): (slug, "value") or (slug, ("ore", "bars")).
+# The values on the fixture frames, read off the screenshots (2026-12-18, the
+# chests frame 2026-12-28; tests/data/currency_panel/): (slug, "value") or (slug, ("ore", "bars")).
 FIXTURES = {
     "chests": "panel_chests.png",
     "ores_w1": "panel_ores_w1.png",
@@ -41,13 +41,14 @@ FIXTURES = {
     "stars": "panel_stars.png",
 }
 EXPECTED = {
-    "chests": [   # frames of 2026-12-23 18:05 for chests and ores_w3
-        ("item_chests", "11109"), ("relic_chests", "2"), ("mythic_chests", "0"),
-        ("divine_chests", "0"), ("drone_points", "765e6"), ("skill_points", "9"),
-        ("stone_veins", "276e6"), ("magma_veins", "87.0e6"), ("virtual_veins", "40.8e6"),
-        ("space_veins", "37.1e6"), ("cloud_veins", "24.8e6"), ("atomic_veins", "29.2e6"),
-        ("deepsea_veins", "19.4e6"), ("beach_veins", "16.5e6"), ("valley_veins", "26.9e6"),
-        ("jungle_veins", "6.14e6"), ("volcano_veins", "199e3"), ("jurassic_veins", "22605"),
+    "chests": [   # frame of 2026-12-28 19:09 (four significant digits, Roman Veins)
+        ("item_chests", "158"), ("relic_chests", "60"), ("mythic_chests", "0"),
+        ("divine_chests", "0"), ("drone_points", "20.21e6"), ("skill_points", "28"),
+        ("stone_veins", "1.006e9"), ("magma_veins", "616.2e6"), ("virtual_veins", "162.5e6"),
+        ("space_veins", "134.0e6"), ("cloud_veins", "96.26e6"), ("atomic_veins", "86.91e6"),
+        ("deepsea_veins", "64.92e6"), ("beach_veins", "55.53e6"), ("valley_veins", "58.96e6"),
+        ("jungle_veins", "23.20e6"), ("volcano_veins", "97.66e6"), ("jurassic_veins", "4.461e6"),
+        ("roman_veins", "1.123e6"),
     ],
     "ores_w1": [
         ("tin", ("56.8e6", "152e12")), ("copper", ("67.2e6", "166e12")),
@@ -76,13 +77,16 @@ EXPECTED = {
         ("infernite", ("160", "3.80e9")), ("blood_onyx", ("0", "6.23e9")),
         ("cyrogem", ("241", "2.27e9")), ("pinnaclite", ("165", "1.46e9")),
     ],
-    "ores_w3": [
-        ("omeletite", ("146", "46.8e9")), ("resinite", ("296", "69.8e9")),
-        ("impactium", ("192", "129e9")), ("tricerastone", ("202", "33.7e9")),
-        ("duelysium", ("153", "21.5e9")), ("arcusite", ("105", "33.5e9")),
-        ("phalanxite", ("463", "127e9")), ("guardium", ("116", "105e9")),
-        ("cognite", ("492", "15.2e9")), ("telophite", ("87", "13.0e9")),
-        ("steamstone", ("35", "5.76e9")), ("equinine", ("167", "753e6")),
+    "ores_w3": [  # frame of 2026-12-28 22:18, the first with Vaporium and Palmite
+        ("omeletite", ("41", "53.58e12")), ("resinite", ("163", "31.85e12")),
+        ("impactium", ("441.9e6", "174.1e12")), ("tricerastone", ("418.2e6", "37.82e12")),
+        ("duelysium", ("167", "18.17e12")), ("arcusite", ("321", "7.331e12")),
+        ("phalanxite", ("226", "6.091e12")), ("guardium", ("141", "11.03e12")),
+        ("cognite", ("243", "6.127e12")), ("telophite", ("241", "491.5e9")),
+        ("steamstone", ("43", "866.7e9")), ("equinine", ("156", "15.42e12")),
+        ("dynamite", ("654", "16.38e12")), ("genevium", ("388", "6.499e12")),
+        ("manhattite", ("677", "4.353e12")), ("rationium", ("671", "9.586e12")),
+        ("vaporium", ("476", "162.7e9")), ("palmite", ("198", "37.68e9")),
     ],
     "stars": [    # frame of 2026-12-28 17:14, the first with Hercules
         ("super_stars", "3621"), ("aries", "22685"), ("taurus", "27387"), ("gemini", "28393"),
@@ -91,7 +95,7 @@ EXPECTED = {
         ("pisces", "208e3"), ("ophiuchus", "115e3"), ("orion", "142e3"), ("hercules", "0"),
     ],
 }
-SLOTS = {"chests": (27, 18), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 12), "stars": (24, 16)}
+SLOTS = {"chests": (27, 19), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 18), "stars": (24, 16)}
 
 
 class ReadRowsTests(unittest.TestCase):
@@ -276,9 +280,9 @@ class ScanTests(unittest.TestCase):
         game = SettlingGame(unsettled_for=3)
         result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="ores_w3")
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(len(result["dataset"]["ores_w3"]), 12)
+        self.assertEqual(len(result["dataset"]["ores_w3"]), 18)
         self.assertEqual(result["dataset"]["ores_w3"]["duelysium"],
-                         {"ore": num("153"), "bars": num("21.5e9")})
+                         {"ore": num("167"), "bars": num("18.17e12")})
         self.assertEqual(game.state, "mine")
 
     def test_a_tab_whose_rows_never_settle_is_not_read(self):

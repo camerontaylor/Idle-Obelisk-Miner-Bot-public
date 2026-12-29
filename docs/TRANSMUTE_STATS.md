@@ -126,7 +126,7 @@ taps, sd 9 ms), so that is an offset of about -10 to -20. A replay, not a
 result, and **wrong with clicks on**: it assumed the refill stays put when the tap
 moves. See the next section.
 
-## No offset works with clicks on: the refill follows our tap (2026-12-28, 21:08-21:19)
+## No offset alone works with clicks on: the refill follows our tap (2026-12-28, 21:08-21:19)
 
 Floor 84, five arms in rotation, up to 60 taps an arm a round, samples up to
 21:19:39 (the floor claim changed after that):
@@ -170,7 +170,8 @@ the auto-fire period `P`. The new set beats the next tap only when `d + R < P`:
 | 89 | 702 | 150 | 566 | +14 ms | 137 ms |
 
 `d` is measured from our tap, so the offset shifts the death and the refill with
-it and the sum never changes. That is why no offset helps.
+it and the sum never changes. That is why no offset helps by itself; a smaller `d`
+does (next section).
 
 **Arms tried, share of taps that marked rocks** (45-90 taps an arm, alternating):
 
@@ -201,5 +202,28 @@ it and the sum never changes. That is why no offset helps.
   Floor 87 is one round of ~28 s an arm; floor 84 three rounds. Bars were not
   compared (the panel's bar icons are not labelled on floors 87-90).
 
-So no offset fixes this. Clicks off is the best live setting for marks; timing the
-tap from the refill is the way to keep both.
+Clicks off also costs Plenty: it hit live rocks on 34-36 % of the sets instead of
+81-90 % (floors 84 and 87), because the clicks are what keeps the sets in step with it.
+
+## What works: a short Fire press, clicks at the landing and offset -15 together (2026-12-29)
+
+Fire press / click delay / offset: old 100 / 40 / -40, new 25 / 0 / -15. Inputs are
+serial: clicks cannot start before the Fire press lifts, and a short press gains nothing
+while the clicks wait 40 ms. So each change alone showed nothing, and testing them one at
+a time gave the wrong conclusion that no clock setting helps.
+
+Share of sets with both marks, and such sets a minute (up to 80 sets a run, arms rotating;
+clicks 4, from floor 90 3):
+
+| Floor | Old | Clicks off | New | Sets, new |
+|---|---|---|---|---|
+| 78 | 87 %, 102 | 81 %, 95 | 77 %, 86 | 52 |
+| 85 | - | 39 %, 41 | 98 %, 112 | 80 |
+| 87 | 3 %, 4 | 27 %, 27 (15 sets) | 80 and 88 %, 88-98 | 49 + 73 |
+| 90 | 27 %, 23 | 21 and 24 %, 16-18 | 89, 86 and 72 %, 71-74 | 71 + 156 |
+
+- Offset -5 on floor 85: 87 % (218 sets). Offset -30 on 87: 68 % (60 sets).
+- Most rows are one or two runs; 78 is a single run an arm. The bot was restarted during
+  the first run on 87 (73 sets).
+- Most sets missed on 87 and 90 had no Fire tap at all. Why is open.
+- Live since 2026-12-29 13:00. The reactive pulse has to beat it.

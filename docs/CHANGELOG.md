@@ -11,16 +11,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
-### Transmuter pulse: only clicks off marks more rocks (docs only)
+### Transmuter pulse: three settings together mark the rocks (settings only)
 
 - Owner: the top-right panel mostly shows no bar rows. Confirmed: floor 87 marked
-  2 of 159 taps. Clicks, click delay, Fire press length and pulsing every other
-  tick were all measured on floors 87 and 90; only switching the clicks off helps:
-  about 28 marked sets a minute against 0-3, for 14-17 % fewer sets.
-- The cause is an invariant: the set dies ~150 ms after our own tap and the next
-  one appears ~420-570 ms later, which is just past the next tap on every floor.
-- No bot change. Settings were patched live during the trials and restored
-  (offset -40, clicks 4 at 40 ms, 607 ms, Fire press 100 ms).
+  2 of 159 taps. Cause: the set died ~150 ms after our own tap, so the next one
+  appeared just after the next tap.
+- Fire press 25 ms, clicks at the landing and offset -15, **changed together**, put
+  both bombs on 98 % of the sets on floor 85, 80-88 % on 87 and 72-89 % on 90 (old
+  settings 3 % on 87 and 27 % on 90; clicks off 21-39 %). One at a time they do nothing.
+- Tried alone before that: clicks (floors 87, 90), click delay (84, 90), Fire press
+  length (87), pulsing every other tick (90). Only clicks off helped.
+- Local settings since 2026-12-29 13:00: `TRANSMUTE_HOLD_HAND_PRESS_MS` 25,
+  `TRANSMUTE_HOLD_CLICKS_DELAY_MS` 0, `TRANSMUTE_HOLD_PULSE_OFFSET_MS` -15 (were 100,
+  40, -40); combo rows `target_ore` and `other`: 4 clicks from floor 84, 3 from 90
+  (12:14-13:00: off below 90, owner; before: 4 from 43).
+- Numbers: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md). Open: why some sets get no Fire
+  tap, and floor 78, where one run was slightly worse than the old clicks.
+
+### Transmute pulse: resumes as soon as a menu closes
+
+- Owner: "Why is bot not firing transmute pulse now?" An auto-fire check that ran
+  while a menu hid the mine cleared the decision the pulse reads, so the pulse
+  stayed off until the next successful check, ~30 s or more. Between 10:00 and
+  10:52, 25 of 112 checks were skipped; the pulse was stopped 1311 s, 921 s of it
+  after a skipped check (part of that with the menu still open).
+- `floors.manage_autofire` keeps the decision when the mine is hidden, with its own
+  timestamp (it still expires after `HAND_MAX_AGE_S`, 90 s). No screenshot, an
+  error, a failed decision and a forced (prestige) check clear it as before. The
+  hold's gates on its own frame are unchanged. `floors.check_decision()` gives the
+  journal only a decision made by the check itself.
+- The hold's log names the real reason: a changed one is logged once it has held
+  for 3 s (`WAIT_SETTLE_S`), in place of at most one waiting line a minute.
+- Verified by `tests.test_arbiter_cutover` and `tests.test_transmute_hold`. What
+  opened some of the menus is not known (no bot tap in the log).
 
 ## 2026-12-28
 ### Transmuter pulse timing trial: no offset works with clicks on (docs only)
@@ -31,6 +54,33 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Corrects the 20-30 ms lead estimate in [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
 - `TRANSMUTE_HOLD_PULSE_OFFSET_MS` and `TRANSMUTE_HOLD_CLICKS_DELAY_MS` were changed
   live during the trial and are back at -40 and 40.
+
+### The Currencies reader knows Vaporium and Palmite
+
+- Both were found this evening. Without a balance a target that needs them opens
+  its page at every check (Workshop Hamburger Bonus and Plenty Bomb Multi).
+  Ransomite and MVPD-1988 are still to come: take a frame of the World 3 tab,
+  replace `panel_ores_w3.png`, extend `TAB_ROWS`, then run
+  `tools/cut_currency_names.py` and `tools/cut_resource_icons.py`.
+- Live check of the data-first build targets (PR #273), 21:53-22:18: two cost
+  checks, 2-3 s each, no swipe and no visit to the Upgrades page. A purchase of
+  several levels in one visit has not been seen in game yet.
+
+### Galactic Rainbow floors are detected
+
+- Owner: "Use the screenshot to create a mechanism to detect galactic rainbow
+  floors." The rainbow detector missed them (3 of 5 frames of floor 113).
+- Change: `catcher.galactic_burst(img)`, `catcher.galactic_lasting()` and the
+  watcher `galactic_rainbow`, which hits when a floor starts (again after a menu visit), logs `[CATCH] galactic
+  rainbow floor` and saves one frame (`temp/catch_debug/galactic_*`, newest 60).
+  It can be named in a workflow's triggers; none does.
+- Owner: "Add to rainbow detector." `catcher.rainbow_burst` now counts a
+  galactic floor as rainbow. Behaviour change: `mine_holds` stops holding on
+  galactic floors, as on plain rainbow floors; the Transmuter hold only records
+  the rainbow. The look and the open points: DEVELOPMENT_NOTES.md, "How a Galactic
+  Rainbow floor looks".
+- Verified: `tests/test_galactic.py` and a run over about 12,700 saved frames.
+  Not yet run in the live bot.
 
 ### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
 
@@ -81,6 +131,97 @@ Local, unversioned changes (`config/user_workflows.json`,
   plan file was backed up before the patch.
 - Not verified in game: no `arch_apply` has run since the field was set. The
   next one should log Str 12 -> 13 with `unspent_after` 0.
+
+### Four significant digits: XP and Construct costs read whole again
+
+- Owner: the game has a new option that shows more significant digits (on since
+  about 17:51); check which number readers it breaks.
+- Broken: the HUD XP box cut "2.443e21/2.519e21" to "2.519e2", so `xp_needed`
+  was 251.9 and the XP-bar prestige hold and the XP predictor had no usable
+  threshold. The Construct Research costs ("70.16e9/52.50e12") outgrew the
+  widest box: unmet costs read None, and a met one would have read 52.5.
+- Change: a wider XP box; `targets.read_needs` tries widths up to +100 px in
+  2 px steps; `digit_reader.is_clipped` rejects an amount whose exponent is not
+  a multiple of 3 or that has a point but no unit, and a longer
+  clipped read voids a need of bare digits ("52" of "52.50e12").
+- Read right as they are, on frames from agent jobs 19:07-19:10: HUD gold and
+  gems, Upgrades levels and costs, Currencies tabs, Archaeology upgrades and
+  header, the mine resource panel's totals.
+- `temp/metrics.csv` holds wrong `xp_needed` rows from 17:51 until the deploy.
+- Not checked: Stargazing star costs and the Statues page (no frame), and a
+  Research cost of 17 characters, whose last digit the percentage may cover
+  (it then reads None).
+
+### Three older reader defects: level boxes with an 8, Roman Veins, panel gains
+
+- Found while checking the readers against the new display option.
+- **Level box "48/50" read 40** (and the caps 18 read 10, known since
+  2026-12-15): at 8-9 px wide the hud templates take an "8" for a "0".
+  `upgrade_rows.level_cap_at` now reads the box with the cost font first, which
+  was built for that confusion, and keeps the hud reader as the fallback. All
+  29 level boxes of the 19:07 scan read their true value (they were 28 of 29).
+- **Roman Veins** had no label template, so the Currencies chests tab read it
+  as `row18` and `unlock_industrial_veins` could not see its own cost resource.
+  Added to `TAB_ROWS` with a template cut from a frame of 19:09, which is the
+  new chests fixture (it reproduces the other 18 templates exactly). A slug in
+  `TAB_ROWS` is also a contract on the dashboard's Resources tab, so the icon
+  comes with it (`tools/cut_resource_icons.py`, which reproduces the other 165
+  icons exactly); `tests/test_resources.py` checks the two sets match.
+- **The resource panel stopped showing the green "+X/m" gain** (every row since
+  at least 03:00, probably a game display option; the Options page cannot be
+  scrolled by a job, so this is unconfirmed). A row read as unfinished never
+  learns its icon, which is why every live row read `unknown`. A row that draws
+  no gain now counts as read in full: `Row.gain_shown`, raw "- 332.8e6". A gain
+  that is drawn but unreadable is still "?".
+
+### Build targets: judged from the data first, the Upgrades page opens to buy
+
+- Owner: "It is supposed to get the needed information from the stats export."
+- Levels: `upgrade_pickaxe`, `pickaxe_damage_w3`, `galactic_rainbow_chance`
+  (`regular_upgrades_array` 0, 53, 60) and the Workshop World 3 Bomb Damage,
+  Morph Chance and Pickaxe Damage (`workshop_array` 21, 18, 19) are read from the
+  stats export; the higher of export and page counts. **Behaviour change:** the
+  bot had counted 12 levels of Workshop W3 Bomb Damage, the game has 23, so with
+  `take_turns` Morph Chance (13) now goes first until it catches up.
+- Starting a target needs no page visit when the stored costs and the balances
+  show it short. Otherwise one visit reads, arms and buys (before: two).
+- A visit buys every level the stock covers (at most 10) and stores the next
+  level's costs; a Workshop buy stores them too.
+- Costs stored at a lower level still show "short" (the next level never costs
+  less), so Buy All raising a level does not open the page. Not for the Upgrade
+  Pickaxe, whose bar changes with the level.
+- Workshop costs on two lines (four significant digits) are read again; they were
+  stored as unknown, which opened the page at every check.
+- The row is looked for where the list stands, then where it was last seen
+  (scrollbar), and only then with a scan from the top.
+- The Currencies reader knows Dynamite, Genevium, Manhattite and Rationium (found
+  since 2026-12-23). Without a Dynamite balance the Upgrade Pickaxe target opened
+  its page about every 6 minutes. The Vaporium to MVPD-1988 rows need the same
+  once they are found.
+- After a restart the age of the stored costs decides about the 30 min backstop
+  visit, so a restart alone opens no page.
+- Verified on saved frames and mocked screens only. Not seen in game yet. The
+  export index of the other three Workshop World 3 rows is open (all at level 0).
+
+### Build targets: a visible row is found, and a missing one ends the scan early
+
+- Owner: the build targets workflow "scrolls up and down the upgrades page when
+  it isn't even needing to click something". 08:42-20:12: 64 swipes, 40 of them
+  in three scans that found no row (19:24, twice at 20:10).
+- Cause 1: the row crop holds the first letters of the centred title. From
+  "+2.10%" on the title of Galactic Rainbow Chance starts further right, so its
+  crop scored 0.79-0.83 against a threshold of 0.80. `upgrade_rows.icon_score`
+  compares the row icon and the bar icon without the title; the worse one counts.
+  On 102 saved rows: same row >= 0.88, other rows <= 0.58. It also names the rows
+  of the `read_upgrade_rows` scan.
+- Cause 2: the scan did not see the end of the rows. It now ends at a frame below
+  the World 2 heading without an unlocked row, seen twice ("row not found on the
+  page", so the target waits 30 min instead of retrying every minute).
+- Cause 3 (from the code, no frames of 20:10 kept): the Upgrade Pickaxe row is
+  above the World 2 heading, where the way to the top stopped. For that row it
+  goes on to the real top.
+- Verified on saved frames only (`tests.test_upgrade_rows`,
+  `tests.test_upgrade_targets`). Not seen in game yet.
 
 ### Free Cherry charges are spent at once, small stacks without a workflow (branch `feat/cherry-inline`)
 
@@ -364,6 +505,16 @@ Local, unversioned changes (`config/user_workflows.json`,
   path is reasoned from the existing dark-button handling, not exercised:
   the test harness models a plus button as lit whenever a point is unspent,
   so it has no cap to hit.
+### Settings page: no more "[object Object]" rows
+
+- Problem: the Settings form also drew the `strategy` section of
+  `/api/config/settings`. Its nested values (`overrides`, `rows`,
+  `rows_previous`, `saved_combos`) showed as "[object Object]" and never equalled
+  their baseline, so the page always counted unsaved changes and did not reload
+  on opening. The server ignores that section in a settings save, so nothing in
+  the strategy store was damaged.
+- Change: the form leaves the section out. It is edited on the Home cards.
+- Verified: a new JavaScript test (it fails without the fix).
 
 ### Targets: the rest of the vein research (Roman rate, Industrial, Warfront, Neon)
 

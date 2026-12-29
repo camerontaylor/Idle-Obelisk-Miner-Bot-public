@@ -64,6 +64,8 @@ def _build():
           says="super star on the mine"),
         W("rainbow", catcher.rainbow_detect, every_s=2,
           says="rainbow burst on the mine"),
+        W("galactic_rainbow", catcher.galactic_detect, every_s=0,
+          says="Galactic Rainbow floor started"),
         W("stats_panel_closed", buff_zone.panel_closed_detect, every_s=30,
           says="stats panel collapsed"),
         W("challenge_ready", challenges.detect, every_s=30,

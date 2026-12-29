@@ -1899,6 +1899,18 @@ class AutofireAndXpTest(unittest.TestCase):
         xp, need = read_xp(img)
         self.assertAlmostEqual(xp / 4.94e15, 1.0)
         self.assertAlmostEqual(need / 5.01e15, 1.0)
+        # four significant digits (game option, 2026-12-28): the text outgrows its box
+        img = cv2.imread(str(DATA / "targets/research_industrial_veins_four_digits.png"))
+        self.assertEqual(read_xp_text(img), "2.455e21/2.519e21")
+        self.assertAlmostEqual(read_xp(img)[1] / 2.519e21, 1.0)
+        self.assertIsNone(read_xp(img, (118, 40, 360, 80)))   # clipped: not 251.9
+
+    def test_is_clipped(self):
+        from core.digit_reader import is_clipped
+        for text in ("2.519e2", "52.50e1", "52.50e", "52.50", "52."):
+            self.assertTrue(is_clipped(text), text)
+        for text in ("2.519e21", "52.50e12", "101e3", "6.72t", "408857", "0", "", None):
+            self.assertFalse(is_clipped(text), text)
 
     def test_hud_gold(self):
         # 2026-12-09: the gold balance uses the XP font with a lower "e" (xp/e_gold.png)

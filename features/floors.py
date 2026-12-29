@@ -450,6 +450,7 @@ _panel_read_ts = 0.0       # when the bomb counts were last read (record only, f
 _decision_check = 0            # manage_autofire calls so far
 _decision_published = -1       # the check whose decision `last_decision` holds
 last_decision = None           # (Decision, beliefs) or None
+_mine_unseen = False           # the running check ended because a menu hid the mine
 last_decision_ts = 0.0         # when that decision was made (a consumer on
                                # its own thread waits on a stale one: features
                                # /transmute_hold.py's HAND_MAX_AGE_S)
@@ -1966,6 +1967,12 @@ def legacy_bomb(exact, guess, exp_count, saving, tiers, resource_bombs, resource
         return None, []
 
 
+def check_decision():
+    """The (Decision, beliefs) the last auto-fire check made itself, or None.
+    `last_decision` may be an earlier check's, kept while a menu hid the mine."""
+    return last_decision if _decision_published == _decision_check else None
+
+
 def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bombs=True, resource_min=None,
                     force=None):
     """One auto-fire check (`_manage_autofire`). The previous decision stays
@@ -1974,15 +1981,21 @@ def manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bom
     decision for the ~2 s of every check, about 7 % of its pressing). A check
     that ends without a decision of its own (an early return, a decide
     failure, an exception) clears it, so no stale decision or timestamp
-    outlives a check (review follow-up 1, M3)."""
-    global _decision_check, last_decision, last_decision_ts, _suit_pending
+    outlives a check (review follow-up 1, M3).
+    Exception (owner 2026-12-29): a check that only found the mine hidden by a
+    menu learned nothing against the decision, so it stays with its own
+    timestamp and expires by HAND_MAX_AGE_S. Clearing it kept the transmute
+    pulse off until the next check, ~30 s after the menu closed. A forced
+    check (prestige) still clears it."""
+    global _decision_check, last_decision, last_decision_ts, _suit_pending, _mine_unseen
     _decision_check += 1
     _suit_pending = None
+    _mine_unseen = False
     try:
         result = _manage_autofire(screen, tap, sleep, log, tiers=tiers, resource_bombs=resource_bombs,
                                   resource_min=resource_min, force=force)
     finally:
-        if _decision_published != _decision_check:
+        if _decision_published != _decision_check and (force or not _mine_unseen):
             last_decision, last_decision_ts = None, 0.0
     pending, _suit_pending = _suit_pending, None
     if pending is not None:
@@ -2071,7 +2084,7 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
     `force`: the workflow's forced bomb (the prestige's bomb, strategy
     buy.prestige_bomb), row 1's input."""
     global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
-    global _suit_pending
+    global _suit_pending, _mine_unseen
     last_trace.clear()
     # Review follow-up 1 (M3): a check without a decision of its own clears
     # the decision and its timestamp - at its end (manage_autofire), not at its
@@ -2081,7 +2094,9 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         return "no screenshot"
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
-        if close_floor_select(gray, screen, tap, sleep):
+        closed = close_floor_select(gray, screen, tap, sleep)
+        _mine_unseen = True        # only now: an error in the close clears the decision
+        if closed:
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
         return "skip (mine HUD not visible)"

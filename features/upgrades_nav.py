@@ -9,6 +9,7 @@ import numpy as np
 SCROLL_AREA = (850, 250, 900, 1350)
 TOP_SWIPES = 16
 TOP_SWIPE_MS = 900   # a slow drag: the list follows it ~1:1
+LIST_PX_PER_THUMB_PX = 14.2   # the list moves 780 px while the scrollbar thumb moves 55 (2026-12-27 scan)
 STILL_PX = 2.0      # mean absolute pixel change of two frames of the list
 
 
@@ -19,7 +20,7 @@ def same_list_view(img, previous):
 
 
 def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message: None,
-           detailed=False):
+           detailed=False, stop_at_heading=True):
     """Swipe the Upgrades list up to the World 2 heading or its top, at most
     TOP_SWIPES; a missing frame counts as no view. The game keeps the list
     where the last scan left it, late in a run up to ~11000 px from the top
@@ -35,6 +36,8 @@ def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message
     heading down at most to its place at the list top (y ~632 with World 1
     maxed); if the rows above it fill the screen there, the scan's frames
     find it on the way down, as when the swipes end at the top.
+    `stop_at_heading=False` goes on to the real top: the Upgrade Pickaxe row is
+    above that heading (2026-12-28 20:10: a scan from the heading missed it).
     `screen()` returns a fresh colour frame or None; `do_scroll` takes the
     core.scroll.scroll keyword arguments; `sleep(seconds)` waits.
     False when cancelled (CodeRabbit: no swipe after a cancel). With
@@ -56,7 +59,7 @@ def to_top(screen, do_scroll, sleep, cancelled=lambda: False, log=lambda message
         img = screen()
         if img is None:
             continue   # CodeRabbit: a missing frame is no top; the cap bounds it
-        if upgrade_rows.find_heading(img) is not None:
+        if stop_at_heading and upgrade_rows.find_heading(img) is not None:
             return result(True, "heading")   # owner 2026-12-14: the scan starts here
         thumb = upgrade_rows.scroll_thumb(img)
         if thumb is not None and thumb[0] <= upgrade_rows.THUMB_AT_TOP:
