@@ -942,7 +942,38 @@ def _note_entry(key, name, entry):
 
 
 def _note_needs(name, needs):
-    _note_entry(NEEDS_KEY, name, {"bought": level_of(name), "needs": list(needs)})
+    entry = {"bought": level_of(name), "needs": list(needs)}
+    given = _given_needs(name)
+    if given:
+        entry["given"] = given
+    _note_entry(NEEDS_KEY, name, entry)
+
+
+def _given_needs(name):
+    """Amounts given by hand for the level `name` stands at (give_needs), or None."""
+    entry = (_load().get(NEEDS_KEY) or {}).get(name) if isinstance(_load().get(NEEDS_KEY), dict) else None
+    if not isinstance(entry, dict) or not isinstance(entry.get("given"), list) \
+            or entry.get("bought") != level_of(name):
+        return None
+    return list(entry["given"])
+
+
+def give_needs(name, amounts):
+    """Owner 2026-12-30: cost amounts the page read cannot give. The game draws
+    a long amount into the percentage after it ("5.500e15" and "(0.89%)" share
+    the last digit), so the read leaves that cost empty. A given amount fills an
+    empty cost only: an amount read off the page wins. It stays with the level
+    (a purchase drops it) and through page reads and prestiges; `None` leaves a
+    cost to the reader, an empty list takes them all back."""
+    amounts = [None if v is None else float(v) for v in amounts]
+    with _editing() as data:
+        old = _section(data, NEEDS_KEY).get(name)
+        keep = old if isinstance(old, dict) and old.get("bought") == level_of(name) else {}
+        entry = {"bought": level_of(name), "needs": keep.get("needs") or [None] * len(amounts),
+                 "ts": keep.get("ts") or round(time.time())}
+        if any(v is not None for v in amounts):
+            entry["given"] = amounts
+        _section(data, NEEDS_KEY)[name] = entry
 
 
 def stored_needs(name):
@@ -957,8 +988,10 @@ def stored_needs(name):
     from features import game_data
     if not game_data.after_prestige(entry.get("ts")):
         return None      # owner 2026-12-19: read before the last prestige = missing
+    given = entry.get("given") if isinstance(entry.get("given"), list) else []
+    needs = [v if v is not None or i >= len(given) else given[i] for i, v in enumerate(entry["needs"])]
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-            for v in entry["needs"]]
+            for v in needs]
 
 
 def data_progress(cfg, max_age_s, now=None):

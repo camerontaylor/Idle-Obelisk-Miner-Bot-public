@@ -8,6 +8,7 @@
   DELETE /api/targets/<upgrade>
   POST   /api/targets/order               {"order": [upgrade, ...]}: every one, once
   PUT    /api/targets/<upgrade>/progress  {"level": n}: correct the level the bot counts;
+                                          {"needs": [..]}: cost amounts the page read cannot give;
                                           {"done": true}: it is bought, the target is finished
 
 Changes are saved at once and queue a pass, so a move they ask for is made
@@ -139,6 +140,16 @@ def target_progress(body, upgrade):
     if done:
         level = target_queue.resolve(listed)["final_level"]
         text = f"{upgrade} marked as done (level {level})"
+    elif "needs" in body:
+        needs = body["needs"]
+        costs = target_queue.resolve(listed)["costs"]
+        if not isinstance(needs, list) or (needs and len(needs) != len(costs)) or any(
+                v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0)
+                for v in needs):
+            raise ValueError(f"needs: expected {len(costs)} amounts ({', '.join(costs)}), "
+                             "null for one the page read gives, or [] to take them back")
+        targets.give_needs(target_queue.target_name(listed), needs)
+        return f"{upgrade} cost amounts given: {needs}"
     else:
         level = body.get("level")
         _check_level(level)

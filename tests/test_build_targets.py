@@ -708,6 +708,13 @@ class ApiTest(_Files):
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
 
+    def test_progress_takes_cost_amounts_the_page_read_cannot_give(self):
+        self.assertEqual(self.call("put", "/api/targets/omega_crit/progress", {"needs": [5.5e15]})[0], 200)
+        self.assertEqual(targets.stored_needs("omega_crit"), [5.5e15])
+        for bad in ([1.0, 2.0], [0], ["5e15"], [True], 5):
+            self.assertEqual(self.call("put", "/api/targets/omega_crit/progress", {"needs": bad})[0], 400, bad)
+        self.assertEqual(targets.stored_needs("omega_crit"), [5.5e15])
+
     def test_only_a_saved_change_asks_for_a_pass_now(self):
         self.call("get", "/api/targets")
         self.call("patch", "/api/targets/omega_crit", {"level": 0})

@@ -187,6 +187,21 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         # the purchase spent from the panel: nobody shares the old balances
         self.assertEqual(game_data.stale_tabs(["ores_w2"], 60), ["ores_w2"])
 
+    def test_given_amounts_fill_what_the_page_read_leaves_empty(self):
+        # 2026-12-30: "48.91e12/5.500e15" runs into "(0.89%)", the read gives None.
+        targets._note_needs("x", [1700.0, None, None])
+        targets.give_needs("x", [None, 350.5e12, 350.5e12])
+        self.assertEqual(targets.stored_needs("x"), [1700.0, 350.5e12, 350.5e12])
+        targets._note_needs("x", [1800.0, None, 9.0])       # the next page read keeps them; a read wins
+        self.assertEqual(targets.stored_needs("x"), [1800.0, 350.5e12, 9.0])
+        targets.give_needs("y", [250.5e6, 5.5e15, 5.5e15])  # never read yet
+        self.assertEqual(targets.stored_needs("y"), [250.5e6, 5.5e15, 5.5e15])
+        targets.give_needs("y", [])
+        self.assertEqual(targets.stored_needs("y"), [None, None, None])
+        targets._add_bought("x")                            # they belong to the level
+        targets._note_needs("x", [1900.0, None, None])
+        self.assertEqual(targets.stored_needs("x"), [1900.0, None, None])
+
     def test_unseen_gems_do_not_open_the_page(self):
         # The bars are farmed while gems are short, so gems nobody has read do
         # not matter; an unread bar or vein cost still needs the page.

@@ -11,6 +11,26 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Cost amounts given by hand for a target (branch `runtime`)
+
+- Owner 2026-12-30: "Fill in the required resources on the bot targets", with a capture of
+  Construct Research. The page read left the bar amounts of "Industrial Vein Spawn Rate 2x"
+  and "Unlock Warfront Zone Veins" empty: the game draws a long amount into the percentage
+  after it ("48.91e12/5.500e15" and "(0.89%)" share the last digit), so the target showed no
+  amount and held nothing for itself.
+- New: `PUT /api/targets/<upgrade>/progress {"needs": [..]}` (`targets.give_needs`). A given
+  amount fills only a cost the page read leaves empty, stays through page reads and
+  prestiges, and goes with the purchase. `null` leaves one cost to the reader, `[]` takes
+  them back. No dashboard control.
+- Given live (the cut digit follows from the percentage): Industrial Vein Spawn Rate 2x
+  Steamstone and Equinine 350.5e12 each (gems 1700 is read); Unlock Warfront Zone Veins
+  Industrial veins 250.5e6, Dynamite and Genevium 5.500e15 each. The capture also confirms
+  the wiki's cost names for both rows.
+- Verified: `tests.test_game_data`, `tests.test_build_targets`, `tests.test_targets`
+  (`test_short_by_the_data_keeps_the_page_closed` fails on `runtime` without this change
+  too: it expects the old amount format). Deploy: bot restart. Open: the reader itself still
+  cannot read an overdrawn amount, so the next long cost needs the same call.
+
 ### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
 
 - Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the

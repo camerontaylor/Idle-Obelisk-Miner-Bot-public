@@ -122,11 +122,16 @@ curl -s -X POST   $B/order -H "$J" -d '{"order": ["...every id, once..."]}'
 curl -s -X DELETE $B/omega_crit -H "$J" -d '{}'
 curl -s -X PUT    $B/gild_statues/progress -H "$J" -d '{"level": 9}'    # correct what the bot counts
 curl -s -X PUT    $B/gild_statues/progress -H "$J" -d '{"done": true}'  # bought by hand: finished
+curl -s -X PUT    $B/unlock_warfront_veins/progress -H "$J" -d '{"needs": [250.5e6, 5.5e15, 5.5e15]}'  # amounts the page read cannot give
 ```
 
 In the answer, `status` is `active`, `waiting`, `queued`, `collected`, `done`
 or `off`, and `costs` holds `have` / `need` of the next level (`null` = not
-read yet).
+read yet). The game draws a long amount into the percentage after it
+("5.500e15" and "(0.89%)" share a digit), and the page read then leaves that cost
+empty: give it with `needs`, in the order of the row's costs. A given amount fills
+only what the read leaves empty and goes with the purchase; `null` leaves one
+cost to the reader, `[]` takes them back.
 
 ## Adding an upgrade the catalog does not know
 
