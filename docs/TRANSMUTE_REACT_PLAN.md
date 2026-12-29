@@ -1,6 +1,6 @@
 # Reactive Transmuter pulse: plan
 
-Status: plan, draft 3 (2026-12-29), agreed with Fable after two reviews. Nothing built.
+Status: plan, agreed with Fable after three rounds of review (2026-12-29). Nothing built.
 Owner authorised a version that uses the emulator's pushed frames (gRPC
 `streamScreenshot`) as the detector.
 
@@ -22,8 +22,9 @@ The next section shows why.
 Speeds: auto-fire period P = 1.25 s / speed; a new set stands R = 1.0 s / speed after
 the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
-- **The clock cannot do it.** With clicks a set dies ~150 ms after our own tap, so
-  the next one stands 0-36 ms after the next tap, whatever the offset.
+- **Today's clock settings cannot do it on floors 84-90.** With a 100 ms Fire press
+  and clicks 40 ms after the landing, a set dies ~150 ms after our own tap, so the next
+  one stands 0-36 ms after the next tap, whatever the offset.
 - **A set lives only so long.** Without clicks it dies ~183 ms after it appears on
   floors 84 and 87 and ~233 ms on 89 and 90 (about 0.42 s / speed), with or without a
   Plenty hit. What kills it is not known. A tougher floor (96) behaves differently.
@@ -43,21 +44,22 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
 
 | Clicks start | First tap | Touch delay | 84, 87: both marks | 89-92: both marks |
 |---|---|---|---|---|
-| at the tag | on sight | 40 ms | 22 % | 16 % |
-| after both marks | on sight | 35 ms | 96 % | 95 % |
-| after both marks | on sight | 45 ms | **16 %** | 94 % |
-| after both marks | on sight | 55 ms | 22 % | 83 % |
-| after both marks | predicted | 45 ms | 99 % | 98 % |
-| after both marks | predicted | 55 ms | 90 % | 98 % |
-| after both marks | predicted | 65 ms | 48 % | 99 % |
+| at the tag | on sight | 40 ms | 18 % | 14 % |
+| after both marks | on sight | 40 ms | 96 % | 94 % |
+| after both marks | on sight | 45 ms | 82 % | 94 % |
+| after both marks | on sight | 50 ms | **15 %** | 93 % |
+| after both marks | on sight | 65 ms | 23 % | 14 % |
+| after both marks | predicted | 55 ms | 99 % | 98 % |
+| after both marks | predicted | 65 ms | 91 % | 98 % |
+| after both marks | predicted | 80 ms | 20 % | 98 % |
 
   This is a cliff: a cycle either fits into the 111 ms that floors 84 and 87 leave
   between refill and landing, or it slips. The touch delay (DOWN to effect on screen,
   33-47 ms for a bomb selection) decides it and has **not been measured** for a
   Fire tap or a click. So measure first, then choose between "on sight" and
   "predicted".
-- In Worlds 1 and 2 no rule keeps step (13-34 %); the clock stays there (35 of 39
-  taps marked on floor 39).
+- In Worlds 1 and 2 only a predicted tap with a touch delay near 35 ms keeps step (at
+  45 ms: 47 %). The clock stays there; it marked 35 of 39 taps on floor 39.
 
 ## Detection facts
 
@@ -101,7 +103,7 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
 | Still no tag 100 ms after the second Fire | click anyway |
 | Tag seen, and Plenty has landed on this set | click until dead |
 | Tag seen, Plenty due within the wait budget | wait for it, then click |
-| Tag seen, Plenty not due within the budget | click, or let the set die by itself if that brings the sets back into step sooner |
+| Tag seen, Plenty not due within the budget | click; or let the set die by itself if that brings the sets back into step sooner, but only where this floor's natural life is known and shorter than one period |
 | No icon on two frames in a row after a tagged set | dead since the first of them (D); stop; run the gate |
 | Mine just came back, or frames were missed | wait up to R for a refill, else Fire once if no icon shows |
 
@@ -188,7 +190,7 @@ react with clicks.
 
 | Point | Handling |
 |---|---|
-| The touch delay decides whether floors 84 and 87 can keep step | phase 2 measures it before any click is built; above ~55 ms the clock settings of 0a or clicks off stay |
+| The touch delay decides whether floors 84 and 87 can keep step | phase 2 measures it before any click is built; above ~65 ms the clock settings of 0a or clicks off stay |
 | Thread delays (crosshair mode: p95 22-28 ms) | they hit predicted taps too; median and p95 are in the record |
 | Plenty kills weak rocks as it lands, so a later tag misses them | reported as "tag before Plenty" |
 | Predicted tap lands early | marks nothing; the reactive rule catches it; the aim point is tuned from the recorded error |

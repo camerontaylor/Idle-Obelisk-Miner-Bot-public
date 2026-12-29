@@ -8,9 +8,7 @@ The results are upper bounds: only the disturbances named here are in the model.
 import random
 
 FLOORS = {"84/87 (2.31x)": (541, 430, 183), "89-92 (1.73x)": (722, 575, 234), "Worlds 1/2 (3.3x)": (379, 303, 127)}
-SEEN = 4            # a frame reaches the bot this long after it was drawn
-SEND = 9            # frame to DOWN (crosshair mode: median 8-11)
-FRAME = 16.7
+SEND = 9            # frame drawn to our DOWN, its delivery included (crosshair mode: median 8-11)
 WAIT = 0.3          # share of a second / speed that a tagged set waits for Plenty at most
 
 
@@ -24,7 +22,7 @@ def run(floor, rule, predict, touch, disturb=0.0, n=8000, seed=3):
     wait = WAIT * refill                       # refill is 1.0 s / speed
     for _ in range(n):
         late = 20 if rnd.random() < .05 else 0
-        tag = now + SEEN + SEND + late + touch + rnd.gauss(0, 6)
+        tag = now + SEND + late + touch + rnd.gauss(0, 6)
         if predict and died is not None:
             aimed = died + refill + 15 + late + rnd.gauss(0, 8)
             if aimed >= now:                   # an early tap marks nothing; the tap on sight follows
@@ -33,7 +31,7 @@ def run(floor, rule, predict, touch, disturb=0.0, n=8000, seed=3):
         end = now + life
         if rule != "off":
             start = max(tag, plenty) if rule == "both" and plenty - now < wait else tag
-            end = min(end, start + FRAME / 2 + SEEN + SEND + touch)
+            end = min(end, start + SEND + touch)
         if rnd.random() < disturb:
             end = now + rnd.uniform(40, life)
         tagged, hit = tag < end, plenty < end
@@ -47,7 +45,7 @@ def main():
     for floor in FLOORS:
         print(f"\n{floor}\n  clicks  first tap  touch  disturbed | sets/min   tag  Plenty  both  tag first")
         for rule, predict, touches in (("off", False, (40,)), ("tag", False, (40,)),
-                                       ("both", False, (35, 45, 55, 65)), ("both", True, (35, 45, 55, 65, 80))):
+                                       ("both", False, (35, 40, 45, 50, 55, 65)), ("both", True, (35, 45, 55, 65, 80))):
             for touch in touches:
                 for disturb in (0.0, 0.02):
                     a = run(floor, rule, predict, touch, disturb)
