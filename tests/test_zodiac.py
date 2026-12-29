@@ -179,6 +179,29 @@ class PickSignTest(unittest.TestCase):
         with mock.patch.object(s, "STAR_PREFER_ZONE", "deepest", create=True):
             self.assertIsNone(floors.star_rank_mode())
 
+    def test_roman_or_w2w1_orders_the_floors_by_band(self):
+        """Owner 2026-12-29: 79 and deeper first, then 72 and shallower, and
+        the floors between last; the deepest inside the winning band."""
+        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
+             mock.patch.object(s, "STAR_PREFER_ZONE", "roman_or_w2w1", create=True), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
+            self.assertEqual(floors.pick_sign([22, 59, 75, 79, 83]), 83)
+            self.assertEqual(floors.pick_sign([22, 72, 73, 78]), 72)
+            self.assertEqual(floors.pick_sign([22, 59, 75]), 59)
+            self.assertEqual(floors.pick_sign([73, 75]), 75)
+            # an explicit range (platinize, the Veinmorpher spend) still wins
+            self.assertEqual(floors.pick_sign([22, 59, 83], prefer=(19, 24)), 22)
+            prefer, note = floors.star_prefer()
+            self.assertIsNone(prefer)              # no Veinmorpher range, as with deepest
+            self.assertIn("roman_or_w2w1", note)
+            self.assertIsNone(floors.star_rank_mode())
+        with mock.patch.object(s, "STAR_SIGN", "scorpio", create=True), \
+             mock.patch.object(s, "STAR_PREFER_ZONE", "roman_or_w2w1", create=True), \
+             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
+            floors._sign_names = {22: "scorpio", 83: "aries"}
+            self.assertEqual(floors.pick_sign([22, 83]), 22)     # STAR_SIGN comes first
+        self.assertIn("roman_or_w2w1", registry.by_key("STAR_PREFER_ZONE").choices)
+
     def test_both_level_orders_are_offered_by_the_setting(self):
         setting = registry.by_key("STAR_PREFER_ZONE")
         self.assertIn("most_left", setting.choices)
