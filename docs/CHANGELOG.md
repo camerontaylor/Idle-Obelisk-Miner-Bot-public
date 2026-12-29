@@ -11,6 +11,23 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-29
+### Transmuter pulse: three settings together mark the rocks (settings only)
+
+- Owner: the top-right panel mostly shows no bar rows. Confirmed: floor 87 marked
+  2 of 159 taps. Cause: the set died ~150 ms after our own tap, so the next one
+  appeared just after the next tap.
+- Fire press 25 ms, clicks at the landing and offset -15, **changed together**, put
+  both bombs on 98 % of the sets on floor 85, 80-88 % on 87 and 72-89 % on 90 (old
+  settings 3 % on 87 and 27 % on 90; clicks off 21-39 %). One at a time they do nothing.
+- Tried alone before that: clicks (floors 87, 90), click delay (84, 90), Fire press
+  length (87), pulsing every other tick (90). Only clicks off helped.
+- Local settings since 2026-12-29 13:00: `TRANSMUTE_HOLD_HAND_PRESS_MS` 25,
+  `TRANSMUTE_HOLD_CLICKS_DELAY_MS` 0, `TRANSMUTE_HOLD_PULSE_OFFSET_MS` -15 (were 100,
+  40, -40); combo rows `target_ore` and `other`: 4 clicks from floor 84, 3 from 90
+  (12:14-13:00: off below 90, owner; before: 4 from 43).
+- Numbers: [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md). Open: why some sets get no Fire
+  tap, and floor 78, where one run was slightly worse than the old clicks.
+
 ### Build targets: Pick & Bomb Damage
 
 - Owner: "add Pick & Bomb Damage upgrade to targets."
@@ -48,6 +65,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   opened some of the menus is not known (no bot tap in the log).
 
 ## 2026-12-28
+### Transmuter pulse timing trial: no offset works with clicks on (docs only)
+
+- Five arms on floor 84: with clicks on, offsets -40, 0 and +10 and earlier clicks
+  marked 2-3 % of the taps; with clicks off, 29 %. The refill follows our own tap,
+  so the offset cannot fix it; the tap has to be timed from the refill (not built).
+- Corrects the 20-30 ms lead estimate in [TRANSMUTE_STATS.md](TRANSMUTE_STATS.md).
+- `TRANSMUTE_HOLD_PULSE_OFFSET_MS` and `TRANSMUTE_HOLD_CLICKS_DELAY_MS` were changed
+  live during the trial and are back at -40 and 40.
+
 ### The Currencies reader knows Vaporium and Palmite
 
 - Both were found this evening. Without a balance a target that needs them opens
