@@ -293,6 +293,17 @@ class CutoverTest(_Check, unittest.TestCase):
         floors.manage_autofire(lambda: None, lambda *a: None, lambda *_a: None, lambda *a: None)
         self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
 
+    def test_an_error_while_closing_floor_select_clears_the_decision(self):
+        with mock.patch.object(floors, "close_floor_select", side_effect=RuntimeError("tap failed")):
+            with self.assertRaises(RuntimeError):
+                self.hidden_mine_check()
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
+
+    def test_closing_a_floor_select_left_open_keeps_the_decision(self):
+        with mock.patch.object(floors, "close_floor_select", return_value=True):
+            self.assertEqual(self.hidden_mine_check(), "closed Floor Select left open")
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (("previous", {}), 1234.0))
+
     def test_a_forced_check_with_the_mine_hidden_clears_the_decision(self):
         self.assertEqual(self.hidden_mine_check(force="exp"), "skip (mine HUD not visible)")
         self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))

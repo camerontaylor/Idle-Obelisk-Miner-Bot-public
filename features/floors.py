@@ -2094,8 +2094,9 @@ def _manage_autofire(screen, tap, sleep, log, tiers=EXP_FLOOR_TIERS, resource_bo
         return "no screenshot"
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
-        _mine_unseen = True
-        if close_floor_select(gray, screen, tap, sleep):
+        closed = close_floor_select(gray, screen, tap, sleep)
+        _mine_unseen = True        # only now: an error in the close clears the decision
+        if closed:
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
         return "skip (mine HUD not visible)"
