@@ -52,6 +52,7 @@ import os
 import threading
 import time
 from contextlib import contextmanager
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import cv2
@@ -1689,12 +1690,18 @@ def _fmt_amount(value):
     if abs(number) < 1e5:
         return str(round(number))
     exp = math.floor(math.log10(abs(number)) / 3) * 3
-    mantissa = float(f"{number / 10 ** exp:.2e}")      # three significant digits
+    mantissa = _three_digits(number / 10 ** exp)
     if abs(mantissa) >= 1000:                           # 999.6e3 rounds up to 1.00e6
         exp += 3
-        mantissa = float(f"{number / 10 ** exp:.2e}")
-    decimals = 2 if abs(mantissa) < 10 else 1 if abs(mantissa) < 100 else 0
-    return f"{mantissa:.{decimals}f}e{exp}"
+        mantissa = _three_digits(number / 10 ** exp)
+    return f"{mantissa:.{2 - mantissa.adjusted()}f}e{exp}"
+
+
+def _three_digits(value):
+    """Three significant digits, a tie rounded away from zero as JavaScript's
+    toPrecision does (1.125 -> 1.13; Python's own formatting gives 1.12)."""
+    exact = Decimal(value)
+    return exact.quantize(Decimal(1).scaleb(exact.adjusted() - 2), rounding=ROUND_HALF_UP)
 
 
 def _cost_met(have, need):

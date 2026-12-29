@@ -975,7 +975,8 @@ class AmountFormatTest(unittest.TestCase):
         # the same cases as fmtGame in tests/test_dashboard_resources.cjs
         for value, text in [(0, "0"), (7113, "7113"), (15366, "15366"), (137000, "137e3"), (8.11e6, "8.11e6"),
                             (96.6e6, "96.6e6"), (1090000000000.0001, "1.09e12"), (999999, "1.00e6"),
-                            (9.996e9, "10.0e9"), (1e13, "10.0e12"), (5.07e15, "5.07e15"), (1.36e20, "136e18"),
+                            (9.996e9, "10.0e9"), (1.125e6, "1.13e6"), (112.5e9, "113e9"),
+                            (1e13, "10.0e12"), (5.07e15, "5.07e15"), (1.36e20, "136e18"),
                             (None, "?"), ("x", "?"), (float("inf"), "?")]:
             self.assertEqual(targets._fmt_amount(value), text)
 
