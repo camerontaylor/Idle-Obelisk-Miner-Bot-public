@@ -160,23 +160,33 @@ class GateTest(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertIn("Transmuter empty", logs[-1])
 
-    def test_waiting_lines_at_most_one_a_minute(self):
+    def test_the_log_names_the_settled_reason(self):
+        """2026-12-29: one waiting line a minute left "not on the mine" as the
+        last line while something else blocked. A reason that holds is logged,
+        a flip is not, a start and a stop always are."""
         host, logs = th._Host(), []
         env = _Env()
         env.__enter__()
         self.addCleanup(env.__exit__)
-        with mock.patch.object(th.time, "time", return_value=1000.0):
-            th._note(host, "not on the mine", logs.append)
-            th._note(host, "Bomb of Plenty not on auto-fire", logs.append)
-            th._note(host, "not on the mine", logs.append)
-        self.assertEqual(logs, ["[TRANSMUTE_HOLD] waiting: not on the mine"])
-        with mock.patch.object(th.time, "time", return_value=1061.0):
-            th._note(host, "rainbow floor", logs.append)
-            th._note(host, "", logs.append)                  # start: always
-            th._note(host, "not on the mine", logs.append)   # stop: always
-        self.assertEqual(logs[1:], ["[TRANSMUTE_HOLD] waiting: rainbow floor",
-                                    "[TRANSMUTE_HOLD] pulse: firing the Transmuter (slow) while Plenty auto-fires",
-                                    "[TRANSMUTE_HOLD] stopped: not on the mine"])
+
+        def note(at, reason):
+            with mock.patch.object(th.time, "time", return_value=at):
+                th._note(host, reason, logs.append)
+        note(1000.0, "")
+        note(1001.0, "not on the mine")
+        note(1002.0, "floor unknown")                     # a flip: silent
+        note(1003.0, "not on the mine")
+        note(1010.0, "not on the mine")                   # already the last line
+        self.assertEqual(logs[1:], ["[TRANSMUTE_HOLD] stopped: not on the mine"])
+        note(1011.0, "no background input in the decision")
+        note(1012.0, "action lock busy")                  # a yield changes nothing
+        note(1013.0, "no background input in the decision")
+        self.assertEqual(len(logs), 2)                    # not settled yet
+        note(1014.0, "no background input in the decision")
+        note(1020.0, "no background input in the decision")
+        self.assertEqual(logs[2:], ["[TRANSMUTE_HOLD] waiting: no background input in the decision"])
+        note(1021.0, "")
+        self.assertIn("pulse: firing the Transmuter", logs[-1])
 
     def test_a_rainbow_frame_does_not_block(self):
         """Owner 2026-12-12: a rainbow / star shower only means more ore for
