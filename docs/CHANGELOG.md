@@ -27,6 +27,11 @@ Local, unversioned changes (`config/user_workflows.json`,
   never agrees with the gate falls back to `phase`; refills and deaths told by how many
   rows of the field change (banners, vein portals, dark ground); `trial` puts back only
   its own click changes and also handles SIGHUP.
+- After the first live trial (floor 81: both marks on 20 % of sets, the clock 94 %): clicks belong
+  to Plenty's landing, planned to take effect `TRANSMUTE_REACT_CLICK_AIM_MS` (15, live) after
+  it, never off the beat. Wait budget, let-it-die and the table of natural lives are gone.
+  `tools/pulse_sim.py` is now a simulated game that plays the bot's own step; it
+  reproduces the trial (21 %) and gives 91 % with the new rule. The new rule has not run live.
 - Verified: detector on six labelled clips (all 12 refills, none invented, ~0.45 ms a
   frame), on recordings of floors 20 and 96, unit tests with a simulated game, a 25 s read-only shadow run on the live stream
   (48 sets, one Fire decision each). Not verified: any live tap, the touch delay, and

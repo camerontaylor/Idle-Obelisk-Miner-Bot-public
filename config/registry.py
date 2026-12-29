@@ -541,8 +541,8 @@ SETTINGS = (
                  'lands TRANSMUTE_HOLD_PULSE_OFFSET_MS against the auto-fire Plenty (an unreadable bar falls '
                  'back to the interval). Uses GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS and '
                  '_HAND_PRESS_MS; react: from the frames the emulator pushes (gRPC input only, from '
-                 'TRANSMUTE_REACT_FROM on): Fire when the set comes back, mine clicks once it carries both '
-                 'marks, until it is dead (docs/TRANSMUTE_REACT_PLAN.md); phase wherever that cannot run',
+                 'TRANSMUTE_REACT_FROM on): Fire when the set comes back, mine clicks from Plenty\'s '
+                 'landing on, until it is dead (docs/TRANSMUTE_REACT_PLAN.md); phase wherever that cannot run',
             choices=("interval", "phase", "react")),
     # Owner 2026-12-29 (docs/TRANSMUTE_REACT_PLAN.md).
     Setting("TRANSMUTE_REACT_FROM", "transmute_hold", 73, "int",
@@ -555,6 +555,10 @@ SETTINGS = (
     Setting("TRANSMUTE_REACT_AIM_MS", "transmute_hold", 15, "int",
             hint='pulse timing react with TRANSMUTE_REACT_PREDICT: the tap should take effect this long after '
                  'the predicted refill (before it, it marks nothing)',
+            unit="ms", min=-50, max=200),
+    Setting("TRANSMUTE_REACT_CLICK_AIM_MS", "transmute_hold", 15, "int",
+            hint='pulse timing react: the first mine click should take effect this long after the predicted '
+                 'auto-fire landing; clicks go on from there until the set is dead',
             unit="ms", min=-50, max=200),
     Setting("TRANSMUTE_HOLD_PULSE_OFFSET_MS", "transmute_hold", -60, "int",
             hint='pulse, timing phase: when the Transmuter should land against the auto-fire Plenty landing; '
@@ -678,6 +682,7 @@ LIVE_KEYS = frozenset({
     "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED", "STATS_EXPORT_GAME_SPEED",
     "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT", "TRANSMUTE_REACT_AIM_MS",
+    "TRANSMUTE_REACT_CLICK_AIM_MS",
     "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
     "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
     "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",

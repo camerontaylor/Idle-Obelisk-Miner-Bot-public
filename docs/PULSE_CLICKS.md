@@ -8,7 +8,7 @@ refill past the Transmuter pulse, so most pulses mark nothing
 ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md)).
 
 With `TRANSMUTE_HOLD_PULSE_TIMING` react (built 2026-12-29, not live) the clicks are not
-timed from the landing: they start when the set carries both marks and end with it. The
+a fixed burst: the first takes effect just after Plenty's landing, and they end with the set. The
 delay, window, reserve, count and gate keys below are then not read
 ([TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md)).
 

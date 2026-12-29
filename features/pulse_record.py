@@ -19,6 +19,7 @@ from features.pulse_react import mono_of
 FILE = "pulse_react.jsonl"
 FLUSH_S = 60.0
 LAST = 50                    # delays kept for the medians
+TOUCH_GUESS_S = 0.045        # ... until then, to judge a tap by
 TOUCH_MIN = 5                # taps measured before the touch delay counts as known
 SHOW_S = 0.15                # a press shows within this of its DOWN
 WARN_S, WARN_SETS = 180.0, 20
@@ -164,7 +165,7 @@ class Recorder:
             self.why["died before Plenty"] += 1
         if not rocks.tag:
             touch = sorted(self._delays["touch"])
-            touch = touch[len(touch) // 2] if touch else pulse_react.TOUCH_GUESS_S
+            touch = touch[len(touch) // 2] if touch else TOUCH_GUESS_S
             if not self.taps:
                 self.why["no tap: " + ("lock" if self.reason in LOCK else self.reason
                                        or ("none planned" if self.set_armed else "not armed"))] += 1

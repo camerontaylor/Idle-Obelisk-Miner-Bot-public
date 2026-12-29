@@ -17,8 +17,8 @@ have not fired within a small throttle; click or hold as fast as possible until 
 is dark; optimise for speed, with no waits or double checks before a tap; use it on
 the floors that need it, or everywhere with the clicks off where they are not needed.
 
-One change to these rules: clicks also wait for Plenty when it is about to land.
-The next section shows why.
+One change to these rules: clicks belong to Plenty's landing ("Correction from live
+data" below).
 
 ## What the data says
 
@@ -65,6 +65,52 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
 - In Worlds 1 and 2 only a predicted tap with a touch delay near 35 ms keeps step (at
   45 ms: 47 %). The clock stays there; it marked 35 of 39 taps on floor 39.
 
+## Correction from live data (2026-12-29)
+
+The owner-ordered spec first had a wait budget (0.3 s / speed), then "click anyway", or
+let the set die where its natural life was known. Live on floor 81 that kept only 20 % of
+the sets in step (react-predict 54 %, the clock 94 %), and it took 13-33 sets to come back:
+
+- A click off the beat kills the set off the beat, and with it every following one: a
+  cycle is then only ~40 ms longer than the period.
+- Clicking on the *seen* landing leaves no margin: landing to click effect 51 ms, plus R,
+  is a refill 57 ms before the next landing, and the tag takes 50.
+
+So the clicks are now planned from the landing, as in the decision table below. The budget, the
+let-it-die rule, the table of natural lives and "click at the tag" are gone.
+
+## Simulated game (`tools/pulse_sim.py`)
+
+It replaces the first, abstract model, whose tables above are kept as they were. The bot's own worker step plays against
+rock sets in 1/60 s frames. Touch 42 +- 4 ms, 5 % of sets disturbed and 5 % of Fire taps
+without effect are fitted to the live trial. Sets with both marks:
+
+| Floor 81 | fast | react-off | react-predict | react |
+|---|---|---|---|---|
+| live, old rule | 94 % | 91 % | 54 % | 20 % |
+| game, old rule | 92 % | 91 % | 57 % | 21 % |
+| game, new rule | 92 % | 91 % | 92 % | 91 % |
+
+On sight, by click aim (5 / 15 / 25 ms after the landing):
+
+| Floor model | Touch 42 ms | Touch 50 ms | Predicted, aim 15, touch 42 / 50 |
+|---|---|---|---|
+| 81: P 531, R 417 | 91 / 91 / 90 % | 89 / 89 / 86 % | 92 / 92 % |
+| 84, 87: P 541, R 433, life 183 | 88 / 84 / 81 % | 61 / 63 / 63 % | 93 / 90 % |
+| 90: P 722, R 575, life 233 | 83 / 92 / 92 % | 77 / 89 / 87 % | 93 / 91 % |
+
+- A tough set (4 landings): 98 %.
+- **The weak spot is on sight on 84 and 87:** the click waits for the tag to show, so it goes out late
+  and takes the next set's margin. Prediction closes it. So would a click that does not
+  wait for the tag to be seen (it takes effect after the Fire tap anyway): 92 % at 42 ms and 85 %
+  at 50, but up to 7 points fewer on floor 90. Not built.
+- `GAME_SPEED` 2 % too high costs floor 90 18 points (clicks 14 ms early), 2 % too low 3 on 84/87.
+
+**How well the landing is known.** Last seen reset plus one period: error 0 +- 6 ms on 14
+live runs of floor 81 (2nd to 98th percentile -16 to +5), sd 7-9 ms and at most 19 ms on
+the clips. Most of it is the frame grid. The live period there is 531.4 ms, which is what
+`GAME_SPEED` 3.36 gives (541 belongs to the earlier 3.30).
+
 ## Detection facts
 
 | Step | Median | p95 |
@@ -104,15 +150,16 @@ the last one died. Data: trials of 2026-12-28/29 ([TRANSMUTE_STATS.md](TRANSMUTE
 |---|---|
 | Refill seen, and no Fire tap has counted for this set | Fire at once |
 | No tag 100 ms after our Fire DOWN, no death seen | one more Fire |
-| Still no tag 100 ms after the second Fire | click anyway |
-| Tag seen, and Plenty has landed on this set | click until dead |
-| Tag seen, Plenty due within the wait budget | wait for it, then click |
-| Tag seen, Plenty not due within the budget | click; or let the set die by itself if that brings the sets back into step sooner, but only where this floor's natural life is known and shorter than one period |
+| Tag seen | click so that the first one takes effect `TRANSMUTE_REACT_CLICK_AIM_MS` after the next landing on this set (DOWN one touch delay earlier; with an unmeasured delay on the seen landing), then until dead |
+| Still no tag 100 ms after the second Fire, or rocks died meanwhile | the same, without the tag |
+| A Fire tap is less than 100 ms old, no tag yet | no click, also past a landing: the tag first |
+| No landing readable for 2.2 periods | click on sight, so that a tough set does not live forever |
 | No icon on two frames in a row after a tagged set | dead since the first of them (D); stop; run the gate |
 | Mine just came back, or frames were missed | wait up to R for a refill, else Fire once if no icon shows |
 
-- **Wait budget:** 0.3 s / speed after the refill. The set's own death cannot be
-  seen while we click, so the limit is fixed.
+- **Never off the beat:** a set that Plenty has not hit waits for the next landing or
+  dies by itself. The next landing is the last seen bar reset plus whole periods of the pulse's
+  clock (`GAME_SPEED` and the floor).
 - **At most 2 Fire taps a set**, not counting a predicted tap that came too early.
 - **Prediction, only if the measured delay needs it** (less than ~15 ms to spare on
   sight): after a death at D, send a Fire tap for D + R plus a small aim. It counts for
@@ -144,13 +191,14 @@ the worker between steps and closes when the pulse stops.
 
 - `TRANSMUTE_HOLD_PULSE_TIMING`: add `react`.
 - `TRANSMUTE_REACT_FROM`: with `react`, from this floor; the clock below it.
+- `TRANSMUTE_REACT_CLICK_AIM_MS` (15): the first click's effect after the landing.
 - Clicks on or off stay with the combo rows; taps or hold with
   `TRANSMUTE_HOLD_CLICKS_STYLE`. No new switches for them.
 
 ## Testing
 
 One tool for the first tests and for later diagnosis: `tools/transmute_stats.py`,
-extended. The rule simulation is `tools/pulse_sim.py`.
+extended. The simulated game is `tools/pulse_sim.py`.
 
 | Command | Touches the game? | Use |
 |---|---|---|
@@ -294,7 +342,7 @@ settings in the main trial; elsewhere the clock with those settings stays.
 | Part | Where |
 |---|---|
 | Detector, on the stream's reader thread, raw RGB | `features/rock_frame.py` |
-| `see`, `decide` (pure), the loop `run`, `Memory` (R, natural life) | `features/pulse_react.py` |
+| `see`, `decide` (pure), the loop `run`, `Memory` (R) | `features/pulse_react.py` |
 | The record, `Watch` (the loop's stream), `Sink` (the stats collector's) | `features/pulse_record.py` |
 | Stream, gate frame, checks before a tap, fallback | `features/transmute_hold.py`, "pulse timing react" |
 | `record`, `replay`, `watch`, `trial`, `report` | `tools/transmute_stats.py`, `tools/pulse_clip.py` |
@@ -307,9 +355,6 @@ Where it differs from the text above, or makes it exact:
   silence a tough set for seconds. After a menu or a gap the set counts as unknown.
 - **The hold style uses `tapper.hold_until`**, not `cptap`: only that can lift on the
   frame of the death (B11). It is an existing passive path.
-- **The let-it-die row also covers a Plenty that is due after the wait budget but before
-  the set's own death.** Without it the simulated game stayed out of step with 55 ms
-  touch delay and prediction (both marks 67 %, now 100 %).
 - **The fallback minute closes the stream**, so `phase` runs exactly as set. That minute
   is recorded only while `TRANSMUTE_STATS` is on.
 - `click effect` in the record is the first click's DOWN to the first rock death that is
@@ -324,10 +369,7 @@ Where it differs from the text above, or makes it exact:
 - **A rise needs 0.012 in one frame and 10 rows.** Real deaths: 0.014 and 13 rows or more;
   portal flicker above 0.012 stays in 6 rows. An event's animation on a dead field can still
   read as one (floor 20, frames 187-198) and then only moves the predicted tap.
-- **The natural life comes from the table only** (`REACT_LIFE`, floors 84-90).
 - An icon reading of 0 for 40 frames is read again: the refill was missed then.
-- The simulated game (`tests/test_pulse_react.py`) shows the cliff of `pulse_sim.py`: on
-  sight all sets get both marks at 45 ms touch delay, about a third at 55 ms.
 
 ## Risks and open questions
 

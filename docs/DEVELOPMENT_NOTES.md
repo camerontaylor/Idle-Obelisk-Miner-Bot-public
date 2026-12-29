@@ -773,8 +773,11 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   bomb icons do not: an effect covers them (floor 20, five frames).
 - Pitfall: `ScreenshotStream.next` returns the newest frame only. A tap blocks for its
   press, so a frame loop that also taps misses frames; use `on_frame`.
-- Open (reactive pulse): the touch delay of Fire and of a click, a second Fire within
-  ~160 ms, whether a hold strikes repeatedly. The first live run records the delay.
+- Touch delay, live on floor 81 (2026-12-29): 41-43 ms median for Fire and for a click, p95
+  45-50. Plenty's landing alone kills ~78 % of the sets there.
+- Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
+  fixed R after the death. Time kills from the landing, not from the tag.
+- Open (reactive pulse): a second Fire within ~160 ms, whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed

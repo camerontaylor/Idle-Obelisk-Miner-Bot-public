@@ -69,7 +69,7 @@ class ReadOnlyTest(unittest.TestCase):
         text = run("watch", "0.2", "--floor", "84", "--clicks")
         self.assertIn("what the bot did (4 presses of Fire seen)", text)
         self.assertIn("3 sets", text)
-        self.assertIn("the loop would send: fire (refill) 4", text)
+        self.assertRegex(text, r"the loop would send: .*fire \(refill\) 4")
 
     def test_record_is_lossless(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(tool.queue, "Queue", lambda maxsize: tool.queue.SimpleQueue()):

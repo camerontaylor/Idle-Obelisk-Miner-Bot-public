@@ -2472,7 +2472,6 @@ def _down_at(io, called):
 # every tap, the taps. docs/TRANSMUTE_REACT_PLAN.md
 
 REACT_CLOSE_S = 5.0       # the stream closes when the loop has not run for this long
-REACT_LIFE = (84, 90, 0.42 / 1.25)    # floors with a known life of an unclicked set, in auto-fire periods
 
 
 def _react_open():
@@ -2585,11 +2584,11 @@ def _pulse_react(host, io, img, ts, floor, row, log):
     clk = _pulse_clock(host)                 # for the period: GAME_SPEED and the floor, checked on the bar
     clk.observe(host.frame_arrival, hold_phase.read_fill(img))
     clicks, style = _clicks_on(floor, row), _clicks_style()
-    first, last, life = REACT_LIFE
     predict = str(getattr(s, "TRANSMUTE_REACT_PREDICT", "off")).strip().lower() == "on"
     rules = host.react_mem.rules(
-        clk.period, clicks, life * clk.period if first <= int(floor) <= last else None, predict,
-        int(getattr(s, "TRANSMUTE_REACT_AIM_MS", 15)) / 1000.0, host.react.rec.touch())
+        clk.period, clicks=clicks, predict=predict, touch=host.react.rec.touch(),
+        aim=int(getattr(s, "TRANSMUTE_REACT_AIM_MS", 15)) / 1000.0,
+        click_aim=int(getattr(s, "TRANSMUTE_REACT_CLICK_AIM_MS", 15)) / 1000.0)
     _set_status(host, "tapping", "pulse@react" + (f"+{style}" if clicks else "") + ("+predict" if predict else ""),
                 row=row)
     gate = (io.get("to_mono") or pulse_react.mono_of)(ts)

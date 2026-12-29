@@ -4,7 +4,6 @@ transmute_hold.step against a small simulated game."""
 import statistics
 import time
 import unittest
-from collections import deque
 from pathlib import Path
 from unittest import mock
 
@@ -15,15 +14,15 @@ import config.app_state as state
 import config.settings as s
 from features import pulse_react as pr, pulse_record, rock_frame, transmute_hold as th
 from features.rock_frame import Seen
-from tests.test_pulse_clicks import FIRE, MINE, _Env
-from tools import pulse_clip
+from tests.test_pulse_clicks import _Env
+from tools import pulse_clip, pulse_sim
+from tools.pulse_sim import F, Game
 
 DATA = Path(__file__).parent / "data"
 CLIPS = DATA / "pulse_react"
 # Frames on which a new set stands, read by eye from contact sheets (2026-12-29).
 LABELS = {"floor84.clip": [16, 50, 82, 111], "floor87.clip": [5, 29, 65, 93], "floor95.clip": [30], "floor95_clicks.clip": [],
           "floor96_banner.clip": [14], "floor20_flash.clip": [3, 25]}
-F = 1 / 60
 
 
 def seen_in(name):
@@ -128,7 +127,7 @@ class DetectorTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ decide
 
-K = pr.Rules(period=0.54, refill=0.43, clicks=True)
+K = pr.Rules(period=0.54, refill=0.43, clicks=True, touch=0.04, click_aim=0.015)
 T = 100.0
 
 
@@ -169,53 +168,62 @@ class DecideTest(unittest.TestCase):
 
     def test_a_death_stops_the_second_tap(self):
         st = play(fired(), Seen(T + 0.08, icons=0, rise=True))[0]
-        self.assertIsNone(play(st, T + 0.12)[1])
+        self.assertNotEqual(play(st, T + 0.12)[1].kind, "fire")
 
-    def test_no_tag_after_two_taps_clicks_anyway(self):
-        st = play(fired(), pr.Sent("fire", T + 0.12))[0]
-        self.assertEqual(self.kinds(play(st, T + 0.23)[1]), ("click", "blind"))
-        self.assertIsNone(play(st, T + 0.23, k=K._replace(clicks=False))[1])
+    def test_no_tag_after_two_taps_clicks_with_the_landing(self):
+        st = play(fired(), pr.Sent("fire", T + 0.12))[0]                       # landings T - 0.3, T + 0.24
+        act = play(st, T + 0.21)[1]
+        self.assertIsNone(act)                                                 # the second tap may still show
+        self.assertEqual(self.kinds(play(st, T + 0.225)[1]), ("click", "blind"))
+        st = play(fired(T - 0.1), pr.Sent("fire", T + 0.12))[0]                # the landing is at T + 0.44
+        act = play(st, T + 0.23)[1]
+        self.assertEqual((self.kinds(act), round(act.at, 6)), (("wait", "blind"), round(T + 0.44 + 0.015 - 0.04, 6)))
+        self.assertIsNone(play(st, T + 0.43, k=K._replace(clicks=False))[1])
 
-    def test_both_marks_click_until_dead(self):
-        st, act = play(fired(), Seen(T + 0.06, icons=12), Seen(T + 0.08, icons=12, landing=True))
-        self.assertEqual(self.kinds(act), ("click", "both"))
-        st, act = play(st, pr.Sent("click", T + 0.09), Seen(T + 0.10, icons=3))
-        self.assertEqual(self.kinds(act), ("click", "both"))
+    def test_an_untagged_set_at_a_landing_waits_for_the_tap_first(self):
+        st = play(fired(T - 0.50), Seen(T + 0.05, icons=0, landing=True))[0]
+        self.assertIsNone(play(st, T + 0.10)[1])
+        self.assertEqual(self.kinds(play(st, Seen(T + 0.06, icons=12))[1]), ("click", "tagged"))
+        # rocks died, so no second tap: the rest goes with this landing
+        st = play(st, Seen(T + 0.07, icons=0, rise=True))[0]
+        self.assertEqual(self.kinds(play(st, T + 0.12)[1]), ("click", "blind"))
 
-    def test_plenty_first_then_the_tag(self):
-        st, act = play(fired(), Seen(T + 0.03, icons=0, landing=True))
+    def test_the_first_click_takes_effect_just_after_the_next_landing(self):
+        st, act = play(fired(), Seen(T + 0.06, icons=12))                      # due at T + 0.24
+        down = T + 0.24 + 0.015 - 0.04
+        self.assertEqual((self.kinds(act), round(act.at, 6)), (("wait", "tagged"), round(down, 6)))
+        self.assertEqual(self.kinds(play(st, down + 0.001)[1]), ("click", "tagged"))
+
+    def test_clicks_go_on_until_dead_and_over_the_landing(self):
+        st = play(fired(), Seen(T + 0.06, icons=12), pr.Sent("click", T + 0.22))[0]
+        for event in (T + 0.23, Seen(T + 0.24, icons=12, landing=True), Seen(T + 0.30, icons=3), T + 0.60):
+            st, act = play(st, event)
+            self.assertEqual(self.kinds(act), ("click", "tagged"))
+
+    def test_without_a_measured_touch_delay_the_seen_landing_starts_them(self):
+        k = K._replace(touch=None)
+        st, act = play(fired(), Seen(T + 0.06, icons=12), T + 0.239, k=k)
         self.assertIsNone(act)
-        self.assertEqual(self.kinds(play(st, Seen(T + 0.06, icons=12))[1]), ("click", "both"))
+        self.assertEqual(self.kinds(play(st, Seen(T + 0.24, icons=12, landing=True), k=k)[1]), ("click", "tagged"))
+
+    def test_never_off_the_beat(self):
+        """Tagged right after a landing: it waits for the next one, a period later."""
+        st, act = play(fired(T - 0.01), Seen(T + 0.05, icons=12))
+        self.assertEqual((act.kind, round(act.at - T, 3)), ("wait", 0.505))
+        # and a landing on the refill's own frame belongs to the set before
+        st, act = play(fired(T), Seen(T + 0.05, icons=12))
+        self.assertEqual((act.kind, round(act.at - T, 3)), ("wait", 0.515))
+
+    def test_clicks_on_sight_without_a_readable_landing(self):
+        for landing in (None, T - 5):
+            st, act = play(fired(landing), Seen(T + 0.05, icons=12), k=K._replace(touch=None))
+            self.assertIsNone(act)
+            self.assertIsNone(play(st, T + 1.1, k=K._replace(touch=None))[1])
+            self.assertEqual(self.kinds(play(st, T + 1.2, k=K._replace(touch=None))[1]), ("click", "unread"))
 
     def test_a_landing_on_the_refill_frame_did_not_hit(self):
         st, _ = play(pr.Rocks(since=T - 1, landing=T - 0.54, lost=""), Seen(T, refill=True, icons=0, landing=True))
         self.assertIsNone(st.landed)
-
-    def test_tagged_waits_for_a_plenty_within_the_budget(self):
-        st, act = play(fired(landing=T - 0.44), Seen(T + 0.05, icons=12))     # due at T + 0.10
-        self.assertIsNone(act)
-        self.assertIsNone(play(st, T + K.budget - 0.01)[1])                    # late, still in the budget
-        self.assertEqual(self.kinds(play(st, T + K.budget + 0.01)[1]), ("click", "alone"))
-
-    def test_tagged_with_plenty_far_off_clicks(self):
-        _, act = play(fired(landing=T - 0.04), Seen(T + 0.05, icons=12))       # due at T + 0.50
-        self.assertEqual(self.kinds(act), ("click", "alone"))
-
-    def test_lets_the_set_die_only_where_that_is_sooner_in_step(self):
-        # clicked at 0.05 the next set comes at T + 0.54, on a landing; at its own
-        # death (T + 0.18) it comes at T + 0.61, 0.1 before one
-        k = K._replace(life=0.18)
-        tag = Seen(T + 0.05, icons=12)
-        st, act = play(fired(landing=T - 0.37), tag, k=k)                      # landings T + 0.17, 0.71
-        self.assertEqual((st.spare, act), (True, None))
-        self.assertEqual(self.kinds(play(st, T + 0.24, k=k)[1]), ("click", "alone"))   # it outlived its life
-        self.assertFalse(play(fired(landing=T - 0.37), tag)[0].spare)          # life unknown
-        self.assertFalse(play(fired(landing=T - 0.37), tag, k=k._replace(life=0.6))[0].spare)
-        st, act = play(fired(landing=T - 0.44 + 0.2), tag, k=k)                # clicking is as good
-        self.assertEqual((st.spare, self.kinds(act)), (False, ("click", "alone")))
-        st = play(fired(landing=T - 0.38), tag, k=k)[0]                        # Plenty at 0.16: past the budget,
-        self.assertIsNone(play(st, T + 0.15, k=k)[1])                          # before the set's own death
-        self.assertEqual(self.kinds(play(st, Seen(T + 0.16, icons=9, landing=True), k=k)[1]), ("click", "both"))
 
     def test_two_frames_without_an_icon_are_a_death_since_the_first(self):
         st = play(fired(), Seen(T + 0.06, icons=12))[0]
@@ -287,134 +295,12 @@ class DecideTest(unittest.TestCase):
 ROW = {"auto": "plenty", "pulse": "transmuter", "drones": [], "extra": {"clicks": 4}, "steps": []}
 ROW_OFF = {**ROW, "pulse": None}
 
-class Game:
-    """Rock sets, Plenty and what our inputs do, 60 frames a second. It is also
-    the loop's stream (take, frame, on_mine, error, rec)."""
-
-    def __init__(self, period=0.54, refill=0.43, life=0.18, touch=0.035, kill=True, deaf=0, phase=0.0):
-        self.t, self.period, self.refill, self.life, self.touch = 1000.0, period, refill, life, touch
-        self.kill, self.deaf = kill, deaf          # clicks kill | Fire taps that mark nothing
-        self.next_frame, self.next_landing = self.t, self.t + 0.1 + phase
-        self.alive, self.tag, self.changed, self.down_until = False, False, self.t, 0.0
-        self.effects, self.queue, self.sent, self.lines = [], deque(), [], []
-        self.error, self.menu, self.hole = None, None, None
-        self.hooks, self.closed = {}, 0
-        self.sets = []                             # [tag, Plenty] of each
-        self.wall = 0.0                            # wall clock - our clock
-        self.rec = pulse_record.Recorder(self.lines.append, self.lines.append, lambda: (87, "react", "t"))
-        self.here = True
-
-    def _frame(self, t):
-        landing = t >= self.next_landing
-        if landing:
-            self.next_landing += self.period
-        refill = rise = False
-        if not self.alive and t - self.changed >= self.refill:
-            self.alive, self.tag, self.changed, refill = True, False, t, True
-            self.sets.append([False, False])
-        elif self.alive and landing:
-            self.sets[-1][1] = True
-        for at, kind in [e for e in self.effects if e[0] <= t]:
-            self.effects.remove((at, kind))
-            if kind == "fire":
-                self.down_until = t + 0.16
-                if self.deaf:
-                    self.deaf -= 1
-                elif self.alive:
-                    self.tag = self.sets[-1][0] = True
-            elif self.alive and self.kill:
-                self.life_end = t
-                self.alive, rise, self.changed = False, True, t
-        if self.alive and self.life and t - self.changed >= self.life:
-            self.alive, rise, self.changed = False, True, t
-        if self.hole and self.hole[0] <= t < self.hole[1]:
-            return None
-        if self.menu and self.menu[0] <= t < self.menu[1]:
-            return Seen(t, on_mine=False)
-        gap = getattr(self, "last", None) is None or t - self.last > 0.05
-        self.last = t
-        return Seen(t, True, gap, refill and not gap, 12 if self.alive and self.tag else 0, landing and not gap,
-                    rise and not gap, t < self.down_until)
-
-    def to(self, t):
-        while self.next_frame <= t:
-            self.t = max(self.t, self.next_frame)
-            o = self._frame(self.next_frame)
-            if o is not None:
-                if not o.on_mine:
-                    self.last = None
-                self.here = o.on_mine
-                self.queue.append(o)
-                self.rec.frame(o)
-            self.next_frame += F
-        self.t = max(self.t, t)
-        for at in [a for a in self.hooks if a <= self.t]:
-            self.hooks.pop(at)()
-
-    # the stream
-    def take(self, timeout):
-        if not self.queue and timeout > 0:
-            self.to(min(self.t + timeout, max(self.t, self.next_frame)))
-        out = list(self.queue)
-        self.queue.clear()
-        return out
-
-    def frame(self):
-        shot = np.zeros((4, 4, 3), np.uint8), (self.queue[-1].ts if self.queue else self.t) + self.wall
-        self.to(self.t + 0.011)                    # what the full gate costs
-        return shot
-
-    def on_mine(self):
-        return self.here
-
-    def close(self):
-        self.closed += 1
-        pulse_record._sinks = [x for x in pulse_record._sinks if x is not self]
-
-    # the inputs
-    def press(self, x, y, since, ms, gap=0):
-        kind = "fire" if (x, y) == FIRE else "click"
-        self.down = self.t
-        self.sent.append((kind, self.t, ms))
-        self.effects.append((self.t + self.touch, kind))
-        self.to(self.t + ms / 1000)
-        self.lift = self.t
-        return "tapped"
-
-    def hold(self, x, y, since, stop, max_s):
-        began = self.down = self.t
-        self.effects.append((self.t + self.touch, "click"))
-        while self.t - began < max_s and not stop():
-            self.to(self.t + 0.004)
-        self.sent.append(("hold", began, 1000 * (self.t - began)))
-        self.lift = self.t
-        return "held", self.t - began, "stop"
-
-    down = 0.0
-    lift = -1.0
-
-    def io(self):
-        return {"screen": lambda: (np.zeros((4, 4, 3), np.uint8), self.t), "tap": lambda *a, **k: self.fail("tap"),
-                "ptap": self.press, "cptap": self.press, "chold": self.hold, "sleep": lambda _s: None,
-                "mono": lambda: self.t, "clock": lambda: self.t, "to_mono": lambda t: t, "down_at": lambda: self.down,
-                "free_at": lambda: self.lift + 0.03, "click_free_at": lambda _g=None: self.lift + 0.025,
-                "wanted": lambda: False, "last_active": lambda: 0.0, "react_open": self.open,
-                "pulse_wait": lambda sec: self.to(self.t + sec) or True}
-
-    def open(self):
-        pulse_record._sinks = [self]
-        return self
-
-    def fail(self, what):
-        raise AssertionError(what)
-
-
 class LoopTest(unittest.TestCase):
     def run_game(self, seconds=6.0, game=None, floor=87, io=None, view_mine=False, **over):
         self.game = g = game or Game()
         self.logs, self.host, self.refused = [], th._Host(), []
         settings = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, "TRANSMUTE_REACT_PREDICT": "off",
-                    "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_HOLD_CLICKS": 4, "TRANSMUTE_HOLD_HAND_PRESS_MS": 25,
+                    "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_REACT_CLICK_AIM_MS": 15, "TRANSMUTE_HOLD_CLICKS": 4, "TRANSMUTE_HOLD_HAND_PRESS_MS": 25,
                     "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 22, "TRANSMUTE_HOLD_CLICKS_GAP_MS": 25,
                     "TRANSMUTE_HOLD_CLICKS_STYLE": "taps", "GAME_SPEED": 1.25 / g.period, **over}
         the_io = {**g.io(), **(io or {})}
@@ -466,11 +352,24 @@ class LoopTest(unittest.TestCase):
         self.assertTrue(35 < self.first_click(0.02) < 75)
 
     def test_plenty_late(self):
-        """Due within the budget: the tagged set waits for it. Later: it does not."""
-        after = self.first_click(0.115)
-        self.assertTrue(100 < after < 150, after)
-        after = self.first_click(0.30)
-        self.assertTrue(35 < after < 75, after)
+        """The first click goes out one touch delay (35) before the landing + 15."""
+        for landing in (0.115, 0.30):
+            after = self.first_click(landing)
+            self.assertAlmostEqual(after, 1000 * landing + 15 - 35, delta=22)
+
+    def test_the_shares_of_the_simulated_floors(self):
+        """docs/TRANSMUTE_REACT_PLAN.md, "Simulated game": both marks, by floor model."""
+        floors = list(pulse_sim.FLOORS)
+        for floor, predict, least in ((floors[0], "off", 0.84), (floors[1], "off", 0.75), (floors[1], "on", 0.84),
+                                      (floors[2], "off", 0.84), (floors[3], "off", 0.90)):
+            both = pulse_sim.shares(floor, 180, runs=6, TRANSMUTE_REACT_PREDICT=predict)[2]
+            self.assertGreater(both, least, (floor, predict))
+
+    def test_a_click_never_holds_up_a_fire_tap(self):
+        """Every set's first Fire goes out within a frame or so of its refill."""
+        g = self.run_game(8, Game(life=None, touch_sd=0.004, missed=0.1, disturbed=0.1))
+        rec = [x for x in g.lines if isinstance(x, dict)][-1]
+        self.assertLess(rec["frame_to_tap_ms"][1], 20)
 
     def test_an_expired_gate_runs_again_before_the_next_tap(self):
         g = Game(life=None, kill=False)
@@ -693,11 +592,11 @@ class LoopTest(unittest.TestCase):
         self.assertEqual((g.closed, self.host.react), (1, None))
 
     def test_prediction_waits_for_a_measured_touch_delay(self):
-        g = self.run_game(10, Game(touch=0.055), TRANSMUTE_REACT_PREDICT="on")
+        g = self.run_game(20, Game(touch=0.055), TRANSMUTE_REACT_PREDICT="on")
         rec = [x for x in g.lines if isinstance(x, dict)][-1]
         self.assertGreater(rec["predicted"], 5)
         self.assertIsNotNone(rec["predict_error_ms"])
-        self.assertGreater(sum(a and b for a, b in g.sets[8:-1]) / len(g.sets[8:-1]), 0.8)
+        self.assertGreater(sum(a and b for a, b in g.sets[12:-1]) / len(g.sets[12:-1]), 0.9)
 
     def test_the_refusal_check_is_quick(self):
         with _Env(floor=87, TRANSMUTE_HOLD_PULSE_TIMING="react", TRANSMUTE_HOLD_CLICKS=4):
@@ -873,7 +772,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(registry.by_key("TRANSMUTE_HOLD_PULSE_TIMING").default, "interval")
         self.assertIn("react", registry.by_key("TRANSMUTE_HOLD_PULSE_TIMING").choices)
         for key, default in (("TRANSMUTE_REACT_FROM", 73), ("TRANSMUTE_REACT_PREDICT", "off"),
-                             ("TRANSMUTE_REACT_AIM_MS", 15)):
+                             ("TRANSMUTE_REACT_AIM_MS", 15), ("TRANSMUTE_REACT_CLICK_AIM_MS", 15)):
             self.assertEqual(registry.by_key(key).default, default)
             self.assertIn(key, registry.LIVE_KEYS)
             self.assertEqual(getattr(s, key), default)

@@ -170,6 +170,9 @@ def record(args):
     print(f"{args.out}: {len(frames)} frames, {dropped} dropped, {os.path.getsize(args.out) / 1e6:.1f} MB")
 
 
+TOUCH_S = 0.042                  # DOWN to effect, live 2026-12-29
+
+
 class Shadow:
     """The reactive pulse's decisions on real frames, sending nothing. A tap it
     wants is taken as sent at once; the game does not answer it."""
@@ -186,7 +189,7 @@ class Shadow:
             self.landing = seen.ts
         if not self.fixed and self.periods:
             self.period = statistics.median(self.periods[-15:])
-        rules = self.mem.rules(self.period or 0.54, self.clicks, None, False, 0.0, None)
+        rules = self.mem.rules(self.period or 0.54, clicks=self.clicks, touch=TOUCH_S, click_aim=0.015)
         before = self.st
         self.st, act = pulse_react.decide(self.st, seen, rules)
         self.mem.learn(before, self.st)
