@@ -609,7 +609,7 @@ def shadow_check(pre, step=None, result="", log=None, now=None):
         from features import beliefs as bl, floors
         now = time.time() if now is None else now
         trace = dict(floors.last_trace)
-        actuated = floors.last_decision
+        actuated = floors.check_decision()     # never one kept from an earlier check
         if actuated is not None:
             # Phase 3c: the decision manage_autofire actuated, on the beliefs
             # it used. The trace says what was actuated.

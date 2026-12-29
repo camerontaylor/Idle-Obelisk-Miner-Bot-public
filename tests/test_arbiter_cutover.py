@@ -24,6 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 import cv2
+import numpy as np
 
 import config.app_state as state
 import config.settings as s
@@ -273,6 +274,39 @@ class CutoverTest(_Check, unittest.TestCase):
                                                 lambda *a: None), "no screenshot")
         self.assertIsNone(floors.last_decision)
         self.assertEqual(floors.last_decision_ts, 0.0)
+
+    def hidden_mine_check(self, **kw):
+        floors.last_decision = ("previous", {})
+        floors.last_decision_ts = 1234.0
+        frame_ = np.zeros((1600, 900, 3), np.uint8)
+        return floors.manage_autofire(lambda: frame_, lambda *a: None, lambda *_a: None,
+                                      lambda *a: None, **kw)
+
+    def test_a_check_with_the_mine_hidden_keeps_the_decision_and_its_age(self):
+        """Owner 2026-12-29: a menu over the mine cleared the decision, so the
+        transmute pulse stayed off until the next check (~30 s). It stays,
+        with its own timestamp, and is not reported as this check's."""
+        self.assertEqual(self.hidden_mine_check(), "skip (mine HUD not visible)")
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (("previous", {}), 1234.0))
+        self.assertIsNone(floors.check_decision())
+        # the next check that fails for another reason still clears it
+        floors.manage_autofire(lambda: None, lambda *a: None, lambda *_a: None, lambda *a: None)
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
+
+    def test_an_error_while_closing_floor_select_clears_the_decision(self):
+        with mock.patch.object(floors, "close_floor_select", side_effect=RuntimeError("tap failed")):
+            with self.assertRaises(RuntimeError):
+                self.hidden_mine_check()
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
+
+    def test_closing_a_floor_select_left_open_keeps_the_decision(self):
+        with mock.patch.object(floors, "close_floor_select", return_value=True):
+            self.assertEqual(self.hidden_mine_check(), "closed Floor Select left open")
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (("previous", {}), 1234.0))
+
+    def test_a_forced_check_with_the_mine_hidden_clears_the_decision(self):
+        self.assertEqual(self.hidden_mine_check(force="exp"), "skip (mine HUD not visible)")
+        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
 
     def test_the_previous_decision_stays_readable_during_a_check(self):
         """2026-12-13 (offset sweep): the check cleared the decision at its
