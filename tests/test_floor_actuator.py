@@ -43,7 +43,7 @@ class ReconcileTest(unittest.TestCase):
                         "floor_hold_until", "target_floor", "target_hold",
                         "automation_paused", "smart_craft_trip", "star_floor_active",
                         "floor_recheck_now",
-                        "star_buff_seen_ts",
+                        "star_buff_seen_ts", "buff_frame_ts",
                         "delve_claim_token",
                         "delve_claim_run", "delve_claim_landed")}
         state.floor_claim = None
@@ -57,6 +57,7 @@ class ReconcileTest(unittest.TestCase):
         state.star_floor_active = False
         state.floor_recheck_now = False
         state.star_buff_seen_ts = 0.0
+        state.buff_frame_ts = 0.0
         state.delve_claim_token = None
         state.delve_claim_run = None
         state.delve_claim_landed = 0.0
@@ -120,6 +121,17 @@ class ReconcileTest(unittest.TestCase):
         self.assertTrue(state.star_floor_active)
         self.assertFalse(floors._buff_parked)
         self.assertTrue(floors._parked_final)
+
+    def test_no_star_move_while_a_menu_hides_the_buff_column(self):
+        # The buff counts as on behind the menu, but only a buff seen recently
+        # may move the miner (owner 2026-12-27); nothing is published.
+        state.star_buff_seen_ts = state.buff_frame_ts = 970.0
+        with mock.patch("features.targets.move_to") as move:
+            result, auto = self._reconcile(Claim("star_park", 76, why="star buff"), _beliefs(floor=90))
+        self.assertIn("not visible", result)
+        move.assert_not_called()
+        auto.assert_not_called()
+        self.assertFalse(state.floor_claim_hold)
 
     def test_a_happybot_star_park_is_a_buff_park(self):
         claim = Claim("star_park", HOLD, why="star buff: keeping the park", buff_park=True)
