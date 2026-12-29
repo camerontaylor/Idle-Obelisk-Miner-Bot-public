@@ -29,7 +29,8 @@ Local, unversioned changes (`config/user_workflows.json`,
   it to `SUIT_FRAMES`, run the tool, and update the set in `tests/test_combos_api.py`.
 - Deploy: needs a bot restart (the icon names come from the API; the script and styles
   alone show no icon).
-- Verified: `tests.test_combos_api`, `tests.test_drone_suits`, all `tests/*.cjs` (192),
+- Verified: `tests.test_combos_api`, `tests.test_drone_suits`, `tests.test_resources` (its
+  icon set now includes the suits; the first CI run failed there), all `tests/*.cjs` (192),
   `tools/cut_resource_icons.py --check` (186 icons, 0 differ; no existing icon changed),
   and the card in `tools/dashboard_preview.py` at 390 px, closed and open (page width
   390, no overflow). Not checked on the live dashboard.
