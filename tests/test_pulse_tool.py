@@ -147,7 +147,7 @@ class TrialTest(unittest.TestCase):
             raise RuntimeError("stream ended")
 
         def killed(*_a, **_k):
-            os.kill(os.getpid(), signal.SIGTERM)
+            signal.raise_signal(signal.SIGTERM)      # os.kill would end the process on Windows
         for measure, error in ((broken, RuntimeError), (killed, SystemExit)):
             with self.assertRaises(error):
                 self.trial(measure)
