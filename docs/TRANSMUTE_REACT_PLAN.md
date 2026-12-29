@@ -264,7 +264,7 @@ icons on floors 87-90 are unlabelled, so compare by icon id.
 | 2 | Loop, Fire taps on sight, no clicks | live on a held floor: >= 85 % of sets tagged; touch delay measured; simulation rerun with it |
 | 3 | Clicks from Plenty's landing on, late sets on sight; prediction if phase 2 shows the need | >= 80 % of sets carry both marks on 87 and 90 |
 | 4 | Clicks against hold on a tough floor (96); easy floors | click style and `TRANSMUTE_REACT_FROM` chosen from data |
-| 5 | Prediction again: retry by feedback, later aim, timing record | built, simulated; live run open ("Second build") |
+| 5 | Prediction again: retry by feedback, later aim, timing record | built, live on 73; trial on 87 and 90 open ("Second build") |
 
 **Main trial** (floors 87 and 90, >= 200 sets an arm, 3 rounds, ~12 minutes a floor):
 today's clicks, clicks off, the best clock settings of phase 0a, react without clicks,
@@ -439,7 +439,7 @@ Share of sets with both marks, and such sets a minute. "Clock" is phase 0a's set
 ## Second build (2026-12-29): retry by feedback, later aim, timing record
 
 Owner: no fixed 100 ms before a second tap, a larger aim, and a record of measured against
-expected times. Built and simulated, **not yet run live**; prediction stays off by default.
+expected times. Built, simulated and live since 18:29; prediction stays off by default.
 
 - **Why floor 90 lost marks with prediction.** R is 33 or 34 frames there. The median of nine
   often said 33, so the tap's press showed on the refill frame when the set took 34. Such a press
@@ -467,6 +467,10 @@ expected times. Built and simulated, **not yet run live**; prediction stays off 
   | 96 (20) | 15, 5 early | 8, 12 early | **15, 5 early** |
   | 20 (23), 84 (16), 87 (2) | 39, 2 late | 38, 2 late, 1 early | **39, 2 late** |
 
+  Limits: a flicker that goes on at 67-190 ms steps still moves the death later (one of the 3), and a last small rock more
+  than 190 ms after the others would be missed. That did not happen in 101 sets (longest 167 ms, floor 96); it would
+  cost one Fire tap on a dark field.
+
   A late death costs nothing (the refill is seen first), an early one would waste a predicted tap, so the
   successor of an untagged set is still taken on sight. The detector hands over the size it had computed anyway.
 
@@ -485,12 +489,9 @@ At a touch delay of 50 ms on 84/87: off 87 %, on 81 -> 96 %. These replace the t
 prediction 86 % on 87 and 94 % on 90, live was 97 and 85-90 %. So it shows that the rules work, not
 the share to expect.
 
-**Only a live run can show:**
-
-- whether the game takes a second Fire tap ~40-80 ms after the first (`second_taps`; 100 ms and more
-  works). If it does not, raise `TRANSMUTE_REACT_AIM_MS` to 25 for prediction and put the wait back;
-- the shares of floors 87 and 90 with prediction on;
-- R on floors above 96 (`report --by floor`).
+**Live, first numbers** (2026-12-29 evening, floor 73, star park): both marks react 93 of 95 sets, with prediction
+149 of 154. **The game takes a quick second tap:** 40-60 ms after the first, 7 of 8 tagged. Period 531.2 against
+the model's 531.5 ms, R 416.9 against 416.8. Still open: floors 87 and 90 with prediction, R above floor 96.
 
 ## Risks and open questions
 
@@ -501,6 +502,6 @@ the share to expect.
 | Plenty kills weak rocks as it lands, so a later tag misses them | reported as "tag before Plenty" |
 | Predicted tap lands early | marks nothing; the reactive rule catches it; the aim point is tuned from the recorded error |
 | Unknown floors | time limits and the fallback to `phase` |
-| Does the game take a second Fire tap soon after the first? | 100 ms: yes (floor 90, 24 presses seen, all marked). Sooner: open, `second_taps` in the record tells |
+| Does the game take a second Fire tap soon after the first? | yes: 40-60 ms after it 7 of 8 tagged (floor 73), at 100 ms 24 of 24 (floor 90) |
 | Does a hold strike repeatedly? | phase 4 |
 | ~25 % of a core while the stream is open | open only while this mode pulses |

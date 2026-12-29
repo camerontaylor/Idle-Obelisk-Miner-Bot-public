@@ -153,9 +153,9 @@ This is the "phase-shift risk" of [PULSE_CLICKS.md](PULSE_CLICKS.md).
 
 ## Timing trial, floor 84 (2026-12-28, 18:54-19:07)
 
-**Speed.** The next set comes about 1.0 s / speed after the last death (more exactly:
-"Period and refill" above) and the auto bomb lands every 1.25 s / speed. A set killed on the landing therefore leaves this
-window before the next one: 76 ms at 3.30x, 108 ms at 2.31x, 144 ms at 1.73x.
+**Speed.** The next set comes about 1.02 s / speed - 18 ms after the last death
+("Period and refill" above) and the auto bomb lands every 1.25 s / speed. A set killed on the landing therefore leaves this
+window before the next one: 87 ms at 3.30x, 116 ms at 2.31x, 149 ms at 1.73x.
 
 **Three arms, alternating every minute** (220 s each):
 

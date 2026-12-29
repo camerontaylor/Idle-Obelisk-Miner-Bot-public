@@ -789,13 +789,15 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
 - Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
   fixed R after the death. Time kills from the landing, not from the tag.
 - Transmuter icons come on the frame on which the Fire button goes dark (36 of 36); a press on the
-  refill's own frame marks nothing (0 of 9). A second Fire tap 100 ms after the first works (floor 90).
-- Open (reactive pulse): a second Fire sooner than 100 ms, whether a hold strikes repeatedly.
+  refill's own frame marks nothing (0 of 9). A second Fire tap 40-60 ms after the first tagged 7 of 8
+  sets live (floor 73, 2026-12-29); 100 ms after it, 24 of 24 (floor 90).
+- Open (reactive pulse): whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
   it, at a ~546 ms auto-fire period. A set finished late comes back late.
-  That is 1.0 s / game speed, as the older measurements are.
+  Measured on more floors since: 0.819 x period - 18.5 ms, about 1.02 s / speed - 18 ms
+  ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md), "Period and refill").
 - **Free Cherry charges**: the green number over the Cherry's icon is how many are
   pending (`floors.cherry_stack`). One Fire tap in slow mode spends one, whatever
   bomb is selected; the selection keeps the fire mode. Frogger can add a charge

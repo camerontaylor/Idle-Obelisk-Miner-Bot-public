@@ -191,6 +191,31 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.kinds(play(fired(), T + 0.01 + 0.081, k=k)[1]), ("fire", "no tag"))
         self.assertEqual((pr.repeat_after(None), pr.repeat_after(0.3)), (pr.NO_TAG_S, pr.NO_TAG_S))
 
+    def test_a_late_shown_press_waits_for_the_frame_after_it(self):
+        """The press shows just before the time for an unseen one is up: the icon has a frame more."""
+        k = K._replace(repeat=0.08)
+        st = play(fired(), Seen(T + 0.085, icons=0, pressed=True), k=k)[0]
+        self.assertIsNone(play(st, T + 0.095, k=k)[1])
+        self.assertEqual(self.kinds(play(st, Seen(T + 0.085 + F, icons=0, pressed=True), k=k)[1]), ("fire", "no tag"))
+
+    def test_a_press_on_a_field_that_may_be_dark_is_not_repeated_at_once(self):
+        """The refill was not seen and we fired anyway: no icon there says nothing about the tap."""
+        st = play(fired(), Seen(T + 0.06, icons=9), Seen(T + 0.1, icons=0), Seen(T + 0.12, icons=0), pr.Gate(T + 0.13))[0]
+        down = T + 0.64
+        st = play(st, pr.Sent("fire", down), Seen(down + 0.045, icons=0, pressed=True), Seen(down + 0.062, icons=0, pressed=True))[0]
+        self.assertTrue(st.missed)
+        self.assertIsNone(play(st, down + 0.07)[1])
+        self.assertEqual(self.kinds(play(st, down + 0.101)[1]), ("fire", "no tag"))
+
+    def test_the_first_taps_press_is_not_the_second_ones(self):
+        st = play(fired(), pr.Sent("fire", T + 0.09))[0]
+        early = play(st, Seen(T + 0.105, icons=0, pressed=True), Seen(T + 0.12, icons=0, pressed=True))[0]
+        self.assertEqual((early.shown, early.missed, early.unseen_tap), (None, False, T + 0.09))
+        self.assertEqual(play(st, Seen(T + 0.125, icons=0, pressed=True))[0].shown, T + 0.125)
+        # on the refill's frame too: the later tap may still mark the new set
+        sent = pr.Rocks(since=T, dead=T, tag=T, lost="", gated=T, pressed=False, unseen_tap=T + 0.41, fires=(T + 0.41,))
+        self.assertEqual(play(sent, Seen(T + 0.43, refill=True, icons=0, pressed=True))[0].fires, (T + 0.41,))
+
     def test_a_press_older_than_the_tap_is_not_its_press(self):
         st = play(fired(), Seen(T + 0.005, icons=0, pressed=True), Seen(T + 0.02, icons=0, pressed=True))[0]
         self.assertEqual((st.unseen_tap, st.shown, st.missed), (T + 0.01, None, False))
@@ -347,6 +372,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual((act, st.fires), (None, (due,)))
         self.assertNotEqual((play(st, Seen(back + F, icons=12, pressed=True), k=k)[1] or ("",))[0], "fire")
         # before it, or on it without an icon: it marked nothing, Fire at once, and once more if that misses
+        sent = play(dead, Seen(back - 0.06, pressed=False), pr.Sent("fire", back - 0.05), k=k)[0]
         for early in (play(sent, Seen(back - F, pressed=True), k=k)[0], sent):
             st, act = play(early, Seen(back, refill=True, icons=0, pressed=True), k=k)
             self.assertEqual(self.kinds(act), ("fire", "refill"))
@@ -827,6 +853,15 @@ class LoopTest(unittest.TestCase):
         self.assertGreater(sum(tagged for x in rec for _n, tagged in x["second_taps"].values()), 0.8 * early)
         self.assertGreater(sum(a and b for a, b in g.sets[12:-1]) / len(g.sets[12:-1]), 0.9)
 
+    def test_the_loop_gets_the_measured_wait(self):
+        """p95 of the touch delays plus two frames; 100 ms while fewer than 5 are known."""
+        for measured, want in (([0.041] * 46 + [0.047] * 4, 80), ([0.041] * 4, 100), ([0.09] * 50, 100)):
+            g = Game()
+            g.rec._delays["touch"].extend(measured)
+            with mock.patch.object(g.rec, "_shown"):                       # no more are measured
+                self.run_game(3, g)
+            self.assertEqual([x for x in g.lines if isinstance(x, dict)][-1]["used"]["repeat"], want)
+
     def test_a_tap_that_never_shows_is_repeated_after_the_measured_delay(self):
         """Every fifth Fire tap is lost on its way: no press, no icon. The loop waits for the
         measured touch delay's p95 and two frames, not the 100 ms of an unmeasured one."""
@@ -963,6 +998,19 @@ class RecorderTest(unittest.TestCase):
         self.cycle(T + 2.0, True, True)
         got = self.line()
         self.assertEqual((got["second_taps"], got["early"]), ({"20": [1, 0], "40": [1, 1]}, 1))
+
+    def test_a_second_tap_on_a_set_that_died_before_it_acted_is_not_counted(self):
+        def note(second):                                          # the set dies 200 ms after its refill
+            return lambda t: [self.rec.note("pulse", down=t + at, why=why)
+                              for at, why in ((second - 0.05, "refill"), (second, "no tag"))]
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        self.cycle(T, True, True)
+        self.cycle(T + 0.5, False, True, note(0.17))
+        self.cycle(T + 1.0, True, True)
+        self.cycle(T + 1.5, False, True, note(0.10))
+        self.cycle(T + 2.0, True, True)
+        got = self.line()["second_taps"]
+        self.assertEqual([tuple(v) for v in got.values()], [(1, 0)])
 
     def test_a_failed_second_tap_counts_when_a_third_tags_the_set(self):
         def note(t):

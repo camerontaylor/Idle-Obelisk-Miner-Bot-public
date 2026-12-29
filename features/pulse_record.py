@@ -28,7 +28,6 @@ LOCK = ("action lock busy", "a workflow waits for the lock")
 FRAME_S = 1 / 60
 AGAIN_S = 0.2                # a Fire tap this soon after another is a second tap
 AGAIN_STEP_MS = 20           # ... counted by the gap between their DOWNs, in steps of this
-EFFECT_MIN_S = 0.03          # no tap takes effect sooner after its DOWN
 DELAYS = ("touch", "frame_to_tap", "refill_to_tag", "click_effect", "predict_error")
 
 
@@ -134,7 +133,7 @@ class Recorder:
             return
         again, self.again = self.again, []
         if rocks.tag:
-            judged = [gap for gap, down in again if down + EFFECT_MIN_S <= rocks.tag]
+            judged = [gap for gap, down in again if down + pulse_react.PRESS_MIN_S <= rocks.tag]
         else:
             judged = [gap for gap, down in again if not rocks.dead or down + TOUCH_GUESS_S <= rocks.dead]
         for i, gap in enumerate(judged, 1):
