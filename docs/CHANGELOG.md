@@ -48,6 +48,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   the match limit of 22.
 
 ## 2026-12-29
+### Star zone choice `roman_or_w2w1` (branch `runtime`)
+
+- Owner 2026-12-29: "Add another star policy that prioritises floor 79 and higher, then 72
+  and lower (and in between last). roman_or_w2w1. Set active. Add directly to release."
+- New `STAR_PREFER_ZONE` choice `roman_or_w2w1`: the deepest star floor 79 or deeper
+  first, then the deepest 72 or shallower, and floors 73-78 (Jurassic) only when nothing
+  else is usable. The bands are the table `STAR_FLOOR_TIERS` in `features/floors.py`;
+  `pick_sign()` applies them after `STAR_SIGN`, and an explicit range (platinize, the
+  Veinmorpher spend) still wins.
+- `star_prefer()` returns no range for it, as for `deepest`, so the Veinmorpher's
+  charge saving below its excess is unchanged.
+- Limits that still apply: `STAR_SIGN` (a usable floor with the wanted sign wins first),
+  `STAR_MAX_FLOOR` / `veins_unlocked_to` (floors above it are not star floors), maxed stars
+  (`STAR_CHASE_MAXED`).
+- Verified: `tests.test_zodiac` (new `test_roman_or_w2w1_orders_the_floors_by_band`),
+  `tests.test_settings_patch_api`, `tests.test_policy_activities`, `tests.test_veinmorph`.
+  Not verified in game: a park chosen by the new order.
+- Deploy: bot restart (new code and a new registry choice), then
+  `stars.STAR_PREFER_ZONE` = `roman_or_w2w1` through `/api/settings/patch`.
+
 ### Drone icons on the Bombs & drones card (branch `ui/drone-suit-icons`)
 
 - Problem: the card named the drones in text only, while the bombs beside them had their

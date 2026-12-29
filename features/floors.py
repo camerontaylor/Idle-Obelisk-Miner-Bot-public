@@ -2542,6 +2542,22 @@ def star_rank_mode():
     return zone if zone in ("most_left", "least_level") else None
 
 
+# STAR_PREFER_ZONE choices that order the star floors by floor band: the
+# deepest usable floor inside the first band that has one, then the deepest
+# outside every band. Owner 2026-12-29, "roman_or_w2w1": floors 79 and deeper
+# (Roman on) first, then 72 and shallower, and Jurassic (73-78) last.
+STAR_FLOOR_TIERS = {
+    "roman_or_w2w1": ((79, 10 ** 6), (1, 72)),
+}
+
+
+def star_floor_tiers():
+    """The floor bands of the STAR_PREFER_ZONE choice, in order, or None when
+    the choice is not one of STAR_FLOOR_TIERS."""
+    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    return STAR_FLOOR_TIERS.get(zone)
+
+
 def _rank_by_level(usable, mode):
     """The star floor in `usable` whose sign has the most levels left to gain
     ("most_left") or sits at the lowest level ("least_level"); the deepest
@@ -2591,7 +2607,12 @@ def pick_sign(usable, prefer=None, maxed_ok=False):
     and instead of the zone; the deepest floor breaks a tie. A floor whose
     glyph is unread is skipped by the ranking, and only when NO usable floor
     can be ranked do the rules above pick instead. An explicit `prefer`
-    (platinize, stone_lowest) wins over the level order."""
+    (platinize, stone_lowest) wins over the level order.
+
+    Owner 2026-12-29: a STAR_PREFER_ZONE in STAR_FLOOR_TIERS ("roman_or_w2w1")
+    orders the floors by band: the deepest inside the first band that has a
+    usable floor, else the deepest. After STAR_SIGN, and an explicit `prefer`
+    wins over it too."""
     from features import zodiac
     maxed = zodiac.maxed_signs()
     if maxed:
@@ -2616,6 +2637,11 @@ def pick_sign(usable, prefer=None, maxed_ok=False):
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
             return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
+    elif star_floor_tiers():
+        for first, last in star_floor_tiers():
+            inside = [f for f in usable if first <= int(f) <= last]
+            if inside:
+                return inside[-1]
     return usable[-1]
 
 
@@ -2655,6 +2681,10 @@ def star_prefer(default=None):
         # Owner 2026-12-25: rank by the star's own level, not by a zone;
         # pick_sign() does the ranking, so no range is preferred here.
         return None, f" (star level order: STAR_PREFER_ZONE {zone})"
+    if zone in STAR_FLOOR_TIERS:
+        # Owner 2026-12-29: floor bands in order; pick_sign() does the
+        # ordering. No range here, so the Veinmorpher saves as with deepest.
+        return None, f" (floor bands {bp.prefer_text(STAR_FLOOR_TIERS[zone])}, in that order: STAR_PREFER_ZONE {zone})"
     if zone == "stone_lowest":
         # Owner 2026-12-12: Stone's cheap floors, but start at the LOWEST.
         from features import ore_map

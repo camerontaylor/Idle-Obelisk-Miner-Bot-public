@@ -379,10 +379,12 @@ SETTINGS = (
                  'least_level: the star floor whose sign is at the lowest level. Those two ignore the zone '
                  'and rank by the stats export instead; the deepest floor breaks a tie. A floor whose glyph '
                  'is unread is skipped by the ranking, and only when no usable floor can be ranked do the '
-                 'zone and deepest rules pick instead',
+                 'zone and deepest rules pick instead. roman_or_w2w1: the deepest star floor 79 or deeper '
+                 'first, then the deepest 72 or shallower, and floors 73-78 last; the Veinmorpher saves '
+                 'charges as with deepest',
             # most_left / least_level rank by star level, not by floor range:
             # features/floors.py star_rank_mode() and pick_sign() (owner 2026-12-25).
-            choices=("auto", "deepest", "most_left", "least_level",
+            choices=("auto", "deepest", "most_left", "least_level", "roman_or_w2w1",
                      "stone", "stone_lowest", "stone_2_7", "magma", "virtual", "space", "cloud", "atomic",
                      "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-13: "Change star chasing to a new mode that chases a
