@@ -1,8 +1,10 @@
 # Architecture Proposal: Strategy, Activities and One Decision (2026-12-11)
 
+> **Archived 2026-12-31** ([README.md](README.md)): The accepted target shape (2026-12-11): Strategy, Activities, one decision. Built. Its table "Where new things go" is in [STANDING_RULES.md](../STANDING_RULES.md) section 3. This file is history and is no longer kept current.
+
 A target shape for how the bot is configured and how it decides. The owner
 accepted the shape on 2026-12-11. It was built in phases 0-6 in December 2026;
-what is left is in [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md).
+what is left is in [SIMPLIFY_PLAN.md](../SIMPLIFY_PLAN.md).
 
 **Status: accepted (2026-12-11).** The build is planned in phases in
 [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md),

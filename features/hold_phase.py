@@ -3,7 +3,7 @@
 hand bomb lands a set time after the auto bomb? Pure functions and one small
 state object (no capture, no taps), used by the inverted hold's "phase"
 timing (features/transmute_hold.py, TRANSMUTE_HOLD_HAND_TIMING phase;
-docs/INVERTED_HOLD.md section 12).
+docs/archive/INVERTED_HOLD.md section 12).
 
 Owner 2026-12-12: timing a hand bomb against the auto-fire bomb by reacting
 to a detected mark is too slow; tapping at the auto period worked by hand.

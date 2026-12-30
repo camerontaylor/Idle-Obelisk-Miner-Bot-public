@@ -1,8 +1,10 @@
 # Idle Obelisk Miner bot: architecture audit of the redesign (2026-12-13)
 
+> **Archived 2026-12-31** ([README.md](README.md)): Independent audit of the built redesign (bugs B1-B8, issues A1-A9, N1-N4). What was left open went into the remaining plan and then the simplification plan. This file is history and is no longer kept current.
+
 - **Audited SHA:** `732372e62e0b86dc6d791cd578ffb0184e105f55` (fork/saturn-autoplay; `git merge --ff-only` was already up to date). Includes PRs #1-#18, among them #16 (phase 5a) and #17 (phase 6).
 - **Auditor:** Claude Opus 5.5, read-only. No code edits, no pushes, no device, no bot.
-- **Baseline:** docs/ARCHITECTURE_PROPOSAL.md (accepted), docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (phases 0-6, section 2 prestige safety, section 11), docs/DECISION_INVENTORY.md.
+- **Baseline:** docs/archive/ARCHITECTURE_PROPOSAL.md (accepted), docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md (phases 0-6, section 2 prestige safety, section 11), docs/archive/DECISION_INVENTORY.md.
 - **Tests run** (triton, `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 nice env OBELISK_NO_DEVICE=1`): `test_prestige_safety test_policy_activities test_policy_autofire test_policy_facts test_floor_actuator test_policy_chain_drones test_arbiter test_arbiter_cutover test_settings_migration test_strategy_store test_legacy_autofire test_policy_prestige test_policy_buy`. All 453 tests passed in 7.1 s.
 - **Probes:** two scratch scripts in `~/scratch/obelisk-audit/` (`probe1.py`, `probe2.py`), outside the repo. They build beliefs with the helpers in `tests/test_policy_autofire.py` and call the pure policy functions. They confirmed B1, B4 and A1. Their output is quoted below.
 

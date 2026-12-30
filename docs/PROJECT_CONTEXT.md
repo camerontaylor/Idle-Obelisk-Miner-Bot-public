@@ -914,9 +914,7 @@ rationale is not documented:
   strategy record (`prestige.rule`); the old `floors.deep_run()` helper that
   also encoded it was deleted with the 2026-12-13 audit cleanup. Tests:
   `tests/test_prestige_safety.py` and `tests/test_strategy_adapter.py`;
-  rules in
-  [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
-  section 2.
+  rules in [STANDING_RULES.md](STANDING_RULES.md) section 1.
 - Workflow step `defer` (`seconds`): the next automatic run of the top-level
   workflow (also when reached inside a called helper) is not before now +
   seconds; the current run continues. Used to back off when a check cannot

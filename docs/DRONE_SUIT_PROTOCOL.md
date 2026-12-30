@@ -114,7 +114,7 @@ Owner requests, 2026-12-12:
 
 Terms: BoP = the Bomb of Plenty. "Manual fire mode" = the transmute-hold
 worker's hand fire, including the planned inverted hold
-(docs/INVERTED_HOLD.md: the Transmuter on auto-fire, Plenty pressed by
+(docs/archive/INVERTED_HOLD.md: the Transmuter on auto-fire, Plenty pressed by
 hand).
 
 Live context (2026-12-12 evening): the strategy is star tracking deepest,

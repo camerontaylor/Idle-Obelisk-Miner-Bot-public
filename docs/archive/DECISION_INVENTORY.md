@@ -1,5 +1,7 @@
 # Decision Inventory (2026-12-11)
 
+> **Archived 2026-12-31** ([README.md](README.md)): Every decision the bot made on 2026-12-11, the basis of the redesign. The auto-fire rule order, the floor modes and most switches it lists were deleted by the combo rows and the simplification plan. This file is history and is no longer kept current.
+
 What the bot decides, who decides it, on which inputs, in which order, and
 which settings or "modes" switch it. Written as the basis for a redesign
 (owner 2026-12-11: "first that means actually writing up clearly what the
@@ -24,7 +26,7 @@ overrides after the arbiter).
 - **[L]**: seen in saturn `bot.log` or `temp/decisions.jsonl` on 2026-12-11.
 - **[I]**: inferred, not verified.
 
-Owner quotes come from [CHANGELOG.md](CHANGELOG.md) and the agents' memory
+Owner quotes come from [CHANGELOG.md](../CHANGELOG.md) and the agents' memory
 notes.
 
 **Live snapshot (saturn, 2026-12-11 ~18:00).** This is the state that
@@ -774,7 +776,7 @@ The shadow comparison flagged the divergence a minute before the switch:
 The table's pre-guard pick was Plenty and legacy's was the Veinmorpher — the
 two paths disagreeing about a real semantic difference rather than a port
 bug, which is what the reverse shadows were built to catch
-(`docs/ARCHITECTURE_AUDIT_2026-12-13.md` asks which are dead weight; this one
+(`docs/archive/ARCHITECTURE_AUDIT_2026-12-13.md` asks which are dead weight; this one
 is not).
 
 ---
