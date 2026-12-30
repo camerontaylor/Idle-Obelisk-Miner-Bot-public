@@ -881,6 +881,45 @@ class FlowTests(unittest.TestCase):
         self.assertEqual((data["cards"], data["cards_read_at"]), ({**good, "com1": 3}, first["data"]["read_at"]))
         self.assertTrue(data["popup"] and data["split"])
 
+    def test_stats_abort_never_replaces_the_last_good_read(self):
+        # review, PR #294: carried-over cards must not make an empty read usable
+        first, _logs = self.run_game(FakeGame())
+        before = (self.out / "latest.json").read_text()
+        real_open = arch._open_from_menu
+
+        def no_archaeology(screen, tap, sleep, tile_tpl, page_pred, what, cancelled):
+            if what == "Archaeology":
+                raise arch.ReadError("Archaeology tile not found on the main menu")
+            return real_open(screen, tap, sleep, tile_tpl, page_pred, what, cancelled)
+
+        for cards_fail in (True, False):
+            with mock.patch.object(arch, "_open_from_menu", side_effect=no_archaeology), \
+                    mock.patch.object(arch, "read_cards",
+                                      return_value=({"dirt1": 3}, ["card 2: not identified"] if cards_fail else [])):
+                result = arch.read_all(*self.io(FakeGame()), now=3600, out_dir=self.out)
+            self.assertFalse(result["ok"], cards_fail)
+            self.assertIn("Archaeology tile not found", result["error"])
+            self.assertEqual((self.out / "latest.json").read_text(), before, cards_fail)
+            self.assertEqual(result["data"]["card_failed"], [])
+            self.assertNotEqual(result["data"]["cards"], first["data"]["cards"])     # nothing carried over
+            self.assertFalse(result["data"]["complete"])
+        self.assertEqual(json.loads(before)["cards"], first["data"]["cards"])
+
+    def test_cancelled_before_the_cards_keeps_the_last_good_levels(self):
+        first, _logs = self.run_game(FakeGame())
+        game, state = FakeGame(), {"n": 0}
+        real_list = arch._read_list
+
+        def read_list_then_cancel(*a, **k):
+            real_list(*a, **k)
+            state["n"] = 1
+
+        with mock.patch.object(arch, "_read_list", side_effect=read_list_then_cancel):
+            result = arch.read_all(*self.io(game), cancelled=lambda: bool(state["n"]), now=3600, out_dir=self.out)
+        data = result["data"]
+        self.assertEqual((data["card_failed"], data["cards"]), (["aborted: cancelled"], first["data"]["cards"]))
+        self.assertEqual(data["cards_read_at"], first["data"]["read_at"])
+
     def test_card_that_does_not_read_with_no_earlier_read_is_a_failure(self):
         partial = ({"dirt1": 3}, ["card 2: not identified"])
         with mock.patch.object(arch, "read_cards", return_value=partial):

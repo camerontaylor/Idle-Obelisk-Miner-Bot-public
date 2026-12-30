@@ -42,6 +42,10 @@ Local, unversioned changes (`config/user_workflows.json`,
     (`tools/cut_arch_cards.py`, `CARD_18`); `/api/arch/read` returns `card_failed` and
     `cards_read_at`; the tab, the workflow log and `tools/arch_optimizer.py` say so when cards
     were carried over.
+- Review (CodeRabbit, PR #294), all three fixed: earlier cards stand in only for a read that has
+  stats, and a read without stats fails and never replaces `latest.json` (`_usable` no longer
+  counts cards); a read cancelled before the Cards page records that in `card_failed`; with
+  `--game-cards` the read's cards replace the optimizer's hand-set `CARDS` instead of merging.
 - Trade-off, accepted by the owner's instruction: a card the game adds is in no earlier read, so
   until its template is cut the optimizer runs without it and understates the build (the 16th card
   halved the depth tail on 2026-12-28). The line on the Archaeology tab is the only sign.

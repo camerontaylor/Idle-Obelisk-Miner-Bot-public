@@ -207,7 +207,14 @@ def profile_from_game(path, use_cards=False):
 def apply_profile(prof):
     g = globals()
     for key, value in (prof or {}).items():
-        if isinstance(g.get(key), dict):
+        if key == 'CARDS':
+            # A read names every card the account owns, so its cards replace
+            # the hand-set ones: a card absent from the read is not owned
+            # there (review, PR #294: a read from before Mythic III would
+            # otherwise be simulated with the default myth3).
+            g[key].clear()
+            g[key].update(value)
+        elif isinstance(g.get(key), dict):
             g[key].update(value)       # entries the read missed keep their hand-set value
         else:
             g[key] = value

@@ -1165,7 +1165,9 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
         # The cards are a second page reached from the mine, so they are read
         # whatever became of the stats, and a card that does not read never
         # costs the stats (owner 2026-12-30): see _settle_cards.
-        if cards and not (cancelled and cancelled()):
+        if cards:
+            if cancelled and cancelled():
+                raise ReadError("cancelled")    # recorded: cards not read are never "freshly read"
             if result["error"] and ui_nav.back_to_mine(screen, tap, sleep, log) != "mine":
                 raise ReadError("not back on the mine before the Cards page")
             _read_cards(screen, tap, swipe, sleep, data, log, cancelled)
@@ -1182,8 +1184,16 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
         result["ended_on"] = page
         if page != "mine":
             log(f"[ARCH] did not get back to the mine (ended on {page})")
-    if cards:
+    # Stats first: earlier cards stand in only for a read that has stats. A
+    # read with none is not worth keeping for its cards (review, PR #294: with
+    # both pages failed, carried-over cards made an empty read look usable and
+    # it replaced a good latest.json).
+    has_stats = bool(data["popup"] or data["rows"] or data["split"])
+    if cards and has_stats:
         _settle_cards(data, _last_read(out_dir), log)
+    else:
+        data["failed"] += data["card_failed"]
+        data["card_failed"] = []
     finish(data)
     frames, dropped_unknown = data.pop("_frames", []), data.pop("_unknown_glyph", False)
     if dropped_unknown or needs_frames(data):
@@ -1192,10 +1202,12 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
             log(f"[ARCH] frames of this read saved for the glyph set: {data['frames_dir']}")
         except Exception as exc:        # a diagnostic must never cost the read
             log(f"[ARCH] could not save the frames: {type(exc).__name__}: {exc}")
-    if data["popup"] or data["rows"] or data["split"] or data["cards"]:
+    if has_stats or data["cards"]:
         result["path"] = str(save(data, now=when, out_dir=out_dir))
-        result["ok"] = True
-    elif result["error"] is None:
+    # ok means the stats were read. Cards alone are kept in their timestamped
+    # file, but the read failed and latest.json stays (see _usable).
+    result["ok"] = has_stats
+    if not has_stats and result["error"] is None:
         result["error"] = "nothing read"
     return result
 
@@ -1319,9 +1331,11 @@ def save_frames(frames, data, now=None, out_dir=None) -> Path:
 
 
 def _usable(data) -> bool:
-    """True when a read carries anything at all. An aborted read carries
-    nothing: no rows, no popup, no cards, no balances."""
-    return any((data or {}).get(key) for key in ("rows", "popup", "cards", "fragments", "split"))
+    """True when a read carries stats. An aborted read carries none: no rows,
+    no popup, no balances. Cards alone do not count since the Cards page is
+    read after a stats abort too (2026-12-30): a read of only cards must not
+    replace the stats of the last good one."""
+    return any((data or {}).get(key) for key in ("rows", "popup", "fragments", "split"))
 
 
 def save(data, now=None, out_dir=None) -> Path:
