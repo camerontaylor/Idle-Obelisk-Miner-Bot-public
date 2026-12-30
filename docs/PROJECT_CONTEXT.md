@@ -1033,6 +1033,10 @@ rationale is not documented:
     median-filters three readings, starts a new run on `mark_prestige` or a
     confirmed level drop, and persists to `temp/run_tracker.json`. A reading
     older than 120 s blocks the decision.
+    While a fresh level reading is more than 5 levels below the tracked run's
+    best (`run_tracker.drop_pending`: a prestige by hand that the tracker
+    has not confirmed yet), the step answers not due before any rule and the
+    `prestige_level` watcher stays silent.
     A due prestige is then offered to `features/prestige_hold.py` (owner
     2026-12-11): held while the Elixir 3x Experience buff or a star buff
     shows (latest frame loop frame under 10 s old, else one fresh

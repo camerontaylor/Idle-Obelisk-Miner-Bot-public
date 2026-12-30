@@ -203,6 +203,7 @@ function mocked, then asserts the prestige taps were **not** sent.
 | 23 | S2 | `prestige_gate.limit_facts` on the real modules | an old level, a stale or missing floor and an unread deepest floor are unknown; one failing part leaves the others |
 | 23a | S2 review | a manual prestige the tracker has not confirmed yet (real run tracker, old run past both limits) | neither limit due on the old run's age or deepest floor; due again only on the new run's own numbers |
 | 23b | S2 review | a preset switch between the check's read and the limit check | the limit check gets the record the decision read |
+| 23c | S2 review | an old run at its "at the latest" level, then a manual prestige: low fresh readings before the tracker confirms the drop | the watcher returns nothing and the check step is not due until the new run has started |
 | 24 | S2 | the real `prestige_check` step, level and XP rule and the stall path | due by a limit only when set and fresh; the target hold comes first, the buff hold still postpones, a failing limit reader is not a prestige |
 
 **Live-config fixture** `tests/data/strategy/live_2026-12-11.json`: only

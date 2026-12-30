@@ -223,6 +223,21 @@ def level_in_run(level):
         return level >= int(_run["best_level"] or 0) - _DROP_LEVELS
 
 
+def drop_pending(level):
+    """True when a run is tracked and this level reading is too far below its
+    best to belong to it: the unconfirmed-prestige window of `level_in_run`.
+    False without a tracked run or a reading (nothing contradicts anything
+    then). Read-only."""
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        return False
+    with _LOCK:
+        _load()
+        best = int(_run["best_level"] or 0)
+        return bool(_run["run_start_ts"]) and best > 0 and level < best - _DROP_LEVELS
+
+
 def reset_features(why):
     """Per-run feature state that a prestige invalidates (as the workflow's
     mark_prestige step does). 2026-12-07 20:47: after the owner's manual

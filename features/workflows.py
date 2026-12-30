@@ -1656,6 +1656,11 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
         _last_click_template_missed = True
         return True
+    pending = _prestige_new_run_pending()
+    if pending:
+        _log_step(f"[WF] prestige_check: not due - {pending}", wf)
+        _last_click_template_missed = True
+        return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
     if str(step.get("rule") or "stall").strip().lower() == "xp":
         return _prestige_check_xp(step, wf, ratio, min_stall, _opt)
@@ -1684,6 +1689,26 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     else:
         _note_hit("prestige due")
     return True
+
+
+def _prestige_new_run_pending():
+    """A reason not to decide now, or "". The run tracker starts a new run
+    only after three level readings confirm a drop; until then its best
+    level, run age and stall still describe the run before a prestige it was
+    not told about (the owner's own). A fresh HUD level far below that best
+    says exactly this, so no rule decides on the old run's numbers (review of
+    PR #300: with the level watcher now active in every preset, an old run at
+    its level could otherwise prestige the new run in its first seconds). An
+    unreadable level changes nothing here. Never raises."""
+    try:
+        from features import detect_level, run_tracker
+        level = detect_level.current_level()
+        if level is not None and run_tracker.drop_pending(level):
+            return (f"level {level} read, far below this run's best "
+                    f"{run_tracker.snapshot()['best_level']}: a new run is not confirmed yet")
+    except Exception:
+        pass
+    return ""
 
 
 def _prestige_limits(due, why, min_run_s, prestige=None):

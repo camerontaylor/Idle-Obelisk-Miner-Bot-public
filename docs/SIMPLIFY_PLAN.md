@@ -253,6 +253,11 @@ As built:
   `latest_level` when that is higher, in every preset. In the `prestige`
   preset the check at the "at the latest" level therefore comes up to 60 s
   sooner.
+- One guard was added to the kept mechanism, from the review of PR #300:
+  while a fresh level reading is more than 5 levels below the tracked run's
+  best (a prestige by hand, not yet confirmed by the tracker's three
+  readings), `prestige_check` is not due and the watcher is silent. It only
+  postpones, by about 10 s.
 - Safety case 18 asked the deleted table; it now asks the live path the same
   question on the same grid (interlock refuses, watcher silent, no limit due,
   the real `auto_prestige` steps tap nothing), also with both limits set.

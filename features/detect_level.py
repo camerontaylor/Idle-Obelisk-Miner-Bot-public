@@ -291,7 +291,10 @@ def prestige_level_detect(frame):
     if not target:
         return None
     now = float(getattr(frame, "ts", time.time()) or time.time())
-    if current_level(now) is None:
+    level = current_level(now)
+    if level is None or run_tracker.drop_pending(level):
+        # No reading, or one far below the tracked run's best: a prestige the
+        # tracker has not confirmed yet. The best level is then the old run's.
         return None
     snap = run_tracker.snapshot()
     if (snap.get("best_level") or 0) >= target and (snap.get("run_s") or 0) >= PRESTIGE_LEVEL_MIN_RUN_S:

@@ -57,7 +57,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   reading that can belong to the tracker's run (`run_tracker.level_in_run`, the
   tracker's own 5-level drop margin); safety case 23a drives it through the real
   tracker. (2) The limit check read the strategy record a second time; it now gets the
-  record the level/XP check decided on (case 23b).
+  record the level/XP check decided on (case 23b). (3) The same window also reached the
+  level rule itself, more easily now that the watcher is active in every preset: an old
+  run at its level, a prestige by hand, and the next check could have prestiged the new
+  run on the old best level. `prestige_check` now answers "not due - level N read, far
+  below this run's best M: a new run is not confirmed yet" and the `prestige_level`
+  watcher stays silent while a fresh level reading is more than 5 levels below the
+  tracked run's best (`run_tracker.drop_pending`). This only ever postpones, for the two
+  or three readings the tracker needs; an unreadable level changes nothing (case 23c).
 - Verified: `tools/run_tests.sh` on `test_prestige_safety` (43 tests), `test_strategy_store`,
   `test_strategy_adapter`, `test_settings_migration`, `test_prestige_hold`,
   `test_strategy_api`, `test_autoplay`, `test_workflow_engine`, `test_policy_journal`,

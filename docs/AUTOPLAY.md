@@ -480,6 +480,12 @@ prestige by hand the tracker needs three low readings to start the new run;
 until then the old run's age and deepest floor are not used, and the line
 reads `limit not checked: no recent level reading of this run`.
 
+The same window is closed for every rule (2026-12-30): while a fresh level
+reading is more than 5 levels below the tracked run's best, `prestige_check`
+answers `not due - level N read, far below this run's best M: a new run is
+not confirmed yet` and the `prestige_level` watcher does not fire. It lasts
+two or three level readings (about 10 s) and only postpones.
+
 Whichever of level, time and floor comes first ends the run. A limit only
 counts while Auto-Prestige is on (rule `level` or `xp`); it does not override
 a target that holds the prestige, and the buff hold above still postpones it,

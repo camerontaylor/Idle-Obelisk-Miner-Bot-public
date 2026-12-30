@@ -683,6 +683,60 @@ class LimitTests(_Engine):
         run_tracker.reset_for_tests()
         self.assertFalse(run_tracker.level_in_run(150))
 
+    def test_23c_no_rule_decides_while_a_new_run_is_unconfirmed(self):
+        """Review of PR #300 (Codex P1): the old run sits at its level, the
+        owner prestiges by hand, and the first fresh readings are low while
+        the tracker still holds the old best. Neither the level watcher nor
+        the check step (level rule at the cap, never held) may act on it."""
+        run_tracker.reset_for_tests()
+        self.addCleanup(run_tracker.reset_for_tests)
+        self.patch(run_tracker, "_save", lambda *a, **k: None)
+        self.patch(run_tracker, "reset_features", lambda *a, **k: None)
+        self.patch(state, "detect_level_enabled", True)
+        self.patch(state, "workflows", {"auto_prestige": {"enabled": True}})
+        self.patch(workflows, "_saved_target_enabled", lambda: "")
+        self.patch(workflows, "_exp_stock", lambda: 900)
+        self.patch(workflows, "_note_hit", lambda *a, **k: None)
+        self.patch(workflows, "_prestige_hold", lambda due, why, wf, hard=False: (due, why))
+        record = strategy.Strategy(prestige=strategy.Prestige(
+            rule="level", at_level=160, latest_level=185))
+        self.patch(strategy, "current", lambda: record)
+        now = time.time()
+        for i, level in enumerate((186, 186, 186)):
+            run_tracker.note_level(level, now - 5000.0 + i)
+        run_tracker._run["run_start_ts"] = now - 5000.0
+        img = np.zeros((1600, 900), dtype=np.uint8)
+        step = {"type": "prestige_check", "rule": "xp", "min_run_s": 300, "max_stall_s": 1800}
+
+        def decide(level, ts):
+            state.current_level, state.current_level_ts = level, ts
+            hint = detect_level.prestige_level_detect(make_frame(img, ts=ts))
+            workflows._last_click_template_missed = False
+            self.logs.clear()
+            workflows._step_prestige_check(step, {})
+            return hint, not workflows._last_click_template_missed
+
+        self.patch(state, "current_level", 186)
+        self.patch(state, "current_level_ts", now)
+        hint, due = decide(186, now)                       # the old run, really at the cap
+        self.assertIsNotNone(hint)
+        self.assertTrue(due, self.logs)
+        for step_no, level in enumerate((2, 3)):            # after the manual prestige
+            run_tracker.note_level(level, now + 1 + step_no)
+            hint, due = decide(level, now + 1 + step_no)
+            self.assertIsNone(hint, level)
+            self.assertFalse(due, self.logs)
+            self.assertTrue(any("new run is not confirmed" in m for m in self.logs), self.logs)
+        run_tracker.note_level(4, now + 3)                  # third reading: the new run starts
+        hint, due = decide(4, now + 3.5)
+        self.assertIsNone(hint)
+        self.assertFalse(due, self.logs)                    # level 4 of a young run
+        self.assertFalse(any("not confirmed" in m for m in self.logs), self.logs)
+        # An unreadable level is not a contradiction: the rules decide as before.
+        self.assertFalse(run_tracker.drop_pending(None))
+        run_tracker.reset_for_tests()
+        self.assertFalse(run_tracker.drop_pending(3))       # no tracked run
+
     def test_23b_the_limit_check_uses_the_record_the_decision_read(self):
         """Review of PR #300: one decision reads one record. The level/XP
         path hands its record to the limit check; a preset switched in
