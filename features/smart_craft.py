@@ -1911,7 +1911,10 @@ def _try_run_with_lock() -> str:
 
 def _return_with_lock() -> bool:
     """Smart Craft was switched off during a trip: go back to the origin
-    floor. Returns True when no trip is pending any more."""
+    floor. Returns True when no trip is pending any more. While the owner's
+    pause is on it postpones: new work never takes the action lock in a pause."""
+    if getattr(state, "automation_paused", False):
+        return False
     if not is_game_running() or not state.ingame_action_lock.acquire(blocking=False):
         return False
     try:

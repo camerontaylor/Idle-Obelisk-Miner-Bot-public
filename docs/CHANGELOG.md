@@ -34,6 +34,50 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified: `tests.test_build_targets`, `tests.test_game_data`, `tests.test_pulse_react`,
   `tests.test_targets` (new tests for each fix). Simulated only. Deploy: bot restart.
 
+### Simplification plan and its first phase, S0 (branch `chore/simplify-s0`)
+
+- Problem (owner 2026-12-30: "Look into what remains from
+  docs/ARCHITECTURE_REMAINING_PLAN.md ... Propose a new plan to simplify and improve the
+  code", then "Write up the plan, dated, and implement S0"): the remaining plan of
+  2026-12-13 predates the frame loop and the combo rows, and none of its phases R2 to R13
+  was built as written.
+- New [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md): the survey, the owner's five decisions (Smart
+  Craft retired; `level_up_early_game` and `rainbow_floor_bombs` removed; an Advanced fold
+  for settings; the current prestige mechanism kept, with level, time and floor limits; the
+  activity switches named, listed and placed), phases S0 to S7 and a table of where each
+  old phase went. ARCHITECTURE_REMAINING_PLAN.md is marked superseded.
+- S0, removed from the shipped workflows: `world2_craft_buy`, `example_use_item`,
+  `change_drone_one`, `change_drone_two`, `buy_drone_points`, `rainbow_floor_bombs`,
+  `level_up_early_game` (36 -> 29 definitions). All were off on the live bot and nothing
+  shipped calls them. A saved `config/user_workflows.json` keeps its own copies.
+- S0, setting `TRANSMUTE_HOLD_MAX_S` retired: nothing read it since the "long" hold mode
+  went. `config/settings_migration.py` moves it from MOVED to RETIRED, so a saved value is
+  dropped at load.
+- S0, route `/api/floor_priority` (GET and POST) removed. `POST /api/strategy/field` with
+  key `floor_mode` is the one way in. No dashboard code or tool called the old route.
+- S0, ten functions with no reference anywhere removed: `arch_plan.row_kind`,
+  `settings_migration.has_legacy`, `arbiter._same_slot`, `drone_suits.protocol_due_at`,
+  `floors._early_count`, `floors.mode_prestige_level`, `game_data.export_mtime`,
+  `ore_map.floor_hp`, `strategy._str_setting`, `strategy._fresh_section`.
+- S0, fix: `smart_craft._return_with_lock` (the return from a floor trip after Smart Craft
+  is switched off) took the action lock during the owner's pause. It now postpones.
+- Docs: BUFF_ZONE_DETECTOR.md and ARCHITECTURE_PROPOSAL.md no longer say "not built";
+  AGENTS.md lists the new plan and the combo rows' real state; AUTOPLAY.md loses the
+  `world2_craft_buy` paragraph.
+- Not done in S0, with the reason in the plan: `POST /api/config/settings` (four test files
+  use it), `CONTRACT_FLOOR_FOLLOW`, the step type `rainbow_check`, functions only tests call.
+- Tests: `tests/test_smart_craft.py` (the pause case), `tests/test_floor_priority_api.py`
+  (the old route answers 404, the field route does the same job),
+  `tests/test_settings_migration.py` (39 moved, 68 retired), `tests/test_econ.py` (the
+  `world2_craft_buy` case removed), `tests/test_dashboard_editors.cjs` and
+  `tests/test_dashboard_status.cjs` (the count floor of shipped workflows, 30 -> 25).
+- Verified: 27 named Python test files through `tools/run_tests.sh` (1,459 tests; one
+  failure unrelated to this change, `test_config_safety.test_live_file_loads_without_drops`:
+  it reads the live settings file, whose `STAR_PREFER_ZONE` `roman_or_w2w1` exists only on
+  `runtime`) and `node --test tests/*.cjs` (192 tests).
+- Deploy: needs a bot restart (workflow table, registry). Entries for the removed
+  workflows in `temp/workflow_auto.json` are inert.
+- Not verified: nothing was run against the game.
 ### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
 
 - Owner 2026-12-30: "Add a setting to avoid bomb penalty when star chasing, default on. Will

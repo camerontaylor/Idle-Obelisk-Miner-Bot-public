@@ -1,8 +1,8 @@
 # Architecture Proposal: Strategy, Activities and One Decision (2026-12-11)
 
 A target shape for how the bot is configured and how it decides. The owner
-accepted the shape on 2026-12-11. Nothing here is built, and this document
-changes no behaviour.
+accepted the shape on 2026-12-11. It was built in phases 0-6 in December 2026;
+what is left is in [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md).
 
 **Status: accepted (2026-12-11).** The build is planned in phases in
 [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md),

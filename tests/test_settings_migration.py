@@ -52,7 +52,6 @@ EXPECTED_MOVED = {
     ('floors', 'TRANSMUTE_HOLD_HAND_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_EVERY_MS'),
     ('floors', 'TRANSMUTE_HOLD_HAND_PRESS_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_PRESS_MS'),
     ('floors', 'TRANSMUTE_HOLD_HAND_TIMING'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_TIMING'),
-    ('floors', 'TRANSMUTE_HOLD_MAX_S'): ('transmute_hold', 'TRANSMUTE_HOLD_MAX_S'),
     ('floors', 'TRANSMUTE_HOLD_MINE_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_MINE_MS'),
     ('floors', 'TRANSMUTE_HOLD_MIN_FLOOR'): ('transmute_hold', 'TRANSMUTE_HOLD_MIN_FLOOR'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
@@ -78,6 +77,8 @@ EXPECTED_RETIRED = {
     ('tuning', 'SUIT_SWAP_MIN_INTERVAL_S'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
     ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
+    ('floors', 'TRANSMUTE_HOLD_MAX_S'),
+    ('transmute_hold', 'TRANSMUTE_HOLD_MAX_S'),
     ('star_stream', 'STAR_STREAM_MODE'),
     ('star_catcher', 'STAR_CATCHER_SETTLE_S'),
     ('star_catcher', 'STAR_CATCHER_INTERVAL_S'),
@@ -167,8 +168,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 66)
+        self.assertEqual(len(EXPECTED_MOVED), 39)
+        self.assertEqual(len(EXPECTED_RETIRED), 68)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
