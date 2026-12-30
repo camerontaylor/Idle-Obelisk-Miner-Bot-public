@@ -23,6 +23,9 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(choose(()), 95)
         self.assertEqual(choose(("deepest",)), 95)
         self.assertEqual(choose(("shallowest",)), 5)
+        # named early, deepest still runs last: the order after it decides
+        self.assertEqual(choose(("deepest", "shallowest")), 5)
+        self.assertEqual(choose(("deepest", "cheapest")), 40)
         self.assertIsNone(choose((), floors=[]))
         self.assertEqual(choose(("orion",), floors=[40]), 40)
 

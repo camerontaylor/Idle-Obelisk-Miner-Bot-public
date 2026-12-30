@@ -79,7 +79,9 @@ def choose(floors, tags, signs=None, levels=None, caps=None, target=None):
     """
     left = sorted({int(f) for f in floors})
     signs, levels, caps = signs or {}, levels or {}, caps or {}
-    for tag in tuple(tags or ()) + ("deepest",):
+    # "deepest" is the last entry written or not (docs/STAR_PRIORITY.md): a
+    # list that names it early still ends on it, so an order after it decides.
+    for tag in tuple(t for t in (tags or ()) if t != "deepest") + ("deepest",):
         if len(left) < 2:
             break
         left = narrow(left, tag, signs, levels, caps, target)
