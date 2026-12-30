@@ -12,7 +12,7 @@ Owner: the pause stops the drones from firing (bombs with damage); a floor
 clear or a manual tap ends it. The bot keeps it off (owner 2026-12-04: never
 leave a pause mode on unless the bot handles it): the hunting workflow that
 set a mode went with Grainbow (PR 1 of docs/COMBO_ROWS_PLAN.md), so
-`floors._manage_drone_mode` only ever switches a mode off. What the button
+`floor_drones._manage_drone_mode` only ever switches a mode off. What the button
 looks like during an active pause is not known yet: watch() logs and saves
 any look that matches none of the four modes.
 

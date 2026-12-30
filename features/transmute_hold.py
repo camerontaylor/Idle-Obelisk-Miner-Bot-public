@@ -72,7 +72,7 @@ FIRE = (658, 1413)                 # Fire / Fire All button (docs/AUTOPLAY.md bo
 MODE_BTN = (658, 1328)             # fire-mode button: Fire All / rapid / slow
 MODE_ROI = (590, 1290, 740, 1370)
 SLOW_TPL = "workflows/bomb_interface/mode/slow_mode_tpl.png"
-TRANSMUTER = (681, 1231)           # floors.AF_BOMBS["transmuter"]
+TRANSMUTER = (681, 1231)           # floor_slot.AF_BOMBS["transmuter"]
 # the fire-mode icon (docs/AUTOPLAY.md bomb panel; config_workflows bomb_fire_all_mode)
 MODE_TPLS = {"slow": SLOW_TPL, "rapid": "workflows/bomb_interface/mode/rapid_mode_tpl.png",
              "fireall": "workflows/bomb_interface/mode/fireall_mode_tpl.png"}
@@ -375,6 +375,7 @@ def read(img):
     Transmuter's slot. `slot` is the bomb on auto-fire, None when auto-fire
     is off or the icon is unsure. Pure apart from template matching."""
     from features import bomb_select, catcher, floors
+    from features import floor_slot
     out = {"on_mine": False, "rainbow": False, "panel": False,
            "selected": False, "slow": False, "fire_mode": "unknown", "counts": {},
            "auto": False, "slot": None, "cherry": None, "stack": None}
@@ -392,13 +393,13 @@ def read(img):
         out["fire_mode"] = fire_mode(gray)
         out["auto"] = bool(_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
         if out["auto"]:
-            out["slot"] = floors.slot_bomb(gray)     # None: the icon is unsure
+            out["slot"] = floor_slot.slot_bomb(gray)     # None: the icon is unsure
         for name in ("transmuter", "plenty"):
-            n = floors._bomb_count(img, name)
+            n = floor_slot._bomb_count(img, name)
             if n is not None:
                 out["counts"][name] = n
-        out["cherry"] = floors.cherry_pending(img)
-        out["stack"] = floors.cherry_stack(img) if out["cherry"] else None
+        out["cherry"] = floor_slot.cherry_pending(img)
+        out["stack"] = floor_slot.cherry_stack(img) if out["cherry"] else None
         n = _read_count(img, BATTERY)
         if n is not None:
             out["counts"]["battery"] = n
@@ -458,7 +459,8 @@ def _cherry_inline(host, io, ts, stack, log):
     charge, each seen to land before the next, then the Transmuter again.
     Under the action lock (not waited for), so that no workflow changes the
     selection in between. Returns the charges spent."""
-    from features import bomb_select, floors
+    from features import bomb_select
+    from features import floor_slot
     lock = state.ingame_action_lock
     if busy():
         return 0
@@ -481,8 +483,8 @@ def _cherry_inline(host, io, ts, stack, log):
 
     def fewer(img):
         nonlocal left
-        pending = floors.cherry_pending(img)
-        n = 0 if pending is False else floors.cherry_stack(img) if pending else None
+        pending = floor_slot.cherry_pending(img)
+        n = 0 if pending is False else floor_slot.cherry_stack(img) if pending else None
         if n is None or n >= left:
             return False
         left = n
@@ -713,8 +715,8 @@ def _step(host, io, log, now):
     if img is not None and view["on_mine"]:
         # the right drone toggle's real look on this frame: an unverified
         # toggle tap (drone_pause "verify": False) that did not land shows here
-        from features import floors as _floors
-        _floors._note_drones(img)
+        from features import floor_drones
+        floor_drones._note_drones(img)
     for name, n in view["counts"].items():
         host.counts_first.setdefault(name, n)
         host.counts_last[name] = n

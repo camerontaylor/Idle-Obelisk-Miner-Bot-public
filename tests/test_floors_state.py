@@ -45,6 +45,13 @@ class StateObjectTest(unittest.TestCase):
         self.assertEqual(state.seen, {"a": 1})
 
 
+    def test_there_is_one_state_object_whatever_copies_it(self):
+        import copy
+        self.assertIs(copy.copy(floors.S), floors.S)
+        self.assertIs(copy.deepcopy(floors.S), floors.S)
+        self.assertIs(copy.deepcopy({"s": floors.S})["s"], floors.S)
+
+
 class RewriteToolTest(unittest.TestCase):
     def test_the_checkout_is_already_rewritten(self):
         # A new `floors._applied` anywhere (or a branch merged from before the
@@ -110,6 +117,66 @@ def c():
         self.assertIn("    last_trace = {}\n    return [last_trace for _applied in (1,)]", out)
         self.assertNotIn("global", out)
         compile(out, "rewritten", "exec")
+
+
+def split_tool():
+    spec = importlib.util.spec_from_file_location("floors_split", ROOT / "tools/floors_split.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class SplitToolTest(unittest.TestCase):
+    """tools/floors_split.py: the groups moved out of floors.py stay moved."""
+
+    def test_every_move_is_done_and_nothing_reaches_a_moved_name_through_floors(self):
+        import ast
+        t = split_tool()
+        skip = {t.FLOORS.resolve(), (ROOT / "tools/floors_split.py").resolve(),
+                (ROOT / "tools/floors_state_rewrite.py").resolve(), Path(__file__).resolve()}
+        for spec in t.MOVES:
+            path = ROOT / spec["module"]
+            self.assertTrue(path.exists(), spec["module"])
+            if not spec.get("qualify"):
+                continue
+            short = path.stem
+            names = set(t._defined(ast.parse(path.read_text())))
+            for name in names:
+                self.assertFalse(hasattr(floors, name), f"floors.{name} came back; it lives in {short}")
+            stale = [str(p.relative_to(ROOT)) for p in t.users()
+                     if p.resolve() not in skip | {path.resolve()}
+                     and t.requalify_user(p.read_text(), short, names) != p.read_text()]
+            self.assertEqual(stale, [], f"run: uv run python tools/floors_split.py (or use {short}.<name>)")
+
+    def test_the_shared_state_object_is_one_object(self):
+        from features import floor_base, floor_buffs
+        self.assertIs(floors.S, floor_base.S)
+        self.assertIs(floor_buffs.S, floor_base.S)
+        self.assertIn("_buff_misses", floor_base.S._defaults)        # declared by floor_buffs
+
+    def test_a_user_is_requalified_and_gets_its_import_in_scope(self):
+        t = split_tool()
+        before = '''import time
+from features import floors, econ
+
+
+def a():
+    return floors.star_buff_active() and floors.on_mine(None)
+
+
+def b():
+    from features import floors as fl
+    with mock.patch.object(fl, "buff_parked", return_value=True):
+        return fl.star_buff(1)
+'''
+        after = t._drop_unused_floors(t._add_import(
+            t.requalify_user(before, "floor_buffs", {"star_buff_active", "buff_parked", "star_buff"}), "floor_buffs"))
+        self.assertIn("from features import floors, econ\nfrom features import floor_buffs\n", after)
+        self.assertIn("return floor_buffs.star_buff_active() and floors.on_mine(None)", after)
+        self.assertIn('mock.patch.object(floor_buffs, "buff_parked", return_value=True)', after)
+        self.assertIn("return floor_buffs.star_buff(1)", after)
+        self.assertNotIn("from features import floors as fl", after)       # nothing in b() uses it any more
+        compile(after, "requalified", "exec")
 
 
 if __name__ == "__main__":

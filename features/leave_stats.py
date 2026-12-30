@@ -3,7 +3,7 @@
 workflows that open menus, the engine resumes drones as a pre-step".
 
 Today the drones are switched back on by a hook on the first tap that leaves
-the mine (core.tapper leave hook -> floors.resume_drones_for_leaving). The
+the mine (core.tapper leave hook -> floor_drones.resume_drones_for_leaving). The
 plan would switch them on once at the start of every workflow marked
 `leaves_mine`. Whether that is a gain depends on facts nobody has counted:
 which workflows leave the mine at all, how often, how long after their start,

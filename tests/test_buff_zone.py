@@ -16,6 +16,7 @@ import config.settings as s
 from config import config_workflows as cw
 from config import registry
 from features import buff_zone, floors, items, watch_list, watchers, workflows
+from features import floor_buffs
 from tests.frame_helpers import isolate_temp, make_frame
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +68,7 @@ class StarBuffStartTests(unittest.TestCase):
         self.on = frame("star_gen_buff_active.png")
         self.off = frame("no_star_gen_buff.png")
         self.patches = [mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
-                        mock.patch.object(floors, "buff_parked", return_value=False),
+                        mock.patch.object(floor_buffs, "buff_parked", return_value=False),
                         mock.patch.object(buff_zone, "bot_log")]
         self.log = [p.start() for p in self.patches][-1]
         self.addCleanup(lambda: [p.stop() for p in self.patches])
@@ -86,7 +87,7 @@ class StarBuffStartTests(unittest.TestCase):
         self.assertEqual(self.run_frames([self.on, self.on, self.on]), [None, None, None])
 
     def test_no_hit_when_already_parked_or_observing(self):
-        with mock.patch.object(floors, "buff_parked", return_value=True):
+        with mock.patch.object(floor_buffs, "buff_parked", return_value=True):
             self.assertNotIn("star buff started", self.run_frames([self.off, self.on, self.on]))
         buff_zone.reset()
         with mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True):
@@ -107,7 +108,7 @@ class StarBuffStartTests(unittest.TestCase):
     def test_the_end_hits_once_parked_or_not(self):
         run = [self.off, self.on, self.on] + [self.off] * 6
         for parked in (False, True):
-            with self.subTest(parked=parked), mock.patch.object(floors, "buff_parked", return_value=parked):
+            with self.subTest(parked=parked), mock.patch.object(floor_buffs, "buff_parked", return_value=parked):
                 buff_zone.reset()
                 self.assertEqual(self.over_after(run), ["star buff ended"])
 
@@ -188,8 +189,8 @@ class RechargeTests(unittest.TestCase):
 class FastBuffEndTests(unittest.TestCase):
     def setUp(self):
         self.buff = True
-        self.patches = [mock.patch.object(floors, "buff_parked", return_value=True),
-                        mock.patch.object(floors, "star_buff", side_effect=lambda g: self.buff),
+        self.patches = [mock.patch.object(floor_buffs, "buff_parked", return_value=True),
+                        mock.patch.object(floor_buffs, "star_buff", side_effect=lambda g: self.buff),
                         mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True)]
         [p.start() for p in self.patches]
         self.addCleanup(lambda: [p.stop() for p in self.patches])
@@ -199,35 +200,35 @@ class FastBuffEndTests(unittest.TestCase):
         self.gray = np.zeros((10, 10), np.uint8)
 
     def test_fast_hit_after_four_misses_over_1_5_s(self):
-        self.assertIsNone(floors.star_buff_end_detect(
+        self.assertIsNone(floor_buffs.star_buff_end_detect(
             make_frame(None, gray=self.gray, ts=100.0)))
         self.buff = False
-        out = [floors.star_buff_end_detect(make_frame(None, gray=self.gray, ts=101.0 + 0.5 * k))
+        out = [floor_buffs.star_buff_end_detect(make_frame(None, gray=self.gray, ts=101.0 + 0.5 * k))
                for k in range(4)]
         self.assertEqual(out[:3], [None, None, None])
         self.assertIn("star buff gone", out[3])
 
     def test_a_returning_icon_resets_the_count(self):
         self.buff = False
-        floors.star_buff_end_detect(make_frame(None, gray=self.gray, ts=100.0))
-        floors.star_buff_end_detect(make_frame(None, gray=self.gray, ts=100.5))
+        floor_buffs.star_buff_end_detect(make_frame(None, gray=self.gray, ts=100.0))
+        floor_buffs.star_buff_end_detect(make_frame(None, gray=self.gray, ts=100.5))
         self.buff = True
-        floors.star_buff_end_detect(make_frame(None, gray=self.gray, ts=101.0))
+        floor_buffs.star_buff_end_detect(make_frame(None, gray=self.gray, ts=101.0))
         self.assertEqual(floors.S._buff_misses, 0)
 
     def test_mode_off_keeps_the_old_pace(self):
         self.buff = False
         with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):
-            out = [floors.star_buff_end_detect(
+            out = [floor_buffs.star_buff_end_detect(
                 make_frame(None, gray=self.gray, ts=100.0 + 4.0 * k)) for k in range(3)]
             self.assertEqual(out[:2], [None, None])
             self.assertIn("star buff gone", out[2])
             floors.S._buff_misses = 0
-            self.assertIsNone(floors.star_buff_end_detect(
+            self.assertIsNone(floor_buffs.star_buff_end_detect(
                 make_frame(None, gray=self.gray, ts=112.5)))   # < 4 s after the last look
 
 
-REAL_SUPER_STAR_BUFF = floors.super_star_buff
+REAL_SUPER_STAR_BUFF = floor_buffs.super_star_buff
 
 
 class SuperStarTemplateTests(unittest.TestCase):
@@ -245,17 +246,17 @@ class SuperStarTemplateTests(unittest.TestCase):
         floors.S._super_tpl.update({"ts": 0.0, "exists": False, "warned": False})
 
     def test_template_exists(self):
-        self.assertTrue(floors.super_star_template_exists())
+        self.assertTrue(floor_buffs.super_star_template_exists())
 
     def test_super_star_frames(self):
         for name in ("super_star_buff_floor9.png", "super_star_with_telescope_and_autocatch.png"):
             g = self.gray(name)
-            self.assertTrue(floors.super_star_buff(g), name)
-            self.assertTrue(floors.star_buff(g), name)
+            self.assertTrue(floor_buffs.super_star_buff(g), name)
+            self.assertTrue(floor_buffs.star_buff(g), name)
 
     def test_frames_without_it(self):
         for name in ("star_gen_buff_active.png", "no_star_gen_buff.png", "bomb_recharge_buff_active.png"):
-            self.assertFalse(floors.super_star_buff(self.gray(name)), name)
+            self.assertFalse(floor_buffs.super_star_buff(self.gray(name)), name)
 
 
 class SuperStarBuffTests(unittest.TestCase):
@@ -268,10 +269,10 @@ class SuperStarBuffTests(unittest.TestCase):
         self.tele = False
         self.sup = False
         self.gray = np.zeros((1600, 900), np.uint8)
-        self.patches = [mock.patch.object(floors, "telescope_buff", side_effect=lambda g: self.tele),
-                        mock.patch.object(floors, "super_star_buff", side_effect=lambda g: self.sup),
+        self.patches = [mock.patch.object(floor_buffs, "telescope_buff", side_effect=lambda g: self.tele),
+                        mock.patch.object(floor_buffs, "super_star_buff", side_effect=lambda g: self.sup),
                         mock.patch.object(floors, "on_star_floor", return_value=True),
-                        mock.patch.object(floors, "buff_parked", return_value=False),
+                        mock.patch.object(floor_buffs, "buff_parked", return_value=False),
                         mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
                         mock.patch.object(buff_zone, "bot_log")]
         [p.start() for p in self.patches]
@@ -284,7 +285,7 @@ class SuperStarBuffTests(unittest.TestCase):
         for tele, sup, want in ((False, False, False), (True, False, True),
                                 (False, True, True), (True, True, True)):
             self.tele, self.sup = tele, sup
-            self.assertEqual(floors.star_buff(self.gray), want, (tele, sup))
+            self.assertEqual(floor_buffs.star_buff(self.gray), want, (tele, sup))
 
     def test_super_star_alone_starts_the_buff(self):
         out = []
@@ -324,13 +325,13 @@ class SuperStarBuffTests(unittest.TestCase):
         buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1000.0))
         self.tele = False
         self._saw_the_buff(1009.0)                       # last seen 1 s before the edge
-        self.assertTrue(floors.star_buff_active(1010.0))
+        self.assertTrue(floor_buffs.star_buff_active(1010.0))
         for k in range(4):
             buff_zone.star_buff_start_detect(make_frame(None, gray=self.gray, ts=1010.0 + 0.5 * k))
         self.assertFalse(buff_zone._star.present)        # the edge fired
         self.assertEqual(state.star_buff_seen_ts, 0.0)
-        self.assertFalse(floors.star_buff_active(1011.5))
-        self.assertFalse(floors.star_buff_active(1012.0))
+        self.assertFalse(floor_buffs.star_buff_active(1011.5))
+        self.assertFalse(floor_buffs.star_buff_active(1012.0))
 
     def test_a_gap_fall_keeps_the_last_sighting(self):
         # Across a frame gap the icon's absence is unobserved menu time, not
@@ -345,13 +346,13 @@ class SuperStarBuffTests(unittest.TestCase):
         self.assertEqual(state.star_buff_seen_ts, 1009.0)
 
     def test_fast_end_waits_for_both_icons_to_go(self):
-        with mock.patch.object(floors, "buff_parked", return_value=True):
+        with mock.patch.object(floor_buffs, "buff_parked", return_value=True):
             self.tele, self.sup = False, True                          # only the super star shows
-            out = [floors.star_buff_end_detect(
+            out = [floor_buffs.star_buff_end_detect(
                 make_frame(None, gray=self.gray, ts=100.0 + 0.5 * k)) for k in range(8)]
             self.assertEqual(out, [None] * 8)
             self.sup = False
-            out = [floors.star_buff_end_detect(
+            out = [floor_buffs.star_buff_end_detect(
                 make_frame(None, gray=self.gray, ts=110.0 + 0.5 * k)) for k in range(4)]
             self.assertEqual(out[:3], [None, None, None])
             self.assertIn("star buff gone", out[3])
@@ -359,9 +360,9 @@ class SuperStarBuffTests(unittest.TestCase):
     def test_missing_template_is_absent_and_logged_once(self):
         floors.S._super_tpl.update(ts=0.0, exists=False, warned=False)
         self.addCleanup(lambda: floors.S._super_tpl.update(ts=0.0, exists=False, warned=False))
-        with mock.patch.object(floors.os.path, "exists", return_value=False), \
-                mock.patch.object(floors, "bot_log") as log, \
-                mock.patch.object(floors, "_found", return_value={"found": True}) as found:
+        with mock.patch.object(floor_buffs.os.path, "exists", return_value=False), \
+                mock.patch.object(floor_buffs, "bot_log") as log, \
+                mock.patch.object(floor_buffs, "_found", return_value={"found": True}) as found:
             self.assertFalse(REAL_SUPER_STAR_BUFF(self.gray))
             self.assertFalse(REAL_SUPER_STAR_BUFF(self.gray))
             found.assert_not_called()
@@ -371,20 +372,20 @@ class SuperStarBuffTests(unittest.TestCase):
     def test_template_present_uses_the_match(self):
         floors.S._super_tpl.update(ts=0.0, exists=False, warned=False)
         self.addCleanup(lambda: floors.S._super_tpl.update(ts=0.0, exists=False, warned=False))
-        with mock.patch.object(floors.os.path, "exists", return_value=True), \
-                mock.patch.object(floors, "_found", return_value={"found": True}) as found:
+        with mock.patch.object(floor_buffs.os.path, "exists", return_value=True), \
+                mock.patch.object(floor_buffs, "_found", return_value={"found": True}) as found:
             self.assertTrue(REAL_SUPER_STAR_BUFF(self.gray))
-            self.assertEqual(found.call_args.args[1], floors.SUPER_STAR_BUFF)
+            self.assertEqual(found.call_args.args[1], floor_buffs.SUPER_STAR_BUFF)
 
     def test_telescope_frames_unchanged(self):
         """Real frames: the telescope behaviour is the same with the super star template missing."""
         for p in self.patches[:2]:
             p.stop()
         self.addCleanup(lambda: [p.start() for p in self.patches[:2]])
-        with mock.patch.object(floors, "super_star_template_exists", return_value=False):
+        with mock.patch.object(floor_buffs, "super_star_template_exists", return_value=False):
             for name, want in (("star_gen_buff_active.png", True), ("no_star_gen_buff.png", False)):
                 gray = cv2.cvtColor(frame(name), cv2.COLOR_BGR2GRAY)
-                self.assertEqual(floors.star_buff(gray), want, name)
+                self.assertEqual(floor_buffs.star_buff(gray), want, name)
 
 
 class WatcherWiringTests(unittest.TestCase):
@@ -409,7 +410,7 @@ class WatcherWiringTests(unittest.TestCase):
         hits = []
         with mock.patch.object(watchers.state, "game_running", True), \
                 mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True), \
-                mock.patch.object(floors, "buff_parked", return_value=False), \
+                mock.patch.object(floor_buffs, "buff_parked", return_value=False), \
                 mock.patch.object(buff_zone, "bot_log"), mock.patch("features.watchers.bot_log"), \
                 mock.patch.object(workflows, "on_watcher_hit",
                                   side_effect=lambda name, hit: hits.append(name)):
@@ -531,7 +532,7 @@ class Exp3xTemplateTests(unittest.TestCase):
     owner 2026-12-11 "grab shot, get exp gain template"), cut from a live frame
     (floor 58, 1:22 left, third buff row) as im[656:685, 14:43]. Scores 1.00 on screenshots and
     >= 0.81 on star stream frames with the buff in any row, <= 0.57 on 1,516 other saved frames
-    (temp/catch_debug, temp/buffzone). Used by floors.exp_buff (ExpBuffDetectorTests below)."""
+    (temp/catch_debug, temp/buffzone). Used by floor_buffs.exp_buff (ExpBuffDetectorTests below)."""
     HUD = Path(__file__).parent / "data" / "hud"
     TPL = Path(__file__).parent.parent / "images" / "workflows" / "hud" / "exp_3x_buff_tpl.png"
 
@@ -552,7 +553,7 @@ class Exp3xTemplateTests(unittest.TestCase):
             self.assertLess(self.score(name), 0.7, name)
 
 class ExpBuffDetectorTests(unittest.TestCase):
-    """floors.exp_buff / note_buffs and the exp_buff watcher (owner 2026-12-11)."""
+    """floor_buffs.exp_buff / note_buffs and the exp_buff watcher (owner 2026-12-11)."""
     NONE = ("super_star_buff_floor9.png", "star_gen_buff_active.png", "no_star_gen_buff.png",
             "bomb_recharge_buff_active.png", "bomb_recharge_buff_absent.png",
             "super_star_with_telescope_and_autocatch.png")
@@ -574,49 +575,49 @@ class ExpBuffDetectorTests(unittest.TestCase):
 
     def test_buff_fixtures(self):
         for name in ("exp_3x_buff_floor58.png", "exp_3x_buff_row2.png"):
-            self.assertTrue(floors.exp_buff(self.gray(name)), name)
+            self.assertTrue(floor_buffs.exp_buff(self.gray(name)), name)
 
     def test_frames_without_it(self):
         for name in self.NONE:
-            self.assertFalse(floors.exp_buff(self.gray(name)), name)
+            self.assertFalse(floor_buffs.exp_buff(self.gray(name)), name)
 
     def test_note_buffs_and_staleness(self):
-        exp, _star = floors.note_buffs(self.gray("exp_3x_buff_floor58.png"), now=100.0)
+        exp, _star = floor_buffs.note_buffs(self.gray("exp_3x_buff_floor58.png"), now=100.0)
         self.assertTrue(exp)
-        self.assertTrue(floors.exp_buff_active(100.0))
-        floors.note_buffs(self.gray("no_star_gen_buff.png"), now=104.0)    # a missed frame or two
-        self.assertTrue(floors.exp_buff_active(105.0))
-        self.assertTrue(floors.buff_frame_fresh(105.0))
-        self.assertFalse(floors.exp_buff_active(100.0 + floors.BUFF_SEEN_S + 0.5))
-        self.assertFalse(floors.star_buff_active(105.0))
-        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=106.0)
-        self.assertTrue(floors.star_buff_active(106.0))
+        self.assertTrue(floor_buffs.exp_buff_active(100.0))
+        floor_buffs.note_buffs(self.gray("no_star_gen_buff.png"), now=104.0)    # a missed frame or two
+        self.assertTrue(floor_buffs.exp_buff_active(105.0))
+        self.assertTrue(floor_buffs.buff_frame_fresh(105.0))
+        self.assertFalse(floor_buffs.exp_buff_active(100.0 + floor_buffs.BUFF_SEEN_S + 0.5))
+        self.assertFalse(floor_buffs.star_buff_active(105.0))
+        floor_buffs.note_buffs(self.gray("star_gen_buff_active.png"), now=106.0)
+        self.assertTrue(floor_buffs.star_buff_active(106.0))
 
     def test_a_menu_over_the_mine_does_not_end_the_star_buff(self):
         """2026-12-29 04:39:49: a menu hid the buff column for 40 s; the star
         park fell back to `climb` and the miner left the star floor."""
-        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
+        floor_buffs.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
         for now in (110.0, 110.5, 121.0, 140.0):
-            self.assertTrue(floors.star_buff_active(now), now)
-        self.assertFalse(floors.star_buff_seen_recently(121.0))      # no new move on it
-        self.assertFalse(floors.star_buff_active(100.0 + floors.BUFF_HIDDEN_MAX_S + 1))
+            self.assertTrue(floor_buffs.star_buff_active(now), now)
+        self.assertFalse(floor_buffs.star_buff_seen_recently(121.0))      # no new move on it
+        self.assertFalse(floor_buffs.star_buff_active(100.0 + floor_buffs.BUFF_HIDDEN_MAX_S + 1))
 
     def test_a_missed_frame_before_the_menu_does_not_end_it_either(self):
-        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
-        floors.note_buffs(self.gray("no_star_gen_buff.png"), now=100.4)
+        floor_buffs.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
+        floor_buffs.note_buffs(self.gray("no_star_gen_buff.png"), now=100.4)
         for now in (110.2, 111.0, 130.0):
-            self.assertTrue(floors.star_buff_active(now), now)
+            self.assertTrue(floor_buffs.star_buff_active(now), now)
 
     def test_a_visible_column_without_the_icon_ends_the_star_buff(self):
-        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
+        floor_buffs.note_buffs(self.gray("star_gen_buff_active.png"), now=100.0)
         for k in range(1, 12):
-            floors.note_buffs(self.gray("no_star_gen_buff.png"), now=100.0 + k)
-        self.assertFalse(floors.star_buff_active(111.0))
+            floor_buffs.note_buffs(self.gray("no_star_gen_buff.png"), now=100.0 + k)
+        self.assertFalse(floor_buffs.star_buff_active(111.0))
         # and when it ended behind the menu: the first look afterwards says so
-        floors.note_buffs(self.gray("star_gen_buff_active.png"), now=200.0)
-        self.assertTrue(floors.star_buff_active(240.0))
-        floors.note_buffs(self.gray("no_star_gen_buff.png"), now=241.0)
-        self.assertFalse(floors.star_buff_active(241.0))
+        floor_buffs.note_buffs(self.gray("star_gen_buff_active.png"), now=200.0)
+        self.assertTrue(floor_buffs.star_buff_active(240.0))
+        floor_buffs.note_buffs(self.gray("no_star_gen_buff.png"), now=241.0)
+        self.assertFalse(floor_buffs.star_buff_active(241.0))
 
     def test_the_rising_edge_is_logged_and_queues_nothing(self):
         """The detector keeps the buff state fresh and logs the start; it never
@@ -668,12 +669,12 @@ class StarburstTests(unittest.TestCase):
         return cv2.cvtColor(frame(name), cv2.COLOR_BGR2GRAY)
 
     def test_the_template_finds_the_icon_and_nothing_else(self):
-        self.assertTrue(floors.starburst_buff(self.gray_of("starburst_buff_active.png")))
+        self.assertTrue(floor_buffs.starburst_buff(self.gray_of("starburst_buff_active.png")))
         for name in self.OTHERS:
-            self.assertFalse(floors.starburst_buff(self.gray_of(name)), name)
+            self.assertFalse(floor_buffs.starburst_buff(self.gray_of(name)), name)
 
     def run_detect(self, values, start=100.0, step=0.5):
-        with mock.patch.object(floors, "starburst_buff", side_effect=lambda g: values.pop(0)):
+        with mock.patch.object(floor_buffs, "starburst_buff", side_effect=lambda g: values.pop(0)):
             n = len(values)
             for k in range(n):
                 buff_zone.starburst_detect(

@@ -245,8 +245,8 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         return result
     if action.kind == MOVE and (_read(claim, "activity") == "star_park"
                                 or _read(claim, "needs_buff", False)):
-        from features import floors as _floors   # deferred: features.floors imports this module
-        if not _floors.star_buff_seen_recently(now):
+        from features import floor_buffs
+        if not floor_buffs.star_buff_seen_recently(now):
             # Owner 2026-12-27, option 1: "only move to a star while the star
             # buff is still running". The claim checks the buff, but the move
             # lands later -- a sign read or a slow panel open fits inside that
@@ -261,7 +261,7 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
             # and makes a target's provisional claim stand down
             # (features/targets.py), both for a move that never happened
             # (review of PR #245).
-            if _floors.star_buff_active(now):   # a menu hides the buff column
+            if floor_buffs.star_buff_active(now):   # a menu hides the buff column
                 return f"star buff not visible: no move to floor {action.floor} yet"
             return f"star buff ended before the move to floor {action.floor}"
     _remember(claim, action)

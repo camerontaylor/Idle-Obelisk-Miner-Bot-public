@@ -19,6 +19,7 @@ import config.app_state as state
 import config.settings as s
 from config import registry, strategies
 from features import arbiter, beliefs, drone_suits, floors, transmute_hold
+from features import floor_buffs
 from features.beliefs import Belief
 from features.policy import activities, combos
 from features.policy import strategy
@@ -471,7 +472,7 @@ class SuitsAndFloorModesTest(unittest.TestCase):
     def test_nothing_waits_for_the_floor_on_a_veinmorpher_stock(self):
         record = types.SimpleNamespace(activities=frozenset({"star_follow", "target_farm"}))
         with mock.patch.object(floors.policy, "current", return_value=record), \
-                mock.patch.object(floors, "star_buff_active", return_value=False), \
+                mock.patch.object(floor_buffs, "star_buff_active", return_value=False), \
                 mock.patch.object(floors.S, "_last_vein", 5000), \
                 mock.patch("features.targets._armed", None, create=True), \
                 mock.patch.object(state, "target_hold", "", create=True):

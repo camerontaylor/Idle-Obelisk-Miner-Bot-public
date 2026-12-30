@@ -24,6 +24,7 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from features import arbiter, beliefs, floors
+from features import floor_slot
 from features.beliefs import Belief
 from tests import test_arbiter as ta
 from tests.test_autoplay import DATA
@@ -78,8 +79,8 @@ class _Check:
             p = st.enter_context
             p(mock.patch("features.detect_floor.known_floor", return_value=exact))
             p(mock.patch.object(floors, "current_floor", return_value=exact if exact else guess))
-            p(mock.patch.object(floors, "_bomb_count", side_effect=lambda _img, name: (counts or {}).get(name)))
-            p(mock.patch.object(floors, "vein_count", return_value=(counts or {}).get("veinmorph")))
+            p(mock.patch.object(floor_slot, "_bomb_count", side_effect=lambda _img, name: (counts or {}).get(name)))
+            p(mock.patch.object(floor_slot, "vein_count", return_value=(counts or {}).get("veinmorph")))
             p(mock.patch.object(beliefs, "combo_rows_belief", return_value=rows_belief))
             p(mock.patch.object(arbiter, "_combo_error"))
             p(mock.patch("features.drone_pause.fix_toggles"))
@@ -142,7 +143,7 @@ class CutoverTest(_Check, unittest.TestCase):
                                              counts=EXP_COUNTS, rows=EXP_ROWS)
         self.assertEqual(floors.S.last_decision[0].bomb, "exp")          # the request
         self.assertEqual(floors.S.last_decision[0].combo["row"], "other")
-        self.assertIn(floors.AF_BOMBS["exp"], taps)
+        self.assertIn(floor_slot.AF_BOMBS["exp"], taps)
         # The frame keeps showing Plenty (auto-fire on): the switch cannot be
         # confirmed, so the trace records the slot, not the request, and the
         # journal reports the difference.
@@ -260,7 +261,7 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertIsNone(decision.suit)
         self.assertIsNone(decision.combo["row"])
         self.assertEqual(floors.S.last_trace["forced"], "exp")
-        self.assertIn(floors.AF_BOMBS["exp"], taps)
+        self.assertIn(floor_slot.AF_BOMBS["exp"], taps)
         self.settle.assert_not_called()
 
     def test_a_forced_bomb_is_actuated_without_readable_rows(self):
@@ -269,7 +270,7 @@ class CutoverTest(_Check, unittest.TestCase):
             counts={"exp": 1200, "plenty": 600, "transmuter": 600})
         self.assertEqual(floors.S.last_decision[0].bomb, "exp")
         self.assertNotIn("error", floors.S.last_decision[0].combo)
-        self.assertIn(floors.AF_BOMBS["exp"], taps)
+        self.assertIn(floor_slot.AF_BOMBS["exp"], taps)
         self.assertEqual(rec["mode"], "cutover")
         self.settle.assert_not_called()
 

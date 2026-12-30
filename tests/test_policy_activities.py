@@ -362,6 +362,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         # 2026-12-28: a waiter counts only while its activity is switched on.
         import itertools
         from features import floors, targets
+        from features import floor_buffs
         for on in (None, {"delve"}, {"delve", "target_farm"}, {"delve", "star_park"},
                    {"delve", "star_follow"}):
             strategy = deep(on, floor_mode="contracts")
@@ -376,13 +377,14 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                     with mock.patch.object(state, "target_hold", hold, create=True), \
                             mock.patch.object(floors.policy, "current", return_value=strategy), \
                             mock.patch.object(targets, "_armed", armed), \
-                            mock.patch.object(floors, "star_buff_active", return_value=buff):
+                            mock.patch.object(floor_buffs, "star_buff_active", return_value=buff):
                         live = bool(floors.floor_waiter())
                     claimed = activities._higher_claim_waiting(b, p)
                     self.assertEqual(claimed, live)
 
     def test_a_veinmorpher_stock_is_not_a_waiter(self):
         from features import floors, targets
+        from features import floor_buffs
         strategy = deep(floor_mode="contracts")
         b = make(floor=62, strategy=strategy, veinmorph=5000)
         p = activities.params_from(b["strategy"].value, b, now=NOW)
@@ -390,7 +392,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         with mock.patch.object(state, "target_hold", "", create=True), \
                 mock.patch.object(floors.policy, "current", return_value=strategy), \
                 mock.patch.object(targets, "_armed", False), \
-                mock.patch.object(floors, "star_buff_active", return_value=False), \
+                mock.patch.object(floor_buffs, "star_buff_active", return_value=False), \
                 mock.patch.object(floors.S, "_last_vein", 5000):
             self.assertEqual(floors.floor_waiter(), "")
 
