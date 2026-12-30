@@ -454,7 +454,11 @@ difference disappears with the second path.
   holds `format` 2 (`config_workflows.saved_form` / `full_collection`).
 - Docs: finished plans move to `docs/archive/`; the changelog is split by
   month; the list in `AGENTS.md` names only current documents.
-  **Archive built 2026-12-31** (the changelog split is its own, last PR): nine
+  **Changelog split built 2026-12-31:** `tools/changelog_split.py` moves every
+  month before the current one to `docs/changelog/YYYY-MM.md` (idempotent,
+  `--check`, tested); `docs/CHANGELOG.md` keeps the current month, an index and
+  the local configuration table.
+  **Archive built 2026-12-31** (its own PR, before the split): nine
   documents moved ([archive/README.md](archive/README.md) lists them), the
   rules that still bind moved to [STANDING_RULES.md](STANDING_RULES.md).
   Not moved although built, because each is still the description of live
