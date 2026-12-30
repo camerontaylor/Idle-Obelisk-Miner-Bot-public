@@ -10,6 +10,40 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-31
+### The items worker is the workflow `items` (branch `feat/simplify-s6-items-workflow`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`items` becomes a
+  workflow with an `every_s` trigger").
+- **Problem.** `features/items.py` ran a thread that tried the action lock
+  every `ITEMS_CHECK_INTERVAL_S` on its own, beside the workflow queue: its
+  own pause check, its own busy retry, invisible on the dashboard's workflow
+  list.
+- **Change.** New shipped workflow `items` ("Items", `every_s` 60, Auto on by
+  default, restored into a saved collection that lacks it) with the one step
+  `items_cycle`, which calls `items.tick()`: off while `ITEMS_ENABLED` is
+  off, otherwise the same `run_cycle` as before; a cycle that stopped or
+  raised leaves the bag alone for 5 minutes (the worker's back-off). The
+  thread, its lock attempt and `items.start()`'s thread start are deleted
+  (`start()` only loads the templates). `ITEMS_CHECK_INTERVAL_S` is retired
+  (`settings_migration.RETIRED`, dropped from a saved file); the cadence is
+  the workflow's trigger. `ITEMS_ENABLED` stays, on purpose: it is also the
+  master switch of every `use_items` step, so it could not become the
+  workflow's Auto switch.
+- **Behaviour change.** With `ITEMS_ENABLED` off (the default) nothing: the
+  step returns at once. With it on, the bag rules run in the workflow queue,
+  so they wait their turn instead of taking a free lock between two
+  workflows, and they show on the workflow list with their last run. A saved
+  `ITEMS_CHECK_INTERVAL_S` other than 60 no longer applies; change the
+  workflow's trigger instead. The worker's 10 s retry on a busy lock is the
+  queue's job now.
+- **Verified.** `tests/test_items.py`: tick off / result passed on / the
+  5-minute wait after an error or an exception / no thread; the shipped
+  definition, the step's registration, a hit only when something was done,
+  the retired setting. Full Python suite and JavaScript tests locally.
+- **Unverified.** Not deployed; the Items feature has never run on the live
+  bot with `ITEMS_ENABLED` on as far as the docs say.
+
 ## 2026-12-30
 ### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
 

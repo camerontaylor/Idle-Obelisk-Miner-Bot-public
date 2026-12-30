@@ -308,6 +308,8 @@ difference disappears with the second path.
 
 ### S6. Watcher fold-ins
 
+Status 2026-12-31: `items` is a workflow (`every_s` 60, step `items_cycle`); its thread and `ITEMS_CHECK_INTERVAL_S` are gone, `ITEMS_ENABLED` stays the master switch because it also gates every `use_items` step.
+
 - `items` becomes a workflow with an `every_s` trigger.
 - Smart Craft retired: move the helpers other modules import
   (`workflows`, `skill_tree`, `floor_auto`, `freebies`) to their own module,
