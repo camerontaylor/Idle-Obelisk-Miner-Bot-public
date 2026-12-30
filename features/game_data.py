@@ -138,11 +138,6 @@ def export_with_mtime():
     return (data, _export_cache["mtime"]) if data is not None else (None, None)
 
 
-def export_mtime():
-    """When the export file was written (epoch seconds), or None."""
-    return export_with_mtime()[1]
-
-
 def export_permanent_with_mtime():
     """(export, mtime) for values a prestige does not reset (star levels, the
     bought level caps): an export taken before the last prestige still counts,

@@ -58,7 +58,6 @@ MOVED = {
     ("floors", "OVERLAY_GUARD"): ("tuning", "OVERLAY_GUARD"),
     ("floors", "TRANSMUTE_HOLD_FORCE"): ("transmute_hold", "TRANSMUTE_HOLD_FORCE"),
     ("floors", "TRANSMUTE_HOLD_MIN_FLOOR"): ("transmute_hold", "TRANSMUTE_HOLD_MIN_FLOOR"),
-    ("floors", "TRANSMUTE_HOLD_MAX_S"): ("transmute_hold", "TRANSMUTE_HOLD_MAX_S"),
     ("floors", "TRANSMUTE_HOLD_TAP_EVERY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_TAP_EVERY_MS"),
     ("floors", "TRANSMUTE_HOLD_CYCLE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_CYCLE_MS"),
     ("floors", "TRANSMUTE_HOLD_MINE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_MINE_MS"),
@@ -87,6 +86,10 @@ RETIRED = {
     # Owner 2026-12-16: replaced by GAME_SPEED (period = 1250 ms / speed).
     ("floors", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
     ("transmute_hold", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
+    # 2026-12-30: the "long" hold mode went on 2026-12-16 and nothing read
+    # this cap since (docs/SIMPLIFY_PLAN.md S0).
+    ("floors", "TRANSMUTE_HOLD_MAX_S"),
+    ("transmute_hold", "TRANSMUTE_HOLD_MAX_S"),
     # PR 1 (2026-12-22): the frame loop removed the star stream mode and the
     # burst worker's settle setting.
     ("star_stream", "STAR_STREAM_MODE"),
@@ -220,17 +223,6 @@ def _mine_holds_floor(result):
         floor = OLD_DESTRUCT_FLOOR_DEFAULT
     holds["MINE_HOLDS_MIN_FLOOR"] = floor
     return True
-
-
-def has_legacy(document) -> bool:
-    """True when the document still holds a moved or retired key."""
-    if not isinstance(document, dict):
-        return False
-    for section, key in {*MOVED, *RETIRED}:
-        values = document.get(section)
-        if isinstance(values, dict) and key in values:
-            return True
-    return False
 
 
 def migrate_sections(document, keep_legacy=False):

@@ -58,6 +58,8 @@ EXPECTED_RETIRED = {
     ('tuning', 'SUIT_SWAP_MIN_INTERVAL_S'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
     ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
+    ('floors', 'TRANSMUTE_HOLD_MAX_S'),
+    ('transmute_hold', 'TRANSMUTE_HOLD_MAX_S'),
     ('star_stream', 'STAR_STREAM_MODE'),
     ('star_catcher', 'STAR_CATCHER_SETTLE_S'),
     ('star_catcher', 'STAR_CATCHER_INTERVAL_S'),

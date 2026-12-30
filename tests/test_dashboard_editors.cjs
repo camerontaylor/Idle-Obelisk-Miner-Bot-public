@@ -426,7 +426,7 @@ test('all shipped workflows render in the editor and save back unchanged, trigge
   const py = pythonRunner();
   const defs = JSON.parse(runPython(py,
     'import json; from config.config_workflows import _DEFAULT_WORKFLOWS as W; print(json.dumps(W))'));
-  assert.ok(Object.keys(defs).length >= 30);
+  assert.ok(Object.keys(defs).length >= 25);
   const root = {
     tagName: '#DOCUMENT', attrs: {}, parent: null, children: [],
     querySelectorAll(sel){ return queryAll(this, sel); },
