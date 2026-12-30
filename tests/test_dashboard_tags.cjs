@@ -183,3 +183,28 @@ test('a redraw gives the focus back to the control that was used, or to Add', ()
   run("tagListAct('t','add','cheapest')");
   assert.equal(made.length, 3);
 });
+
+test('showing the list already shown keeps the widget and the focus; a new list restores it', () => {
+  const {context, node, run} = page();
+  const host = node('t');
+  const made = [];
+  const button = (act, tag) => ({dataset: {act, tag}, disabled: false, focus(){ made.push(act + ':' + tag); }});
+  const add = {focus(){ made.push('add'); }};
+  host.contains = el => el && el !== 'outside';
+  host.querySelectorAll = () => Array.from(run('tagLists.t.value'))
+    .flatMap(tag => [button('up', tag), button('del', tag)]);
+  host.querySelector = () => add;
+  host.innerHTML = context.tagListHtml('t', FIELD, ['w1', 'orion'], 'Star priority', null);
+  const focused = button('del', 'orion');
+  context.document.activeElement = focused;
+  host.innerHTML = 'drawn';                      // a redraw replaces the markup
+  run("tagListSet('t',['w1','orion'])");          // the save round trip: same list, no redraw
+  assert.equal(host.innerHTML, 'drawn');
+  assert.deepEqual(made, []);
+  run("tagListSet('t',['w2','orion'])");          // a different list redraws and restores the focus
+  assert.match(host.innerHTML, /<span class="tag-n">1<\/span>w2/);
+  assert.deepEqual(made, ['del:orion']);
+  context.document.activeElement = null;          // focus elsewhere: left alone
+  run("tagListSet('t',['w1'])");
+  assert.equal(made.length, 1);
+});

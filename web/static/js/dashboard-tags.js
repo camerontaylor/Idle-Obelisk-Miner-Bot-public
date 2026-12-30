@@ -57,11 +57,19 @@ function tagListDraw(id, focus){
   if(target && target.focus) target.focus();
 }
 
-/* Show `value` (after a save, a failed save, Discard or a refresh); no onChange. */
+/* Show `value` (after a save, a failed save, Discard or a refresh); no onChange.
+   The same list is not redrawn, so a keyboard user keeps the focus on the control
+   they used (the save round trip returns what the chips already show); a different
+   one redraws and gives the focus back to the control it was on. */
 function tagListSet(id, value){
   if(!tagLists[id]) return;
-  tagLists[id].value = Array.isArray(value) ? value.slice() : [];
-  tagListDraw(id);
+  const next = Array.isArray(value) ? value.slice() : [];
+  if(JSON.stringify(next) === JSON.stringify(tagLists[id].value)) return;
+  const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null;
+  const active = host && host.contains && host.contains(document.activeElement) ? document.activeElement : null;
+  const focus = active ? (active.dataset && active.dataset.act ? [active.dataset.act, active.dataset.tag] : ['add', '']) : null;
+  tagLists[id].value = next;
+  tagListDraw(id, focus);
 }
 
 function tagListAct(id, act, tag){
