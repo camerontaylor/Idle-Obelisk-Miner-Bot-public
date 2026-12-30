@@ -194,7 +194,7 @@ class StarFollowTest(unittest.TestCase):
         self.assertEqual(claim(b).activity, "star_follow")
 
     def test_star_floors_past_the_cap_are_ignored(self):
-        """Owner 2026-12-06 (STAR_MAX_FLOOR): a sign floor past the cap is
+        """Owner 2026-12-06 (veins_unlocked_to): a sign floor past the cap is
         skipped; the deepest floor at or below it is the pick."""
         b = make(floor=46, star_floors=(46, 55, 60), max_floor=60,
                  cfg={"star_max_floor": 60})

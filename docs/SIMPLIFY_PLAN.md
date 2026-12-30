@@ -283,8 +283,8 @@ As built:
 ### S4. Settings
 
 Status: built 2026-12-30 in two PRs (#299 the default view and the Advanced
-fold, #301 the retirements, the file drop and the route removal), except the
-reader rename of old R12, which follows S1 (see below).
+fold, #301 the retirements, the file drop and the route removal) and a third
+for the reader rename of old R12, after S1.
 
 - Default view: Account, Strategy and a short Tuning list. Everything else
   under an **Advanced** fold, closed, searchable. **Built:** the list is
@@ -302,12 +302,12 @@ reader rename of old R12, which follows S1 (see below).
   component. `CONTRACT_FLOOR_FOLLOW` is gone under both its old sections; the
   condition `contract_follow_on` still loads and is never true.
 - Old R12: readers use the new names, the migration drops moved and retired
-  keys from the file with a backup. **Built in part:** the file drop, once the
-  strategy store is saved. **Open:** the readers still use the old attribute
-  names (`BOMB_EXCESS`, `BOMB_EXCESS_START`, `BOMB_EXCESS_RANGE`,
-  `BOMB_EXCESS_OVERRIDES`, `STAR_MAX_FLOOR`). S1 deletes most of those readers
-  (`floors.py`, `bomb_policy.py`, `beliefs.py`, `legacy_autofire.py`,
-  `combos_legacy.py`), so the rename follows S1 instead of colliding with it.
+  keys from the file with a backup. **Built:** the file drop, once the
+  strategy store is saved (#301), and, after S1 had deleted most of the
+  readers, the rename (third PR): the settings module holds each setting
+  under its key, the old attribute names (`BOMB_EXCESS`, `BOMB_EXCESS_START`,
+  `BOMB_EXCESS_RANGE`, `STAR_MAX_FLOOR`) and the registry's `attr=` alias are
+  gone, and the five remaining readers use `registry.read(s, key)`.
 - `POST /api/config/settings` removed. **Built:** the route answers 405; five
   test files moved to the patch route.
 

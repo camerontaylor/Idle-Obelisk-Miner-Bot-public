@@ -494,7 +494,7 @@ class MaxedSignTest(unittest.TestCase):
     def test_world3_is_read_only_when_reached_and_allowed(self):
         for deepest, cap, want in ((None, 78, False), (72, 78, False), (91, 78, True), (91, 60, False), (91, 0, True)):
             with mock.patch.object(floors, "_max_floor", deepest), \
-                    mock.patch.object(floors.s, "STAR_MAX_FLOOR", cap, create=True):
+                    mock.patch.object(floors.s, "veins_unlocked_to", cap, create=True):
                 self.assertEqual(floors._world3_signs_wanted(), want, (deepest, cap))
 
     def test_ophiuchus_is_the_thirteenth_star(self):

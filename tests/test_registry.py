@@ -119,19 +119,29 @@ class RegistryShape(unittest.TestCase):
         with self.assertRaises(ValueError):
             rule(-6, "p")
 
-    def test_attr_alias_maps_key_to_settings_name(self):
+    def test_a_setting_is_stored_under_its_key_and_read_through_the_accessor(self):
+        """There is no attribute alias (old R12, 2026-12-30): the settings name
+        is the key, also for a key that is not an identifier."""
         from config import registry
-        row = registry.Setting("json_key", "bombs", 3, "int", min=0, attr="SETTINGS_NAME")
-        self.assertEqual(row.name, "SETTINGS_NAME")
+        row = registry.Setting("section.json_key", "bombs", 3, "int", min=0)
+        self.assertEqual(row.name, "section.json_key")
+        with self.assertRaises(TypeError):
+            registry.Setting("json_key", "bombs", 3, "int", min=0, attr="SETTINGS_NAME")
         old = registry.SETTINGS
         registry.SETTINGS = old + (row,)
         try:
             ns = {}
             registry.install_defaults(ns, "bombs")
-            self.assertEqual(ns["SETTINGS_NAME"], 3)
-            registry.apply_overrides({"bombs": {"json_key": 9}}, ns)
-            self.assertEqual(ns["SETTINGS_NAME"], 9)
-            self.assertNotIn("json_key", ns)
+            self.assertEqual(ns["section.json_key"], 3)
+            registry.apply_overrides({"bombs": {"section.json_key": 9}}, ns)
+            self.assertEqual(ns["section.json_key"], 9)
+
+            class Module:
+                pass
+            module = Module()
+            self.assertEqual(registry.read(module, "section.json_key"), 3)
+            setattr(module, "section.json_key", 9)
+            self.assertEqual(registry.read(module, "section.json_key"), 9)
         finally:
             registry.SETTINGS = old
 

@@ -623,13 +623,14 @@ class ExpBuffDetectorTests(unittest.TestCase):
                 make_frame(frame("exp_3x_buff_floor58.png"), ts=10.0)))
         self.assertEqual(state.exp_buff_seen_ts, 0.0)
 
-    def test_in_the_watch_list_for_the_floor_manager(self):
+    def test_in_the_watch_list_and_no_workflow_triggers_on_it(self):
+        """The watcher keeps the buff state fresh for the prestige hold on every
+        frame. It never hits, so the floor manager's trigger on it was removed."""
         w = watch_list.get("exp_buff")
         self.assertEqual((w.needs_mine, w.every_s), (True, 0.0))
-        trigger = next(t for t in cw.WORKFLOWS["floor_manager"]["triggers"]
-                       if t.get("watcher") == "exp_buff")
-        self.assertEqual((trigger["priority"], trigger["expires_s"], trigger["cooldown_s"]),
-                         ("urgent", 60.0, 60.0))
+        for slug, workflow in cw.WORKFLOWS.items():
+            self.assertFalse([t for t in workflow.get("triggers", ())
+                              if t.get("watcher") == "exp_buff"], slug)
 
 
 class StarburstTests(unittest.TestCase):
