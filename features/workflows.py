@@ -1654,7 +1654,11 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     held = _live_target_hold() or _saved_target_enabled()
     if held:
         _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
-        _prestige_shadow(False, f"held - targeted upgrade {held}", step, wf, held=held)
+        _last_click_template_missed = True
+        return True
+    pending = _prestige_new_run_pending()
+    if pending:
+        _log_step(f"[WF] prestige_check: not due - {pending}", wf)
         _last_click_template_missed = True
         return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
@@ -1671,9 +1675,9 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         min_level=int(_opt("min_level", 50)), ratio=ratio,
         min_run_s=_opt("min_run_s", 600.0), min_stall_s=min_stall,
         max_stall_s=_opt("max_stall_s", 1800.0))
-    due, why = _prestige_hold(due, f"{phase}{why}", wf)
+    due, why = _prestige_limits(due, f"{phase}{why}", _opt("min_run_s", 600.0))
+    due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
-    _prestige_shadow(due, why, step, wf)
     try:  # shadow only (2026-12-07): logged and kept for the run summary, never acts
         _pdue, pwhy = run_tracker.predict_due(ratio=ratio, min_level=int(_opt("min_level", 50)),
                                               min_run_s=_opt("min_run_s", 600.0))
@@ -1685,6 +1689,48 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     else:
         _note_hit("prestige due")
     return True
+
+
+def _prestige_new_run_pending():
+    """A reason not to decide now, or "". The run tracker starts a new run
+    only after three level readings confirm a drop; until then its best
+    level, run age and stall still describe the run before a prestige it was
+    not told about (the owner's own). A fresh HUD level far below that best
+    says exactly this, so no rule decides on the old run's numbers (review of
+    PR #300: with the level watcher now active in every preset, an old run at
+    its level could otherwise prestige the new run in its first seconds). An
+    unreadable level changes nothing here. Never raises."""
+    try:
+        from features import detect_level, run_tracker
+        level = detect_level.current_level()
+        if level is not None and run_tracker.drop_pending(level):
+            return (f"level {level} read, far below this run's best "
+                    f"{run_tracker.snapshot()['best_level']}: a new run is not confirmed yet")
+    except Exception:
+        pass
+    return ""
+
+
+def _prestige_limits(due, why, min_run_s, prestige=None):
+    """Plan S2 (owner 2026-12-30): the strategy's two limits, "after minutes"
+    and "at floor" (features/prestige_gate.limits_due). A limit can only make
+    a check that is not due yet due; it runs before `_prestige_hold`, so the
+    buff hold still applies, and after the target hold, which returns first.
+    Both limits are 0 (off) unless the owner set one; an unknown fact is never
+    due. `prestige` is the record the caller already decided on: one decision
+    reads one record, or a preset switch between two reads could pair one
+    preset's hard cap with another's limit (review of PR #300). Returns
+    (due, why)."""
+    try:
+        if prestige is None:
+            from features.policy import strategy
+            prestige = strategy.current().prestige
+        hit, text = prestige_gate.limits_due(prestige, min_run_s=min_run_s)
+    except Exception as exc:   # a limit failure never prestiges
+        return due, f"{why}; limit check failed ({type(exc).__name__}: {exc})"
+    if text:
+        why = f"{why}; {text}"
+    return (due or hit), why
 
 
 def _prestige_hold(due, why, wf, hard=False):
@@ -1704,71 +1750,6 @@ def _prestige_hold(due, why, wf, hard=False):
     if text:
         why = f"{why}; {text}"
     return (False, why) if hold else (due, why)
-
-
-SHADOW_HEARTBEAT_S = 1800.0
-_shadow_state = {"key": None, "journaled": 0.0}
-
-
-def reset_prestige_shadow_for_tests():
-    """Forget the shadow cadence (tests)."""
-    _shadow_state.update(key=None, journaled=0.0)
-
-
-def _prestige_shadow(check_due, check_why, step, wf, held=""):
-    """Phase 5: the prestige table (features/policy/prestige.py) decides the
-    same check in shadow, logs `[PRESTIGE] shadow: <result> (<why>); check:
-    <result>` and journals stage `prestige`. It never changes the step's
-    answer and never raises; phase 5b (after the coordinator compares both
-    over a prestige and a never run) makes the step return this answer.
-
-    Cadence (review P3): auto_prestige runs every 60 s, so a record per check
-    would fill the shared decisions journal and rotate out arbiter records.
-    A record and a log line are written only when the answer changes (shadow
-    result, reason kind or live result), plus one heartbeat per 30 min. A new
-    disagreement changes the answer, so it is logged at once; while it
-    persists every check logs a line (the journal stays on the change and
-    heartbeat cadence)."""
-    try:
-        from features import arbiter
-        from features import prestige_hold
-        from features.policy import prestige as prestige_policy
-        from features.policy import strategy
-
-        record = strategy.current()
-        # Review P3: the live check in this same step has just read the
-        # hold reasons (it captures when it has to). Reuse them instead of
-        # answering "unknown" without a screen, or an XP-bar hold would read
-        # as a disagreement in the 5b comparison.
-        live = prestige_hold.last_reasons()
-        beliefs = prestige_policy.gather(
-            step, target_hold=held, exp_stock_value=_exp_stock(),
-            live_reasons=None if live is None else live[0],
-            live_source="" if live is None else live[1])
-        result, why = prestige_policy.decide(beliefs, record)
-        key = (result, prestige_policy.why_kind(why), bool(check_due))
-        changed = key != _shadow_state["key"]
-        heartbeat = beliefs.now - _shadow_state["journaled"] >= SHADOW_HEARTBEAT_S
-        disagree = (result == prestige_policy.DUE) != bool(check_due)
-        if not (changed or heartbeat or disagree):
-            return
-        try:
-            bot_log(f"[PRESTIGE] shadow: {result} ({why}); "
-                    f"check: {'due' if check_due else 'not due'}", "TXT")
-        except Exception:
-            pass
-        if changed or heartbeat:
-            try:
-                entry = prestige_policy.shadow_record(
-                    check_due, check_why, result, why, beliefs, record, beliefs.now)
-                entry["why_kind"] = key[1]
-                entry["heartbeat"] = bool(heartbeat and not changed)
-                arbiter.write_journal(entry)
-            except Exception:
-                pass
-            _shadow_state.update(key=key, journaled=beliefs.now)
-    except Exception as exc:
-        _log_step(f"[WF] prestige_check (shadow) failed: {type(exc).__name__}: {exc}", wf)
 
 
 PRESTIGE_EXP_OUT = 60        # Exp charges below this count as out (~45 s of auto-fire)
@@ -1818,9 +1799,9 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
                        f"({'unread' if exp is None else exp} charges)")
         if not due and stall is not None and stall >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+        due, why = _prestige_limits(due, why, min_run, prestige)
         due, why = _prestige_hold(due, why, wf, hard=bool(top > target and best >= top))
         _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
-        _prestige_shadow(due, why, step, wf)
         if not due:
             _last_click_template_missed = True
         else:
@@ -1835,9 +1816,9 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
         snap = run_tracker.snapshot()
         if snap["stall_s"] is not None and snap["stall_s"] >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+    due, why = _prestige_limits(due, why, min_run, prestige)
     due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
-    _prestige_shadow(due, why, step, wf)
     if not due:
         _last_click_template_missed = True
     else:
