@@ -28,53 +28,13 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_star_chasing_skips_the_maxed_floors_and_takes_orions` now has Orion on 69),
   `test_star_parity`, `test_policy_activities`, `test_combos_grid`, `test_settings_patch_api`,
   `test_autoplay`, `test_veinmorph`, `test_config_safety`. Simulated only.
-### Cost amounts given by hand for a target (branch `runtime`)
-
-- Owner 2026-12-30: "Fill in the required resources on the bot targets", with a capture of
-  Construct Research. The page read left the bar amounts of "Industrial Vein Spawn Rate 2x"
-  and "Unlock Warfront Zone Veins" empty: the game draws a long amount into the percentage
-  after it ("48.91e12/5.500e15" and "(0.89%)" share the last digit), so the target showed no
-  amount and held nothing for itself.
-- New: `PUT /api/targets/<upgrade>/progress {"needs": [..]}` (`targets.give_needs`). A given
-  amount fills only a cost the page read leaves empty, stays through page reads and
-  prestiges, and goes with the purchase. `null` leaves one cost to the reader, `[]` takes
-  them back. No dashboard control.
-- Given live (the cut digit follows from the percentage): Industrial Vein Spawn Rate 2x
-  Steamstone and Equinine 350.5e12 each (gems 1700 is read); Unlock Warfront Zone Veins
-  Industrial veins 250.5e6, Dynamite and Genevium 5.500e15 each. The capture also confirms
-  the wiki's cost names for both rows.
-- Verified: `tests.test_game_data`, `tests.test_build_targets`, `tests.test_targets`
-  (`test_short_by_the_data_keeps_the_page_closed` fails on `runtime` without this change
-  too: it expects the old amount format). Deploy: bot restart. Open: the reader itself still
-  cannot read an overdrawn amount, so the next long cost needs the same call.
-
-||||||| parent of 0f68386f (feat(stars): STAR_AVOID_BOMB_PENALTY ignores stars on bomb recharge penalty floors (default on))
-### Cost amounts given by hand for a target (branch `runtime`)
-
-- Owner 2026-12-30: "Fill in the required resources on the bot targets", with a capture of
-  Construct Research. The page read left the bar amounts of "Industrial Vein Spawn Rate 2x"
-  and "Unlock Warfront Zone Veins" empty: the game draws a long amount into the percentage
-  after it ("48.91e12/5.500e15" and "(0.89%)" share the last digit), so the target showed no
-  amount and held nothing for itself.
-- New: `PUT /api/targets/<upgrade>/progress {"needs": [..]}` (`targets.give_needs`). A given
-  amount fills only a cost the page read leaves empty, stays through page reads and
-  prestiges, and goes with the purchase. `null` leaves one cost to the reader, `[]` takes
-  them back. No dashboard control.
-- Given live (the cut digit follows from the percentage): Industrial Vein Spawn Rate 2x
-  Steamstone and Equinine 350.5e12 each (gems 1700 is read); Unlock Warfront Zone Veins
-  Industrial veins 250.5e6, Dynamite and Genevium 5.500e15 each. The capture also confirms
-  the wiki's cost names for both rows.
-- Verified: `tests.test_game_data`, `tests.test_build_targets`, `tests.test_targets`
-  (`test_short_by_the_data_keeps_the_page_closed` fails on `runtime` without this change
-  too: it expects the old amount format). Deploy: bot restart. Open: the reader itself still
-  cannot read an overdrawn amount, so the next long cost needs the same call.
-
 ### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
 
 - Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the
   deepest star floor 79 or deeper, then the deepest 66 or shallower, and floors 67-78
   last (`STAR_FLOOR_TIERS` in `features/floors.py`). Nothing else changes.
 - Verified: `tests.test_zodiac`. Deploy: bot restart. Not verified in game.
+
 ### Readers name the latest resources (branch `feat/resource-readers-latest`)
 
 - Problem (owner 2026-12-30: "Add resource collection reading for the latest resources"):
@@ -110,7 +70,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   and Neon veins) are still unknown and will be saved by the watcher when they appear.
   `bar_blue` (an older look of the Mithril bar) sits 22.03 from `bar_runite`, just above
   the match limit of 22.
-||||||| parent of ada950c0 (feat(stars): roman_or_w2w1 lower band ends at floor 66 (was 72))
 
 ## 2026-12-29
 ### Star zone choice `roman_or_w2w1` (branch `runtime`)
