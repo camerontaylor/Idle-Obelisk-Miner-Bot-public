@@ -766,6 +766,26 @@ def slot_bomb(gray):
     return best
 
 
+# A game message ("Dino Level 10! Rolled on: ...", top left, a few seconds)
+# covers the slot icon; the Stop button below it stays visible. Its box is
+# the game's dark text-box fill. Live 2026-12-31 04:52 and 07:05: the fill
+# covered 83 % of AF_SLOT_ROI; the mine and the menus reach 23 % at most.
+SLOT_HIDDEN_FILL = (25, 20, 15)          # BGR
+SLOT_HIDDEN_MIN = 0.6
+
+
+def slot_hidden(img):
+    """The auto-fire slot icon is covered by a game message box."""
+    if img is None or getattr(img, "ndim", 0) != 3:
+        return False
+    x1, y1, x2, y2 = AF_SLOT_ROI
+    roi = img[y1:y2, x1:x2].astype(np.int16)
+    if roi.size == 0:
+        return False
+    near = np.abs(roi - np.array(SLOT_HIDDEN_FILL, np.int16)).max(axis=2) <= 10
+    return float(near.mean()) >= SLOT_HIDDEN_MIN
+
+
 def _bomb_count(img, name):
     from core.digit_reader import read_int
     cx, cy = AF_BOMBS[name]
@@ -1514,7 +1534,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         # `img` is the frame the Auto button was tapped on: kept as the
         # fallback so a run of failed captures cannot make the veinmorph slot
         # debug write skip (review P3-d on PR #72).
-        seen = {"img": img, "ok": False}
+        seen = {"img": img, "ok": False, "hidden": False}
 
         def _confirmed(frame):
             # The slot icon brightens a moment after the tap (up to 2.4 s in all
@@ -1524,8 +1544,9 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             seen["img"] = frame
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             shown = slot_bomb(gray)
-            seen["ok"] = _found(gray, AF_STOP, AF_ROI, 0.85)["found"] and (
-                shown == want or (want == "veinmorph" and shown is None))
+            on = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
+            seen["ok"] = on and (shown == want or (want == "veinmorph" and shown is None))
+            seen["hidden"] = on and shown is None and slot_hidden(frame)
             return seen["ok"]
 
         poll_frames(screen, _confirmed, 2.4, step_s=0.15, sleep=sleep)
@@ -1539,6 +1560,17 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             _applied = want
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({_switch_why(want, floor)})")
             return _settled(f"switched to {want}")
+        if seen["hidden"]:
+            # Auto-fire is on and the icon is under a game message: the bomb
+            # was selected and Auto tapped, only the proof is hidden. Taking
+            # it as switched stops the next checks from switching auto-fire
+            # off and on again while the message is up (2026-12-31: three
+            # "not confirmed" in a row). The first check that sees the icon
+            # follows the screen, whatever it shows.
+            _applied = want
+            log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({_switch_why(want, floor)}); "
+                f"the slot icon is hidden by a game message, read again at the next check")
+            return _settled(f"switched to {want} (slot hidden)")
         if img is not None:   # 2026-12-11: Veinmorpher -> Exp switches went unconfirmed for 2.5 min
             try:
                 g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)

@@ -94,8 +94,19 @@ POLICY_FIELDS = {
     "contracts_delve": "activities.delve",
     "target_upgrade": "activities.target_farm",
     "contracts_buy": "buy.contracts_on",
-    "exp_gain_rush": "buy.exp_gain_rush",
 }
+# `exp_gain_rush` has no field (docs/SIMPLIFY_PLAN.md S3c): the setting
+# EXP_GAIN_TARGET above 0 is its switch (`exp_gain_rush_on`).
+
+
+def exp_gain_rush_on():
+    """The Exp Gain rush runs while an Exp Gain target is set. Unreadable
+    means off."""
+    try:
+        from features import econ
+        return econ.target() > 0
+    except Exception:
+        return False
 
 # Store root override (tests and tools/dashboard_preview.py); None reads settings.
 BASE_DIR = None
@@ -146,7 +157,6 @@ class Buy:
     contracts: str = "off"       # the contract plan, "off" while contract buying is off
     sell_surplus: bool = False
     before_prestige: tuple = ()
-    exp_gain_rush: bool = False  # run the Exp Gain rush workflow
 
 
 @dataclass(frozen=True)
@@ -533,7 +543,6 @@ def _flat_for(record):
         "buy.sell_surplus": record.buy.sell_surplus,
         "buy.prestige_transmuter": bool(record.buy.before_prestige),
         "buy.prestige_bomb": _prestige_bomb(record.buy.before_prestige),
-        "buy.exp_gain_rush": record.buy.exp_gain_rush,
         "chain.run_floor": record.chain.run_floor,
         "chain.default": record.chain.default,
         "chain.always_running": record.chain.always_running,
@@ -682,8 +691,7 @@ def _record(section):
                 before_prestige=((flat.get("buy.prestige_bomb")
                                   if flat.get("buy.prestige_bomb") in strategies.PRESTIGE_BOMBS
                                   else "transmuter",)
-                                 if flat.get("buy.prestige_transmuter") is True else ()),
-                exp_gain_rush=flat.get("buy.exp_gain_rush") is True),
+                                 if flat.get("buy.prestige_transmuter") is True else ())),
     )
 
 
@@ -970,7 +978,6 @@ def migration_section(workflows, raw=None):
         "buy.sell_surplus": legacy.buy.sell_surplus,
         "buy.prestige_transmuter": bool(legacy.buy.before_prestige),
         "buy.prestige_bomb": _prestige_bomb(legacy.buy.before_prestige),
-        "buy.exp_gain_rush": _workflow_enabled(workflows, "exp_gain_rush"),
     }
     flat = _flat_for(legacy)
     for key in ("chain.run_floor", "chain.default", "chain.always_running",
@@ -1256,7 +1263,7 @@ def policy_switch_state(record=None):
         "contracts_delve": ACTIVITY_DELVE in record.activities,
         "target_upgrade": ACTIVITY_TARGET_FARM in record.activities,
         "contracts_buy": record.buy.contracts != "off",
-        "exp_gain_rush": record.buy.exp_gain_rush,
+        "exp_gain_rush": exp_gain_rush_on(),
     }
 
 
@@ -1524,6 +1531,9 @@ def toggle_policy_switch(slug):
     reports the state that is still shown."""
     if slug not in POLICY_SWITCHES:
         raise KeyError(slug)
+    if slug not in POLICY_FIELDS and slug != "auto_prestige":
+        raise RuntimeError(
+            f"{slug} has no switch: it runs while the Exp Gain target (Home, Buying) is above 0")
     if store_unavailable():
         raise RuntimeError(
             "the strategy store is unavailable (config/user_settings.json cannot be read); "

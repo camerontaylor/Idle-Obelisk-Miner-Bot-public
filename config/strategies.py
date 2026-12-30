@@ -157,7 +157,10 @@ MAX_SUITS = 3   # suits worn at once: the third drone (skill "Three's A Crowd", 
 # (`dissolve_floor_mode`); the key itself is dropped after the translation.
 RETIRED_FIELD_KEYS = ("drones.protocol", "drones.suit", "drones.plenty_suit",
                       "drones.chain_restore", "activities.vein_spend",
-                      "prestige.mode_level", "floor_mode")
+                      "prestige.mode_level", "floor_mode",
+                      # S3c: the Exp Gain rush has no switch of its own; an Exp
+                      # Gain target above 0 (setting EXP_GAIN_TARGET) is the switch.
+                      "buy.exp_gain_rush")
 CHAIN_STATES = ("running", "paused")
 # Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
 # ("Ultra crit+ only"), so all drones pause below it.
@@ -260,9 +263,6 @@ FIELDS = (
     Field("buy.prestige_bomb", "Bomb before prestige: which", "choice",
           "The bomb put on auto-fire while the prestige runs: transmuter or plenty.",
           "Prestige", choices=PRESTIGE_BOMBS),
-    Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
-          "Run Craft + Buy every 2 minutes while Exp Gain is below its target on Sandcasium floors.",
-          "Buying"),
     # The Chain rows (design 7.3). The dashboard shows them as one control,
     # `chain.mode` below; the three stored fields stay.
     Field("chain.run_floor", "Chain from floor", "int",
@@ -337,8 +337,7 @@ LAYOUT = (
     ("Prestige", (CONTROL_PRESTIGE, "prestige.at_level", "prestige.latest_level",
                   "prestige.after_minutes", "prestige.at_floor",
                   "buy.prestige_transmuter", "buy.prestige_bomb")),
-    ("Buying", ("buy.upgrades", "buy.buy_all_passes", "buy.every_pass", CONTROL_SELL,
-                "buy.exp_gain_rush")),
+    ("Buying", ("buy.upgrades", "buy.buy_all_passes", "buy.every_pass", CONTROL_SELL)),
     ("Chain and drones", (CONTROL_CHAIN, "drones.pause_below_floor")),
 )
 
@@ -427,7 +426,6 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": True,
             "buy.prestige_bomb": "transmuter",
-            "buy.exp_gain_rush": True,
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
@@ -489,7 +487,6 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.prestige_bomb": "transmuter",
-            "buy.exp_gain_rush": False,
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
@@ -510,7 +507,6 @@ PRESETS = {
             "activities.hold": False,
             "activities.delve": False,
             "buy.contracts_on": False,
-            "buy.exp_gain_rush": False,
         },
     },
     "leveling": {
@@ -541,7 +537,6 @@ PRESETS = {
             "buy.sell_surplus": False,
             "buy.prestige_transmuter": False,
             "buy.prestige_bomb": "transmuter",
-            "buy.exp_gain_rush": True,
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
