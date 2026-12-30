@@ -44,6 +44,7 @@ EXPECTED_RETIRED = {
     ('floors', 'STAR_SIGN'),
     ('stars', 'STAR_PREFER_ZONE'),
     ('stars', 'STAR_SIGN'),
+    ('items', 'ITEMS_CHECK_INTERVAL_S'),
     ('floors', 'BUY_ALL_PASSES'),
     ('floors', 'CHAIN_RUN_FLOOR'),
     ('floors', 'CONTRACT_PLAN'),
@@ -283,7 +284,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 19)
-        self.assertEqual(len(EXPECTED_RETIRED), 161)
+        self.assertEqual(len(EXPECTED_RETIRED), 162)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 

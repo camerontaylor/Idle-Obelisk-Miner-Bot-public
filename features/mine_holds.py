@@ -18,6 +18,15 @@ in the background:
     never takes the action lock. A feature that wants the game takes the
     lock at once and its first tap waits at most one hold (MINE_HOLDS_MS).
 
+Frames (SIMPLIFY_PLAN S6, shadow first): by default every round takes a
+capture of its own (`_frame`). The frame loop already publishes one about
+every 0.43 s (core/frames.py), so with MINE_HOLDS_FRAMES "shared" the round
+judges the newest shared frame instead (at most SHARED_MAX_AGE_S old) and
+captures nothing; the holds then follow each other without the capture
+between them. In "own" mode each round also notes whether a fresh shared
+frame was there and whether it said the same about the mine; the five-minute
+summary reports it.
+
 The holds no longer choose a bomb. The rule that put a resource bomb in
 place of Mega / Infinity on those floors (MINE_HOLDS_BOMB_MIN) went with the
 old bomb table; the bomb is the combo row's (docs/COMBO_ROWS_PLAN.md).
@@ -48,6 +57,7 @@ HOLDS = ((430, 810),)
 IDLE_S = 2.0                       # wait while blocked
 SETTLE_S = 0.6
 SUMMARY_EVERY_S = 300.0
+SHARED_MAX_AGE_S = 1.0             # a shared frame older than this is not judged (the loop stalled)
 
 _thread = None
 _stop_evt = threading.Event()
@@ -59,6 +69,9 @@ class _Host:
         self.holds = 0            # since the last summary
         self.skipped = 0
         self.yields = 0           # times it gave way to another feature
+        self.rounds = 0           # shadow, "own" frames: rounds judged ...
+        self.shared_fresh = 0     # ... with a shared frame fresh enough ...
+        self.shared_same = 0      # ... that said the same about the mine
         self.summary_ts = time.time()
 
 
@@ -109,6 +122,36 @@ def _frame():
     return img, before
 
 
+def shared_frames() -> bool:
+    return str(getattr(s, "MINE_HOLDS_FRAMES", "own")).strip().lower() == "shared"
+
+
+def _shared_frame():
+    """(img, before) of the newest frame-loop frame; (None, now) when there
+    is none or it is older than SHARED_MAX_AGE_S."""
+    from core import frames
+    frame = frames.latest(max_age=SHARED_MAX_AGE_S)
+    if frame is None:
+        return None, time.time()
+    return frame.img, float(frame.before)
+
+
+def _shadow(host, ok):
+    """"own" frames: would the shared frame have said the same? on_mine only
+    (the frame loop computed it); the rainbow check needs the image and stays
+    with the round's own frame."""
+    try:
+        from core import frames
+        frame = frames.latest(max_age=SHARED_MAX_AGE_S)
+    except Exception:
+        return
+    host.rounds += 1
+    if frame is not None:
+        host.shared_fresh += 1
+        if bool(frame.on_mine) == bool(ok):
+            host.shared_same += 1
+
+
 def _on_mine(img):
     """The mine HUD is up and the frame shows no rainbow floor."""
     from features import catcher, floors
@@ -147,16 +190,22 @@ def step(host, screen=None, hold=None, log=None, now=None):
     now = time.time() if now is None else now
     if now - host.summary_ts >= SUMMARY_EVERY_S:
         if host.holds or host.skipped:
+            shadow = (f"; shared frame fresh in {host.shared_fresh} of {host.rounds} round(s), "
+                      f"same answer in {host.shared_same}") if host.rounds else ""
             log(f"[MINE_HOLDS] {host.holds} hold(s), {host.skipped} skipped, gave way "
-                f"{host.yields} time(s) in the last {(now - host.summary_ts) / 60:.0f} min")
+                f"{host.yields} time(s) in the last {(now - host.summary_ts) / 60:.0f} min{shadow}")
         host.holds = host.skipped = host.yields = 0
+        host.rounds = host.shared_fresh = host.shared_same = 0
         host.summary_ts = now
     reason = blocked()
     if reason:
         _note(host, reason, log)
         return IDLE_S
-    img, ts = (screen or _frame)()
+    shared = screen is None and shared_frames()
+    img, ts = (screen or (_shared_frame if shared else _frame))()
     ok, reason = _on_mine(img)
+    if screen is None and not shared:
+        _shadow(host, ok or reason == "rainbow floor")
     if not ok:
         _note(host, reason, log)
         return IDLE_S

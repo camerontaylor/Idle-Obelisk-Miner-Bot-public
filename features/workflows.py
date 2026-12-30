@@ -823,6 +823,21 @@ def _step_read_number(step: dict, wf: dict) -> bool:
     return False
 
 
+def _step_items_cycle(step: dict, wf: dict) -> bool:
+    """The item bag rules (features/items.tick): keep-running buffs, Blue Cow,
+    chests and relics, Skill Bits and the Skill Tree, each when it is due.
+    Opens the bag only then. Does nothing while ITEMS_ENABLED is off. Never
+    fails the workflow."""
+    from features import items  # lazy: cv2 templates are loaded on first use
+    result = items.tick()
+    if result == "ok":
+        _note_hit("items: " + str(getattr(state, "items_last_status", "") or "ok"))
+    elif result == "error":
+        _log_step(f"[WF] items_cycle: {getattr(state, 'items_last_status', '') or 'stopped'}; "
+                  f"next try in {items.ERROR_RETRY_S / 60:.0f} min", wf)
+    return True
+
+
 def _step_use_items(step: dict, wf: dict) -> bool:
     """Use items from the item bag (features/items.py) while the workflow holds
     the action lock: each listed item that is held above `reserve` and whose
@@ -3324,6 +3339,7 @@ _STEP_EXECUTORS = {
     "arch_crosshairs": _step_arch_crosshairs,
     "arch_crosshairs_fast": _step_arch_crosshairs_fast,
     "star_levels": _step_star_levels,
+    "items_cycle": _step_items_cycle,
     "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
@@ -3337,7 +3353,7 @@ _STEP_EXECUTORS = {
 _SELF_HIT_STEPS = frozenset({
     "claim_founders", "buy_lootbug", "claim_freebies", "dismiss_notices",
     "prestige_check", "exp_autofire",
-    "build_targets", "star_floor", "star_levels",
+    "build_targets", "star_floor", "star_levels", "items_cycle",
 })
 
 
