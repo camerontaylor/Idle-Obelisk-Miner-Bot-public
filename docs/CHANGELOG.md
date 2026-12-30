@@ -55,6 +55,42 @@ Local, unversioned changes (`config/user_workflows.json`,
   last (`STAR_FLOOR_TIERS` in `features/floors.py`). Nothing else changes.
 - Verified: `tests.test_zodiac`. Deploy: bot restart. Not verified in game.
 
+### Readers name the latest resources (branch `feat/resource-readers-latest`)
+
+- Problem (owner 2026-12-30: "Add resource collection reading for the latest resources"):
+  Industrial Zone Veins were unlocked at about 10:07 and neither reader knew them. The
+  Currencies scan logged `chests: 20 of 27 slots filled, 20 rows (1 row(s) not named; rows
+  not in TAB_ROWS: row19)`, so the dashboard listed the row under "Not named yet" and
+  `game_data` had no balance for an "Industrial veins" cost (the Warfront unlock). The
+  mine's resource panel had never been given a World 3 icon beyond the four Roman ones:
+  57 of the 76 icons in `temp/resource_panel.csv` were `u...` signatures.
+- Currencies panel: `TAB_ROWS["chests"]` gets `industrial_veins` as its 20th row. New
+  fixture `tests/data/currency_panel/panel_chests.png` (agent job `1230-1041-nuq`, 10:41),
+  label template `images/currency_panel/names/industrial_veins.png` and dashboard icon
+  `web/static/images/game/industrial_veins.png`, both cut by their tools; the other 99
+  templates and 186 icons came out unchanged.
+- Resource panel: 122 icons the watcher had saved in `temp/resource_panel_icons/` are now
+  in `images/resource_panel/` under the resource's name (162 files, 141 resources): the
+  World 3 ores and bars from Omeletite to Palmite, the World 1 and 2 ones that were
+  missing, the veins from Virtual to Industrial, Super Stars and 11 more stars (zodiac, Orion, Ophiuchus, Hercules).
+  Each was named by the nearest dashboard icon and checked by eye. The 40 older icons
+  keep their descriptive names, so the CSV history and `tools/transmute_stats.py` still
+  line up; a second look of one of them is `<old name>_2`.
+- Tests: `tests/test_resource_panel.py` `LibraryTests` (a floor 87-90 frame reads
+  Steamstone, Equinine, their bars and the Industrial vein; every file has a kind and the
+  icon size; no icon matches one of another name), `tests/test_currency_panel.py` (the
+  new frame's 20 rows).
+- Verified: the named test files above plus `test_resources`, `test_ui_nav`,
+  `test_transmute_stats`, `test_game_data` and `test_targets` (254 tests);
+  `cut_currency_names.py --check` and `cut_resource_icons.py --check` clean; a live
+  screenshot read with the new library named all five rows.
+- Deploy: needs a bot restart (`TAB_ROWS` and both template sets load once). The saved
+  icons in `temp/resource_panel_icons/` can stay: the library is matched first.
+- Not verified: the icons of resources not mined yet (Ransomite, MVPD-1988, the Warfront
+  and Neon veins) are still unknown and will be saved by the watcher when they appear.
+  `bar_blue` (an older look of the Mithril bar) sits 22.03 from `bar_runite`, just above
+  the match limit of 22.
+
 ## 2026-12-29
 ### Star zone choice `roman_or_w2w1` (branch `runtime`)
 
