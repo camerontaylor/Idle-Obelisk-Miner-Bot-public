@@ -192,31 +192,33 @@ class Game:
 # ------------------------------------------------------------------ the tables
 
 SETTINGS = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, "TRANSMUTE_REACT_PREDICT": "off",
-            "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_REACT_CLICK_AIM_MS": 15, "TRANSMUTE_HOLD_CLICKS": 4,
+            "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_REACT_CLICK_AIM_MS": 15,
             "TRANSMUTE_HOLD_HAND_PRESS_MS": 25, "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 22,
             "TRANSMUTE_HOLD_CLICKS_GAP_MS": 25, "TRANSMUTE_HOLD_CLICKS_STYLE": "taps",
             "TRANSMUTE_HOLD_PULSE_OFFSET_MS": -15, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 0,
             "TRANSMUTE_HOLD_TAP_EVERY_MS": 607}
+CLICKS = 4     # the clicks of the combo row in charge (the Bombs & drones card's default)
 # Measured: period, R, a set's life without clicks, share of landings that kill it.
 FLOORS = {"81 (live 2026-12-29)": dict(period=0.5314, refill=0.417, life=None, plenty_kills=0.78),
           "84, 87": dict(period=0.5314, refill=0.417, life=0.183),
           "90": dict(period=0.7086, refill=0.566, life=0.233),
           "tough: 4 landings": dict(period=0.5314, refill=0.417, life=None, hits=4)}
 NOISE = dict(touch_sd=0.004, disturbed=0.05, missed=0.05)     # fitted to the live trial on floor 81
-ARMS = {"fast": {"TRANSMUTE_HOLD_PULSE_TIMING": "phase"}, "react-off": {"TRANSMUTE_HOLD_CLICKS": 0},
+ARMS = {"fast": {"TRANSMUTE_HOLD_PULSE_TIMING": "phase"}, "react-off": {"clicks": 0},
         "react-predict": {"TRANSMUTE_REACT_PREDICT": "on"}, "react": {}}
 
 
-def play(game, seconds, speed_off=1.0, **over):
+def play(game, seconds, speed_off=1.0, clicks=CLICKS, **over):
     """The worker on `game`: (share with the tag, Plenty, both; both a minute; sets).
-    `speed_off`: how far GAME_SPEED is from the game's real speed."""
+    `speed_off`: how far GAME_SPEED is from the game's real speed. `clicks`: the
+    clicks of the row the worker reads; `over`: settings."""
     from unittest import mock
     from tests.test_hold_phase import synth_bar
     from tests.test_pulse_clicks import _Env
     settings = {**SETTINGS, "GAME_SPEED": speed_off * 1.25 / game.period, **over}
     clocked, bars, host = settings["TRANSMUTE_HOLD_PULSE_TIMING"] == "phase", {}, th._Host()
 
-    def read(_img, _bomb="transmuter"):
+    def read(_img):
         if clocked:
             game.to(game.t + 0.011)
         return {**env.view, "on_mine": game.here}
@@ -229,7 +231,7 @@ def play(game, seconds, speed_off=1.0, **over):
         game.bar = bar
     old = pulse_record._sinks
     try:
-        with _Env(floor=87, **settings) as env, mock.patch.object(th, "read", read):
+        with _Env(floor=87, clicks=clicks, **settings) as env, mock.patch.object(th, "read", read):
             while game.t < 1000 + seconds:
                 wait = th.step(host, io=game.io(), log=lambda _m: None)
                 game.to(game.t + max(wait if clocked else min(wait, 0.05), 0.0005))

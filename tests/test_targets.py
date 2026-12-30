@@ -886,30 +886,6 @@ class ResearchAfterDeepseaTest(unittest.TestCase):
         self.assertEqual(ore_map.best_floor(["Glacialite", "Twinklestone"]), 48)
 
 
-class FarmBombTest(unittest.TestCase):
-    def test_capped_plenty_takes_over_until_excess_minus_range(self):
-        floors._last_early.clear()
-        floors._applied = None
-        try:
-            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050, create=True), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100, create=True):
-                floors._last_early.update(plenty=900, transmuter=800)
-                self.assertEqual(floors.farm_bomb(), "transmuter")
-                floors._last_early["plenty"] = 1340                     # capped
-                self.assertEqual(floors.farm_bomb(), "plenty")
-                floors._applied = "plenty"
-                floors._last_early["plenty"] = 960
-                self.assertEqual(floors.farm_bomb(), "plenty")          # down to 950
-                floors._last_early["plenty"] = 940
-                self.assertEqual(floors.farm_bomb(), "transmuter")
-                floors._applied = "transmuter"
-                floors._last_early.update(plenty=500, transmuter=0)
-                self.assertEqual(floors.farm_bomb(), "plenty")          # Transmuter empty
-        finally:
-            floors._last_early.clear()
-            floors._applied = None
-
-
 class CropPruneTest(unittest.TestCase):
     def test_oldest_crops_go_first_whatever_their_name(self):
         import os
@@ -925,32 +901,6 @@ class CropPruneTest(unittest.TestCase):
             targets._save_crop("Zeta", img, 500, "workshop")
             names = sorted(p.name.split("_")[0] for p in Path(tmp).glob("*.png"))
             self.assertEqual(names, ["Gild", "Zeta"])          # the old Unlock crop went
-
-
-class SavingTest(unittest.TestCase):
-    """targets.saving(): Plenty/Transmuter banked while a target needs them."""
-
-    def test_saving_follows_the_workflow_switch_and_progress(self):
-        from features import targets
-        import config.app_state as st
-        old = getattr(st, "workflows", None)
-        try:
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "_load", return_value={}):
-                st.workflows = {"target_upgrade": {"enabled": False}}
-                self.assertEqual(targets.saving(), "")
-                st.workflows = {"target_upgrade": {"enabled": True}}
-                self.assertIn("saving for", targets.saving())
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "target_done", return_value=True):
-                self.assertEqual(targets.saving(), "")                      # everything bought
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    queue_patch(make_cfg(farm=False)):
-                self.assertEqual(targets.saving(), "")                      # buy only: banks nothing
-            with mock.patch.object(targets, "armed_name", return_value="Gild"):
-                self.assertIn("armed", targets.saving())
-        finally:
-            st.workflows = old
 
 
 class WorkflowAutoPersistTest(unittest.TestCase):
@@ -1141,7 +1091,7 @@ class BuyOnlyTest(unittest.TestCase):
 
     CFG = make_cfg(name="Plat 1", page="construct_platinize", farm=False, check_every_s=900,
                    costs=["Stone veins", "Tin", "Copper", "Mithril", "Adamant", "gems"],
-                   on_done={"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"PLENTY_FIRST": "off"}})
+                   on_done={"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"BOMB_EXCESS_CLEAR": True}})
     ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
 
     def setUp(self):

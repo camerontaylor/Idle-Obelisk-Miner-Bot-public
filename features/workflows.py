@@ -3998,9 +3998,8 @@ _lazy = threading.local()   # .run: the lock-free run of this thread (dict) or N
 
 def _lock_at_input(sent: bool = True):
     """core.tapper lock hook: a no-op except in the thread of a lock-free
-    workflow run that has not taken the lock yet. Takes it (named for the
-    run's workflow, so the floors acquire hook tells floor_manager apart)
-    or raises _LockAtInput.
+    workflow run that has not taken the lock yet. Takes it or raises
+    _LockAtInput.
     `sent` is false when take_lock() called this before knowing whether a
     tap follows."""
     run = getattr(_lazy, "run", None)

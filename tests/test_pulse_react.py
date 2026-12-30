@@ -16,6 +16,7 @@ from core import adb_helper
 from features import pulse_react as pr, pulse_record, rock_frame, transmute_hold as th
 from features.rock_frame import Seen
 from tests.test_pulse_clicks import _Env
+from tests.test_transmute_hold import NO_PULSE_ROW, decision, pulse_row
 from tools import pulse_clip, pulse_sim
 from tools.pulse_sim import F, Game
 
@@ -321,9 +322,6 @@ class DecideTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ the loop
 
-ROW = {"auto": "plenty", "pulse": "transmuter", "drones": [], "extra": {"clicks": 4}, "steps": []}
-ROW_OFF = {**ROW, "pulse": None}
-
 class HoldTest(unittest.TestCase):
     """What the frames show during a hold does not change what was sent."""
 
@@ -374,7 +372,7 @@ class LoopTest(unittest.TestCase):
         self.game = g = game or Game()
         self.logs, self.host, self.refused = [], th._Host(), []
         settings = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, "TRANSMUTE_REACT_PREDICT": "off",
-                    "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_REACT_CLICK_AIM_MS": 15, "TRANSMUTE_HOLD_CLICKS": 4, "TRANSMUTE_HOLD_HAND_PRESS_MS": 25,
+                    "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_REACT_CLICK_AIM_MS": 15, "clicks": 4, "TRANSMUTE_HOLD_HAND_PRESS_MS": 25,
                     "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 22, "TRANSMUTE_HOLD_CLICKS_GAP_MS": 25,
                     "TRANSMUTE_HOLD_CLICKS_STYLE": "taps", "GAME_SPEED": 1.25 / g.period, **over}
         the_io = {**g.io(), **(io or {})}
@@ -387,7 +385,7 @@ class LoopTest(unittest.TestCase):
             pulse_record.note(event, **f)
         try:
             with _Env(floor=floor, **settings) as self.env, mock.patch.object(th, "_trace", trace), \
-                    mock.patch.object(th, "read", lambda img, bomb="transmuter": {**self.env.view, "on_mine": view_mine or g.here}):
+                    mock.patch.object(th, "read", lambda img: {**self.env.view, "on_mine": view_mine or g.here}):
                 self.before_run()
                 while g.t < 1000 + seconds:
                     self.steps += 1
@@ -577,7 +575,7 @@ class LoopTest(unittest.TestCase):
         self.assertEqual((rec["floor"], rec["timing"]), (87, "react"))
 
     def test_clicks_off_sends_fire_taps_only(self):
-        self.run_game(TRANSMUTE_HOLD_CLICKS=0)
+        self.run_game(clicks=0)
         self.assertEqual({k for k, *_ in self.game.sent}, {"fire"})
         self.assertEqual(self.status, "pulse@react:tapping")
 
@@ -649,21 +647,17 @@ class LoopTest(unittest.TestCase):
                  "another input since the gate": lambda: self.active.append(1e12),
                  # floor 40 is below TRANSMUTE_REACT_FROM and the clock's tap comes later
                  "the floor changed": lambda: (th._known_floor.configure_mock(return_value=40),
-                                               setattr(s, "TRANSMUTE_HOLD", "off")),
-                 "the combo row changed": lambda: self.rows.append(ROW_OFF),
+                                               setattr(self.env, "decision", decision(pulse_row(4), hand=None))),
+                 "the combo row changed": lambda: setattr(self.env, "decision", decision(NO_PULSE_ROW, hand=None)),
                  "stopping": th._stop_evt.set}
         for reason, act in cases.items():
             with self.subTest(reason):
-                self.wanted, self.active, self.rows = [], [0.0], [ROW if "row" in reason else None]
+                self.wanted, self.active = [], [0.0]
                 g = Game(life=None, kill=False)
                 g.hooks[1002.0] = act
-                rows = mock.patch.object(th, "_row", lambda now=None: self.rows[-1])
-                rows.start()
-                self.addCleanup(rows.stop)
                 try:
                     self.run_game(2.3, g, io={"wanted": lambda: bool(self.wanted), "last_active": lambda: self.active[-1]})
                 finally:
-                    rows.stop()
                     th._stop_evt.clear()
                 self.assertTrue(self.quiet(1001, 1002))
                 self.assertIn(reason, self.refused)
@@ -686,7 +680,7 @@ class LoopTest(unittest.TestCase):
         self.assertTrue([x for x in g.sent if 1010 < x[1] < 1060])      # never a floor where neither fires
 
     def test_ten_untagged_sets_fall_back(self):
-        self.run_game(12, Game(deaf=999), TRANSMUTE_HOLD_CLICKS=0)
+        self.run_game(12, Game(deaf=999), clicks=0)
         self.assertTrue(any("10 sets in a row without a tag" in m for m in self.logs), self.logs)
 
     def test_a_failed_stream_falls_back(self):
@@ -725,11 +719,11 @@ class LoopTest(unittest.TestCase):
         self.assertGreater(sum(a and b for a, b in g.sets[12:-1]) / len(g.sets[12:-1]), 0.9)
 
     def test_the_refusal_check_is_quick(self):
-        with _Env(floor=87, TRANSMUTE_HOLD_PULSE_TIMING="react", TRANSMUTE_HOLD_CLICKS=4):
-            took = []
+        with _Env(floor=87, TRANSMUTE_HOLD_PULSE_TIMING="react", clicks=4):
+            took, row = [], th._row()
             for _ in range(200):
                 began = time.perf_counter()
-                self.assertEqual(th._react_refusal(th._Host(), {}, 87, None, time.time(), time.monotonic() + 1), "")
+                self.assertEqual(th._react_refusal(th._Host(), {}, 87, row, time.time(), time.monotonic() + 1), "")
                 took.append(time.perf_counter() - began)
         self.assertLess(statistics.median(took), 0.001)
 

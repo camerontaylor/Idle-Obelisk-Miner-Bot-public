@@ -324,17 +324,23 @@ def _raw_floors(raw):
         values = raw.get(new_section)
         if old_section == "floors" and isinstance(values, dict) and new_key in values:
             out.setdefault(old_key, values[new_key])
+    # The one `bombs` key the old Chain rule read (`_old_destruct_floor`).
+    bombs = raw.get("bombs")
+    if isinstance(bombs, dict) and "BOMB_DESTRUCT_FLOOR" in bombs:
+        out.setdefault("BOMB_DESTRUCT_FLOOR", bombs["BOMB_DESTRUCT_FLOOR"])
     return out
 
 
 def _old_destruct_floor(floors):
-    """BOMB_DESTRUCT_FLOOR as an old file saved it (60 when it did not): the
-    floor an old CHAIN_RUN_FLOOR of 0 stood for. The setting itself went with
-    the old bomb rules; only this migration still reads a saved value."""
+    """BOMB_DESTRUCT_FLOOR as an old file saved it (its last default, 90, when
+    it did not): the floor an old CHAIN_RUN_FLOOR of 0 stood for. The setting
+    itself went with the old bomb rules; only this migration still reads a
+    saved value (`_raw_floors` carries it over from the `bombs` section)."""
+    from config.settings_migration import OLD_DESTRUCT_FLOOR_DEFAULT
     try:
-        return max(0, int(floors.get("BOMB_DESTRUCT_FLOOR", 60)))
+        return max(0, int(floors.get("BOMB_DESTRUCT_FLOOR", OLD_DESTRUCT_FLOOR_DEFAULT)))
     except (TypeError, ValueError):
-        return 60
+        return OLD_DESTRUCT_FLOOR_DEFAULT
 
 
 def _chain_fields(floors):

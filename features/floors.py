@@ -1337,9 +1337,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         # a shallow floor. Keep what is applied until the floor is read (found
         # by the shadow arbiter, 2026-12-05).
         floor = None
-    # slot_first: this legacy reads the slot before deciding and keeps it on a
-    # guess (tools/arbiter_journal.py --ready no longer excuses those differences)
-    last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied, slot_first=True)
+    last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied)
     if panel:
         from features import drone_pause
         from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds

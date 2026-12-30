@@ -230,13 +230,17 @@ def decide(beliefs, now, claim_memory=None):
     # the slot keeps what is firing, no pulse goes out and the suits stay.
     try:
         rows_belief = beliefs.get("combo_rows")
-        if rows_belief is None:
-            raise RuntimeError("no combo_rows belief for this check")
-        rows = rows_belief.value
-        if not isinstance(rows, dict):
-            raise ValueError("combo_rows belief is not an object")
+        rows = rows_belief.value if rows_belief is not None else None
         if table_facts is None:
             raise RuntimeError("table facts unavailable")
+        if forced:
+            # The prestige's forced bomb is an input, not a row's answer: it
+            # must go on the slot even when the rows cannot be read.
+            rows = rows if isinstance(rows, dict) else {}
+        elif rows_belief is None:
+            raise RuntimeError("no combo_rows belief for this check")
+        elif not isinstance(rows, dict):
+            raise ValueError("combo_rows belief is not an object")
         answer = combos.decide(table_facts, d.claim, rows, forced, paused)
         combo = asdict(answer)
         row = rows.get(answer.row) if answer.row is not None else None

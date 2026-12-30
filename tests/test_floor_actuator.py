@@ -446,45 +446,16 @@ class ReconcileTest(unittest.TestCase):
         state.floor_claim_hold = False
         self.assertEqual(floor_auto._blocked(), "")
 
-    def test_the_replay_maps_every_claim_owner(self):
-        # The pre-4b reverse shadow's guard decoder now lives in the replay
-        # tool, the only reader of old journals (audit 2026-12-13, D6).
-        from features import floor_auto
-        from tools.strategy_replay import _owner_from_guard
-        expected = {"star_park": "star", "star_follow": "star",
-                    "hold": "floor_auto", "vein_spend": "star",
-                    "target_farm": "target", "delve": "contract",
-                    "rainbow": "grainbow", "climb": "floor_auto"}
-        for activity, owner in expected.items():
-            with self.subTest(activity=activity):
-                state.floor_claim_activity = activity
-                state.floor_claim_hold = True
-                self.assertEqual(_owner_from_guard(floor_auto._blocked()), owner)
-
-    def test_the_replay_map_covers_every_activity(self):
-        # A new activity must be given its pre-4b owner name, or an old
-        # journal with that claim in it reads as floor_auto. The map keeps
-        # `rainbow` (the Grainbow claim; PR 1 of docs/COMBO_ROWS_PLAN.md
-        # removed the activity) so an old journal still reads its owner.
-        from features.policy import activities
-        from tools import strategy_replay
-        self.assertEqual(set(activities.ACTIVITY_ORDER),
-                         set(strategy_replay.CLAIM_LEGACY_OWNER) - {"rainbow"})
-        self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["rainbow"], "grainbow")
-
     def test_trip_and_pause_outrank_the_claim_hold(self):
         # Review follow-up 1 (Muse M4).
         from features import floor_auto
-        from tools.strategy_replay import _owner_from_guard
         state.floor_claim_activity = "star_park"
         state.floor_claim_hold = True
         state.smart_craft_trip = "crafting"
         self.assertEqual(floor_auto._blocked(), "floor trip active")
-        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "smart_craft")
         state.smart_craft_trip = None
         state.automation_paused = True
         self.assertEqual(floor_auto._blocked(), "automation paused")
-        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "paused")
 
 
 class ClaimMemoryTest(unittest.TestCase):

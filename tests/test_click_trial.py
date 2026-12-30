@@ -64,25 +64,37 @@ class FrameMetricsTest(unittest.TestCase):
 
 
 class RunTrialTest(unittest.TestCase):
+    """`run` patches the click timing settings and writes each arm's click
+    count into the combo row in use, then restores both."""
+
     SAVED = {
-        "TRANSMUTE_HOLD_CLICKS": 3,
         "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 55,
         "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": 410,
         "TRANSMUTE_HOLD_CLICKS_GATE": "marks",
-        "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 70,
         "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 0,
         "TRANSMUTE_HOLD_CLICKS_GAP_MS": 0,
         "TRANSMUTE_HOLD_CLICKS_RESERVE_MS": 0,
         "TRANSMUTE_HOLD_CLICKS_STYLE": "taps",
     }
+    ROW = {"auto": "plenty", "pulse": "transmuter", "extra": {"clicks": 3},
+           "drones": "leave", "steps": [{"from": 70, "extra": {"clicks": 1}}]}
+    ROW_PATH = "/api/combos/other"
 
     def _settings(self):
         sec = dict(self.SAVED)
-        sec.update({"TRANSMUTE_HOLD": "pulse", "OTHER": 1})
+        sec.update({"TRANSMUTE_HOLD_PULSE_TIMING": "react", "OTHER": 1})
         return {SECTION: sec, "web": {}}
+
+    def _combos(self):
+        return {"ok": True, "preset": "deep", "now": {"row": "other"},
+                "rows": [{"id": "star", "value": dict(self.ROW, steps=[])},
+                         {"id": "other", "value": self.ROW}]}
 
     def _fake(self, calls, fail_restore=False, settings=None, fail_on=None, interrupt_on=None,
               combos=None, combos_error=None):
+        """The dashboard: `fail_on` / `interrupt_on` name the click count whose
+        row write fails or is interrupted; `fail_restore` fails the settings
+        patch that carries the saved values."""
         def fake(base, path, payload=None, timeout=10.0, method=None):
             calls.append((base, path, payload))
             if path == "/api/config/settings":
@@ -90,43 +102,42 @@ class RunTrialTest(unittest.TestCase):
             if path == "/api/combos":
                 if combos_error is not None:
                     raise combos_error
-                if combos is not None:
-                    return combos
-                # the old bot has no /api/combos endpoint
-                raise ct.HttpError(f"GET {base}{path}: HTTP 404 Not Found", 404)
+                return combos if combos is not None else self._combos()
             if path == "/api/state":
                 return {"detect_floor": {"current": 76}}
             if path == "/api/arbiter":
                 return {"decision": {"bomb": "plenty"}}
             if path == "/api/config/settings/patch":
-                vals = (payload or {}).get(SECTION, {})
-                if fail_on is not None and vals.get("TRANSMUTE_HOLD_CLICKS") == fail_on:
+                if fail_restore and (payload or {}).get(SECTION, {}) == self.SAVED:
                     raise RuntimeError("patch failed")
-                if fail_restore and vals == self.SAVED:
-                    raise RuntimeError("patch failed")
-                if interrupt_on is not None and vals.get("TRANSMUTE_HOLD_CLICKS") == interrupt_on:
-                    raise KeyboardInterrupt
                 return {"ok": True, "apply": "live"}
-            raise AssertionError(path)
+            if path == self.ROW_PATH and method == "PUT":
+                if payload["value"] != self.ROW:          # an arm, not the restore
+                    clicks = payload["value"]["extra"]["clicks"]
+                    if fail_on is not None and clicks == fail_on:
+                        raise RuntimeError("row put failed")
+                    if interrupt_on is not None and clicks == interrupt_on:
+                        raise KeyboardInterrupt
+                return {"ok": True}
+            raise AssertionError((method, path))
         return fake
 
-    def test_combos_404_uses_the_settings_path(self):
-        calls = []
-        with tempfile.TemporaryDirectory() as d:
-            with mock.patch.object(ct, "http_json", side_effect=self._fake(calls)):
-                with contextlib.redirect_stdout(io.StringIO()):
-                    code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d,
-                                    "--base-url", "http://test"])
-        self.assertEqual(code, 0)
-        self.assertIn("/api/combos", [path for _b, path, _p in calls])
+    @staticmethod
+    def _patches(calls):
+        return [p[SECTION] for _b, path, p in calls if path == "/api/config/settings/patch"]
+
+    def _puts(self, calls):
+        return [p for _b, path, p in calls if path == self.ROW_PATH]
 
     def test_a_combo_endpoint_failure_stops_before_changing_anything(self):
         cases = [
+            ("404", ct.HttpError("GET http://test/api/combos: HTTP 404 Not Found", 404), "HTTP 404"),
             ("500", ct.HttpError("GET http://test/api/combos: HTTP 500 boom", 500), "HTTP 500"),
             ("timeout", TimeoutError("timed out"), "timed out"),
             ("malformed object", {"not": "the card"}, "malformed answer"),
             ("malformed list", ["row"], "malformed answer"),
             ("refused", {"ok": False, "error": "card unavailable"}, "card unavailable"),
+            ("no current row", {"ok": True, "preset": "deep", "rows": []}, "no current row"),
         ]
         for label, failure, expected in cases:
             with self.subTest(label=label), tempfile.TemporaryDirectory() as d:
@@ -143,26 +154,22 @@ class RunTrialTest(unittest.TestCase):
                 self.assertEqual(code, 1, label)
                 self.assertIn("/api/combos", err.getvalue(), label)
                 self.assertIn(expected, err.getvalue(), label)
-                self.assertEqual([p for _b, path, p in calls if path == "/api/config/settings/patch"], [], label)
+                self.assertEqual(self._patches(calls), [], label)
+                self.assertEqual(self._puts(calls), [], label)
                 self.assertFalse((Path(d) / "restore.json").exists(), label)
                 self.assertFalse((Path(d) / "arms.jsonl").exists(), label)
 
-    def test_fetch_combos_only_treats_http_404_as_an_old_bot(self):
-        with mock.patch.object(ct, "http_json",
-                               side_effect=ct.HttpError("GET /api/combos: HTTP 404 Not Found", 404)):
-            self.assertIsNone(ct.fetch_combos("http://test"))
-        with mock.patch.object(ct, "http_json",
-                               side_effect=RuntimeError("GET http://test/api/combos: HTTP 404 Not Found")):
-            self.assertIsNone(ct.fetch_combos("http://test"))
-        with mock.patch.object(ct, "http_json",
-                               side_effect=RuntimeError("GET http://test/api/combos: HTTP 500 boom")):
-            with self.assertRaisesRegex(RuntimeError, r"GET /api/combos failed: .*HTTP 500"):
-                ct.fetch_combos("http://test")
-        with mock.patch.object(ct, "http_json", return_value={"rows": []}):
+    def test_fetch_combos_accepts_only_the_card(self):
+        for error in (ct.HttpError("GET /api/combos: HTTP 404 Not Found", 404),
+                      RuntimeError("GET http://test/api/combos: HTTP 500 boom")):
+            with mock.patch.object(ct, "http_json", side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, r"GET /api/combos failed: .*HTTP (404|500)"):
+                    ct.fetch_combos("http://test")
+        with mock.patch.object(ct, "http_json", return_value={"now": {}}):
             with self.assertRaisesRegex(RuntimeError, "malformed answer"):
                 ct.fetch_combos("http://test")
-        with mock.patch.object(ct, "http_json", return_value={"actuate": True, "now": {}}):
-            self.assertEqual(ct.fetch_combos("http://test")["actuate"], True)
+        with mock.patch.object(ct, "http_json", return_value=self._combos()):
+            self.assertEqual(ct.fetch_combos("http://test")["preset"], "deep")
 
     def test_patches_arms_and_restores_saved_values(self):
         calls = []
@@ -172,15 +179,20 @@ class RunTrialTest(unittest.TestCase):
                     code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d,
                                     "--base-url", "http://test"])
             self.assertEqual(code, 0)
-            patches = [p[SECTION] for _b, path, p in calls if path == "/api/config/settings/patch"]
+            patches, puts = self._patches(calls), self._puts(calls)
             self.assertEqual(len(patches), 4)
-            self.assertEqual([p["TRANSMUTE_HOLD_CLICKS"] for p in patches[:3]], [0, 2, 5])
             self.assertEqual(patches[-1], self.SAVED)
             for p in patches:
-                self.assertEqual(set(p), set(ct.ARM_KEYS))
+                self.assertEqual(set(p), set(ct.ROW_TIMING_KEYS))
+            # the click count goes to the row alone: its base and every step
+            self.assertEqual([p["value"]["extra"]["clicks"] for p in puts[:3]], [0, 2, 5])
+            self.assertEqual([p["value"]["steps"][0]["extra"]["clicks"] for p in puts[:3]], [0, 2, 5])
+            self.assertEqual(puts[-1], {"preset": "deep", "value": self.ROW})
+            self.assertEqual(len(puts), 4)
             self.assertFalse((Path(d) / "restore.json").exists())     # restored: renamed
             saved = json.loads((Path(d) / "restored.json").read_text())
-            self.assertEqual(saved, {SECTION: self.SAVED})
+            self.assertEqual(saved, {SECTION: self.SAVED,
+                                     "combos": {"row": "other", "preset": "deep", "value": self.ROW}})
             lines = [json.loads(x) for x in (Path(d) / "arms.jsonl").read_text().splitlines()]
             self.assertEqual([x["arm"] for x in lines], ["B0", "C2", "C5"])
             for rec in lines:
@@ -194,13 +206,14 @@ class RunTrialTest(unittest.TestCase):
 
     def test_refuses_when_arm_keys_are_missing(self):
         calls = []
-        bad = {SECTION: {"TRANSMUTE_HOLD": "pulse"}}
+        bad = {SECTION: {"TRANSMUTE_HOLD_PULSE_TIMING": "react"}}
         with tempfile.TemporaryDirectory() as d:
             with mock.patch.object(ct, "http_json", side_effect=self._fake(calls, settings=bad)):
                 with contextlib.redirect_stderr(io.StringIO()):
                     code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d])
             self.assertEqual(code, 1)
-            self.assertEqual([p for _b, path, p in calls if path == "/api/config/settings/patch"], [])
+            self.assertEqual(self._patches(calls), [])
+            self.assertEqual(self._puts(calls), [])
             self.assertFalse((Path(d) / "restore.json").exists())
 
     def test_restores_on_exception(self):
@@ -210,9 +223,10 @@ class RunTrialTest(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                     code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d])
             self.assertEqual(code, 1)
-            patches = [p[SECTION] for _b, path, p in calls if path == "/api/config/settings/patch"]
-            self.assertEqual(patches[-1], self.SAVED)
-            self.assertEqual(patches[-2]["TRANSMUTE_HOLD_CLICKS"], 2)
+            self.assertEqual(self._patches(calls)[-1], self.SAVED)
+            puts = self._puts(calls)
+            self.assertEqual(puts[-1]["value"], self.ROW)
+            self.assertEqual(puts[-2]["value"]["extra"]["clicks"], 2)
             lines = [json.loads(x) for x in (Path(d) / "arms.jsonl").read_text().splitlines()]
             self.assertEqual([x["arm"] for x in lines], ["B0"])
 
@@ -223,8 +237,8 @@ class RunTrialTest(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                     code = ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d])
             self.assertEqual(code, 130)
-            patches = [p[SECTION] for _b, path, p in calls if path == "/api/config/settings/patch"]
-            self.assertEqual(patches[-1], self.SAVED)
+            self.assertEqual(self._patches(calls)[-1], self.SAVED)
+            self.assertEqual(self._puts(calls)[-1]["value"], self.ROW)
 
     def test_a_failed_restore_fails_the_run_and_keeps_restore_json(self):
         calls = []
@@ -237,24 +251,29 @@ class RunTrialTest(unittest.TestCase):
             self.assertTrue((Path(d) / "restore.json").exists())
             self.assertIn("RESTORE FAILED", err.getvalue())
             self.assertNotIn("settings restored", err.getvalue())
+            self.assertEqual(self._puts(calls)[-1]["value"], self.ROW)   # the row is still put back
             # the directory is refused until restored by hand
             with mock.patch.object(ct, "http_json", side_effect=self._fake([])):
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", d]), 1)
 
-    def test_control_arms_lower_the_click_minimum(self):
-        arms = ct.load_arms("CONTROL")
-        self.assertEqual([n for n, _k in arms], ["B0lo", "C2lo", "C5lo"])
-        self.assertTrue(all(k["TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"] == 0 for _n, k in arms))
-        self.assertTrue(all(k["TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"] == 73 for _n, k in ct.load_arms("S1")))
+    def test_no_arm_names_a_removed_setting(self):
+        from config import registry
+        known = {setting.key for setting in registry.SETTINGS}
+        self.assertEqual(set(ct.ROW_TIMING_KEYS) - known, set())
+        for name, keys in ct.ARMS.items():
+            self.assertEqual(set(keys), set(ct.ARM_KEYS), name)
+            self.assertEqual(set(keys) - known, {ct.CLICKS}, name)
+        for names in ct.ARM_SETS.values():
+            self.assertEqual(set(names) - set(ct.ARMS), set())
 
     def test_arms_file_list_and_objects(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "arms.json"
-            p.write_text(json.dumps(["B0", {"name": "X", "keys": {"TRANSMUTE_HOLD_CLICKS": 3}}]))
+            p.write_text(json.dumps(["B0", {"name": "X", "keys": {"clicks": 3}}]))
             arms = ct.load_arms(arms_file=str(p))
             self.assertEqual([a for a, _k in arms], ["B0", "X"])
-            self.assertEqual(arms[1][1]["TRANSMUTE_HOLD_CLICKS"], 3)
+            self.assertEqual(arms[1][1][ct.CLICKS], 3)
             self.assertEqual(arms[1][1]["TRANSMUTE_HOLD_CLICKS_DELAY_MS"], 40)
             self.assertEqual(arms[1][1]["TRANSMUTE_HOLD_CLICKS_GATE"], "off")
 
@@ -447,7 +466,7 @@ class GrabPreflightTest(unittest.TestCase):
         def fake(base, path, payload=None, timeout=10.0):
             calls.append(path)
             if path == "/api/combos":
-                raise ct.HttpError(f"GET {base}{path}: HTTP 404 Not Found", 404)
+                return RunTrialTest()._combos()
             return settings
 
         with tempfile.TemporaryDirectory() as d:

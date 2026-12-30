@@ -263,8 +263,7 @@ def star_park(beliefs, p):
     """A star buff outranks target farming in every mode (owner 2026-12-12).
 
     The name is the priority label. Modes that park on the buff
-    (`activities._buff_only`: progression/pets/happybot/contracts and the
-    no-excess Veinmorpher modes) keep an existing park, even when a deeper
+    (`activities._buff_only`: progression/pets/happybot/contracts) keep an existing park, even when a deeper
     floor is known; `stars`/`platinize` follow the deepest usable floor on
     each re-check, buff or not. `Claim.buff_park` tells the actuator which
     legacy view to publish.
