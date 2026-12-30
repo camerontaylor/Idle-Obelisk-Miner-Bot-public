@@ -297,11 +297,6 @@ def compare(decision, trace, applied, observed_drone=None, now=None):
     if trace.get("drone") is not None and trace.get("drone") == decision.drone_mode \
             and observed_drone is not None and observed_drone != decision.drone_mode and not settling:
         diffs.append(f"drone state shows {observed_drone}, both want {decision.drone_mode}")
-    # The Chain, the pause mode, the toggles and the mine-hold field are still
-    # decided by the floor check itself, before it asks for the decision. Where
-    # the decision's own answers differ, the check says so here (shadow before
-    # control, docs/SIMPLIFY_PLAN.md S5): nothing actuates from this.
-    diffs.extend(trace.get("decision_vs_live") or ())
     return diffs, []
 
 

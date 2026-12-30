@@ -730,9 +730,12 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         self.assertIsNone(d.combo.get("row_value"))
         self.assertIs(th._row(), th._ROW_NONE)
 
-    def test_every_facts_call_carries_the_leave_input(self):
-        """Every facts.live call of the check gets `away` (False here: the
-        check itself does not leave the mine)."""
+    def test_the_check_decides_once_and_never_as_a_leave(self):
+        """Since S5b the floor check asks no table itself (no `facts.live`
+        call of its own): its controls are the Decision's. A floor check does
+        not leave the mine, so the right toggle's answer must not be the
+        "leaving the mine" row."""
+        from features import floors
         from features.policy import facts as policy_facts
         calls = []
         real = policy_facts.live
@@ -743,10 +746,11 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
 
         with mock.patch.object(policy_facts, "live", side_effect=spy):
             self._run()
-        self.assertTrue(calls)
-        for kw in calls:
-            self.assertIn("away", kw)
-            self.assertFalse(kw["away"])
+            trace = dict(floors.S.last_trace)
+        self.assertEqual(calls, [])
+        self.assertIn("right_because", trace)
+        self.assertNotIn("leaving the mine", str(trace["right_because"]))
+        self.assertNotIn("table_error", trace)
 
 
 class PulsePhaseTest(unittest.TestCase):

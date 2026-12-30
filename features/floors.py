@@ -578,12 +578,6 @@ def mine_holds_on():
     return str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on"
 
 
-def _table_cfg():
-    """The settings the Chain, drone and mine-hold tables read (facts.live cfg)."""
-    return {"mine_holds": mine_holds_on(),
-            "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 90) or 0)}
-
-
 S.add(_last_decide_line="")
 
 
@@ -637,7 +631,7 @@ def _settled(result):
     return result
 
 
-def _decide_bomb(exact, guess, exp_count, force, log, now=None):
+def _decide_bomb(exact, guess, exp_count, force, log, now=None, made=None):
     """The bomb arbiter.decide() picks on the beliefs this check observed:
     the floor detect_floor knew (exact) or the guess, the Exp count read now,
     the slot seen on screen (last_trace), the workflow's forced bomb (`force`,
@@ -659,6 +653,10 @@ def _decide_bomb(exact, guess, exp_count, force, log, now=None):
         if force:
             snap["forced"] = b(force, "workflow step (forced bomb)", now, True)
         decision = arbiter.decide(snap, now, claim_memory=claims_policy.memory())
+        if made is not None:
+            # The Decision itself, for the Chain, the toggles and the pause
+            # mode: they are decided also when no row names a bomb.
+            made["decision"] = decision
         if decision is None or decision.bomb is None:
             raise ValueError((decision.bomb_because if decision is not None else "") or "no bomb decision")
         if decision.bomb != "off" and decision.bomb not in floor_slot.AF_BOMBS:
@@ -730,43 +728,16 @@ def claim_auto_floor():
     return beliefs.claim_auto_floor()
 
 
-CONTROLS = (("Chain", "chain", "chain"), ("drone pause mode", "drone_table", "drone_mode"),
-            ("fixed toggles", "toggles", "toggles"), ("right toggle", "right", "right_toggle"))
-
-
-def _decision_controls():
-    """(chain, pause mode, its reason, fixed toggles, right toggle) of this
-    check's own Decision, or None: the setting is off, the check made no
-    Decision, or the Decision's tables failed (its answers are fallbacks)."""
-    if not getattr(s, "FLOOR_CHECK_USES_DECISION", False):
+def _decision_controls(decision):
+    """(chain, pause mode, its reason, fixed toggles, right toggle) of a
+    Decision, or None when there is none or its tables failed (its answers
+    are then the arbiter's own fallbacks, not table answers)."""
+    if decision is None:
         return None
-    if S.last_decision is None or S._decision_published != S._decision_check:
-        return None
-    decision = S.last_decision[0]
     if str(getattr(decision, "chain_because", "") or "").startswith("table error"):
         return None
     return (decision.chain, decision.drone_mode, decision.drone_because,
             dict(decision.toggles or {}), decision.right_toggle)
-
-
-def decision_vs_live(decision, trace, mine_holds_allowed):
-    """Where the decision's Chain, pause mode, toggles, right toggle and
-    mine-hold field differ from what this check decided itself and actuated
-    (`trace`), as journal lines. Empty when they agree, when the check's own
-    tables raised, or when the decision has no table answer to compare.
-    Shadow only (docs/SIMPLIFY_PLAN.md S5): nothing actuates from it."""
-    if decision is None or trace.get("table_error") or "chain_table" not in trace:
-        return []
-    if str(getattr(decision, "chain_because", "") or "").startswith("table error"):
-        return []
-    out = []
-    for label, key, field in CONTROLS:
-        live, want = trace.get(key), getattr(decision, field, None)
-        if live != want:
-            out.append(f"{label} live={live} decision={want}")
-    if mine_holds_allowed != decision.mine_holds:
-        out.append(f"mine holds live={mine_holds_allowed} decision={decision.mine_holds}")
-    return out
 
 
 def _settle_suits(screen, tap, sleep, log, p):
@@ -866,46 +837,9 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     S.last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=S._applied)
     if panel:
         from features import drone_pause
-        from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
-        table_cfg = _table_cfg()
-        try:
-            table_facts = facts.live(floor=floor, exact=bool(exact), applied=S._applied,
-                                     strategy=policy.current(), cfg=table_cfg,
-                                     paused=bool(getattr(state, "automation_paused", False)),
-                                     target_veins=bool(getattr(state, "target_veins", "")),
-                                     away=False,       # a floor check is not a leave
-                                     auto_floor=claim_auto_floor())
-            chain_want, chain_why = chain_policy.decide(table_facts)
-            pause_want, pause_why = drone_policy.pause_mode(table_facts)
-            fixed, fixed_why = drone_policy.fixed_toggles(table_facts)
-            right_want, right_why = drone_policy.right_toggle(table_facts)
-            # Design 7.5: the one field the mine-hold worker reads. Published on
-            # every floor check, also while the arbiter is in shadow only.
-            state.mine_holds_allowed = mine_holds.allowed(table_facts)
-            state.mine_holds_floor = table_facts.floor
-        except Exception as exc:
-            # The tables are pure, but a malformed strategy or belief must not
-            # break the floor check: keep the pre-cutover answers rather than
-            # freezing the controls (owner review of the 2026-12-13 cleanup,
-            # P2). The Chain keeps the run-floor rule from the strategy and the
-            # pause mode is forced off; the right toggle is left as it is.
-            reason = f"table error: {type(exc).__name__}: {exc}"
-            fallback_chain, fallback_drone = _table_fallback(floor, exact)
-            chain_want, chain_why = fallback_chain, reason
-            pause_want, pause_why = fallback_drone, reason
-            right_want, right_why = None, reason
-            fixed, fixed_why = {"cherry": "paused"}, reason
-            state.mine_holds_allowed = None
-            state.mine_holds_floor = None
-            S.last_trace["table_error"] = reason
-        S.last_trace.update(chain=chain_want,
-                          chain_table=chain_want, chain_because=chain_why,
-                          drone_table=pause_want, drone_because=pause_why,
-                          toggles=fixed, toggles_because=fixed_why,
-                          right=right_want, right_because=right_why)
         # The reads below are all of this check's first frame; the toggles and
-        # the pause mode are actuated after the decision (S5b), in the same
-        # order of taps as before: toggles, pause mode, then the bomb.
+        # the pause mode are switched after the decision, in the order of taps
+        # this check always had: toggles, pause mode, then the bomb.
         for name in DESTRUCT_BOMBS:
             n = floor_slot._bomb_count(img, name)
             if n is not None:
@@ -959,26 +893,44 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     # The arbiter decides on this check's own observations. No bomb decision
     # (no rows, a row error, an unreadable state) leaves the slot exactly as
     # it is.
-    want = _decide_bomb(exact, guess, exp_count, force, log)
+    made = {}
+    want = _decide_bomb(exact, guess, exp_count, force, log, made=made)
     if S._suit_pending is not None:
         S._suit_pending["decided"] = True
-    if panel and S.last_decision is not None and S._decision_published == S._decision_check:
-        differs = decision_vs_live(S.last_decision[0], S.last_trace,
-                                   getattr(state, "mine_holds_allowed", None))
-        if differs:
-            S.last_trace["decision_vs_live"] = differs
     if panel:
-        # S5b of docs/SIMPLIFY_PLAN.md: with FLOOR_CHECK_USES_DECISION the
-        # Chain, the fixed toggles, the right toggle, the pause mode and the
-        # mine-hold permission are the Decision's, made once above. The
-        # check's own table answers (still computed, still compared and
-        # journaled as decision_vs_live) are used with the setting off, when
-        # this check has no Decision, or when the Decision's tables failed.
-        used = _decision_controls()
-        if used is not None:
-            chain_want, pause_want, pause_why, fixed, right_want = used
-            state.mine_holds_allowed = S.last_decision[0].mine_holds
-        S.last_trace["controls_from"] = "decision" if used is not None else "tables"
+        # One evaluation per check (docs/SIMPLIFY_PLAN.md S5b): the Chain, the
+        # fixed toggles, the right toggle, the pause mode and the mine-hold
+        # permission are the Decision's. Until 2026-12-31 this check asked the
+        # same tables itself first; 507 live checks showed no difference.
+        controls = _decision_controls(made.get("decision"))
+        if controls is not None:
+            decision = made["decision"]
+            chain_want, pause_want, pause_why, fixed, right_want = controls
+            chain_why, fixed_why, right_why = decision.chain_because, decision.toggles_because, decision.right_because
+            # Design 7.5: the one field the mine-hold worker reads.
+            state.mine_holds_allowed = decision.mine_holds
+            state.mine_holds_floor = floor
+        else:
+            # No Decision, or its tables raised (a malformed strategy or
+            # belief): the controls must not freeze (owner review of the
+            # 2026-12-13 cleanup, P2). The Chain keeps the run-floor rule from
+            # the strategy, the pause mode is off, the right toggle is left as
+            # it is, and no mine hold is allowed.
+            reason = str(getattr(made.get("decision"), "chain_because", "") or
+                         S.last_trace.get("decision_error") or "no decision")
+            if not reason.startswith("table error"):
+                reason = f"table error: {reason}"
+            chain_want, pause_want = _table_fallback(floor, exact)
+            chain_why = pause_why = right_why = fixed_why = reason
+            right_want, fixed = None, {"cherry": "paused"}
+            state.mine_holds_allowed = None
+            state.mine_holds_floor = None
+            S.last_trace["table_error"] = reason
+        S.last_trace.update(chain=chain_want,
+                            chain_table=chain_want, chain_because=chain_why,
+                            drone_table=pause_want, drone_because=pause_why,
+                            toggles=fixed, toggles_because=fixed_why,
+                            right=right_want, right_because=right_why)
         toggle_want = {"chain": chain_want, **fixed, "right": right_want}
         if getattr(state, "automation_paused", False):
             toggle_want["cherry"] = None      # guard 6: no toggle is tapped while paused

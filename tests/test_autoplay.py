@@ -2062,47 +2062,55 @@ class AutofireAndXpTest(unittest.TestCase):
         finally:
             floors.reset_after_prestige()
 
-    def test_the_floor_check_can_switch_the_controls_from_its_decision(self):
-        """S5b (docs/SIMPLIFY_PLAN.md): with FLOOR_CHECK_USES_DECISION the
-        toggles and the pause mode are the Decision's; the answers are the
-        same as the check's own tables here, the taps keep their order
-        (toggles, then the bomb), and without the setting nothing changed."""
-        from features import floors
-        from features import floor_slot
+    def test_the_floor_check_switches_the_controls_from_its_decision(self):
+        """S5b (docs/SIMPLIFY_PLAN.md): the toggles and the pause mode are the
+        Decision's, switched before the bomb; a Decision without a bomb still
+        gives them; without a usable Decision the strategy's run-floor rule
+        keeps the Chain and nothing else is touched."""
+        from features import floor_slot, floors
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
         try:
-            for setting, doctored in ((False, None), (True, None),
-                                      (True, ("paused", "off", "doctored", {"cherry": None}, "paused"))):
+            doctored = ("paused", "off", "doctored", {"cherry": None}, "paused")
+            for case, rows, controls in (("decision", True, "real"), ("doctored", True, doctored),
+                                         ("no bomb row", False, "real"), ("no usable decision", True, None)):
                 floors.S._applied = "exp"
                 order = []
-                extra = [mock.patch.object(floors, "_decision_controls", return_value=doctored)] if doctored else []
-                with combo_rows(**FLOOR_STEP_ROW), contextlib.ExitStack() as stack, \
-                        mock.patch.object(floors.s, "FLOOR_CHECK_USES_DECISION", setting, create=True), \
-                        mock.patch.object(floors, "current_floor", return_value=64), \
-                        mock.patch("features.detect_floor.known_floor", return_value=64), \
-                        mock.patch("features.drone_pause.fix_toggles",
-                                   side_effect=lambda *a, **k: order.append("toggles")) as toggles, \
-                        mock.patch("features.drone_pause.set_mode"), \
-                        mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
-                        mock.patch.object(floor_slot, "_bomb_count",
-                                          side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
-                        mock.patch.object(floors.state, "floor_applied", None, create=True), \
-                        mock.patch.object(floors.state, "target_floor", None, create=True):
-                    for p in extra:
+                with contextlib.ExitStack() as stack:
+                    if rows:
+                        stack.enter_context(combo_rows(**FLOOR_STEP_ROW))
+                    if controls != "real":
+                        stack.enter_context(mock.patch.object(floors, "_decision_controls", return_value=controls))
+                    for p in (mock.patch.object(floors, "current_floor", return_value=64),
+                              mock.patch("features.detect_floor.known_floor", return_value=64),
+                              mock.patch("features.drone_pause.set_mode"),
+                              mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}),
+                              mock.patch.object(floor_slot, "_bomb_count",
+                                                side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)),
+                              mock.patch.object(floors.state, "floor_applied", None, create=True),
+                              mock.patch.object(floors.state, "target_floor", None, create=True)):
                         stack.enter_context(p)
+                    toggles = stack.enter_context(mock.patch(
+                        "features.drone_pause.fix_toggles", side_effect=lambda *a, **k: order.append("toggles")))
                     floors.manage_autofire(lambda: img, lambda x, y: order.append((x, y)), lambda s: None,
                                            lambda m: None)
                     trace = dict(floors.S.last_trace)
-                case = (setting, doctored)
-                want = {"chain": "running", "right": "running", "cherry": "paused"} if doctored is None \
-                    else {"chain": "paused", "right": "paused", "cherry": None}
+                    holds = floors.state.mine_holds_allowed
+                want = {"decision": {"chain": "running", "right": "running", "cherry": "paused"},
+                        "doctored": {"chain": "paused", "right": "paused", "cherry": None},
+                        "no bomb row": {"chain": "running", "right": "running", "cherry": "paused"},
+                        "no usable decision": {"chain": None, "right": None, "cherry": "paused"}}[case]
                 self.assertEqual(toggles.call_args.kwargs["want"], want, case)
-                self.assertEqual(trace["controls_from"], "decision" if setting else "tables", case)
-                self.assertNotIn("decision_vs_live", trace, case)
                 self.assertEqual(order[0], "toggles", case)
-                self.assertIn(floor_slot.AF_BOMBS["mega"], order[1:], case)
+                self.assertEqual("table_error" in trace, case == "no usable decision", case)
+                self.assertEqual(trace["chain"], want["chain"], case)
+                if case == "no usable decision":
+                    self.assertIsNone(holds)
+                if case in ("decision", "doctored"):
+                    self.assertIn(floor_slot.AF_BOMBS["mega"], order[1:], case)     # the bomb after the toggles
+                if case == "no bomb row":
+                    self.assertEqual(order, ["toggles"], case)                       # no row, no bomb tap
         finally:
             floors.reset_after_prestige()
 

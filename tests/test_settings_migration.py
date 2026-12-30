@@ -39,6 +39,7 @@ EXPECTED_MOVED = {
     ('smart_craft', 'FLOOR_AUTO_GUARD'): ('operation', 'FLOOR_AUTO_GUARD'),
 }
 EXPECTED_RETIRED = {
+    ('operation', 'FLOOR_CHECK_USES_DECISION'),
     ('floors', 'STAR_PREFER_ZONE'),
     ('floors', 'STAR_SIGN'),
     ('stars', 'STAR_PREFER_ZONE'),
@@ -286,7 +287,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 18)
-        self.assertEqual(len(EXPECTED_RETIRED), 164)
+        self.assertEqual(len(EXPECTED_RETIRED), 165)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
