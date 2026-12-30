@@ -114,7 +114,8 @@ def _record_xp(level, img):
     except Exception:
         pass
     bomb = floors._applied or "unknown"
-    star = 1 if getattr(state, "star_floor_active", False) else 0
+    from features import floor_view
+    star = 1 if floor_view.star_active() else 0
     metrics.record("level", int(level), log=False)
     if xp:
         metrics.record("xp", xp[0], log=False)

@@ -18,7 +18,7 @@ Star floors
     the Auto-catch buff until 2026-12-08) runs, move
     to a World 1 floor with a zodiac sign (teal icon beside the floor in the
     floor panel) and stay: the buff catches the falling sign stars. The floor
-    Auto guard is suspended meanwhile (`state.star_floor_active`, and only
+    Auto guard is suspended meanwhile (`floor_view.star_active()`, and only
     while the HUD shows the zodiac telescope); when the buff ends the guard
     switches Auto back on and the miner descends again.
     Mode "immediate" moves as soon as the buff shows. Mode "after_world1"
@@ -52,6 +52,7 @@ from core.vision import IMG_DIR, find_template
 from game.bombs import BOMB_NAMES
 from game.zones import MIN_SIGN_FLOOR, WORLD1_LAST, world_offset
 from features import bomb_policy as bp
+from features import floor_view
 from features.policy import strategy as policy
 
 HUD_UP = "workflows/hud/floor_up_arrow_tpl.png"          # visible whenever the mine HUD is
@@ -151,7 +152,6 @@ _max_floor = None      # deepest floor reached in this run (floor panel)
 _floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
 _buff_misses = 0
-_buff_parked = False   # parked on a star floor for the star buff in a prestige run
 _world1_done = False   # World 1 cleared in this run
 # Floor priority modes (owner 2026-12-05, settings FLOOR_PRIORITY): the
 # step's internal mode for each setting value.
@@ -247,7 +247,7 @@ def star_floor_ready():
     list, activities.star_park)."""
     if star_target(chase_maxed()) is not None:
         return True
-    return bool(getattr(state, "star_floor_active", False)) and _parked_floor is not None \
+    return floor_view.star_active() and floor_view.parked_floor() is not None \
         and not _sign_floors
 
 
@@ -296,7 +296,6 @@ def climb_floor():
 
 def climb_done():
     return (_max_floor or 0) >= climb_floor()
-_parked_final = False  # parked on a star floor for the rest of the run (after_world1)
 _last_exp_count = None     # last Exp charge count read (kept across prestiges)
 _last_early = {}           # last Plenty / Transmuter charge counts read
 _last_destruct = {}        # last Mega / Infinity charge counts read
@@ -340,7 +339,6 @@ def excess():
     """(stocks.excess, stocks.band): the owner's "we have excess" count and
     the hysteresis below it."""
     return int(registry.read(s, "stocks.excess")), int(registry.read(s, "stocks.band"))
-_parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
@@ -356,8 +354,8 @@ SIGN_RETRY_S = 60.0
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
-    global _applied, _max_floor, _floor_checked, _world1_done, _parked_final, _buff_misses
-    global _parked_floor, _sign_looked, _climb_logged, _buff_parked
+    global _applied, _max_floor, _floor_checked, _world1_done, _buff_misses
+    global _sign_looked, _climb_logged
     global _sign_floors, _sign_floors_ts, _sign_names, _sign_missing
     global last_decision, last_decision_ts, _last_decide_line, _hold_seen
     _applied = None
@@ -366,14 +364,11 @@ def reset_after_prestige():
     last_decision_ts = 0.0
     _last_decide_line = ""
     last_trace.clear()
-    _buff_parked = False
     _max_floor = None
     _floor_checked = 0.0
     _world1_done = False
     _climb_logged = False
-    _parked_final = False
     _buff_misses = 0
-    _parked_floor = None
     _sign_looked = 0.0
     _sign_floors = ()
     _sign_floors_ts = 0.0
@@ -382,9 +377,10 @@ def reset_after_prestige():
     # The phase 4a claim memory belongs to the run: a contract hold from the
     # old run must not claim a floor in the new one.
     state.policy_claims = {}
-    # Without this the floor Auto guard stayed suspended on floor 1 after a
-    # prestige until the buff ran out (8 minutes lost, 2026-12-03 11:42).
-    state.star_floor_active = False
+    # The old run's park is over. Without this the floor Auto guard stayed
+    # suspended on floor 1 after a prestige until the buff ran out (8 minutes
+    # lost, 2026-12-03 11:42).
+    floor_view.reset()
     # Phase 4b: the floor actuator's hold belongs to the old run too; the
     # next floor-manager tick publishes the new claim.
     state.floor_claim = None
@@ -401,8 +397,8 @@ def final_stretch():
     insta-clear with rising XP per ore, and the 5% rule at floor 42 ended a
     third of the night's runs at level ~125 after ~19 min."""
     if policy.current().prestige.rule != "never":
-        return climb_done() or _parked_final
-    return _world1_done or _parked_final
+        return climb_done() or floor_view.parked_final()
+    return _world1_done or floor_view.parked_final()
 
 
 def on_star_floor(gray):
@@ -488,17 +484,18 @@ def sign_rotation_check(frame):
     that marks a rotation return a hit (the floor_manager trigger is urgent,
     and workflows._star_signs_due then makes the sign read due). Never raises."""
     try:
-        if not getattr(state, "star_floor_active", False) or _parked_floor is None:
+        parked = floor_view.parked_floor()
+        if not floor_view.star_active() or parked is None:
             return None
         from features import detect_floor
         here = detect_floor.known_floor()
-        if here is None or int(here) != int(_parked_floor):
+        if here is None or int(here) != parked:
             return None
         was = _hud_sign["rotated"]
-        if note_hud_sign(frame.img, int(_parked_floor), float(frame.ts)) and not was:
-            bot_log(f"[FLOORS] the sign on floor {_parked_floor} changed (rotation seen on the HUD) "
+        if note_hud_sign(frame.img, parked, float(frame.ts)) and not was:
+            bot_log(f"[FLOORS] the sign on floor {parked} changed (rotation seen on the HUD) "
                     "-> floor_manager hit", "TXT")
-            return f"sign rotation on floor {_parked_floor}"
+            return f"sign rotation on floor {parked}"
     except Exception:
         pass
     return None
@@ -856,8 +853,8 @@ def current_floor():
         known = None
     if known:
         return int(known)
-    if getattr(state, "star_floor_active", False) and _parked_floor:
-        return _parked_floor
+    if floor_view.star_active() and floor_view.parked_floor():
+        return floor_view.parked_floor()
     return _max_floor
 
 
@@ -1316,7 +1313,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         sync_max_floor(log)
     recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
     climbing = active_priority() == "progression" and not climb_done()
-    if getattr(s, "FLOOR_PANEL_READ", False) and not getattr(state, "star_floor_active", False) \
+    if getattr(s, "FLOOR_PANEL_READ", False) and not floor_view.star_active() \
             and (not _world1_done or climbing) and time.time() - _floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:
             return "floor panel unreadable"
@@ -2202,7 +2199,7 @@ _buff_eval_ts = 0.0
 def buff_parked():
     """Parked on a star floor only because of the star buff (prestige-run
     buff park, or the buff_only / immediate modes); not the final follow."""
-    return bool(_buff_parked) or (bool(getattr(state, "star_floor_active", False)) and not _parked_final)
+    return floor_view.buff_parked()
 
 
 def release_buff_park(log, why="star buff ended"):
@@ -2210,12 +2207,9 @@ def release_buff_park(log, why="star buff ended"):
     floor when buff is done"): clear the park and wake the floor Auto guard,
     which switches Auto back on as soon as it gets the action lock (before:
     its next 30 s check, up to ~45 s after the buff ended). The final follow
-    (_parked_final) is not a buff park and is left alone."""
-    global _buff_parked
-    if not buff_parked():
+    (`floor_view.parked_final`) is not a buff park and is left alone."""
+    if not floor_view.release_buff_park():
         return False
-    _buff_parked = False
-    state.star_floor_active = False
     # Owner 2026-12-20 ("drone unpause is happening too slowly"): the watcher
     # has seen the icon missing over several frames, so the buff is over now.
     # Without this the BUFF_SEEN_S grace kept `star_buff` true for the floor
