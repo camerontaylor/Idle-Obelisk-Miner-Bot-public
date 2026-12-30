@@ -853,7 +853,17 @@ rationale is not documented:
   every `FLOOR_AUTO_CHECK_INTERVAL_S` = 5 s): reads the toggle on the newest
   `core.frames.Frame` within the interval (no lock, no fallback capture); only
   if it is dark red (off) it takes the action
-  lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
+  lock, confirms on a fresh frame, taps it and verifies green. Shadow of
+  SIMPLIFY_PLAN S5d (2026-12-31): once per "Auto is off" episode it journals
+  whether an urgent `floor_manager` run could have been requested instead
+  (stage `floor_auto`, event `off` with `would_request`, then event `on` with
+  `after_s` and `by` tap / request / other, in `temp/decisions.jsonl`;
+  counters `state.floor_auto_would_request` / `floor_auto_requested`). With
+  the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off, a trial) it
+  queues that run (`queue_run`, urgent, origin `watcher`, expires after 20 s)
+  and takes no lock and no capture; it still taps when `floor_manager`'s Auto
+  is off, the queue refuses, or Auto is not on 20 s after the request
+  (`REQUEST_GRACE_S`). A hold or pause ends the episode. After `wake()`
   it waits for a frame captured after the wake so an old floor cannot trigger
   it. Skipped while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
