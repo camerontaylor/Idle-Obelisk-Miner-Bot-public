@@ -1473,8 +1473,9 @@ protocols of phase 4d); they are the combo row's `drones` now.
 - **One evaluation per floor check** (S5b, 2026-12-31): `_manage_autofire`
   switches the Chain, the toggles and the pause mode from its Decision
   (`floors._decision_controls`), also when no row names a bomb. Without a
-  usable Decision `_table_fallback` keeps the Chain by the strategy's
-  run-floor rule and touches nothing else.
+  usable Decision the old fallback applies: `_table_fallback` keeps the
+  Chain by the strategy's run-floor rule, the pause mode is off, Cherry
+  stays paused, the right toggle is left as it is and mine holds are denied.
 - **The `floors` modules** (S7, 2026-12-31): `features/floors.py` is the
   floor check and the panel visits; its state is the one object
   `floor_base.S`. `floor_base.py` (state, `_found`, shared constants,
