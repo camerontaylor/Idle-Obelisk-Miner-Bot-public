@@ -317,6 +317,10 @@ SETTINGS = (
                  'floor follows the exact floors seen passively (floor banners, floor taps)'),
     # The floor Auto guard (features/floor_auto.py). Both lived in the retired
     # crafting worker's settings section (2026-12-30) and moved here.
+    Setting("FLOOR_CHECK_USES_DECISION", "operation", False, "bool",
+            hint='trial (default off): the floor check switches the Chain, the drone toggles and the drone pause '
+                 'mode from the one Decision it makes for the bomb, instead of asking the same tables a second '
+                 'time. Off: its own answers are used and differences from the Decision are only journaled'),
     Setting("FLOOR_AUTO_GUARD", "operation", True, "bool",
             hint='keep auto-descend on: when the floor Auto toggle (below the floor button) shows dark red, '
                  'take the game, confirm on a fresh screenshot and tap it back to green; never while paused'),
@@ -514,7 +518,7 @@ SETTINGS = (
 LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
-    "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
+    "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "FLOOR_CHECK_USES_DECISION", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "MINE_HOLDS_FRAMES", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
