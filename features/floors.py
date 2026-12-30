@@ -1041,11 +1041,6 @@ def current_floor():
     return _max_floor
 
 
-def _early_count():
-    """Charges of the resource bomb on auto-fire, else the larger stock."""
-    return bp.early_count(_applied, _last_early)
-
-
 def delve_on():
     """Owner 2026-12-04: the Contracts: Deep Delve workflow is switched on
     (deep delves while overflowing with resource bombs) and the larger of
