@@ -11,6 +11,56 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Simplification plan S2: one prestige mechanism, with time and floor limits (branch `feat/simplify-s2-prestige`)
+
+- Problem (owner decision 4, 2026-12-30: "I am not sure on the status of the prestigeing
+  mechanism or the past shadow we had. Just keep the most current mechanism with some
+  settings that allow flexibility in practice (time, level, floor)."): the live check ran
+  beside a shadow table that was never cut over, and a preset had two levels, of which
+  only one decided ("the field that does not bind", 2026-12-26).
+- Kept: the `prestige_check` step, `features/prestige_gate.py` and
+  `features/prestige_hold.py`. Deleted: `features/policy/prestige.py`, the shadow call in
+  `features/workflows.py` (`_prestige_shadow`, the `[PRESTIGE] shadow: ...` line, journal
+  stage `prestige`), the hold helpers only the shadow used (`would_hold`, `last_reasons`,
+  the `capture=False` path) and `tests/test_policy_prestige.py`.
+- New strategy fields, on the Strategy card's Prestige group, saved per preset:
+  `prestige.after_minutes` ("Prestige after minutes", 0 to 10080) and `prestige.at_floor`
+  ("Prestige at floor", 0 to 999). Both are 0, off, in every preset, so nothing changes
+  until one is set. `prestige_gate.limits_due` reads them; the check step applies them
+  after the target hold and before the buff hold, only while the rule is `level` or `xp`.
+  A missing fact is never due: the time limit needs the run age and a level reading no
+  older than 120 s; the floor limit needs the run's deepest floor, an exact current floor
+  and a run at least `min_run_s` old. The card's summary line names a set limit
+  ("prestiges at level 160, or after 240 min").
+- `prestige.mode_level` merged into `prestige.at_level` (store version 7). The check
+  always prestiged at `at_level`, so every saved `at_level` stays as it is and the second
+  number is dropped when the store is read; the first start rewrites the store without
+  it and logs one `[STRATEGY] store: ... prestige.mode_level: retired ...` line per
+  preset that had it. On the live store that is pets (180, beside 163), happybot (137)
+  and prestige (192): no prestige level moves.
+- **Behaviour change:** the `prestige_level` watcher (it only asks for an earlier
+  `auto_prestige` check) read `mode_level` and was therefore silent outside the pets and
+  Happy-Bot floor modes. It now reads `prestige_gate.early_check_level`: the level rule's
+  `at_level`, or `latest_level` when that is higher, in every preset. In the `prestige`
+  preset the check at the "at the latest" level can come up to 60 s sooner; nothing else
+  about when a prestige is due changes while both limits are 0.
+- Safety: `tests/test_prestige_safety.py` keeps every case. Case 18 asked the deleted
+  table; it asks the live path the same question on the same grid, also with both limits
+  set. New cases 19 to 24: both limits default to never in every preset; each fires only
+  when set, with the rule allowing a prestige and its fact fresh; the real check step
+  takes a limit behind the target hold and in front of the buff hold.
+- Verified: `tools/run_tests.sh` on `test_prestige_safety` (41 tests), `test_strategy_store`,
+  `test_strategy_adapter`, `test_settings_migration`, `test_prestige_hold`,
+  `test_strategy_api`, `test_autoplay`, `test_workflow_engine`, `test_policy_journal`,
+  `test_settings_patch_api`, `test_combos_store`, `test_combos_api`,
+  `test_policy_activities`, `test_watchers`; `node --test tests/*.cjs` (193); the card in
+  `tools/dashboard_preview.py` at 390 px (both rows save and reset, no sideways scroll).
+  CI on the PR is the authority for the full suite.
+- Not verified in the game: neither limit has fired on the live bot, and the store
+  upgrade to version 7 has not run on the live file (it runs at the next start after a
+  deploy; this PR was not deployed). The deploy changes what the bot does, so the
+  automator is told first.
+
 ### Simplification plan and its first phase, S0 (branch `chore/simplify-s0`)
 
 - Problem (owner 2026-12-30: "Look into what remains from
