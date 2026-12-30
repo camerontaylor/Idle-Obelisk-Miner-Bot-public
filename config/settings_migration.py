@@ -1,4 +1,4 @@
-"""Phase 6 settings migration (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 9).
+"""Phase 6 settings migration (docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 9).
 
 One list of moved keys and one list of retired keys, so the registry, the
 loader and the tests cannot drift apart. The mapping is applied in memory on

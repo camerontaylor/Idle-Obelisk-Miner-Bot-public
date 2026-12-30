@@ -1,5 +1,5 @@
 """The Game tier: facts about Idle Obelisk Miner that only change when the
-game updates (docs/ARCHITECTURE_PROPOSAL.md section 4).
+game updates (docs/archive/ARCHITECTURE_PROPOSAL.md section 4).
 
 Pure data and pure functions, no settings, no screenshots, no taps. Modules
 outside this package import the facts from here instead of writing floors,

@@ -1,5 +1,7 @@
 # Phase 4a: the activity claim against real journal data
 
+> **Archived 2026-12-31** ([README.md](README.md)): Difference review of phase 4a (the activity claim against journal data). This file is history and is no longer kept current.
+
 The difference review of phase 4a
 ([implementation plan](ARCHITECTURE_IMPLEMENTATION_PLAN.md), section 7): the
 shadow activity claim replayed on read-only copies of saturn's arbiter journal,

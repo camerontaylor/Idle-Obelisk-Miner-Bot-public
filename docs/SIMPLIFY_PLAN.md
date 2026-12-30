@@ -3,14 +3,15 @@
 Status: accepted by the owner on 2026-12-30, with the decisions in section 2.
 **S0 is built** (section 4). S1 to S7 are not.
 
-This plan replaces [ARCHITECTURE_REMAINING_PLAN.md](ARCHITECTURE_REMAINING_PLAN.md)
+This plan replaces [ARCHITECTURE_REMAINING_PLAN.md](archive/ARCHITECTURE_REMAINING_PLAN.md)
 (2026-12-13). That plan was written before the frame loop
 ([WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md), live 2026-12-23) and the combo
 rows ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md), cut over live 2026-12-28), and
 several of its phases reshape code the combo rows plan deletes. Section 5 maps
 each old phase to its new home. The rules of its section 0 (prestige safety,
 shadow before control, the cold-start review, tests that pin behaviour) still
-apply to every phase here.
+apply to every phase here; since 2026-12-31 they are in
+[STANDING_RULES.md](STANDING_RULES.md).
 
 Basis: a survey of the code at `028b2b51` and of the live bot's saved settings
 on 2026-12-30.
@@ -453,6 +454,14 @@ difference disappears with the second path.
   holds `format` 2 (`config_workflows.saved_form` / `full_collection`).
 - Docs: finished plans move to `docs/archive/`; the changelog is split by
   month; the list in `AGENTS.md` names only current documents.
+  **Archive built 2026-12-31** (the changelog split is its own, last PR): nine
+  documents moved ([archive/README.md](archive/README.md) lists them), the
+  rules that still bind moved to [STANDING_RULES.md](STANDING_RULES.md).
+  Not moved although built, because each is still the description of live
+  code that `AGENTS.md` sends a session to before a change:
+  `COMBO_ROWS_PLAN.md` (its section 11 is the interface contract),
+  `WATCHERS_PROPOSAL.md`, `TRANSMUTE_REACT_PLAN.md`, and
+  `DRONE_SUIT_PROTOCOL.md` (the suit actuator).
 
 ## 5. Old phases and where they went
 

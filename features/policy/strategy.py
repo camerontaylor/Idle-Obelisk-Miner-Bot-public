@@ -1,7 +1,7 @@
 # features/policy/strategy.py - one record answers every "which mode?" question
 """The strategy record, phase 2 of the redesign
-(docs/ARCHITECTURE_PROPOSAL.md section 5,
-docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md sections 4 and 5).
+(docs/archive/ARCHITECTURE_PROPOSAL.md section 5,
+docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md sections 4 and 5).
 
 From phase 2 the strategy store is the source: the `strategy` section of
 `config/user_settings.json` names the active preset and the overrides saved on

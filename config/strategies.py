@@ -1,6 +1,6 @@
 # config/strategies.py - the strategy presets and the declared store schema
 """Strategy presets and the schema of the `strategy` section in
-`config/user_settings.json` (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 5,
+`config/user_settings.json` (docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 5,
 design section 5).
 
 Pure data, like `config/registry.py`: no project imports, so settings,
@@ -365,7 +365,7 @@ def chain_fields(mode, floor=0):
     return {"chain.default": "paused", "chain.run_floor": floor, "chain.always_running": False}
 
 
-# Owner rationale per preset (from DECISION_INVENTORY.md "Conceptual modes the
+# Owner rationale per preset (from docs/archive/DECISION_INVENTORY.md "Conceptual modes the
 # owner switches between" and the design's "Today's modes as strategies":
 # a preset is a saved set of switches the owner used to flip by hand).
 #
