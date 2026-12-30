@@ -450,6 +450,23 @@ them. What was learned about the tiles:
   III; first seen gold. Two equal low scores do **not** mean a bad frame: the
   first guess was a failed capture, and what settled it was counting the
   tiles (17 on screen, 16 templates) rather than reading the scores.
+- Archaeology cards, the **18th** (first in the 2026-12-29 17:28 read, level
+  67, highest stage 60; template cut 2026-12-30): Mythic III, `myth3` (engine
+  block id, idol influence `(0.007, 4)`), first seen silver. It filled the
+  second row of nine. The Cards page has a **"Fish" section under
+  Archaeology** (two cards on 2026-12-30; in the fixtures since 2026-12-26):
+  with two full Archaeology rows its cards sit where a third row would, so the
+  reader ends the section at the next title bar (`next_section_top`; the bar
+  fill is BGR 81,80,105, about 35 rows high, from the left edge to x 265).
+- Archaeology **gem rows hide at their cap too** (2026-12-30): row 3 (Max
+  Stamina, 47/50 the day before) and row 5 (Fragment Gain, 15/25) were gone
+  from the list, and the popup agrees: Max Stamina 706 and Loot Mod Chance 13%
+  are reproduced exactly with 50 and 25. A gem row's level box shows the
+  smaller of the engine cap and Archaeology level + 4 (1/48 at level 44).
+- The Archaeology **stats popup stays open between visits**, and while it is
+  open the page has no tab body and the Upgrades tab does not answer a tap
+  (2026-12-30 14:58, three reads). Its icon at (147,157) closes it; the icon
+  is drawn differently while open (the closed-state template scores 0.51).
 - **A missing card is not a small error.** On the current split the 15-card
   profile gave 1.15% of runs past stage 53 and the 16-card profile gives
   **2.25%** - the depth tail nearly doubled - with epic/min 0.876 -> 0.938 and

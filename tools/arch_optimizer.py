@@ -117,7 +117,8 @@ CARDS = {'dirt1': 3, 'dirt2': 3, 'dirt3': 3,
          'epic3': 2,               # first seen 2026-12-28 (level 65, stage 53), gold
          'leg1': 3, 'leg2': 1,
          'leg3': 2,                # first seen 2026-12-29 (level 67, stage 57), gold
-         'myth1': 2, 'myth2': 1}
+         'myth1': 2, 'myth2': 1,
+         'myth3': 1}               # first seen 2026-12-29 17:28 (level 67, stage 60), silver
 # Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
 # not show them). Engine externals 12/13/14: damage and max stamina +1% per
 # level per highest stage, Speed Mod Gain +15 flat per level. Level 1 in each
@@ -197,6 +198,8 @@ def profile_from_game(path, use_cards=False):
         notes.append(f"rows matched by a loose pattern (check): {data['tentative_rows']}")
     for f in data.get('failed') or []:
         notes.append(f"not read: {f}")
+    for f in data.get('card_failed') or []:
+        notes.append(f"card not read, levels of {data.get('cards_read_at', '?')} kept: {f}")
     notes.append(f"AXOLOTL stays hand-set ({AXOLOTL}); the game screens do not show the skin rank")
     return prof, data.get('popup') or {}, notes
 

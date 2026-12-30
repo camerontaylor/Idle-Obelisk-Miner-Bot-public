@@ -85,6 +85,10 @@ CARD_17 = (
     ("myth1", 3), ("myth2", 2),
 )
 
+# 2026-12-30 (level 69, stage 66): Mythic III, silver, and a "Fish" section
+# under Archaeology in the same frame.
+CARD_18 = CARD_17 + (("myth3", 1),)
+
 LABELS = {
     "tests/data/agent_jobs/cards_arch_section.png": CARD_15,
     "tests/data/agent_jobs/cards_arch_epic2_gilded.png": CARD_15_EPIC2_GOLD,
@@ -96,6 +100,7 @@ LABELS = {
     "tests/data/agent_jobs/cards_tooltip_myth2_standard.png": CARD_15,
     "tests/data/agent_jobs/cards_arch_16_cards.png": CARD_16,
     "tests/data/agent_jobs/cards_arch_17_cards.png": CARD_17,
+    "tests/data/agent_jobs/cards_arch_18_cards.png": CARD_18,
     "tests/data/archaeology/cards_bottom.png": CARD_4,
     "tests/data/archaeology/cards_gold_stray.png": CARD_4,
 }

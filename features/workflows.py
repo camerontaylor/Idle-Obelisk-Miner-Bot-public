@@ -1377,6 +1377,8 @@ def _step_arch_read(step: dict, wf: dict) -> bool:
                   f"-> {result['path']}", wf)
         for failure in data.get("failed", [])[:12]:
             _log_step(f"[ARCH]   not read: {failure}", wf)
+        for failure in (data.get("card_failed") or [])[:12]:
+            _log_step(f"[ARCH]   card not read (levels of {data.get('cards_read_at')} kept): {failure}", wf)
         return True
     _log_step(f"[ARCH] read failed: {result['error']}", wf)
     if bool(step.get("optional", False)):

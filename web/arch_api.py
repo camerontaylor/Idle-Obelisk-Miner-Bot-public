@@ -119,7 +119,7 @@ def arch_plan_patch(body):
 # --- the saved read -----------------------------------------------------------
 
 READ_KEYS = ("read_at", "ts", "complete", "failed", "popup", "split",
-             "stat_points_unspent", "fragments", "cards", "arch_level",
+             "stat_points_unspent", "fragments", "cards", "card_failed", "cards_read_at", "arch_level",
              "highest_stage", "engine_upgrades", "assumed_max", "tentative_rows",
              "cards_named_by_art")
 ROW_KEYS = ("row", "kind", "level", "max", "box", "text", "effect", "tentative")

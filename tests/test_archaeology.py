@@ -71,6 +71,10 @@ CARD_LEVELS_17 = {
     "leg1": 3, "leg2": 2, "leg3": 2,
     "myth1": 3, "myth2": 2,
 }
+# Mythic III, silver, on 2026-12-30 at level 69 / highest stage 66. The same
+# frame has the "Fish" section under Archaeology, which the 18th card made a problem:
+# it filled the second row, so the Fish cards sit where a third row would.
+CARD_LEVELS_18 = {**CARD_LEVELS_17, "myth3": 1}
 CARD_LEVELS_13 = {
     "dirt1": 3, "dirt2": 3, "dirt3": 2,
     "com1": 3, "com2": 2, "com3": 2,
@@ -246,10 +250,30 @@ class ReaderTests(unittest.TestCase):
             cards, failed = arch.read_cards(frame(name))
             self.assertEqual(failed, [], name)
             self.assertEqual(cards, CARD_LEVELS_4, name)
-        # the rows that each added a card: Epic III, then Legendary III
+        # the rows that each added a card: Epic III, Legendary III, Mythic III
         for name, levels in (("cards_arch_16_cards", CARD_LEVELS_16),
-                             ("cards_arch_17_cards", CARD_LEVELS_17)):
+                             ("cards_arch_17_cards", CARD_LEVELS_17),
+                             ("cards_arch_18_cards", CARD_LEVELS_18)):
             self.assertEqual(arch.read_cards(frame(name)), (levels, []), name)
+
+    def test_cards_stop_at_the_next_section_title(self):
+        # Two full rows, then the "Fish" title with two cards under it. Those
+        # were taken for an Archaeology row behind an empty cell ("card 19:
+        # looks empty, but 2 card(s) follow it") once the 18th card had filled
+        # the second row (2026-12-29 17:28).
+        img = frame("cards_arch_18_cards")
+        top = card_top(img)
+        end = arch.next_section_top(img, top)
+        self.assertTrue(top + arch.CARD_ROW_DY + arch.CARD_H <= end < top + 2 * arch.CARD_ROW_DY + arch.CARD_H, end)
+        # the title in view is the end of the section: no further drag is asked for
+        self.assertEqual(arch.read_cards(img, need_end=True), (CARD_LEVELS_18, []))
+        # without the title the old answers stand: cards under an empty cell are reported
+        with mock.patch.object(arch, "next_section_top", return_value=None):
+            _cards, failed = arch.read_cards(img)
+        self.assertTrue(any("card 19: looks empty, but 2 card(s) follow" in f for f in failed), failed)
+        # no title where Archaeology was the last section; its own title is never the answer
+        other = frame("cards_bottom")
+        self.assertIsNone(arch.next_section_top(other, card_top(other)))
 
     def test_rare3_inserted_later_guards_names_by_art_not_positions(self):
         # rare3 did not exist on 2026-12-26 when cards_arch_13_cards.png was
@@ -376,11 +400,12 @@ class ReaderTests(unittest.TestCase):
         base = arch._card_templates()
         # Every template is left out in turn, so this must be the whole set:
         # a card added to the templates and not here would never be dropped.
-        self.assertEqual(sorted(base), sorted(CARD_LEVELS_17))
+        self.assertEqual(sorted(base), sorted(CARD_LEVELS_18))
         rows = (("cards_arch_section", CARD_LEVELS_15),
                 ("cards_arch_13_cards", CARD_LEVELS_13),
                 ("cards_arch_16_cards", CARD_LEVELS_16),
-                ("cards_arch_17_cards", CARD_LEVELS_17))
+                ("cards_arch_17_cards", CARD_LEVELS_17),
+                ("cards_arch_18_cards", CARD_LEVELS_18))
         for missing in base:
             reduced = {k: v for k, v in base.items() if k != missing}
             for name, levels in rows:
@@ -603,6 +628,21 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(engine[20], 0)
         self.assertNotIn(20, assumed)
 
+    def test_gem_rows_hidden_at_their_cap_count_as_maxed(self):
+        # 2026-12-30: rows 3 (47/50 before) and 5 (15/25 before) were gone from
+        # the list and the read said "upgrade row 3 not read" from then on
+        rows = [{"row": 4, "level": 6}] + [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items() if r > 5]
+        engine, assumed, failed = arch.engine_upgrades(rows, 66, arch_level=69)
+        self.assertEqual((engine[3], engine[4], engine[5]), (50, 6, 25))
+        self.assertTrue({3, 5} <= set(assumed) and 4 not in assumed)
+        self.assertFalse([f for f in failed if "row 3 " in f or "row 5 " in f], failed)
+        # the cap follows the Archaeology level until the engine's own cap (level box 1/48 at level 44)
+        self.assertEqual(arch.engine_upgrades(rows, 66, arch_level=44)[0][3], 48)
+        # without the level there is no cap to assume
+        _engine, assumed, failed = arch.engine_upgrades(rows, 66)
+        self.assertNotIn(3, assumed)
+        self.assertIn("upgrade row 3 not read", failed)
+
     def test_engine_rows(self):
         rows = [{"row": r, "level": lv} for r, (lv, _mx) in LEVELS.items()]
         engine, assumed, failed = arch.engine_upgrades(rows, 15)
@@ -643,8 +683,9 @@ class FakeGame:
 
     LIST = ["upgrades_top", "upgrades_s1", "upgrades_s2", "upgrades_s3", "upgrades_bottom"]
 
-    def __init__(self, popup_opens=True, popup_closes=True, list_scrolls=True):
+    def __init__(self, popup_opens=True, popup_closes=True, list_scrolls=True, popup_left_open=False):
         self.page = "mine"
+        self.popup_left_open = popup_left_open
         self.popup_opens, self.popup_closes, self.list_scrolls = popup_opens, popup_closes, list_scrolls
         self.taps, self.swipes = [], []
 
@@ -657,7 +698,7 @@ class FakeGame:
         if self.page == "mine" and near(450, 1508):
             self.page = "main_menu"
         elif self.page == "main_menu" and near(167, 700):
-            self.page = "upgrades_open"
+            self.page = "popup" if self.popup_left_open else "upgrades_open"
         elif self.page in ("upgrades_open", "upgrades_top") + tuple(self.LIST) and near(450, 1508):
             self.page = "main_menu_over_arch"
         elif self.page == "main_menu_over_arch" and near(167, 550):
@@ -781,7 +822,7 @@ class FlowTests(unittest.TestCase):
 
     def read_cards_flow(self, pages):
         """_read_cards on a list whose n-th drag shows pages[n] (the last one stays)."""
-        at, data, drags = [0], {"failed": [], "_frames": []}, []
+        at, data, drags = [0], {"failed": [], "card_failed": [], "_frames": []}, []
 
         def swipe(direction, *_a):
             drags.append(direction)
@@ -791,6 +832,77 @@ class FlowTests(unittest.TestCase):
             arch._read_cards(lambda: pages[at[0]], None, swipe, lambda _s: None, data, lambda _m: None, None)
         return data, drags
 
+    def test_popup_left_open_is_read_and_closed_first(self):
+        # 2026-12-30 14:58: the stats popup was open when the page opened, the
+        # tab body empty under it, and the read aborted with nothing read.
+        game = FakeGame(popup_left_open=True)
+        result, logs = self.run_game(game)
+        self.assertTrue(result["ok"], result)
+        data = result["data"]
+        self.assertEqual((data["failed"], data["complete"]), ([], True))
+        self.assertEqual(data["popup"], {k: float(v) for k, v in POPUP.items()})
+        self.assertEqual(data["split"], {"Str": 3, "Agi": 2, "Per": 18, "Int": 0, "Luck": 21})
+        # one tap on the popup's icon, to close it; it is not opened a second time
+        self.assertEqual([(p, x, y) for p, x, y in game.taps if p == "popup"], [("popup",) + arch.STATS_BUTTON_XY])
+        self.assertNotIn("upgrades_open", [p for p, _x, _y in game.taps])
+        self.assertTrue(any("already open" in m for m in logs), logs)
+
+    def test_popup_left_open_that_does_not_close_costs_the_stats_only(self):
+        game = FakeGame(popup_left_open=True, popup_closes=False)
+        with mock.patch.object(arch, "_read_cards") as cards:
+            result, _logs = self.run_game(game)
+        self.assertIn("did not close", result["error"])
+        self.assertEqual(result["ended_on"], "mine")
+        cards.assert_called_once()                  # the Cards page is still visited, from the mine
+
+    def test_card_that_does_not_read_keeps_the_stats_and_the_last_good_levels(self):
+        # owner 2026-12-30: "the read of basic stats should still update even
+        # when reading cards errors. Use last good for cards."
+        first, _logs = self.run_game(FakeGame())
+        good = first["data"]["cards"]
+        self.assertEqual((first["data"]["card_failed"], first["data"]["cards_read_at"]),
+                         ([], first["data"]["read_at"]))
+        partial = ({"dirt1": 3, "com1": 3}, ["card 3: not identified (nearest rare1 0.50)"])
+        with mock.patch.object(arch, "read_cards", return_value=partial):
+            result = arch.read_all(*self.io(FakeGame()), now=3600, out_dir=self.out)
+        data = json.loads((self.out / "latest.json").read_text())
+        self.assertEqual((data["failed"], data["complete"]), ([], True))
+        self.assertEqual(data["card_failed"], partial[1])
+        # what this read named wins (com1 went 2 -> 3), the rest is the last good read's
+        self.assertEqual(data["cards"], {**good, "com1": 3})
+        self.assertEqual(data["cards_read_at"], first["data"]["read_at"])
+        self.assertNotEqual(data["read_at"], first["data"]["read_at"])
+        self.assertEqual(data["popup"], result["data"]["popup"])
+        # a second bad read still points at the read the levels came from
+        with mock.patch.object(arch, "_read_cards", side_effect=arch.ReadError("Cards tile not found")):
+            arch.read_all(*self.io(FakeGame()), now=7200, out_dir=self.out)
+        data = json.loads((self.out / "latest.json").read_text())
+        self.assertEqual((data["failed"], data["card_failed"]), ([], ["aborted: Cards tile not found"]))
+        self.assertEqual((data["cards"], data["cards_read_at"]), ({**good, "com1": 3}, first["data"]["read_at"]))
+        self.assertTrue(data["popup"] and data["split"])
+
+    def test_card_that_does_not_read_with_no_earlier_read_is_a_failure(self):
+        partial = ({"dirt1": 3}, ["card 2: not identified"])
+        with mock.patch.object(arch, "read_cards", return_value=partial):
+            result = arch.read_all(*self.io(FakeGame()), now=0, out_dir=self.out)
+        data = result["data"]
+        self.assertEqual((data["failed"], data["card_failed"], data["complete"]), (partial[1], [], False))
+        self.assertEqual((data["cards"], data["cards_read_at"]), ({"dirt1": 3}, None))
+
+    def test_close_popup_taps_its_icon_and_reports_one_that_stays(self):
+        game = FakeGame(popup_left_open=True)
+        game.page = "popup"
+        arch.close_popup(game.screen, game.tap, lambda _s: None, lambda _m: None)
+        self.assertEqual((game.taps, game.page), ([("popup",) + arch.STATS_BUTTON_XY], "popup_closed"))
+        stuck = FakeGame(popup_closes=False)
+        stuck.page = "popup"
+        with mock.patch.object(arch.time, "monotonic", side_effect=[0, 5, 10]), self.assertRaises(arch.ReadError):
+            arch.close_popup(stuck.screen, stuck.tap, lambda _s: None, lambda _m: None)
+
+    @staticmethod
+    def io(game):
+        return game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None
+
     def test_cards_scrolls_on_until_the_end_of_the_section_is_in_view(self):
         # the last visible row starts with a tile that looks empty, and the row below is out of view
         low = frame("cards_arch_section_low").copy()
@@ -799,16 +911,16 @@ class FlowTests(unittest.TestCase):
         low[y:y + arch.CARD_H, card_x(1):] = 20
         self.assertEqual(len(arch.read_cards(low)[0]), 9)                   # looks complete, is short
         data, drags = self.read_cards_flow([low, frame("cards_arch_section")])
-        self.assertEqual((data["cards"], data["failed"], drags), (CARD_LEVELS_15, [], ["up"]))
+        self.assertEqual((data["cards"], data["card_failed"], drags), (CARD_LEVELS_15, [], ["up"]))
 
     def test_cards_one_dropped_drag_is_not_the_end_of_the_list(self):
         low, whole = frame("cards_arch_section_low"), frame("cards_arch_section")
         data, drags = self.read_cards_flow([low, low, whole])
-        self.assertEqual((data["cards"], data["failed"], len(drags)), (CARD_LEVELS_15, [], 2))
+        self.assertEqual((data["cards"], data["card_failed"], len(drags)), (CARD_LEVELS_15, [], 2))
 
     def test_cards_list_end_before_the_next_row_is_accepted(self):
         data, drags = self.read_cards_flow([frame("cards_bottom")])
-        self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, []))
+        self.assertEqual((data["cards"], data["card_failed"]), (CARD_LEVELS_4, []))
         self.assertEqual(len(drags), arch.CARD_END_STILL_DRAGS)
 
     def test_cards_full_last_row_at_the_list_end_is_read(self):
@@ -818,7 +930,7 @@ class FlowTests(unittest.TestCase):
         img = np.vstack([img[:300], np.full((130, 900, 3), 20, np.uint8), img[300:1470]])
         self.assertIsNone(arch.read_cards(img, need_end=True)[0])
         data, drags = self.read_cards_flow([img])
-        self.assertEqual((data["cards"], data["failed"]), (dict(list(CARD_LEVELS_15.items())[:9]), []))
+        self.assertEqual((data["cards"], data["card_failed"]), (dict(list(CARD_LEVELS_15.items())[:9]), []))
         self.assertEqual(len(drags), arch.CARD_END_STILL_DRAGS)
 
     def test_cards_list_end_confirmed_by_the_last_allowed_drag(self):
@@ -826,13 +938,13 @@ class FlowTests(unittest.TestCase):
         self.assertIsNone(arch.read_cards(above)[0])
         pages = [above] * (arch.MAX_CARD_SCROLLS - 2) + [bottom]
         data, drags = self.read_cards_flow(pages)
-        self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, []))
+        self.assertEqual((data["cards"], data["card_failed"]), (CARD_LEVELS_4, []))
         self.assertEqual(len(drags), arch.MAX_CARD_SCROLLS)
 
     def test_cards_section_lost_after_a_short_read_is_reported(self):
         lost = frame("cards_mid")
         data, _drags = self.read_cards_flow([frame("cards_bottom"), lost])
-        self.assertEqual((data["cards"], data["failed"]), (CARD_LEVELS_4, [arch.CARD_END_UNSEEN]))
+        self.assertEqual((data["cards"], data["card_failed"]), (CARD_LEVELS_4, [arch.CARD_END_UNSEEN]))
 
     def test_popup_that_does_not_open_is_marked(self):
         game = FakeGame(popup_opens=False)
@@ -902,6 +1014,16 @@ class FrameDiagnosticTests(unittest.TestCase):
         info = json.loads((last / "read.json").read_text())
         self.assertEqual(info["failed"], ["unidentified row"])
         self.assertEqual([p["top"] for p in info["panels"]["list_00"] if not p["locked"]], [358, 548])
+
+    def test_card_frames_are_saved_when_only_a_card_failed(self):
+        game = FakeGame()
+        arch.read_all(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None, now=0, out_dir=self.out)
+        game = FakeGame()
+        with mock.patch.object(arch, "read_cards", return_value=({"dirt1": 3}, ["card 2: not identified"])):
+            result = arch.read_all(game.screen, game.tap, game.swipe, lambda _s: None, lambda _m: None,
+                                   now=60, out_dir=self.out)
+        self.assertEqual(result["data"]["failed"], [])
+        self.assertIn("cards_00.png", sorted(p.name for p in Path(result["data"]["frames_dir"]).glob("*.png")))
 
     def test_failed_read_saves_its_frames(self):
         game = FakeGame(popup_opens=False)

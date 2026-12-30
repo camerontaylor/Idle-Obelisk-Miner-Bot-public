@@ -158,9 +158,14 @@ function renderArchRead(read){
     age.textContent=ts?`read ${fmtAgo(Math.max(0,Date.now()/1000-ts))} ago`:'never read';
   }
   const failed=(read&&read.failed)||[];
+  const cardFailed=(read&&read.card_failed)||[];
+  // a card that did not read no longer blocks the stats or the optimizer
+  // (owner 2026-12-30): the last good levels stand in, and this says so
   _archErr('arch-read-error',failed.length
     ? `The last read did not see everything: ${failed.join('; ')}. The optimizer will not run on it.`
-    : '');
+    : cardFailed.length
+      ? `Cards not read: ${cardFailed.join('; ')}. Card levels of ${read.cards_read_at||'an earlier read'} are used for those.`
+      : '');
 }
 
 function loadArchRead(force){
