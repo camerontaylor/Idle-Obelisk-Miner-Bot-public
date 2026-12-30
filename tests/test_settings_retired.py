@@ -53,7 +53,7 @@ class RetiredKeysTest(unittest.TestCase):
                           "WORKFLOWS_LOG_LEVEL": "TXT", "WORKFLOWS_TAP_JITTER_PX": 3},
             "contracts": {"CONTRACT_FLOOR_FOLLOW": False},
             "floors": {"CONTRACT_FLOOR_FOLLOW": False},
-            "stars": {"STAR_SIGN": "leo"},
+            "stars": {"STAR_CHASE_MAXED": True},
         }
         clean = normalize_user_settings(saved)
         self.assertEqual(clean, {
@@ -61,14 +61,14 @@ class RetiredKeysTest(unittest.TestCase):
             "founders": {"FOUNDERS_TAP_JITTER_PX": 5},
             "freebies": {"FREEBIES_LOG_LEVEL": "FULL"},
             "workflows": {"WORKFLOWS_LOG_LEVEL": "TXT", "WORKFLOWS_TAP_JITTER_PX": 3},
-            "stars": {"STAR_SIGN": "leo"},
+            "stars": {"STAR_CHASE_MAXED": True},
         })
         runtime = {}
         apply_overrides_to_settings(runtime, saved)
         self.assertEqual(runtime, {
             "LOOTBUG_LOG_LEVEL": "UI", "LOOTBUG_TAP_JITTER_PX": 6, "FOUNDERS_TAP_JITTER_PX": 5,
             "FREEBIES_LOG_LEVEL": "FULL", "WORKFLOWS_LOG_LEVEL": "TXT",
-            "WORKFLOWS_TAP_JITTER_PX": 3, "STAR_SIGN": "leo"})
+            "WORKFLOWS_TAP_JITTER_PX": 3, "STAR_CHASE_MAXED": True})
 
 
 class ContractFollowConditionTest(unittest.TestCase):

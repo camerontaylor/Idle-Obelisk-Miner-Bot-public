@@ -628,7 +628,7 @@ class ProgressTest(_Files):
         self.assertFalse((self.dir / "targets.before_upgrade_ids.json").exists())
 
     def test_when_done_runs_once_per_wanted_level(self):
-        setting = {"stars": {"STAR_PREFER_ZONE": "deepest"}}
+        setting = {"stars": {"STAR_PRIORITY": ["deepest"]}}
         self.listed({"upgrade": "gild_statues", "level": 2, "when_done": setting})
         targets.set_level("gild_statues", 1)
         self.assertFalse(targets.on_done_pending(target_queue.queue()[0]))

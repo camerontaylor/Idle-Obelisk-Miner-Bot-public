@@ -26,6 +26,9 @@ function runControl(field){
     const options=field.choices.map(c=>`<option value="${esc(c)}"${c===field.value?' selected':''}>${esc(c)}</option>`).join('');
     return `<select id="${id}" aria-label="${esc(field.label)}" onchange="runSet(${jsArg(field.key)},this.value)">${options}</select>`;
   }
+  if(field.kind==='tags'){
+    return tagListHtml(id,field,field.value,field.label,list=>runSet(field.key,list));
+  }
   const limits=(field.min!=null?` min="${esc(field.min)}"`:'')+(field.max!=null?` max="${esc(field.max)}"`:'');
   return `<button class="run-step" type="button" aria-label="Decrease ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},-1)">&#x2212;</button>`
     +`<input id="${id}" type="number" inputmode="${field.kind==='int'?'numeric':'decimal'}" step="${field.kind==='int'?1:'any'}"${limits} value="${esc(field.value)}" aria-label="${esc(field.label)}" onchange="runSet(${jsArg(field.key)},this.value)">`
@@ -36,7 +39,7 @@ function renderRunSettings(fields){
   runFields=fields;
   const host=document.getElementById('run-rows');
   if(!host) return;
-  host.innerHTML=fields.map(field=>`<div class="run-row" id="run-row-${esc(field.key)}">
+  host.innerHTML=fields.map(field=>`<div class="run-row${field.kind==='tags'?' run-wide':''}" id="run-row-${esc(field.key)}">
       <div class="run-label" onclick="runHint(${jsArg(field.key)})" title="${esc(field.hint)}"><span class="run-name">${esc(field.label)}</span><span class="run-key">${esc(field.key)}${field.unit?' ('+esc(field.unit)+')':''}</span></div>
       <div class="run-ctl">${runControl(field)}</div>
       <div class="run-hint" id="run-hint-${esc(field.key)}" hidden>${esc(field.hint)}${field.kind==='int'||field.kind==='float'?` Range ${esc(field.min)} to ${esc(field.max)}.`:''}</div>
@@ -63,8 +66,14 @@ function runShow(field,value){
   if(field.kind==='bool'){
     el.classList.toggle('on',!!value);el.classList.toggle('off',!value);
     el.setAttribute('aria-checked',value?'true':'false');
-  }else el.value=value;
+  }else if(field.kind==='tags') tagListSet('run-'+field.key,value);
+  else el.value=value;
 }
+
+function runSame(a,b){
+  return Array.isArray(a)||Array.isArray(b)?JSON.stringify(a)===JSON.stringify(b):a===b;
+}
+function runText(value){return Array.isArray(value)?(value.join(', ')||'(none)'):value;}
 
 function runSet(key,raw){
   const field=runField(key);
@@ -79,7 +88,7 @@ function runSet(key,raw){
       return;
     }
   }
-  if(value===field.value) return;
+  if(runSame(value,field.value)) return;
   const previous=field.value;
   runMark(key,'saving');
   fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -88,7 +97,7 @@ function runSet(key,raw){
       if(!r.ok) throw new Error(r.error||'not saved');
       runShow(field,value);
       runMark(key,'saved');
-      showToast(`${field.label}: ${previous} → ${value} (applied)`);
+      showToast(`${field.label}: ${runText(previous)} → ${runText(value)} (applied)`);
       if(typeof settingsApplied==='function') settingsApplied({[field.section]:{[key]:value}});
     }).catch(error=>{
       runShow(field,previous);
@@ -124,7 +133,7 @@ function loadRunSettings(){
     if(!same){renderRunSettings(data.fields);return;}
     for(const fresh of data.fields){
       const field=runField(fresh.key);
-      if(field.value!==fresh.value) runShow(field,fresh.value);
+      if(!runSame(field.value,fresh.value)) runShow(field,fresh.value);
     }
   }).catch(()=>{});
 }

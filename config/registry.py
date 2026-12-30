@@ -16,7 +16,7 @@ effects. Sections not listed here still use the hand-written path; see
 """
 from dataclasses import dataclass, replace
 
-KINDS = ("int", "float", "bool", "choice", "text")
+KINDS = ("int", "float", "bool", "choice", "text", "tags")
 
 
 @dataclass(frozen=True)
@@ -24,10 +24,12 @@ class Setting:
     key: str                      # name in config.settings and in user_settings.json
     section: str                  # user_settings.json section (and dashboard card)
     default: object
-    kind: str                     # int | float | bool | choice | text
+    kind: str                     # int | float | bool | choice | text | tags
     min: float | None = None      # inclusive lower bound (int/float)
     max: float | None = None      # inclusive upper bound (int/float)
     choices: tuple = ()           # allowed strings (choice)
+    groups: tuple = ()            # tags: ((group label, (tag, ...)), ...); the value is an ordered
+                                  # list of these tags, each at most once (default: a tuple)
     hint: str = ""                # dashboard tooltip / help text
     unit: str = ""                # dashboard unit suffix
     restart_required: bool = True  # general settings need a process restart (False: LIVE_KEYS below)
@@ -41,9 +43,21 @@ class Setting:
         dot (`stocks.excess`) is not an identifier, so readers use `read`."""
         return self.key
 
+    @property
+    def tags(self):
+        """Every tag of a tags setting, in group order."""
+        return tuple(tag for _label, tags in self.groups for tag in tags)
+
     def __post_init__(self):
         if self.kind not in KINDS:
             raise ValueError(f"{self.key}: unknown kind {self.kind!r}")
+        if self.kind == "tags":
+            known = self.tags
+            if not known or len(set(known)) != len(known):
+                raise ValueError(f"{self.key}: tags settings need groups of distinct tags")
+            if not isinstance(self.default, tuple) or len(set(self.default)) != len(self.default) \
+                    or not set(self.default) <= set(known):
+                raise ValueError(f"{self.key}: tags default must be a tuple of distinct known tags")
         if self.kind == "choice" and (not self.choices or self.default not in self.choices):
             raise ValueError(f"{self.key}: choice default must be one of choices")
         if self.kind in ("int", "float") and (self.min is None):
@@ -85,6 +99,18 @@ _BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinit
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
                      'shared frame loop (one frame every ~0.43 s, compared over the last three). The catch lead '
                      'aims a moving star ahead for the capture and tap latency. Saved changes apply at once.')
+
+# The tags of STAR_PRIORITY by group (features/star_priority.py reads them by
+# name). Keep the zones in step with game/zones.py ZONE_ORDER and the stars
+# with features/zodiac.py SIGNS; tests/test_star_priority.py compares them.
+STAR_TAG_GROUPS = (
+    ("Meta", ("target_veins", "cheapest", "most_left", "least_level", "deepest", "shallowest")),
+    ("Vein zones", ("stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea", "beach", "valley",
+                    "jungle", "volcano", "jurassic", "roman", "industrial", "warfront", "neon")),
+    ("Stars", ("aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio", "sagittarius",
+               "capricorn", "aquarius", "pisces", "ophiuchus", "orion", "hercules")),
+    ("Worlds", ("w1", "w2", "w3")),
+)
 
 _STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow and how deep to chase. '
                'Since phase 4b the activities and the floor '
@@ -301,42 +327,22 @@ SETTINGS = (
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',
             min=1, max=1000),
-    # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
-    Setting("STAR_PREFER_ZONE", "stars", "auto", "choice",
-            hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
-                 'zone a waiting target is short of, else the deepest; deepest: no zone, the '
-                 'deepest star floor up to veins_unlocked_to; stone_lowest: the LOWEST Stone floor (1-8); '
-                 'stone_2_7: the deepest star floor 2-7 first, else the deepest (as any zone); '
-                 'most_left: the star floor whose sign has the most levels still to gain (cap minus level); '
-                 'least_level: the star floor whose sign is at the lowest level. Those two ignore the zone '
-                 'and rank by the stats export instead; the deepest floor breaks a tie. A floor whose glyph '
-                 'is unread is skipped by the ranking, and only when no usable floor can be ranked do the '
-                 'zone and deepest rules pick instead. roman_or_w2w1: the deepest star floor 79 or deeper '
-                 'first, then the deepest 66 or shallower, and floors 67-78 last; the Veinmorpher saves '
-                 'charges as with deepest',
-            # most_left / least_level rank by star level, not by floor range:
-            # features/floors.py star_rank_mode() and pick_sign() (owner 2026-12-25).
-            choices=("auto", "deepest", "most_left", "least_level", "roman_or_w2w1",
-                     "stone", "stone_lowest", "stone_2_7", "magma", "virtual", "space", "cloud", "atomic",
-                     "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
-    # Owner 2026-12-13: "Change star chasing to a new mode that chases a
-    # particular star. In this case scorpio." features/zodiac.py reads the sign.
-    Setting("STAR_SIGN", "stars", "any", "choice",
-            hint='star chasing goes to the star floor with this zodiac sign (the deepest one with it, '
-                 'up to veins_unlocked_to), before the zone rule above; when no star floor shows it, '
-                 'STAR_PREFER_ZONE picks as before. any: no sign preference. A sign whose glyph is not '
-                 'labelled yet (images/floors/signs) is never found; unread glyphs are kept in '
-                 'temp/zodiac_unknown. Star floors whose sign is at its level cap (stats export) are skipped '
-                 'unless they carry this sign',
-            # Keep in step with features/zodiac.py SIGNS (Ophiuchus discovered 2026-12-24, Orion 2026-12-25,
-            # Hercules 2026-12-28).
-            choices=("any", "aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio",
-                     "sagittarius", "capricorn", "aquarius", "pisces", "ophiuchus",
-                     "orion", "hercules")),
+    # Owner 2026-12-30: one ordered tag list replaces STAR_PREFER_ZONE (owner
+    # 2026-12-05) and STAR_SIGN (owner 2026-12-13). docs/STAR_PRIORITY.md.
+    Setting("STAR_PRIORITY", "stars", ("target_veins",), "tags",
+            hint='which star floor star chasing goes to: tags in order of priority. A zone, world or star '
+                 'keeps its star floors when it has any (else it is skipped); cheapest (the star whose next '
+                 'level costs the fewest stars), most_left (most levels still to gain), least_level, deepest '
+                 'and shallowest keep the best floor by that order. An earlier tag decides, a later one only '
+                 'chooses among the floors the earlier ones left, and deepest is always the last entry. '
+                 'target_veins: the vein zone a waiting build target is short of. A star at its level cap is '
+                 'skipped even when named here; a floor whose glyph is unread matches no star and cannot be '
+                 'ranked by level or cost',
+            groups=STAR_TAG_GROUPS),
     # Owner 2026-12-27: super stars also come from maxed stars, so hunt on.
     Setting("STAR_CHASE_MAXED", "stars", False, "bool",
             hint='on: when every known star floor is at its level cap, star chasing still goes to the best of '
-                 'them (for super stars) by the sign and zone rules above; a star with levels left always comes '
+                 'them (for super stars) by the star priority above; a star with levels left always comes '
                  'first. With a star buff at any depth, without one only once the run has reached '
                  'veins_unlocked_to, so the climb can still find a star with levels left. off: maxed stars '
                  'are never chased'),
@@ -504,7 +510,7 @@ SETTINGS = (
 LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
-    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
+    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
@@ -519,8 +525,7 @@ LIVE_KEYS = frozenset({
 # The targets, modes and priorities changed most often: (key, label), in the order of the
 # Home card "Run settings". Each must be in LIVE_KEYS: the card applies a change at once.
 QUICK = (
-    ("STAR_PREFER_ZONE", "Star zone"),
-    ("STAR_SIGN", "Star sign"),          # owner 2026-12-13: which zodiac star is chased
+    ("STAR_PRIORITY", "Star priority"),   # owner 2026-12-30: zones, worlds, stars and orders in one list
     ("STAR_CHASE_MAXED", "Chase maxed stars"),   # owner 2026-12-27: for super stars
     ("STAR_AVOID_BOMB_PENALTY", "Stars avoid bomb penalty"),   # owner 2026-12-30
     ("EXP_GAIN_TARGET", "Exp Gain target"),
@@ -569,7 +574,8 @@ def install_defaults(namespace, section=None):
     """Define each registered default in `namespace` (config.settings globals)."""
     for setting in SETTINGS:
         if section is None or setting.section == section:
-            namespace[setting.name] = setting.default
+            # a tags default is a tuple; the module holds a list, as a saved value is one
+            namespace[setting.name] = list(setting.default) if setting.kind == "tags" else setting.default
 
 
 def apply_overrides(overrides, namespace):
@@ -604,6 +610,9 @@ def field(s):
     """JSON-serialisable description of one Setting (schema and quick-settings rows)."""
     out = {"key": s.key, "kind": s.kind, "default": s.default, "hint": s.hint,
            "unit": s.unit, "restart_required": s.restart_required}
+    if s.kind == "tags":
+        out["default"] = list(s.default)
+        out["groups"] = [{"label": label, "tags": list(tags)} for label, tags in s.groups]
     if s.kind in ("int", "float"):
         out["min"], out["max"] = s.min, s.max
     if s.kind == "choice":

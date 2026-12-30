@@ -1,0 +1,65 @@
+/* ============================================================
+   dashboard-tags.js — ordered tag list (registry kind "tags")
+   Numbered chips in priority order, each with "earlier" and "remove", and a
+   grouped select that appends a tag. Used by the Settings tab and the Home
+   card "Run settings" (STAR_PRIORITY, docs/STAR_PRIORITY.md).
+   ============================================================ */
+const tagLists = {};      /* id -> {groups, value, label, tail, onChange} */
+
+/* What always follows the list without being in it, by setting key. */
+const TAG_TAILS = {STAR_PRIORITY: 'deepest'};
+
+/* The list after one action: 'add' appends, 'del' removes, 'up' moves one place earlier. */
+function tagListApply(value, act, tag){
+  const list = value.slice(), at = list.indexOf(tag);
+  if(act === 'add'){ if(tag && at < 0) list.push(tag); }
+  else if(at < 0) return list;
+  else if(act === 'del') list.splice(at, 1);
+  else if(act === 'up' && at > 0){ list.splice(at, 1); list.splice(at - 1, 0, tag); }
+  return list;
+}
+
+function tagListInner(id){
+  const state = tagLists[id];
+  if(!state) return '';
+  const chips = state.value.map((tag, i) => `<span class="tag">`
+    + `<button type="button" class="tag-btn" aria-label="Move ${esc(tag)} earlier"${i ? '' : ' disabled'} onclick="tagListAct(${jsArg(id)},'up',${jsArg(tag)})">&#x2039;</button>`
+    + `<span class="tag-name"><span class="tag-n">${i + 1}</span>${esc(tag)}</span>`
+    + `<button type="button" class="tag-btn" aria-label="Remove ${esc(tag)}" onclick="tagListAct(${jsArg(id)},'del',${jsArg(tag)})">&#xD7;</button></span>`).join('');
+  const tail = state.tail && !state.value.includes(state.tail)
+    ? `<span class="tag tag-tail" title="Always the last entry">${state.value.length ? 'then ' : ''}${esc(state.tail)}</span>` : '';
+  const groups = state.groups.map(group => `<optgroup label="${esc(group.label)}">`
+    + group.tags.map(tag => `<option value="${esc(tag)}"${state.value.includes(tag) ? ' disabled' : ''}>${esc(tag)}</option>`).join('')
+    + '</optgroup>').join('');
+  return chips + tail
+    + `<select class="tag-add" aria-label="Add to ${esc(state.label)}" onchange="tagListAct(${jsArg(id)},'add',this.value)"><option value="">Add&#x2026;</option>${groups}</select>`;
+}
+
+/* The widget's HTML; `onChange(list)` is called after every edit made in it. */
+function tagListHtml(id, field, value, label, onChange){
+  tagLists[id] = {groups: field.groups || [], value: Array.isArray(value) ? value.slice() : [],
+                  label: label || field.key, tail: TAG_TAILS[field.key] || '', onChange};
+  return `<div class="tags" id="${esc(id)}" role="group" aria-label="${esc(label || field.key)}">${tagListInner(id)}</div>`;
+}
+
+function tagListDraw(id){
+  const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null;
+  if(host) host.innerHTML = tagListInner(id);
+}
+
+/* Show `value` (after a save, a failed save, Discard or a refresh); no onChange. */
+function tagListSet(id, value){
+  if(!tagLists[id]) return;
+  tagLists[id].value = Array.isArray(value) ? value.slice() : [];
+  tagListDraw(id);
+}
+
+function tagListAct(id, act, tag){
+  const state = tagLists[id];
+  if(!state) return;
+  const next = tagListApply(state.value, act, tag);
+  const changed = JSON.stringify(next) !== JSON.stringify(state.value);
+  state.value = next;
+  tagListDraw(id);                    /* also puts the select back on "Add" */
+  if(changed && state.onChange) state.onChange(next.slice());
+}

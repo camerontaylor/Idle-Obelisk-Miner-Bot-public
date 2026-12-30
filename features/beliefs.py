@@ -277,11 +277,10 @@ def config_belief():
     try:   # star floors: the account's vein limit, the chase switch and the zone
         cfg["star_max_floor"] = floors.star_max_floor()
         cfg["star_chase_maxed"] = floors.chase_maxed()
-        # the star zone (STAR_PREFER_ZONE, with auto's target-vein fallback
-        # then the deepest floor)
-        cfg["star_zone"] = floors.star_prefer(floors.STAR_PREFER_DEFAULT)[0]
+        # the tag list the star floor is picked by (STAR_PRIORITY)
+        cfg["star_priority"] = floors.star_priority()
     except Exception:
-        cfg["star_max_floor"], cfg["star_zone"] = None, None
+        cfg["star_max_floor"], cfg["star_priority"] = None, ()
     cfg["veins_last_floor"] = veins_last_floor(cfg["star_max_floor"])
     try:   # owner 2026-12-28: the card's replacement for the Veinmorpher past
         # the last vein floor (combos fixed rule 1); the repo default on any

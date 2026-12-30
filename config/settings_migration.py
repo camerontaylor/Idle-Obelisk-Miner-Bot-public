@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 import shutil
 
+from config import registry
 from config.json_store import atomic_write_json, document_lock, read_json
 
 # (old section, old key) -> (new section, new key). The value is unchanged.
@@ -43,8 +44,6 @@ MOVED = {
     ("floors", "SUIT_SWITCH"): ("tuning", "SUIT_SWITCH"),
     ("floors", "DEEP_RESOURCE_BOMBS"): ("bombs", "DEEP_RESOURCE_BOMBS"),
     ("floors", "EXP_MIN_FLOOR"): ("bombs", "EXP_MIN_FLOOR"),
-    ("floors", "STAR_PREFER_ZONE"): ("stars", "STAR_PREFER_ZONE"),
-    ("floors", "STAR_SIGN"): ("stars", "STAR_SIGN"),
     ("floors", "MINE_HOLDS"): ("mine_holds", "MINE_HOLDS"),
     ("floors", "DEEP_HOLD_FLOOR"): ("mine_holds", "DEEP_HOLD_FLOOR"),
     ("floors", "MINE_HOLDS_MIN_FLOOR"): ("mine_holds", "MINE_HOLDS_MIN_FLOOR"),
@@ -243,6 +242,10 @@ RETIRED = {
     ("smart_craft", "SMART_CRAFT_GLYPH_MAX_RATIO"),
     ("smart_craft", "SMART_CRAFT_TAP_JITTER_PX"),
     ("smart_craft", "SMART_CRAFT_LOG_LEVEL"),
+    # Owner 2026-12-30: one tag list, STAR_PRIORITY, replaces both
+    # (docs/STAR_PRIORITY.md); _star_priority below carries the saved choice.
+    ("stars", "STAR_PREFER_ZONE"),
+    ("stars", "STAR_SIGN"),
 }
 
 # Old (section, key) pairs that MOVED sends to a key retired above. The move
@@ -250,6 +253,7 @@ RETIRED = {
 # being carried to a section that no longer has the key.
 MOVED = {old: new for old, new in MOVED.items() if new not in RETIRED}
 RETIRED |= {
+    ("floors", "STAR_PREFER_ZONE"), ("floors", "STAR_SIGN"),
     ("floors", "HAPPYBOT_EXP_FLOOR"), ("floors", "HAPPYBOT_EXP_EXCESS_FLOOR"),
     ("floors", "EXP_BUFF_AUTOFIRE"), ("floors", "VEINMORPH_MIN_FLOOR"),
     ("floors", "STAR_EXP_MIN_FLOOR"), ("floors", "SUIT_SWITCH"),
@@ -280,6 +284,49 @@ def _mine_holds_floor(result):
     if isinstance(floor, bool) or not isinstance(floor, int) or not 1 <= floor <= 1000:
         floor = OLD_DESTRUCT_FLOOR_DEFAULT
     holds["MINE_HOLDS_MIN_FLOOR"] = floor
+    return True
+
+
+# STAR_PREFER_ZONE choices that were not one tag of today's list. roman_or_w2w1
+# was "the deepest star floor 79 or deeper, then the deepest 66 or shallower":
+# the zones of those floors, deepest first, are the same order.
+LEGACY_STAR_ZONES = {
+    "auto": ("target_veins",),
+    "virtual+cloud": ("cloud", "virtual"),
+    "valley+stone": ("valley", "stone"),
+    "stone_lowest": ("stone", "shallowest"),
+    "stone_2_7": ("stone",),
+    "stone_2_6": ("stone",),
+    "roman_or_w2w1": ("neon", "warfront", "industrial", "roman",
+                      "jungle", "valley", "beach", "deepsea", "w1"),
+}
+
+
+def star_priority_from_legacy(zone, sign):
+    """The STAR_PRIORITY tag list for a saved STAR_PREFER_ZONE and STAR_SIGN
+    (either may be None: its default of the time, "auto" and "any"). The sign
+    came before the zone, so it is the first tag."""
+    zone = zone.strip().lower() if isinstance(zone, str) and zone.strip() else "auto"
+    sign = sign.strip().lower() if isinstance(sign, str) else "any"
+    known = registry.by_key("STAR_PRIORITY").tags
+    tags = [sign] if sign in known else []
+    # An old value this build does not know is left out, not carried: one bad
+    # tag would fail the validation of the whole file.
+    tags += [tag for tag in LEGACY_STAR_ZONES.get(zone, (zone,)) if tag in known and tag not in tags]
+    return tags
+
+
+def _star_priority(result):
+    """Add stars.STAR_PRIORITY to `result` from a saved STAR_PREFER_ZONE /
+    STAR_SIGN (section stars, or floors from before phase 6), unless it is
+    saved already. True when it did. The old keys are RETIRED rows."""
+    stars = result.get("stars") if isinstance(result.get("stars"), dict) else {}
+    floors = result.get("floors") if isinstance(result.get("floors"), dict) else {}
+    old = {key: stars.get(key, floors.get(key)) for key in ("STAR_PREFER_ZONE", "STAR_SIGN")}
+    if "STAR_PRIORITY" in stars or all(value is None for value in old.values()):
+        return False
+    result["stars"] = {**stars, "STAR_PRIORITY": star_priority_from_legacy(old["STAR_PREFER_ZONE"],
+                                                                         old["STAR_SIGN"])}
     return True
 
 
@@ -324,6 +371,8 @@ def migrate_sections(document, keep_legacy=False):
                 result[section] = values
     # Before the retired keys go: this one reads a value among them.
     if _mine_holds_floor(result):
+        changed = True
+    if _star_priority(result):
         changed = True
     for section, key in RETIRED:
         values = result.get(section)

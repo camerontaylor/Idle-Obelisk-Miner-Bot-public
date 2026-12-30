@@ -250,11 +250,22 @@ function schemaRow(section,field,val,label){
     const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
     return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
+  if(field.kind==='tags'){
+    /* The chips edit a hidden .cfg-val, so collecting, "not saved" and Discard work as for any array. */
+    const list=Array.isArray(val)?val:[];
+    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="hidden" value="${esc(list.join(', '))}" ${meta} data-ftype="array">${tagListHtml('tags-'+id,field,list,label||key,next=>cfgTagsChanged(id,next))}</div>`;
+  }
   if(field.kind==='text'){
     return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
   const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
   return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+}
+
+function cfgTagsChanged(id,list){
+  const el=document.getElementById(id);
+  if(el)el.value=list.join(', ');
+  markUnsaved();
 }
 
 /* One setting's row: from the registry schema when the section has one, else from
@@ -459,6 +470,7 @@ function settingsApplied(patch){
       const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(`cfg-${s}-${k}`):null;
       if(!el||!el.dataset||el.dataset.key!==k)continue;
       el.value=Array.isArray(v)?v.join(', '):v==null?'':String(v);
+      if(Array.isArray(v)&&typeof tagListSet==='function')tagListSet('tags-'+el.id,v);
       if(typeof v==='boolean'){el.dataset.on=String(v);if(el.setAttribute)el.setAttribute('aria-checked',String(v));}
     }
   }

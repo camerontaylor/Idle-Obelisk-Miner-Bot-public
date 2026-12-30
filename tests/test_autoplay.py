@@ -2279,12 +2279,10 @@ class AutofireAndXpTest(unittest.TestCase):
     def test_star_floor_preference(self):
         """Owner 2026-12-04: star chasing picks the Virtual zone (19-24) first, else the deepest."""
         from features import floors
-        self.assertEqual(floors.parse_range("19-24"), (19, 24))
-        self.assertIsNone(floors.parse_range(""))
-        self.assertEqual(floors.pick_sign([6, 8, 22, 30, 40], (19, 24)), 22)
-        self.assertEqual(floors.pick_sign([6, 20, 24, 40], (19, 24)), 24)
-        self.assertEqual(floors.pick_sign([6, 8, 28, 30, 40], (19, 24)), 40)
-        self.assertEqual(floors.pick_sign([6, 22, 40]), 40)
+        self.assertEqual(floors.pick_sign([6, 8, 22, 30, 40], ("virtual",)), 22)
+        self.assertEqual(floors.pick_sign([6, 20, 24, 40], ("virtual",)), 24)
+        self.assertEqual(floors.pick_sign([6, 8, 28, 30, 40], ("virtual",)), 40)
+        self.assertEqual(floors.pick_sign([6, 22, 40], ()), 40)
 
     def test_floor_1_greyed_up_arrow_is_the_mine(self):
         """2026-12-06 floor 1 challenge: the greyed up arrow (no floor above)
@@ -2315,7 +2313,7 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertEqual(floors.sign_floors(real), [5, 12, 18])   # + 42 = 47, 54, 60
 
     def test_star_step_applies_the_activity_claim(self):
-        """Phase 4b: the claim (not the step mode or STAR_PREFER_ZONE) owns
+        """Phase 4b: the claim (not the step mode or STAR_PRIORITY) owns
         the floor; the actuator applies it."""
         from features import arbiter, beliefs, workflows
         from features.actuators import floor as actuator
