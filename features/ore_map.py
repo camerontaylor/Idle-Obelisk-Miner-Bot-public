@@ -145,6 +145,20 @@ def speed_factor(floor):
 SPEED_FACTORS = (1.0, 0.75, 0.70, 0.525)
 
 
+_RECHARGE_MOD = re.compile(r"bomb recharge (\d*\.?\d+)x", re.I)
+
+
+def bomb_recharge_factor(floor):
+    """What the floor makes of the bomb recharge rate: the lowest "Bomb
+    recharge 0.40x" among its ores (Infernite on 67-68, Arcusite on 79-82),
+    1.0 without one. Like speed_factor, an ore counts on every floor it is
+    on, whatever its share. None: unknown floor."""
+    if floor is None or not floor_ores(floor):
+        return None
+    found = [float(m.group(1)) for m in map(_RECHARGE_MOD.search, floor_mods(floor)) if m]
+    return min(found, default=1.0)
+
+
 def floor_ores(floor):
     """{ore: share} for one floor, e.g. floor_ores(7) -> {"Adamant": 0.8,
     "Runite": 0.2}; {} for floors outside the table."""
