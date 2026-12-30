@@ -23,6 +23,7 @@ from features.beliefs import Belief
 from features.policy import activities, combos
 from features.policy import strategy
 from features import workflows
+from tests import legacy_modes
 from tests import test_arbiter as ta
 
 NOW = ta.NOW
@@ -442,7 +443,8 @@ class SuitsAndFloorModesTest(unittest.TestCase):
                           veinmorph=0, delve_live=True, wf={"auto_prestige": False},
                           cfg={"star_max_floor": 60})
         record = copy.deepcopy(b["strategy"].value)
-        record["floor_mode"] = mode
+        # The old floor mode as the parameters it stood for (S3b).
+        record.update(legacy_modes.flags(mode))
         record["activities"] = sorted(acts)
         b["strategy"] = Belief(record, "test", None)
         b["star_floors"] = Belief((20, 24, 30), "test", NOW)
@@ -456,14 +458,15 @@ class SuitsAndFloorModesTest(unittest.TestCase):
                 d = arbiter.decide(self.star_beliefs(mode, {"star_follow", "delve"}), NOW)
                 self.assertIsNone(d.claim_error)
                 self.assertEqual(d.activity, "star_follow")
-                record = types.SimpleNamespace(floor_mode=mode)
+                record = legacy_modes.record(mode)
                 with mock.patch.object(floors.policy, "current", return_value=record):
-                    self.assertEqual(floors.active_priority(), "stars")
-        for mode, want in (("contracts", "contracts"), ("pets", "progression"),
-                           ("happybot", "progression"), ("leveling", "leveling")):
-            record = types.SimpleNamespace(floor_mode=mode)
+                    self.assertEqual((floors.climbs_first(), floors.park_follows()),
+                                     (False, True))
+        for mode, want in (("contracts", (False, False)), ("pets", (True, False)),
+                           ("happybot", (True, False)), ("leveling", (False, False))):
+            record = legacy_modes.record(mode)
             with mock.patch.object(floors.policy, "current", return_value=record):
-                self.assertEqual(floors.active_priority(), want)
+                self.assertEqual((floors.climbs_first(), floors.park_follows()), want)
 
     def test_nothing_waits_for_the_floor_on_a_veinmorpher_stock(self):
         record = types.SimpleNamespace(activities=frozenset({"star_follow", "target_farm"}))

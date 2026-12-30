@@ -16,13 +16,15 @@ from features import arbiter, beliefs, floors
 from features.beliefs import Belief
 from features.policy import activities, combos
 from features.policy import strategy as ps
+from tests import legacy_modes
 from tests import test_arbiter as ta
 
 NOW = 1000.0
 
 
 def deep():
-    return ps.Strategy(activities=frozenset({"delve"}), floor_mode="contracts")
+    # "contracts" as the parameters it stood for (S3b).
+    return legacy_modes.strategy("contracts", {"delve"})
 
 
 def belief(value, exact=True):
@@ -295,13 +297,14 @@ class ArbiterComboTest(unittest.TestCase):
         """The pulse and its clicks are in the journaled rows, not in settings."""
         current = types.SimpleNamespace(
             buy=types.SimpleNamespace(before_prestige=False),
-            floor_mode="contracts")
+            star_after_climb=True)
         with mock.patch.object(s, "STAR_CHASE_FROM_FLOOR", 48, create=True), \
                 mock.patch("features.policy.strategy.current",
                            return_value=current):
             state = arbiter._journal_state("exp_autofire", {}, make())
+        # Phase S3b: the old FLOOR_PRIORITY mode is the CLIMB_FIRST bool.
         self.assertEqual(state["settings"], {"PRESTIGE_TRANSMUTER": False,
-                                             "FLOOR_PRIORITY": "contracts",
+                                             "CLIMB_FIRST": True,
                                              "STAR_CHASE_FROM_FLOOR": 48})
 
 

@@ -348,3 +348,162 @@ class StarsSwitchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FloorModeDissolvedTest(unittest.TestCase):
+    """Store version 9 (docs/SIMPLIFY_PLAN.md S3b): a saved `floor_mode` is
+    read as the parameters it stood for, written once, and never read again.
+    The same floor owner before and after is tests/test_floor_mode_parity.py."""
+
+    # The shape of the live store on 2026-12-31 (version 6, two saved modes).
+    LIVE = {"active": "deep", "version": 6, "overrides": {
+        "deep": {"floor_mode": "delve_stars", "activities.star_follow": False},
+        "prestige": {"floor_mode": "pets", "buy.buy_all_passes": 0,
+                     "activities.vein_spend": False, "activities.target_farm": False,
+                     "activities.star_park": False, "activities.hold": False},
+        "pets": {"activities.target_farm": False, "activities.vein_spend": False}}}
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="floor-mode-dissolved-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config" / "user_settings.json"
+        self.warnings = []
+        for p in (patch.object(strategy, "BASE_DIR", self.root),
+                  patch.object(strategy, "_fallback_section", None),
+                  patch.object(strategy, "_warn", self.warnings.append),
+                  patch.object(strategy, "_log_change", lambda record: None),
+                  patch.object(workflows, "apply_policy_switch", lambda *a, **k: None),
+                  patch.object(workflows, "saved_auto_raw", lambda: {}),
+                  patch.object(workflows, "_auto_file",
+                               return_value=self.root / "temp" / "workflow_auto.json")):
+            p.start()
+            self.addCleanup(p.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def write(self, section, **settings):
+        self.path.write_text(json.dumps({"strategy": section, **settings}), encoding="utf-8")
+        strategy._invalidate_store()
+
+    def saved(self):
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def test_the_live_shaped_store_is_written_at_version_9_without_modes(self):
+        self.write(self.LIVE)
+        before = strategy._record(strategies.normalize_section(self.LIVE)[0])
+        strategy.ensure_store()
+        section = self.saved()["strategy"]
+        self.assertEqual(section["version"], 9)
+        self.assertEqual(section["overrides"], {
+            # delve_stars: a buff follows the deepest star, which is the preset's own.
+            "deep": {"activities.star_follow": False},
+            # pets: climb first, Buy All every pass; its star following and hold
+            # came from the mode, the park and hold switches were saved off.
+            "prestige": {"buy.buy_all_passes": 0, "activities.target_farm": False,
+                         "activities.star_park": False, "activities.hold": False,
+                         "activities.star_follow": True,
+                         "activities.star_follow.after_climb": True, "buy.every_pass": True},
+            "pets": {"activities.target_farm": False}})
+        record = strategy.current()
+        self.assertEqual(record, before)
+        self.assertEqual(record.activities, frozenset({"target_farm", "star_park", "delve"}))
+        self.assertEqual((record.star_park_follow, record.star_after_climb), (True, False))
+        self.assertEqual(record.prestige.rule, "never")
+        self.assertTrue(any("floor modes written out as switches" in w for w in self.warnings),
+                        self.warnings)
+        # A second start changes nothing.
+        text = self.path.read_text(encoding="utf-8")
+        strategy._invalidate_store()
+        strategy.ensure_store()
+        self.assertEqual(self.path.read_text(encoding="utf-8"), text)
+
+    def test_the_old_hold_floor_setting_becomes_every_presets_hold_floor(self):
+        self.write(self.LIVE, mine_holds={"DEEP_HOLD_FLOOR": 65, "MINE_HOLDS": "on"})
+        strategy.ensure_store()
+        saved = self.saved()
+        for name in strategies.PRESET_NAMES:
+            self.assertEqual(saved["strategy"]["overrides"][name]["activities.hold.floor"], 65, name)
+        self.assertEqual(strategy.current().hold_floor, 65)
+        from features import floors
+        self.assertEqual(floors.deep_hold_floor(), 65)
+        # The settings migration then drops the retired key; the rest stays.
+        self.assertEqual(saved["mine_holds"], {"MINE_HOLDS": "on"})
+        self.assertTrue(any("hold floor 65 from DEEP_HOLD_FLOOR" in w for w in self.warnings))
+
+    def test_a_hold_floor_of_0_seeds_nothing_and_a_stored_one_wins(self):
+        self.write(self.LIVE, mine_holds={"DEEP_HOLD_FLOOR": 0})
+        strategy.ensure_store()
+        self.assertNotIn("activities.hold.floor",
+                         json.dumps(self.saved()["strategy"]["overrides"]))
+        overrides = {"deep": {"activities.hold.floor": 30}}
+        self.assertEqual(strategy._seed_hold_floor(overrides, {"mine_holds": {"DEEP_HOLD_FLOOR": 65}}), 65)
+        self.assertEqual(overrides["deep"]["activities.hold.floor"], 30)
+        self.assertEqual(overrides["pets"]["activities.hold.floor"], 65)
+        for bad in ("65", True, -1, 5000, None):
+            self.assertEqual(strategy._legacy_hold_floor({"mine_holds": {"DEEP_HOLD_FLOOR": bad}}), 0)
+
+    def test_an_old_store_is_translated_on_the_read_and_a_write_is_not_translated_twice(self):
+        """Stars mode saved on the Prestige preset: star following explicitly
+        on. Read again through the preset's old mode (contracts) it would be
+        vetoed, so a write must carry the version that says "translated"."""
+        self.write({"active": "prestige", "version": 8,
+                    "overrides": {"prestige": {"floor_mode": "stars"}}})
+        record = strategy.current()                    # no ensure_store: read only
+        self.assertIn("star_follow", record.activities)
+        self.assertTrue(record.star_park_follow)
+        self.assertEqual(self.saved()["strategy"]["version"], 8)       # a read writes nothing
+        strategy.set_field("buy.buy_all_passes", 3, preset="prestige")
+        section = self.saved()["strategy"]
+        self.assertEqual(section["version"], 9)
+        self.assertNotIn("floor_mode", section["overrides"]["prestige"])
+        self.assertEqual(section["overrides"]["prestige"]["activities.star_follow"], True)
+        strategy._invalidate_store()
+        self.assertEqual(strategy.current().activities, record.activities)
+        self.assertTrue(strategy.current().star_park_follow)
+
+    def test_a_version_9_store_ignores_a_stray_floor_mode_and_the_api_refuses_one(self):
+        clean, _warnings = strategies.normalize_section(
+            {"active": "prestige", "version": 9,
+             "overrides": {"prestige": {"floor_mode": "stars", "buy.buy_all_passes": 3}}})
+        self.assertEqual(clean["overrides"], {"prestige": {"buy.buy_all_passes": 3}})
+        self.assertNotIn("star_follow", strategy._record(clean).activities)
+        self.assertNotIn("floor_mode", strategies.FIELD_BY_KEY)
+        with self.assertRaises(ValueError):
+            strategies.check_field("floor_mode", "stars")
+
+    def test_the_new_parameters_are_ordinary_fields_with_a_place(self):
+        layout = dict(strategies.LAYOUT)
+        self.assertIn("activities.star_follow.after_climb", layout["Activities"])
+        self.assertIn("activities.star_follow.after_climb", layout["Stars"])
+        self.assertIn("activities.hold.floor", layout["Activities"])
+        self.assertLess(layout["Activities"].index("activities.hold"),
+                        layout["Activities"].index("activities.hold.floor"))
+        self.assertIn("buy.every_pass", layout["Buying"])
+        self.assertIn("stars.lowest_stone", layout["Stars"])
+        self.assertEqual(strategies.FIELD_BY_KEY["activities.star_follow.after_climb"].label,
+                         "Climb first, then stars")
+        self.assertEqual(strategies.FIELD_BY_KEY["activities.star_follow.after_climb"].hint,
+                         "Ignore stars until the run has reached its climb floor.")
+        self.write({"active": "deep", "version": 9, "overrides": {}})
+        payload = strategy.set_field("activities.hold.floor", 65, preset="deep")
+        self.assertEqual(strategy.current().hold_floor, 65)
+        self.assertNotIn("floor_mode", payload)
+        self.assertNotIn("buy_all_unlimited", payload)
+        strategy.set_field("buy.every_pass", True, preset="deep")
+        self.assertTrue(strategy.current().buy.buy_all_unlimited)
+        self.assertTrue(strategy.current().buy.craft_buy_before_prestige)
+
+    def test_nothing_at_runtime_reads_a_floor_mode(self):
+        import re
+        pattern = re.compile(r"\.floor_mode\b|active_priority\(|floor_priority\(|FLOOR_PRIORITY_MODES"
+                             r"|getattr\([^,]+,\s*[\"']DEEP_HOLD_FLOOR")
+        offenders = []
+        for folder in ("features", "web", "core"):
+            for path in sorted((ROOT / folder).rglob("*.py")):
+                for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    if pattern.search(line.split("#", 1)[0]):
+                        offenders.append(f"{path.relative_to(ROOT)}:{number}")
+        self.assertEqual(offenders, [])
+        self.assertIsNone(registry.by_key("DEEP_HOLD_FLOOR"))

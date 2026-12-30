@@ -28,7 +28,7 @@ class StrategyApiTest(unittest.TestCase):
         (self.root / "config").mkdir()
         self.path = self.root / "config/user_settings.json"
         self.path.write_text(json.dumps({"strategy": {
-            "active": "deep", "overrides": {"deep": {"floor_mode": "stars"}}}}),
+            "active": "deep", "overrides": {"deep": {"activities.star_follow": False}}}}),
             encoding="utf-8")
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
@@ -63,20 +63,24 @@ class StrategyApiTest(unittest.TestCase):
                 r = self.reset(body)
                 self.assertEqual(r.status_code, 400)
                 self.assertFalse(r.get_json()["ok"])
-                self.assertEqual(self.saved()["overrides"], {"deep": {"floor_mode": "stars"}})
+                self.assertEqual(self.saved()["overrides"],
+                                 {"deep": {"activities.star_follow": False}})
 
     def test_a_malformed_body_is_a_400(self):
         r = self.client.post("/api/strategy/reset", data="{not json",
                              content_type="application/json")
         self.assertEqual(r.status_code, 400)
         self.assertFalse(r.get_json()["ok"])
-        self.assertEqual(self.saved()["overrides"], {"deep": {"floor_mode": "stars"}})
+        self.assertEqual(self.saved()["overrides"],
+                         {"deep": {"activities.star_follow": False}})
 
     def test_a_field_key_resets_that_override(self):
-        r = self.reset({"key": "floor_mode"})
+        r = self.reset({"key": "activities.star_follow"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.saved()["overrides"], {})
-        self.assertEqual(strategy.current().floor_mode, "veinmorph")
+        record = strategy.current()
+        self.assertIn("star_follow", record.activities)          # deep's own again
+        self.assertFalse(record.star_after_climb)
 
     def test_all_must_be_exactly_true_to_reset_every_override(self):
         r = self.reset({"all": True})
@@ -84,9 +88,11 @@ class StrategyApiTest(unittest.TestCase):
         self.assertEqual(self.saved()["overrides"], {})
         # an explicit key still wins over a false `all`
         self.path.write_text(json.dumps({"strategy": {
-            "active": "deep", "overrides": {"deep": {"floor_mode": "stars"}}}}), encoding="utf-8")
+            "active": "deep", "overrides": {"deep": {"activities.star_follow": False}}}}),
+            encoding="utf-8")
         strategy._invalidate_store()
-        self.assertEqual(self.reset({"all": False, "key": "floor_mode"}).status_code, 200)
+        self.assertEqual(self.reset({"all": False, "key": "activities.star_follow"}).status_code,
+                         200)
         self.assertEqual(self.saved()["overrides"], {})
 
     def test_a_non_object_body_is_a_400_on_every_strategy_route(self):

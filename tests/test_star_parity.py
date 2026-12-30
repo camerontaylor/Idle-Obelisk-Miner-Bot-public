@@ -4,6 +4,8 @@ import time
 import unittest
 from unittest import mock
 
+from tests import legacy_modes
+
 import numpy as np
 
 import config.app_state as state
@@ -127,11 +129,11 @@ class StarSignsDueGateTest(unittest.TestCase):
 
     def test_a_climb_claim_is_a_free_floor_and_is_due(self):
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
-        with mock.patch.object(floors, "active_priority", return_value="stars"):
+        with legacy_modes.floors_as(floors, "stars"):
             self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
     def test_no_claim_with_an_empty_list_is_due_after_the_interval(self):
-        with mock.patch.object(floors, "active_priority", return_value="stars"):
+        with legacy_modes.floors_as(floors, "stars"):
             self.assertTrue(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
 
     def test_no_claim_with_a_fresh_list_is_not_due(self):
@@ -144,7 +146,7 @@ class StarSignsDueGateTest(unittest.TestCase):
         and the next was 600 s away; a star buff ran out meanwhile."""
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
         floors._sign_looked = 10000.0                      # failed: no read after it
-        with mock.patch.object(floors, "active_priority", return_value="stars"):
+        with legacy_modes.floors_as(floors, "stars"):
             self.assertFalse(workflows._star_signs_due(decision, 10000.0 + floors.SIGN_RETRY_S - 1))
             self.assertTrue(workflows._star_signs_due(decision, 10000.0 + floors.SIGN_RETRY_S))
         # A successful look (read after the look started) keeps the long interval.
@@ -169,10 +171,10 @@ class StarSignsDueGateTest(unittest.TestCase):
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
         for mode in ("leveling", "contracts", "progression", "pets", "happybot"):
             with self.subTest(mode=mode), \
-                    mock.patch.object(floors, "active_priority", return_value=mode), \
+                    legacy_modes.floors_as(floors, mode), \
                     mock.patch.object(floors, "climb_done", return_value=False):
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
-        with mock.patch.object(floors, "active_priority", return_value="progression"), \
+        with legacy_modes.floors_as(floors, "progression"), \
                 mock.patch.object(floors, "climb_done", return_value=True):
             self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
@@ -181,12 +183,12 @@ class StarSignsDueGateTest(unittest.TestCase):
         for activity in ("target_farm", "climb"):
             decision = mock.Mock(claim={"activity": activity, "floor": 45})
             with self.subTest(activity=activity, buff=True), \
-                    mock.patch.object(floors, "active_priority", return_value="progression"), \
+                    legacy_modes.floors_as(floors, "progression"), \
                     mock.patch.object(floors, "climb_done", return_value=False), \
                     mock.patch.object(floors, "star_buff_active", return_value=True):
                 self.assertTrue(workflows._star_signs_due(decision, 10000.0))
             with self.subTest(activity=activity, buff=False), \
-                    mock.patch.object(floors, "active_priority", return_value="progression"), \
+                    legacy_modes.floors_as(floors, "progression"), \
                     mock.patch.object(floors, "climb_done", return_value=False), \
                     mock.patch.object(floors, "star_buff_active", return_value=False):
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
@@ -207,7 +209,7 @@ class OnlyMaxedSignsTest(unittest.TestCase):
                       mock.patch.object(floors, "_sign_looked", 999.0),
                       mock.patch.object(floors, "_max_floor", 80),
                       mock.patch.object(floors, "star_max_floor", return_value=78),
-                      mock.patch.object(floors, "active_priority", return_value="stars"),
+                      legacy_modes.floors_as(floors, "stars"),
                       mock.patch.object(floors, "star_buff_active", return_value=True),
                       mock.patch.object(zodiac, "maxed_signs", return_value=others),
                       mock.patch.object(state, "floor_applied", None, create=True)):
@@ -300,7 +302,7 @@ class IncompleteSignReadTest(unittest.TestCase):
                       mock.patch.object(floors_zodiac, "maxed_signs",
                                         return_value=frozenset(floors_zodiac.SIGNS) - {"orion"}),
                       mock.patch.object(floors.s, "veins_unlocked_to", 78, create=True),
-                      mock.patch.object(floors, "active_priority", return_value="stars"),
+                      legacy_modes.floors_as(floors, "stars"),
                       mock.patch.object(floors, "_open_panel", return_value=object()),
                       mock.patch.object(floors, "_note_panel")):
             patch.start()
@@ -824,7 +826,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                                              lambda _seconds: None)), \
                 mock.patch.object(beliefs, "strategy_belief",
                                   return_value=Belief(strategy.as_dict(), "test", 0.0, True)), \
-                mock.patch.object(floors, "active_priority", return_value="stars"), \
+                legacy_modes.floors_as(floors, "stars"), \
                 mock.patch.object(arbiter, "shadow_star"), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
@@ -854,7 +856,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                         return_value=Belief(deep({"star_park", "star_follow"},
                                                  floor_mode=mode).as_dict(),
                                             "test", 0.0, True)), \
-                        mock.patch.object(floors, "active_priority", return_value=mode), \
+                        legacy_modes.floors_as(floors, mode), \
                         mock.patch.object(floors, "climb_done", return_value=False), \
                         mock.patch.object(arbiter, "shadow_star"), \
                         mock.patch.object(floors, "_open_panel") as opened, \

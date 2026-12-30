@@ -356,7 +356,7 @@ def _journal_state(stage, legacy, snap):
     out = {"actuated": None, "forced": None, "exp_gain_level": None,
            "world2": None, "deepest_floor": None,
            "parked_floor": None, "parked_is_climb_floor": None,
-           "settings": {"PRESTIGE_TRANSMUTER": None, "FLOOR_PRIORITY": None,
+           "settings": {"PRESTIGE_TRANSMUTER": None, "CLIMB_FIRST": None,
                         "STAR_CHASE_FROM_FLOOR": None}}
     try:
         from features import floors
@@ -382,7 +382,7 @@ def _journal_state(stage, legacy, snap):
         from features.policy import strategy
         record = strategy.current()
         out["settings"] = {"PRESTIGE_TRANSMUTER": bool(record.buy.before_prestige),
-                           "FLOOR_PRIORITY": record.floor_mode,
+                           "CLIMB_FIRST": record.star_after_climb,
                            "STAR_CHASE_FROM_FLOOR": getattr(s, "STAR_CHASE_FROM_FLOOR", None)}
     except Exception:
         pass

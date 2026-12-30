@@ -252,15 +252,21 @@ class ConfigBeliefTest(unittest.TestCase):
         self.assertEqual(set(cfg), {"stocks_start", "destruct_min", "mine_holds",
                                     "mine_holds_min_floor", "star_max_floor",
                                     "star_chase_maxed", "star_priority", "veins_last_floor",
-                                    "vein_swap", "delve_hold_s", "deep_hold_floor",
-                                    "climb_floor"})
+                                    "vein_swap", "delve_hold_s", "climb_floor"})
 
-    def test_config_belief_carries_the_hold_floors(self):
-        """Both hold floors come from the settings; DEEP_HOLD_FLOOR 0 means no
-        hold floor."""
+    def test_config_belief_carries_the_climb_floor_and_the_strategy_the_hold_floor(self):
+        """The climb floor comes from the settings. The hold floor of a run
+        that never prestiges is the strategy's own field (activities.hold.floor,
+        the old setting DEEP_HOLD_FLOOR): the claim reads it from the record,
+        and a stale settings attribute decides nothing."""
+        from features.policy import activities
         cfg = self.cfg(DEEP_HOLD_FLOOR=65, STAR_CHASE_FROM_FLOOR=48)
-        self.assertEqual((cfg["deep_hold_floor"], cfg["climb_floor"]), (65, 48))
-        self.assertEqual(self.cfg(DEEP_HOLD_FLOOR=0)["deep_hold_floor"], 0)
+        self.assertEqual(cfg["climb_floor"], 48)
+        self.assertNotIn("deep_hold_floor", cfg)
+        beliefs = make(cfg=cfg)
+        params = activities.params_from({"hold_floor": 65, "activities": ["hold"]}, beliefs)
+        self.assertEqual((params.hold_floor, params.climb_floor), (65, 48))
+        self.assertEqual(activities.params_from({"activities": ["hold"]}, beliefs).hold_floor, 0)
 
     def test_config_belief_carries_the_stock_and_mine_hold_settings(self):
         cfg = self.cfg(**{"stocks.start": 250}, BOMB_DESTRUCT_MIN=70, MINE_HOLDS="on",

@@ -313,7 +313,8 @@ class EconStateTest(unittest.TestCase):
         for mode, want in (("pets", True), ("progression", False)):
             with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
                 self.assertEqual(workflows._cond_pets_mode({}, "pets_mode", None), (want, False))
-                self.assertEqual(floors.active_priority(), "progression")
+                # Both modes climb first ("progression").
+                self.assertEqual((floors.climbs_first(), floors.park_follows()), (True, False))
 
     def test_buy_all_spend_metrics(self):
         from features import metrics, workflows

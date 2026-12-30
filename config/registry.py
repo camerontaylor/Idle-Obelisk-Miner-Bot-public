@@ -367,11 +367,6 @@ SETTINGS = (
             hint='on: hold the mine field in the background from MINE_HOLDS_MIN_FLOOR, whenever nothing '
                  'else needs the game',
             choices=("off", "on")),
-    Setting("DEEP_HOLD_FLOOR", "mine_holds", 0, "int",
-            hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
-                 'parks and star following still leave it and come back. 0 (default): off (owner 2026-12-11: '
-                 '65 for the triple contract upgrade)',
-            min=0, max=1000),
     Setting("MINE_HOLDS_MIN_FLOOR", "mine_holds", 90, "int",
             hint='mine holds from this read floor on (55: the "Ultra crit+ only" floors; 90: the deep floors, '
                  'where the old 0 = "from BOMB_DESTRUCT_FLOOR" pointed)',
@@ -524,7 +519,7 @@ LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
     "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "FLOOR_CHECK_USES_DECISION", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
-    "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "MINE_HOLDS_FRAMES", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
+    "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "MINE_HOLDS_FRAMES", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
     "STATS_EXPORT_GAME_SPEED", "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
@@ -682,7 +677,6 @@ TUNING = (
     ("stocks", "stocks.start", "Bomb start count"),
     ("stocks", "stocks.band", "Bomb excess band"),
     ("mine_holds", "MINE_HOLDS", "Mine holds"),
-    ("mine_holds", "DEEP_HOLD_FLOOR", "Deep hold floor"),
     ("tapping", "TAP_HOLD_MS", "Tap press time"),
     ("tapping", "INPUT_MIN_GAP_MS", "Gap between taps"),
     ("star_stream", "STAR_CATCH_LEAD_MS", "Star catch lead"),
