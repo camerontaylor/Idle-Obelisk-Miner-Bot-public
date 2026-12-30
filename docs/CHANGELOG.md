@@ -78,6 +78,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Deploy: needs a bot restart (workflow table, registry). Entries for the removed
   workflows in `temp/workflow_auto.json` are inert.
 - Not verified: nothing was run against the game.
+
 ### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
 
 - Owner 2026-12-30: "Add a setting to avoid bomb penalty when star chasing, default on. Will
