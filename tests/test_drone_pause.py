@@ -226,10 +226,10 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
     def setUp(self):
         from features import floors
         self.floors = floors
-        self.saved = floors._drones_paused
+        self.saved = floors.S._drones_paused
 
     def tearDown(self):
-        self.floors._drones_paused = self.saved
+        self.floors.S._drones_paused = self.saved
 
     def test_leave_boxes(self):
         from core import tapper
@@ -242,7 +242,7 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
     def run_resume(self, panel_open=True, look="paused", paused_owner=False, on_mine=True):
         import config.app_state as state
         f = self.floors
-        f._drones_paused = True
+        f.S._drones_paused = True
         img = np.zeros((1600, 900, 3), np.uint8)
         taps = []
         panel = {"open": panel_open}
@@ -267,11 +267,11 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
         ok, taps = self.run_resume()
         self.assertTrue(ok)
         self.assertEqual(taps, ["toggle"])
-        self.assertFalse(self.floors._drones_paused)
+        self.assertFalse(self.floors.S._drones_paused)
         # Phase 4c: the drone table's "leaving the mine: running" row is the
         # authority this hook acts on (owner 2026-12-12).
-        self.assertEqual(self.floors.last_trace.get("right_leave"), "running")
-        self.assertIn("leaving the mine", self.floors.last_trace.get("right_leave_because", ""))
+        self.assertEqual(self.floors.S.last_trace.get("right_leave"), "running")
+        self.assertIn("leaving the mine", self.floors.S.last_trace.get("right_leave_because", ""))
 
     def test_panel_closed_opens_toggles_and_closes(self):
         ok, taps = self.run_resume(panel_open=False)
@@ -281,7 +281,7 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
     def test_no_taps_when_paused_by_owner_or_off_the_mine_or_not_paused(self):
         self.assertEqual(self.run_resume(paused_owner=True), (False, []))
         self.assertEqual(self.run_resume(on_mine=False), (False, []))
-        self.floors._drones_paused = False
+        self.floors.S._drones_paused = False
         self.assertFalse(self.floors.resume_drones_for_leaving(lambda m: None, lambda: None, None))
 
     def test_tap_runs_the_hook_once(self):

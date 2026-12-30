@@ -246,7 +246,7 @@ class ColdStartTest(_Sandbox):
             self.econ_path = Path(fh.name)
         for p in (mock.patch.object(econ, "_PATH", str(self.econ_path)),
                   mock.patch.object(econ, "_loaded", False, create=True),
-                  mock.patch.object(floors, "_max_floor", 50, create=True),
+                  mock.patch.object(floors.S, "_max_floor", 50, create=True),
                   mock.patch.object(run_tracker, "run_start_ts", return_value=1000.0)):
             p.start()
             self.addCleanup(p.stop)

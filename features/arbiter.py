@@ -360,7 +360,7 @@ def _journal_state(stage, legacy, snap):
                         "STAR_CHASE_FROM_FLOOR": None}}
     try:
         from features import floors
-        out["actuated"] = getattr(floors, "_applied", None)
+        out["actuated"] = getattr(floors.S, "_applied", None)
         if stage == "exp_autofire":
             out["forced"] = (legacy or {}).get("forced")
         parked = _v(snap, "parked_floor")
@@ -536,7 +536,7 @@ def shadow_check(pre, result="", log=None, now=None):
     try:
         from features import beliefs as bl, floors
         now = time.time() if now is None else now
-        trace = dict(floors.last_trace)
+        trace = dict(floors.S.last_trace)
         actuated = floors.check_decision()     # never one kept from an earlier check
         if actuated is not None:
             # The decision manage_autofire actuated, on the beliefs it used.

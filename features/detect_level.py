@@ -113,7 +113,7 @@ def _record_xp(level, img):
         game_data.read_hud(img)
     except Exception:
         pass
-    bomb = floors._applied or "unknown"
+    bomb = floors.S._applied or "unknown"
     from features import floor_view
     star = 1 if floor_view.star_active() else 0
     metrics.record("level", int(level), log=False)
@@ -142,7 +142,7 @@ def _record_xp(level, img):
         _xp_logged = time.time()
         shown = f"{xp[0]:.3g}/{xp[1]:.3g}" if xp else "unread"
         _log(f"[XP] level {level}, xp {shown}, auto-fire {bomb}, star floor {star}, "
-             f"deepest floor {floors._max_floor}")
+             f"deepest floor {floors.S._max_floor}")
 
 
 def parse_level(img):

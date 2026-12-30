@@ -391,7 +391,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                 mock.patch.object(floors.policy, "current", return_value=strategy), \
                 mock.patch.object(targets, "_armed", False), \
                 mock.patch.object(floors, "star_buff_active", return_value=False), \
-                mock.patch.object(floors, "_last_vein", 5000):
+                mock.patch.object(floors.S, "_last_vein", 5000):
             self.assertEqual(floors.floor_waiter(), "")
 
     def test_a_switched_off_activity_does_not_keep_delve_waiting(self):
@@ -439,7 +439,7 @@ class OrderAndPurityTest(unittest.TestCase):
                 (True, True, 90, (20, 24, 75), ("star_park", 75)),
                 (True, False, 90, (20, 75), ("star_follow", 75))):
             with self.subTest(on=on, buff=buff, deepest=deepest, signs=signs), \
-                    mock.patch.object(floors, "_sign_names", names), \
+                    mock.patch.object(floors.S, "_sign_names", names), \
                     mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
                 b = make(floor=12, star_floors=signs, max_floor=deepest,
                          cfg={"star_chase_maxed": on, "star_max_floor": 78},
@@ -455,7 +455,7 @@ class OrderAndPurityTest(unittest.TestCase):
                                (True, False, ("climb", activities.FREE)),
                                (False, True, ("climb", activities.FREE))):
             with self.subTest(on=on, buff=buff), \
-                    mock.patch.object(floors, "_sign_names", {20: "aries", 24: "leo"}), \
+                    mock.patch.object(floors.S, "_sign_names", {20: "aries", 24: "leo"}), \
                     mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
                 b = make(floor=48, star_floors=(20, 24), max_floor=48,
                          cfg={"star_chase_maxed": on, "star_max_floor": 78, "climb_floor": 42},
@@ -491,11 +491,11 @@ class OrderAndPurityTest(unittest.TestCase):
         from features import floors
         b = make(floor=62, star_floors=(55, 59), veinmorph=1200)
         b["target_hold"] = belief("Jungle")
-        with mock.patch.object(floors, "_delve_live", False), \
+        with mock.patch.object(floors.S, "_delve_live", False), \
                 mock.patch.object(state, "target_hold", "Jungle", create=True), \
                 mock.patch.object(state, "target_floor", 62, create=True):
             self.assertEqual(claim(b).activity, "star_follow")
-            self.assertIs(floors._delve_live, False)
+            self.assertIs(floors.S._delve_live, False)
             self.assertEqual((state.target_hold, state.target_floor), ("Jungle", 62))
 
     def test_a_prestige_clears_the_claim_memory(self):
@@ -662,7 +662,7 @@ class StarParkModeParityTest(unittest.TestCase):
         """Owner 2026-12-18: a star at its level cap wastes star time; the
         buff park leaves it for a star floor that still levels, or releases."""
         names = {46: "sagittarius", 55: "scorpio"}
-        with mock.patch("features.floors._sign_names", names), \
+        with mock.patch("features.floors.S._sign_names", names), \
                 mock.patch("features.zodiac.maxed_signs", return_value=frozenset({"sagittarius"})):
             c = called("star_park", self._parked("happybot"))
             self.assertEqual((c.activity, c.floor), ("star_park", 55))
@@ -673,7 +673,7 @@ class StarParkModeParityTest(unittest.TestCase):
             follow["star_floors"] = belief((46,))
             follow["star_buff"] = belief(False)
             self.assertIsNone(called("star_follow", follow))
-        with mock.patch("features.floors._sign_names", names), \
+        with mock.patch("features.floors.S._sign_names", names), \
                 mock.patch("features.zodiac.maxed_signs", return_value=frozenset()):
             self.assertEqual(called("star_park", self._parked("happybot")).floor, activities.HOLD)
             self.assertEqual(called("star_follow", follow).floor, activities.HOLD)
