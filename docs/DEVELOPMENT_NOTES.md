@@ -2156,6 +2156,13 @@ because its only use is `getattr(s, KEY)` inside
      (`dashboard-settings.js`: label, note, hint, unit, select for choices).
 3. Do not add the key to `FIELD_HINTS`, `FIELD_UNITS` or the hand-written
    validation and API dicts for a migrated section.
+3b. Where it shows (2026-12-30, docs/SIMPLIFY_PLAN.md S4): a section of tier
+   Account or Strategy is in the Settings tab's default view; any other tier,
+   and every hand-written section, is under the closed Advanced fold. To put a
+   single setting in the default view, add `(section, key, label)` to
+   `registry.TUNING` (keep it short: it is the list the owner changes in
+   practice). `tests/test_settings_layout.py` checks that each entry names a
+   setting the form has; the form draws each setting once.
 3a. Live or restart (2026-12-10): a row needs a restart unless its key is in
    `LIVE_KEYS`. Add it there only when every use is `getattr(s, KEY)` inside a
    function (the dashboard then applies it at once through
