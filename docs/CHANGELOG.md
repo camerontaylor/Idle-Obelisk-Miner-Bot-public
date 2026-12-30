@@ -11,6 +11,77 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Simplification plan S2: one prestige mechanism, with time and floor limits (branch `feat/simplify-s2-prestige`)
+
+- Problem (owner decision 4, 2026-12-30: "I am not sure on the status of the prestigeing
+  mechanism or the past shadow we had. Just keep the most current mechanism with some
+  settings that allow flexibility in practice (time, level, floor)."): the live check ran
+  beside a shadow table that was never cut over, and a preset had two levels, of which
+  only one decided ("the field that does not bind", 2026-12-26).
+- Kept: the `prestige_check` step, `features/prestige_gate.py` and
+  `features/prestige_hold.py`. Deleted: `features/policy/prestige.py`, the shadow call in
+  `features/workflows.py` (`_prestige_shadow`, the `[PRESTIGE] shadow: ...` line, journal
+  stage `prestige`), the hold helpers only the shadow used (`would_hold`, `last_reasons`,
+  the `capture=False` path) and `tests/test_policy_prestige.py`.
+- New strategy fields, on the Strategy card's Prestige group, saved per preset:
+  `prestige.after_minutes` ("Prestige after minutes", 0 to 10080) and `prestige.at_floor`
+  ("Prestige at floor", 0 to 999). Both are 0, off, in every preset, so nothing changes
+  until one is set. `prestige_gate.limits_due` reads them; the check step applies them
+  after the target hold and before the buff hold, only while the rule is `level` or `xp`.
+  A missing fact is never due: both need a level reading no older than 30 s that can
+  belong to the run the tracker is timing; the time limit then needs the run age, the
+  floor limit the run's deepest floor, an exact current floor and a run at least
+  `min_run_s` old. The card's summary line names a set limit
+  ("prestiges at level 160, or after 240 min").
+- `prestige.mode_level` merged into `prestige.at_level` (store version 8). The check
+  always prestiged at `at_level`, so every saved `at_level` stays as it is and the second
+  number is dropped when the store is read; the first start rewrites the store without
+  it, quietly, like the other retired store keys. On the live store that is pets (180, beside 163), happybot (137)
+  and prestige (192): no prestige level moves.
+- **Behaviour change:** the `prestige_level` watcher (it only asks for an earlier
+  `auto_prestige` check) read `mode_level` and was therefore silent outside the pets and
+  Happy-Bot floor modes. It now reads `prestige_gate.early_check_level`: the level rule's
+  `at_level`, or `latest_level` when that is higher, in every preset. In the `prestige`
+  preset the check at the "at the latest" level can come up to 60 s sooner; nothing else
+  about when a prestige is due changes while both limits are 0.
+- Safety: `tests/test_prestige_safety.py` keeps every case. Case 18 asked the deleted
+  table; it asks the live path the same question on the same grid, also with both limits
+  set. New cases 19 to 24: both limits default to never in every preset; each fires only
+  when set, with the rule allowing a prestige and its fact fresh; the real check step
+  takes a limit behind the target hold and in front of the buff hold.
+- Review of PR #300 (CodeRabbit and Codex, both taken). (1) After a prestige by hand
+  the tracker keeps the old run until three low level readings confirm the drop, while
+  the level reading is fresh at once, so a time or floor limit the old run had passed
+  could have ended the new run in its first seconds. Both limits now need a level
+  reading that can belong to the tracker's run (`run_tracker.level_in_run`, the
+  tracker's own 5-level drop margin); safety case 23a drives it through the real
+  tracker. (2) The limit check read the strategy record a second time; it now gets the
+  record the level/XP check decided on (case 23b). (3) The same window also reached the
+  level rule itself, more easily now that the watcher is active in every preset: an old
+  run at its level, a prestige by hand, and the next check could have prestiged the new
+  run on the old best level. `prestige_check` now answers "not due - level N read, far
+  below this run's best M: a new run is not confirmed yet" and the `prestige_level`
+  watcher stays silent while a fresh level reading is more than 5 levels below the
+  tracked run's best (`run_tracker.drop_pending`). This only ever postpones, for the two
+  or three readings the tracker needs; an unreadable level changes nothing (case 23c).
+  (4) A level read before a prestige the bot did not see stays "current" for 120 s. For
+  the two new limits that reading must now be at most 30 s old
+  (`prestige_gate.LIMIT_LEVEL_MAX_AGE_S`). Not closed, and not closable from the HUD: a
+  check in the seconds between an unseen prestige and the first level scan of the new
+  run still sees the old run. The level rule has always had that exposure (it needs the
+  old run to be due and held or paused at that moment); it is left as it is.
+- Verified: `tools/run_tests.sh` on `test_prestige_safety` (43 tests), `test_strategy_store`,
+  `test_strategy_adapter`, `test_settings_migration`, `test_prestige_hold`,
+  `test_strategy_api`, `test_autoplay`, `test_workflow_engine`, `test_policy_journal`,
+  `test_settings_patch_api`, `test_combos_store`, `test_combos_api`,
+  `test_policy_activities`, `test_watchers`; `node --test tests/*.cjs` (193); the card in
+  `tools/dashboard_preview.py` at 390 px (both rows save and reset, no sideways scroll).
+  CI on the PR is the authority for the full suite.
+- Not verified in the game: neither limit has fired on the live bot, and the store
+  upgrade to version 8 has not run on the live file (it runs at the next start after a
+  deploy; this PR was not deployed). The deploy changes what the bot does, so the
+  automator is told first.
+
 ### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
 
 - Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5c. Nothing the bot taps
