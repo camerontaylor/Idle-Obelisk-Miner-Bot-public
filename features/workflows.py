@@ -4048,6 +4048,27 @@ _install_lock_hook()
 
 def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
                   needs_auto: bool = False, origin: str = None) -> str:
+    """`_run_workflow_body`, with the top-level run counted by
+    features/leave_stats.py (does it leave the mine, with paused drones?
+    A shadow for SIMPLIFY_PLAN S6; nothing acts on it)."""
+    if _call_stack:
+        return _run_workflow_body(slug, wf, manual, triggered, needs_auto, origin)
+    from features import leave_stats
+    try:
+        leave_stats.begin(slug)
+    except Exception:
+        pass
+    try:
+        return _run_workflow_body(slug, wf, manual, triggered, needs_auto, origin)
+    finally:
+        try:
+            leave_stats.end()
+        except Exception:
+            pass
+
+
+def _run_workflow_body(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
+                       needs_auto: bool = False, origin: str = None) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so another workflow or feature action cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
@@ -4084,11 +4105,15 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
         if all(st.get("type") == "build_targets" for st in top_steps):
             from features import target_queue
             idle = target_queue.idle()
+        elif all(st.get("type") == "items_cycle" for st in top_steps):
+            # Seen live 2026-12-31: "starting / completed" every minute with
+            # the master switch off.
+            idle = "" if getattr(s, "ITEMS_ENABLED", False) else "ITEMS_ENABLED is off"
         if idle:
             # no lock, no "starting": nothing in this run would touch the game
             if _idle_logged.get(slug) != idle:
                 _idle_logged[slug] = idle
-                _log(f"[WF:{slug}] skipped without the action lock: every target idle ({idle})", wf)
+                _log(f"[WF:{slug}] skipped without the action lock: nothing to do ({idle})", wf)
             return "ok"
         _idle_logged.pop(slug, None)
 
