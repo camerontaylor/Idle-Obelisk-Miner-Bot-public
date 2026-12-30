@@ -48,7 +48,6 @@ plan starts without anyone watching for it.
 import copy
 import json
 import math
-import os
 import threading
 import time
 from contextlib import contextmanager
@@ -60,6 +59,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config.json_store import atomic_write_json
 from core import scrollbar
 from core.digit_reader import read_gold
 from core.poll import poll_frames
@@ -729,9 +729,8 @@ def _load():
 def _save(data):
     path = _progress_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1))
-    os.replace(tmp, path)
+    atomic_write_json(path, data, indent=1, ensure_ascii=True,
+                      trailing_newline=False, allow_nan=True)
 
 
 @contextmanager

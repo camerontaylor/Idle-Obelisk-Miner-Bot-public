@@ -51,12 +51,14 @@ import json
 import os
 import threading
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config.json_store import atomic_write_json
 from core.file_logger import bot_log
 from core.image_io import read_image
 
@@ -213,10 +215,8 @@ def write_npz_profiles(path, profiles):
 
 def _write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    atomic_write_json(Path(path), data, indent=None, ensure_ascii=True,
+                      trailing_newline=False, allow_nan=True)
 
 
 def profiles_json(profiles):
