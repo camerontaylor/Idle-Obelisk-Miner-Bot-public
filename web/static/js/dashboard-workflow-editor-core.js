@@ -24,7 +24,7 @@ const WFE_IF_COLLAPSED_KEY = 'wfe.ifCollapsed';
 /* Mirrors config_workflows.RESTORED_WORKFLOWS: load_workflow_definitions puts
    these shipped workflows back whenever user_workflows.json lacks them. */
 const WFE_RESTORED_WORKFLOWS = new Set(['founders', 'lootbug', 'freebies', 'notices',
-  'arch_apply', 'arch_crosshairs', 'arch_crosshairs_fast', 'agent_jobs', 'star_levels']);
+  'arch_apply', 'arch_crosshairs', 'arch_crosshairs_fast', 'agent_jobs', 'star_levels', 'items']);
 /* Levels of nested if blocks (settings WORKFLOWS_MAX_IF_DEPTH, loaded with the
    workflows; the server validates the same limit on save). */
 let wfeMaxIfDepth = 3;
@@ -59,6 +59,7 @@ const STEP_TYPES = [
   {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
   {value:'arch_read',       label:'Archaeology Read (stats, upgrades, cards -> temp/archaeology)'},
   {value:'star_levels',     label:'Star Levels (buy what the collected stars pay for)'},
+  {value:'items_cycle',     label:'Items (the bag rules of Settings -> Items, when due)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},

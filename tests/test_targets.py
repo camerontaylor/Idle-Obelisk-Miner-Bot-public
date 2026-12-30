@@ -252,6 +252,30 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(check(itertools.chain(itertools.repeat(blank, 11), [None])),
                          ("Buy tapped, no frame to confirm the row is gone", 0))
 
+    def test_a_lit_buy_counts_when_the_panel_asks_for_the_next_amounts(self):
+        """CodeRabbit, PR #279: with resources for two statues Buy stays lit after
+        a build; it went uncounted and the next check built again."""
+        first, second = _img("statues_build_w3_unmet.png"), _img("statues_platinize_1_unmet.png")
+        row = {"cy": 665, "lit": True, "buy": (708, 591)}
+
+        def check(needs_after):
+            bought = mock.Mock(return_value=1)
+            reads = {id(first): [5.0, 7.0, None], id(second): needs_after}
+            with mock.patch.object(targets, "read_row", return_value=row), \
+                    mock.patch.object(targets, "read_needs", side_effect=lambda im, r, pg: reads[id(im)]), \
+                    mock.patch.object(targets, "_open_page", return_value=first), \
+                    mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                    mock.patch.object(targets, "_note_needs"), \
+                    mock.patch.object(targets, "buy_armed", return_value=False), \
+                    mock.patch.object(targets, "_add_bought", bought):
+                r = targets.check_page(lambda: second, lambda *a: None, lambda s: None, lambda m: None,
+                                       make_cfg(page="construct_platinize", name="g", row_template=TPL))
+            return r[0], bought.call_count
+
+        self.assertEqual(check([5.0, 9.0, None]), ("bought", 1))             # the next statue's cost
+        self.assertEqual(check([5.0, 7.0, 3.0]), ("Buy tapped, no visible change", 0))
+        self.assertEqual(check([None, None, 3.0]), ("Buy tapped, no visible change", 0))   # nothing read twice
+
     def test_lit_buy(self):
         pickaxe = cv2.imread(str(DATA / "upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))
@@ -1118,7 +1142,7 @@ class BuyOnlyTest(unittest.TestCase):
 
     CFG = make_cfg(name="Plat 1", page="construct_platinize", farm=False, check_every_s=900,
                    costs=["Stone veins", "Tin", "Copper", "Mithril", "Adamant", "gems"],
-                   on_done={"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"BOMB_EXCESS_CLEAR": True}})
+                   on_done={"stars": {"STAR_PRIORITY": ["deepest"]}, "bombs": {"BOMB_EXCESS_CLEAR": True}})
     ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
 
     def setUp(self):
@@ -1200,7 +1224,7 @@ class BuyOnlyTest(unittest.TestCase):
 
         def patch_settings(p):
             calls.append(p)
-            return {"live": [{"key": "STAR_PREFER_ZONE", "old": "stone_2_7", "new": "deepest"}], "restart": []}
+            return {"live": [{"key": "STAR_PRIORITY", "old": ["stone"], "new": ["deepest"]}], "restart": []}
 
         with mock.patch("web.config_api.patch_settings", side_effect=patch_settings):
             def buy(*a):
@@ -1211,7 +1235,7 @@ class BuyOnlyTest(unittest.TestCase):
                 r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
             self.assertEqual(r, "done (Plat 1)")
             self.assertEqual(calls, [self.CFG["on_done"]])
-            self.assertIn("on_done applied (STAR_PREFER_ZONE stone_2_7 -> deepest)", self.logs[-1])
+            self.assertIn("on_done applied (STAR_PRIORITY ['stone'] -> ['deepest'])", self.logs[-1])
             self.assertFalse(targets.on_done_pending(self.cfg))
             self.assertEqual(targets.idle_reason(self.cfg), "done (Plat 1)")
             self.assertEqual(targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg), "done (Plat 1)")
@@ -1240,7 +1264,8 @@ class BuyOnlyTest(unittest.TestCase):
     def test_on_done_validation(self):
         from config.validation import check_live_settings
         check_live_settings(self.CFG["on_done"], "p")
-        for bad in ([], {"stars": {"STAR_PREFER_ZONE": "nope"}}, {"bombs": {"STAR_PREFER_ZONE": "deepest"}},
+        for bad in ([], {"stars": {"STAR_PRIORITY": ["nope"]}}, {"bombs": {"STAR_PRIORITY": ["deepest"]}},
+                    {"stars": {"STAR_PRIORITY": "deepest"}}, {"stars": {"STAR_PRIORITY": ["w1", "w1"]}},
                     {"tapping": {"TAP_HOLD_MS": 5}}, {"stars": {}}, {"stars": {"NOPE": 1}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check_live_settings(bad, "p")

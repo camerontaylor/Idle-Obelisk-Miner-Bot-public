@@ -147,45 +147,34 @@ class TargetYieldTest(unittest.TestCase):
 
 
 class StarZonePreferenceTest(unittest.TestCase):
-    """STAR_PREFER_ZONE: one zone, two zones ("virtual+cloud", "valley+stone")
-    or the deepest floor."""
-
-    def test_ranges(self):
-        both = ((19, 24), (31, 36))
-        self.assertEqual(bp.prefer_ranges((31, 36)), [(31, 36)])
-        self.assertEqual(bp.prefer_ranges(both), [(19, 24), (31, 36)])
-        self.assertEqual(bp.prefer_ranges(None), [])
-        for f, want in ((19, True), (24, True), (27, False), (33, True), (37, False)):
-            self.assertEqual(bp.in_prefer(both, f), want, f)
-        self.assertEqual(bp.prefer_text(both), "19-24+31-36")
+    """STAR_PRIORITY with vein zones: one zone, two in order, or the deepest
+    floor (was STAR_PREFER_ZONE "virtual+cloud" / "valley+stone")."""
 
     def test_valley_then_stone(self):
         """Owner 2026-12-12: "Star buff target priority to valley -> stone"."""
+        from config import settings_migration
         from features import floors
-        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "valley+stone", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=None):
-            prefer, _note = floors.star_prefer("19-24")
-        self.assertEqual(prefer, ((1, 8), (55, 60)))
-        self.assertEqual(floors.pick_sign([4, 21, 39, 57], prefer), 57)     # Valley first
-        self.assertEqual(floors.pick_sign([4, 21, 39, 42], prefer), 4)      # then Stone
-        self.assertEqual(floors.pick_sign([12, 21, 39], prefer), 39)        # else the deepest
+        tags = settings_migration.star_priority_from_legacy("valley+stone", "any")
+        self.assertEqual(tags, ["valley", "stone"])
+        self.assertEqual(floors.pick_sign([4, 21, 39, 57], tags), 57)     # Valley first
+        self.assertEqual(floors.pick_sign([4, 21, 39, 42], tags), 4)      # then Stone
+        self.assertEqual(floors.pick_sign([12, 21, 39], tags), 39)        # else the deepest
 
     def test_setting_and_star_floor_pick(self):
+        from config import settings_migration
         from features import floors
-        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "virtual+cloud", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=None):
-            prefer, note = floors.star_prefer("19-24")
-        self.assertEqual(prefer, ((19, 24), (31, 36)))
-        self.assertIn("19-24+31-36", note)
-        self.assertEqual(floors.pick_sign([3, 22, 28, 33, 40], prefer), 33)
-        self.assertEqual(floors.pick_sign([3, 22, 28, 40], prefer), 22)
-        self.assertEqual(floors.pick_sign([3, 28, 40], prefer), 40)
+        tags = settings_migration.star_priority_from_legacy("virtual+cloud", "any")
+        self.assertEqual(tags, ["cloud", "virtual"])
+        with mock.patch.object(floors.s, "STAR_PRIORITY", tags, create=True):
+            self.assertEqual(floors.pick_sign([3, 22, 28, 33, 40]), 33)
+            self.assertEqual(floors.pick_sign([3, 22, 28, 40]), 22)
+            self.assertEqual(floors.pick_sign([3, 28, 40]), 40)
 
-    def test_star_prefer_deepest(self):
-        with mock.patch.object(floors.s, "STAR_PREFER_ZONE", "deepest", create=True):
-            prefer, note = floors.star_prefer("19-24")
-        self.assertIsNone(prefer)
-        self.assertIn("deepest", note)
+    def test_star_priority_deepest(self):
+        from features import floors
+        with mock.patch.object(floors.s, "STAR_PRIORITY", ["deepest"], create=True):
+            self.assertEqual(floors.star_priority(), ("deepest",))
+            self.assertEqual(floors.pick_sign([3, 22, 40]), 40)
 
 
 class ContractHoldPrecedenceTest(unittest.TestCase):

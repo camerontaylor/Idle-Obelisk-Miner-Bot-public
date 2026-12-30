@@ -262,6 +262,71 @@ class UseRuleTests(ItemsBase):
         self.assertGreater(self.taps[1][0], 600)                 # the Use button
 
 
+class WorkflowTickTests(ItemsBase):
+    """The bag rules run as the `items` workflow's step, not in a thread
+    (docs/SIMPLIFY_PLAN.md S6, 2026-12-31)."""
+
+    def test_off_while_the_master_switch_is_off(self):
+        self.settings.ITEMS_ENABLED = False
+        self.m.run_cycle = Mock(side_effect=AssertionError("ran"))
+        self.assertEqual(self.m.tick(), "off")
+
+    def test_a_cycle_runs_each_tick_and_passes_its_result_on(self):
+        self.m.run_cycle = Mock(side_effect=["nothing", "ok"])
+        self.assertEqual((self.m.tick(), self.m.tick()), ("nothing", "ok"))
+        self.assertFalse(self.state.ingame_action_lock.locked())      # the workflow holds it, not tick
+
+    def test_a_stopped_or_raising_cycle_leaves_the_bag_alone_for_five_minutes(self):
+        for failure in ("error", RuntimeError("boom")):
+            with self.subTest(failure=failure):
+                self.m._retry_at = 0.0
+                self.m.run_cycle = Mock(side_effect=[failure, "ok", "ok"])
+                self.assertEqual(self.m.tick(now=1000.0), "error")
+                self.assertEqual(self.m.tick(now=1000.0 + self.m.ERROR_RETRY_S - 1), "waiting")
+                self.assertEqual(self.m.run_cycle.call_count, 1)
+                self.assertEqual(self.m.tick(now=1000.0 + self.m.ERROR_RETRY_S), "ok")
+
+    def test_start_loads_templates_and_starts_no_thread(self):
+        before = threading.active_count()
+        self.m.start()
+        self.m.start()
+        self.assertEqual(threading.active_count(), before)
+        for gone in ("_worker", "_try_run_with_lock", "_thread", "_stop_evt"):
+            self.assertFalse(hasattr(self.m, gone), gone)
+
+
+class ItemsWorkflowTests(unittest.TestCase):
+    def test_the_shipped_workflow_checks_every_minute_and_is_restored(self):
+        from config import config_workflows as cw
+        wf = cw._DEFAULT_WORKFLOWS["items"]
+        self.assertEqual(wf["triggers"], [{"every_s": 60}])
+        self.assertEqual(wf["steps"], [{"type": "items_cycle"}])
+        self.assertTrue(wf["enabled_default"])
+        self.assertIn("items", cw.RESTORED_WORKFLOWS)
+        self.assertNotIn("items", cw.WORKER_AUTO_SEEDS)      # ITEMS_ENABLED stays the master switch
+
+    def test_the_step_never_fails_and_marks_a_hit_only_when_something_was_done(self):
+        from features import items, workflows
+        self.assertIs(workflows._STEP_EXECUTORS["items_cycle"], workflows._step_items_cycle)
+        self.assertIn("items_cycle", workflows._SELF_HIT_STEPS)
+        for result, hits in (("off", 0), ("waiting", 0), ("nothing", 0), ("error", 0), ("ok", 1)):
+            with self.subTest(result=result), \
+                    patch.object(items, "tick", return_value=result), \
+                    patch.object(workflows, "_note_hit") as hit, patch.object(workflows, "_log_step"):
+                self.assertTrue(workflows._step_items_cycle({"type": "items_cycle"}, {"name": "Items"}))
+                self.assertEqual(hit.call_count, hits)
+
+    def test_the_interval_setting_is_retired(self):
+        import config.settings as s
+        from config import settings_migration
+        self.assertFalse(hasattr(s, "ITEMS_CHECK_INTERVAL_S"))
+        self.assertIn(("items", "ITEMS_CHECK_INTERVAL_S"), settings_migration.RETIRED)
+        from config.validation import validate_settings
+        validate_settings({"items": {"ITEMS_ENABLED": True}})
+        with self.assertRaises(Exception):
+            validate_settings({"items": {"ITEMS_CHECK_INTERVAL_S": 60}})
+
+
 class StepAndSettingsTests(unittest.TestCase):
     def test_use_items_and_item_cooldown_steps_are_validated(self):
         from config.validation import validate_workflows

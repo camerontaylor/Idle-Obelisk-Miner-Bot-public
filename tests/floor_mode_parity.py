@@ -137,7 +137,7 @@ def record_for(section, deep_hold):
     ps._seed_hold_floor(overrides, {"mine_holds": {"DEEP_HOLD_FLOOR": deep_hold}})
     clean["overrides"] = {name: fields for name, fields in overrides.items() if fields}
     record = ps._record(clean)
-    cfg = {"star_max_floor": 60, "star_zone": None, "climb_floor": CLIMB_FLOOR,
+    cfg = {"star_max_floor": 60, "star_priority": (), "climb_floor": CLIMB_FLOOR,
            "delve_hold_s": 45.0}
     views = {
         # floors.star_target: a buff park's floor minimum of 19

@@ -347,7 +347,7 @@ Shadow first where a tap could change, as the old plan says.
 | S5a | The claim before the tables; the star step journals the decision it acted on (no second `decide`); `auto_floor` is a belief, so `facts.build` and `facts.live` answer alike; table, claim and row errors counted in `state.policy_errors` and shown on the Why? card; the floor check compares its own Chain, pause mode, toggles, right toggle and mine-hold answers with the Decision and journals differences as `decision_vs_live` | built 2026-12-30, **comparing only** |
 | S5b | `_manage_autofire` actuates the Decision for those controls; its own `facts.live` call goes | not built: needs a deployed day of `decision_vs_live` in `temp/decisions.jsonl` first |
 | S5c | The legacy flags as views; `_sync_legacy` goes. Built as views of the claim the actuator last **applied** (`features/floor_view.py`: `state.floor_applied`, `state.floor_star_floor`), not of `state.floor_claim`: that one is published before the action and would call a failed move a park. `state.star_floor_active`, `floors._buff_parked`, `_parked_final` and `_parked_floor` are deleted. Not done on purpose: `release_buff_park` still ends the park itself (the old plan's "only request the run" would change when the drones unpause), and the actuator still clears `target_floor` | built 2026-12-30, same answers as the flags |
-| S5d | The Floor Auto guard requests an urgent `floor_manager` run instead of tapping (shadow `would_request` first) | not built |
+| S5d | The Floor Auto guard requests an urgent `floor_manager` run instead of tapping. Built as a shadow: once per "Auto is off" episode the guard journals `would_request` (stage `floor_auto` in `temp/decisions.jsonl`) and, when Auto is on again, after how long and by which path; it keeps tapping. The request itself is behind the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off), with a tap when `floor_manager` is off, the queue refuses or Auto is still off after 20 s | shadow and trial setting built 2026-12-31, **the guard still taps by default**. To finish: read the `floor_auto` records of a deployed day, try the setting, compare `after_s` by tap and by request, then make the request the default and delete the setting |
 
 Why S5a only compares: a parity grid (`tests/test_one_decision.py`, about 4,000
 combinations of floor, slot, strategy, mine-hold setting, pause and floor
@@ -374,6 +374,19 @@ difference disappears with the second path.
 - `star_levels` uses `resource_panel.latest()` when it is fresh.
 - Old R9: `leaves_mine` on workflows that open menus, the engine resumes
   drones as a pre-step; `HoldState` and `DelveClaimState`.
+
+**Status.**
+
+| Piece | State |
+| --- | --- |
+| Smart Craft retired | built 2026-12-30 (PR #302) |
+| `star_levels` and the resource panel | built 2026-12-31 as a hint, not a balance: the panel's totals are rounded to three digits, so a fresh total that covers a cost makes the exact Currencies read due now (no earlier than `min_read_s` after the last read) and the exact read still decides |
+| `items` as a workflow | built 2026-12-31: workflow `items` (`every_s` 60, step `items_cycle`); the thread and `ITEMS_CHECK_INTERVAL_S` are gone. `ITEMS_ENABLED` stays the master switch because it also gates every `use_items` step |
+| `mine_holds` on `core.frames` | shadow and trial setting built 2026-12-31: `MINE_HOLDS_FRAMES` `own` (default, a capture per round as before; the five-minute summary says how often a fresh shared frame was there and agreed) or `shared` (the frame loop's newest frame, no capture; the holds follow each other more closely). To finish: read the summary lines of a deployed day, try `shared`, then make it the only way and delete the setting and `_frame` |
+| `transmute_hold` on `core.frames` | not built |
+| One shared gRPC stream | not built |
+| Recorder watchers (auto-fire slot, bomb counts, Chain, drone toggles) | shadow built 2026-12-31: watcher `hud_record` (`features/hud_record.py`, every 2 s on a mine frame) records the slot, five bomb counts and the drone toggles; the floor check compares its own slot and counts with the record and journals differences (stage `hud_record`, counters `state.hud_record_shadow`). Nothing reads the record to act yet. Not built: the Chain toggle in the record, `transmute_hold.read` and `_manage_autofire` reading the record instead of the screen (after a deployed day of comparisons) |
+| Old R9 (`leaves_mine`, drone resume pre-step, `HoldState`, `DelveClaimState`) | not built |
 
 ### S7. Structure
 

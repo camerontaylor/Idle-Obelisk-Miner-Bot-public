@@ -33,8 +33,6 @@ EXPECTED_MOVED = {
     ('floors', 'PRESTIGE_HOLD_XP_FRACTION'): ('prestige', 'PRESTIGE_HOLD_XP_FRACTION'),
     ('floors', 'STAR_CHASE_FROM_FLOOR'): ('stars', 'STAR_CHASE_FROM_FLOOR'),
     ('floors', 'STAR_MAX_FLOOR'): ('account', 'veins_unlocked_to'),
-    ('floors', 'STAR_PREFER_ZONE'): ('stars', 'STAR_PREFER_ZONE'),
-    ('floors', 'STAR_SIGN'): ('stars', 'STAR_SIGN'),
     ('floors', 'TRANSMUTE_HOLD_HAND_PRESS_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_PRESS_MS'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
     ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
@@ -42,6 +40,11 @@ EXPECTED_MOVED = {
     ('smart_craft', 'FLOOR_AUTO_GUARD'): ('operation', 'FLOOR_AUTO_GUARD'),
 }
 EXPECTED_RETIRED = {
+    ('floors', 'STAR_PREFER_ZONE'),
+    ('floors', 'STAR_SIGN'),
+    ('stars', 'STAR_PREFER_ZONE'),
+    ('stars', 'STAR_SIGN'),
+    ('items', 'ITEMS_CHECK_INTERVAL_S'),
     ('floors', 'BUY_ALL_PASSES'),
     ('floors', 'CHAIN_RUN_FLOOR'),
     ('floors', 'CONTRACT_PLAN'),
@@ -280,8 +283,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 21)
-        self.assertEqual(len(EXPECTED_RETIRED), 157)
+        self.assertEqual(len(EXPECTED_MOVED), 19)
+        self.assertEqual(len(EXPECTED_RETIRED), 162)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -609,17 +612,17 @@ class RemovedSettingsTest(unittest.TestCase):
                                "TRANSMUTE_HOLD_MIN_FLOOR": 73, "DEEP_RESOURCE_BOMBS": "plenty",
                                "EXP_MIN_FLOOR": 1000, "SUIT_SWITCH": "on",
                                "EXP_BUFF_AUTOFIRE": "on", "VEINMORPH_MIN_FLOOR": 9,
-                               "STAR_SIGN": "leo"},
+                               "STAR_CHASE_FROM_FLOOR": 48},
                     "bombs": {"PLENTY_FIRST": "on"}}
         clean, changed = migrate_sections(document)
         self.assertTrue(changed)
-        self.assertEqual(clean, {"stars": {"STAR_SIGN": "leo"}})
-        self.assertEqual(normalize_user_settings(document), {"stars": {"STAR_SIGN": "leo"}})
+        self.assertEqual(clean, {"stars": {"STAR_CHASE_FROM_FLOOR": 48}})
+        self.assertEqual(normalize_user_settings(document), {"stars": {"STAR_CHASE_FROM_FLOOR": 48}})
         # The file rewrite keeps the old keys where they are and adds only the
         # one key that still moves.
         kept, changed = migrate_sections(document, keep_legacy=True)
         self.assertTrue(changed)
-        self.assertEqual(kept, {**document, "stars": {"STAR_SIGN": "leo"}})
+        self.assertEqual(kept, {**document, "stars": {"STAR_CHASE_FROM_FLOOR": 48}})
         again, changed = migrate_sections(kept, keep_legacy=True)
         self.assertFalse(changed)
         self.assertEqual(again, kept)
@@ -763,11 +766,11 @@ class RemovedSettingsFileTest(unittest.TestCase):
 
     def test_an_old_floors_file_is_rewritten_once(self):
         document = {"floors": {"TRANSMUTE_HOLD": "inverted", "DEEP_RESOURCE_BOMBS": "plenty",
-                               "MINE_HOLDS_MIN_FLOOR": 0, "STAR_SIGN": "leo"}}
+                               "MINE_HOLDS_MIN_FLOOR": 0, "STAR_CHASE_FROM_FLOOR": 48}}
         self._write(document)
         self.assertIsNotNone(settings_migration.migrate_file(self.root))
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(rewritten, {"stars": {"STAR_SIGN": "leo"},
+        self.assertEqual(rewritten, {"stars": {"STAR_CHASE_FROM_FLOOR": 48},
                                      "mine_holds": {"MINE_HOLDS_MIN_FLOOR": 90}})
         self._settled()
         self.assertEqual(len(self._backups()), 1)

@@ -195,6 +195,7 @@ plan); read those passages as history.
 | Notices | 30 s (watcher; was 5 min local, 45 min default) | Saves and dismisses the level / shard notification banners (`docs/NOTICES.md`). Pet level banners ("Axolotl Level 4!") stay until tapped and hide the buff column. | on since 2026-12-03 at the owner's request |
 
 | `target_upgrade` ("Build Targets") | 60 s | Collects for and buys the upgrades of the target list, first one first: [BUILD_TARGETS.md](BUILD_TARGETS.md). While a target farms, prestige is held, star following pauses, the miner stays on the farm floor with the Transmuter (else Plenty) on auto-fire, and Craft + Buy buys only the pickaxe on World 2 floors (nothing for a World 3 bar). Progress comes from the shared data (`features/game_data.py`); the page is opened to buy and at least every 30 min. An ore challenge farms with Plenty, only while it has charges, and ends at the yellow menu dot. Logs `[TARGET] ...`, row crops in `temp/targets/`. | live since 2026-12-03; the list since 2026-12-23 |
+| `items` ("Items") | 60 s, check only | The item bag rules of Settings -> Items while `ITEMS_ENABLED` is on (off by default): buffs kept running, Blue Cow, chests and relics, Skill Bits. Opens the bag only when something is due. |
 | `star_levels` ("Star Levels") | 60 s, calculation only | Buys a star's next level (Stargazing -> Stars) once its collected stars cover the cost. Reads the star balances (Currencies panel, ~1 s) 5 to 30 min apart, opens Stargazing only to buy. Logs `[STARS] bought libra 19 -> 20 for 16653 (had 50966)` | see CHANGELOG 2026-12-25 |
 
 ### Gold economy (owner 2026-12-09, settings in the Floors section)
@@ -742,7 +743,7 @@ Coordinates are full-resolution screen pixels.
   a floor moves there at once, closes the panel and switches floor Auto off.
   Zodiac floors carry a teal square icon (BGR 128,128,0) beside the floor
   (2026-12-03: Taurus 3, Gemini 9, Aries 22); the icon holds the sign's coloured glyph
-  (read by `features/zodiac.py` for STAR_SIGN, 2026-12-13); on such a floor the HUD shows a
+  (read by `features/zodiac.py` for the star tags of `STAR_PRIORITY`, first built as STAR_SIGN on 2026-12-13); on such a floor the HUD shows a
   telescope + sign box at (0-90, 520-560) and gold sign stars drift across.
   The panel lists only floors reached in this run (17 rows of buttons at
   13 min after a prestige); until floor 42 is cleared the World 2 tab shows

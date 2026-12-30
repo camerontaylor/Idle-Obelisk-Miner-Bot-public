@@ -170,6 +170,28 @@ def sell_bar_targets(value, path):
 TEXT_RULES = {"SELL_BAR_TARGETS": sell_bar_targets}
 
 
+def tags(*known):
+    """An ordered list of tags from `known`, each at most once (registry kind
+    "tags": STAR_PRIORITY)."""
+    def validate(value, path):
+        problem = tags_problem(value, known)
+        if problem:
+            _error(path, problem)
+    return validate
+
+
+def tags_problem(value, known):
+    """Why `value` is not a list of distinct tags from `known`, or ""."""
+    if not isinstance(value, list) or not all(isinstance(tag, str) for tag in value):
+        return "expected a list of tags"
+    unknown = [tag for tag in value if tag not in known]
+    if unknown:
+        return f"unknown tag {unknown[0]!r}; expected any of {', '.join(known)}"
+    if len(set(value)) != len(value):
+        return "each tag at most once"
+    return ""
+
+
 def rule_for(setting):
     """Validation rule for one registry Setting (same checkers as the hand-written rules)."""
     if setting.kind == "bool":
@@ -178,6 +200,8 @@ def rule_for(setting):
         return TEXT_RULES.get(setting.key, text)
     if setting.kind == "choice":
         return choice(*setting.choices)
+    if setting.kind == "tags":
+        return tags(*setting.tags)
     return number(setting.min, setting.max, integer=setting.kind == "int")
 
 
@@ -297,7 +321,7 @@ SETTINGS = {
                  "EMULATOR_INSTANCE": pattern(r"[A-Za-z0-9_]{1,40}"),
                  "EMULATOR_GAME_PACKAGE": pattern(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+"),
                  "EMULATOR_BOOT_TIMEOUT_S": number(60, 900)},
-    "items": {"ITEMS_ENABLED": boolean, "ITEMS_CHECK_INTERVAL_S": number(10, 3600),
+    "items": {"ITEMS_ENABLED": boolean,
               "ITEMS_KEEP_RUNNING": item_list, "ITEMS_RESERVE": number(0, 100000, integer=True),
               "ITEMS_STRAWBERRIES_WHEN_UNCAPPED": boolean, "ITEMS_USE_BLUE_COW": boolean,
               "ITEMS_OPEN_CHESTS": boolean, "ITEMS_OPEN_RELICS": boolean,
@@ -394,6 +418,8 @@ def check_live_settings(value, path):
                 _error(where, f"expected one of {', '.join(map(str, setting.choices))}")
             if setting.kind == "bool" and not isinstance(val, bool):
                 _error(where, "expected true or false")
+            if setting.kind == "tags" and tags_problem(val, setting.tags):
+                _error(where, tags_problem(val, setting.tags))
             if setting.kind in ("int", "float"):
                 if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
                     _error(where, "expected a number")
@@ -453,6 +479,7 @@ STEPS = {
     "arch_apply": {"optional": boolean, "accrual": optional(boolean)},
     "arch_crosshairs": {"minutes": optional(number(0.5, 15))},
     "arch_crosshairs_fast": {"minutes": optional(number(0.5, 15))},
+    "items_cycle": {},
     "star_levels": {"min_read_s": optional(number(60, 86400)), "max_read_s": optional(number(60, 86400))},
     "read_currency_panel": {"tabs": text, "optional": boolean, "max_age_s": optional(number(0, 86400))},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),

@@ -110,9 +110,9 @@ class Params:
     climb_floor: int = 0
     hold_floor: int = 0                # activities.hold.floor (a run that never prestiges)
     star_max_floor: object = None      # int or None
-    # floors.star_prefer(...)[0]: None, one floor range, or several (the live
-    # STAR_PREFER_ZONE may name a zone, several ("valley+stone"), or deepest).
-    star_zone: object = None
+    # floors.star_priority(): the tag list of the setting STAR_PRIORITY
+    # (docs/STAR_PRIORITY.md); () is the deepest star floor.
+    star_priority: tuple = ()
     star_floors: tuple = ()            # the last star floors read on the panel
     delve_live: bool = False
     delve_hold_s: float = DEFAULT_DELVE_HOLD_S
@@ -202,7 +202,7 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         climb_floor=_int(cfg.get("climb_floor"), 0),
         hold_floor=max(0, _int(record.get("hold_floor"), 0)),
         star_max_floor=cfg.get("star_max_floor"),
-        star_zone=cfg.get("star_zone"),
+        star_priority=tuple(cfg.get("star_priority") or ()),
         star_chase_maxed=bool(cfg.get("star_chase_maxed", False)),
         star_floors=star_floors,
         delve_live=_delve_live(beliefs),
@@ -225,15 +225,15 @@ def _maxed_follow(beliefs, p):
 def _pick_star(p, min_floor, maxed_ok=False):
     """The floor the live code would pick: `floors.pick_sign` over the star
     floors recorded from the last panel look, bounded by veins_unlocked_to,
-    preferring the star zone (floors.star_prefer(...)[0]). None when no star
-    floor is known. No zone parsing here."""
+    by the tag list of STAR_PRIORITY (floors.star_priority()). None when no
+    star floor is known. No tag parsing here."""
     usable = [f for f in p.star_floors
               if f >= max(1, _int(min_floor, 1))
               and (p.star_max_floor is None or f <= _int(p.star_max_floor, f))]
     if not usable:
         return None
     from features.floors import pick_sign   # the live chooser, pure
-    return pick_sign(usable, p.star_zone, maxed_ok)
+    return pick_sign(usable, p.star_priority, maxed_ok)
 
 
 def _buff_only(p):

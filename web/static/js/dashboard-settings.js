@@ -103,7 +103,6 @@ const FIELD_HINTS={
   'EMULATOR_GAME_PACKAGE':'Android package launched after the restart',
   'EMULATOR_BOOT_TIMEOUT_S':'seconds from starting HD-Player until the game must be seen running',
   'ITEMS_ENABLED':'master switch for items: keep-running buffs, Strawberries, Blue Cow, opening item and relic chests, and the use_items workflow steps (obelisk fight, bombs). Takes the game for a few seconds when something is due',
-  'ITEMS_CHECK_INTERVAL_S':'seconds between item checks; the bag is only opened when an item may need using',
   'ITEMS_KEEP_RUNNING':'comma-separated items used whenever their buff is not running (a use adds time, so an early use wastes nothing). Known: apple, bread, drone_juice, banana_coffee, pike, eye_of_newt, rock_cake, juicy_plums, chaos_totem, primal_meat, strawberries, charge_magnet, blue_cow, skill_bit',
   'ITEMS_RESERVE':'keep-running items and Strawberries are used only while more than this many are held',
   'ITEMS_STRAWBERRIES_WHEN_UNCAPPED':'use Strawberries (EXP 3x) whenever not running and the HUD does not show Level Capped',
@@ -250,11 +249,22 @@ function schemaRow(section,field,val,label){
     const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
     return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
+  if(field.kind==='tags'){
+    /* The chips edit a hidden .cfg-val, so collecting, "not saved" and Discard work as for any array. */
+    const list=Array.isArray(val)?val:[];
+    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="hidden" value="${esc(list.join(', '))}" ${meta} data-ftype="array">${tagListHtml('tags-'+id,field,list,label||key,next=>cfgTagsChanged(id,next))}</div>`;
+  }
   if(field.kind==='text'){
     return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
   const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
   return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+}
+
+function cfgTagsChanged(id,list){
+  const el=document.getElementById(id);
+  if(el)el.value=list.join(', ');
+  markUnsaved();
 }
 
 /* One setting's row: from the registry schema when the section has one, else from
@@ -459,6 +469,7 @@ function settingsApplied(patch){
       const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(`cfg-${s}-${k}`):null;
       if(!el||!el.dataset||el.dataset.key!==k)continue;
       el.value=Array.isArray(v)?v.join(', '):v==null?'':String(v);
+      if(Array.isArray(v)&&typeof tagListSet==='function')tagListSet('tags-'+el.id,v);
       if(typeof v==='boolean'){el.dataset.on=String(v);if(el.setAttribute)el.setAttribute('aria-checked',String(v));}
     }
   }

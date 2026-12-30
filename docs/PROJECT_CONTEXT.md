@@ -167,7 +167,9 @@ conditions read these values.
   back to the mine: a screen left on the Digsite cannot hold the bot for
   good. A bot workflow that visits the Digsite holds the lock, so it does not
   start the mode. Not checked in game yet.
-- **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
+- **Star levels** (2026-12-25; since 2026-12-31 a fresh star total on the mine's
+  resource panel that covers a cost brings the exact balance read forward,
+  `passive_due`): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
   Currencies panel's stars tab (balance, read every 5 to 30 min depending on
@@ -727,8 +729,12 @@ rationale is not documented:
   the stored value. A failed read or comparison fails the step (with
   `optional`: `last_step_failed` is true). Used for the drone point counter.
 - Items (`features/items.py`, Settings section `items`, `ITEMS_ENABLED` default
-  off; 2026-11-25). Every `ITEMS_CHECK_INTERVAL_S` (60 s) the worker takes the
-  action lock only when something is due. Its Level Capped check reads the
+  off; 2026-11-25). The workflow `items` ("Items", `every_s` 60, step
+  `items_cycle` -> `items.tick`; a thread of its own with the setting
+  `ITEMS_CHECK_INTERVAL_S` until 2026-12-31) checks every minute and opens
+  the bag only when something is due; a cycle that stopped leaves the bag
+  alone for 5 minutes. `ITEMS_ENABLED` stays the master switch for it and
+  for every `use_items` step; the workflow's own Auto switch is on by default. Its Level Capped check reads the
   newest frame-loop frame within 120 s and treats no frame as capped (no
   screenshot capture). It opens the item bag (backpack
   button; open = open-button template AND the Use button, because the dimmed
@@ -758,7 +764,7 @@ rationale is not documented:
   `state.emulator_restarting` makes `is_game_running()` return False without
   a capture. One retry; a second failure switches the feature off until the
   next start. Pause after current postpones it. Windows only.
-- Skill Bits and Skill Tree (items worker, same lock): with
+- Skill Bits and Skill Tree (the `items` workflow, same run): with
   `ITEMS_COMBINE_SKILL_BITS` (default on) the bag pass uses Skill Bit (combine
   10 into a Skill Point) while 10 or more are held, checked at most every
   10 min. With `ITEMS_SKILL_TREE` (default off) `features/skill_tree.py`
@@ -874,7 +880,17 @@ rationale is not documented:
   every `FLOOR_AUTO_CHECK_INTERVAL_S` = 5 s): reads the toggle on the newest
   `core.frames.Frame` within the interval (no lock, no fallback capture); only
   if it is dark red (off) it takes the action
-  lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
+  lock, confirms on a fresh frame, taps it and verifies green. Shadow of
+  SIMPLIFY_PLAN S5d (2026-12-31): once per "Auto is off" episode it journals
+  whether an urgent `floor_manager` run could have been requested instead
+  (stage `floor_auto`, event `off` with `would_request`, then event `on` with
+  `after_s` and `by` tap / request / other, in `temp/decisions.jsonl`;
+  counters `state.floor_auto_would_request` / `floor_auto_requested`). With
+  the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off, a trial) it
+  queues that run (`queue_run`, urgent, origin `watcher`, expires after 20 s)
+  and takes no lock and no capture; it still taps when `floor_manager`'s Auto
+  is off, the queue refuses, or Auto is not on 20 s after the request
+  (`REQUEST_GRACE_S`). A hold or pause ends the episode. After `wake()`
   it waits for a frame captured after the wake so an old floor cannot trigger
   it. Skipped while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
@@ -1431,6 +1447,15 @@ protocols of phase 4d); they are the combo row's `drones` now.
   `features/mine_holds.py` reads only that plus its operational guards
   (lock, waiting workflow, pause, game, rainbow) and denies a hold when
   `state.current_floor` differs from the judged floor.
+  Its picture of the mine is a capture of its own per round, or with the
+  live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
+  loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
+  the five-minute summary says how often the shared frame was fresh and agreed.
+- **`features/hud_record.py`** (2026-12-31, shadow): the watcher `hud_record`
+  keeps a passive record of the auto-fire slot, five bomb counts and the
+  drone toggles from the frame loop's frame (every 2 s, at most 6 s old).
+  Nothing acts on it; the floor check compares its own slot and counts with
+  it and journals differences (stage `hud_record`).
 - **`features/drone_suits.py`**: `settle(want, blocked)` wears the decision's
   suits at once (owner 2026-12-16: no hold, no interval); only a
   failed visit waits 120 s, repeated failures double to a 30 min cap, suits
@@ -1482,9 +1507,13 @@ never raised. Phase 4b applies the winning claim through
   whenever its switch is on and the resource bombs are in excess.
   `StrategySwitchClaimTest` drives the real `_step_star_floor`.
 - **Floors come from the live pickers**: `floors.pick_sign` over
-  `floors.star_prefer(...)[0]` for `star_park` / `star_follow`. The
-  activities do not parse `STAR_PREFER_ZONE`; the belief carries the ranges,
-  including the several-range forms (`virtual+cloud`, `valley+stone`). The
+  `floors.star_priority()` for `star_park` / `star_follow`. The setting
+  `STAR_PRIORITY` (owner 2026-12-30; it replaced `STAR_PREFER_ZONE` and
+  `STAR_SIGN`) is one ordered list of tags (vein zones, worlds, stars, and
+  the orders `cheapest`, `most_left`, `least_level`, `deepest`, `shallowest`):
+  an earlier tag decides and a later one chooses among the floors it left;
+  [STAR_PRIORITY.md](STAR_PRIORITY.md) has the rule. The activities do not
+  parse the tags; the belief carries the list (`cfg["star_priority"]`). The
   star floors are the ones remembered from the last floor-panel look
   (`floors._sign_floors`), so the claim can be based on a stale list. Phase 4b
   refreshes that list through `floors.refresh_sign_floors()`: while a

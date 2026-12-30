@@ -11,6 +11,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Live star priority set to `cheapest` (local config)
+
+- Owner 2026-12-30: a "cheapest star" selection mode; #306 (9fce426f) added
+  `stars.STAR_PRIORITY` as an ordered tag list, default `target_veins`.
+- After the 01:44 deploy the live value was set through
+  `/api/config/settings/patch` (applied live, no restart). Log:
+  `[SETTINGS] STAR_PRIORITY: ['neon', 'warfront', 'industrial', 'roman', 'jungle',
+  'valley', 'beach', 'deepsea', 'w1'] -> ['cheapest'] (dashboard)`. The pick then
+  moved `star_park` to floor 65 (orion), the cheapest rankable star.
+- Stored in `config/user_settings.json` under `stars`:
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `stars.STAR_PRIORITY` | `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1` | `cheapest` |
+
 ### Activities card and sections: one switch per feature, shown on Home and beside its settings (S3a; branch `feat/simplify-s3-switches`)
 
 - Problem (owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Name
@@ -75,6 +90,191 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified: the live dashboard and the real bot (not touched). Needs a bot restart
   (the page template changed; a fast-forward alone would serve new scripts to the old
   page).
+### A watcher records the bomb panel; the floor check compares its own reads with it (branch `feat/simplify-s6-hud-record`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("watchers that record
+  the auto-fire slot, bomb counts and the Chain and drone toggles"), shadow
+  first. Nothing the bot taps changes.
+- **Problem.** The floor check and the Transmuter pulse worker each read the
+  auto-fire slot and the bomb counts from screenshots of their own, although
+  the frame loop already has a frame of the same pixels.
+- **Change.** New `features/hud_record.py` and watcher `hud_record` (every
+  2 s, mine frames only, never a hit): with the bomb panel open it records
+  the slot (a bomb, `off`, or unsure), the counts of Exp, Plenty,
+  Transmuter, Mega and Infinity and the look of each drone toggle;
+  `latest()` returns it while it is at most 6 s old. `_manage_autofire`
+  compares its own slot and counts with the record (`hud_record.shadow`):
+  the slot exactly, a count when it differs by more than 30 and more than
+  5 % (counts move between two reads). A difference is journaled (stage
+  `hud_record`, with the record's age) and put on the check's trace as
+  `record_vs_read`; `state.hud_record_shadow` counts checks, checks without
+  a record and differing checks.
+- **Not built.** The Chain toggle is not in the record, and no consumer
+  reads the record instead of the screen; both wait for a deployed day of
+  comparisons.
+- **Cost.** One more watcher on the frame loop every 2 s: about eight small
+  template matches and five digit reads. Not measured on saturn.
+- **Verified.** `tests/test_hud_record.py` (12): what is recorded, auto-fire
+  off, a closed panel, age, a failing reader, the comparison's tolerance and
+  texts, the shadow's counters and journal entry. `tests/test_watch_list.py`
+  runs the new row on real frames with the others.
+- **Unverified.** Not deployed; the watcher's load on the live frame loop.
+### Star priority: one ordered tag list replaces Star zone and Star sign (branch `feat/star-priority`)
+
+- Owner 2026-12-30: "Add and choose a new star zone selection mode which chooses the
+  cheapest star", then the preferred form: a grouped select (meta references, vein
+  locations, stars, worlds) feeding an ordered multiselect, the logic consolidated to
+  priorities, bomb penalty and maxed stars still respected, a later tag disambiguating an
+  earlier one, and "deepest" always the last entry. Spec: [STAR_PRIORITY.md](STAR_PRIORITY.md).
+- New live setting `stars.STAR_PRIORITY` (Home card "Run settings" as "Star priority",
+  default `target_veins`, which is what `auto` was). `STAR_PREFER_ZONE` and `STAR_SIGN`
+  are gone, with `floors.star_prefer`, `StarPrefer`, `star_rank_mode`, `STAR_FLOOR_TIERS`,
+  `parse_range`, `zodiac.wanted` and `bomb_policy.prefer_ranges / in_prefer / prefer_text`.
+- New order `cheapest`: the star whose next level costs the fewest stars
+  (`game/star_costs.py` at the level of the stats export). New `shallowest`. The five
+  missing vein zones (Jurassic, Roman, Industrial, Warfront, Neon) and the worlds
+  (`w1`, `w2`, `w3`) are tags. Removed choices: `stone_lowest`, `stone_2_7`,
+  `virtual+cloud`, `valley+stone`, `roman_or_w2w1` (each is a list now).
+- The rule is pure, `features/star_priority.py` `choose`; `floors.pick_sign` keeps the
+  bomb penalty and level cap filters in front of it and gathers the live facts.
+- Behaviour changes, both intended: (1) a star named in the list is skipped at its level
+  cap like any other (`STAR_SIGN` was chased past it); (2) with `stone`, `shallowest`
+  (platinize, or a saved `stone_lowest`) and no Stone star floor, the shallowest star
+  floor is picked where the deepest was.
+- New registry kind `tags` (`groups=`), validated as a list of distinct known tags, also
+  in a build target's `when_done`. Widget `web/static/js/dashboard-tags.js`: numbered
+  chips with "earlier" and "remove", a grouped "Add" select, on the Settings tab and the
+  Run settings card. `index.html` loads a new script file, so the deploy needs a restart.
+- Migration (`config/settings_migration.py`): a saved zone and sign become the list on
+  load (sign first), the old keys are RETIRED rows; `roman_or_w2w1` becomes
+  `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1`, which is the
+  same floor order. A posted old key (stale tab) changes nothing once the list is saved.
+- CRQ review of dc56b2a0 (request 190e1d58): two minor findings, both fixed. The widget
+  gives the focus back to the control that was used after its redraw (or to "Add"), and
+  the Run settings card sends one save per field at a time: an edit made while a save is
+  on its way is kept (the latest only) and sent after it, so undoing an edit mid-save is
+  no longer dropped. This holds for every Run settings field, not only the tag list.
+- Verified: `tests.test_star_priority` (new), `tests.test_zodiac`, `test_veinmorph`,
+  `test_policy_activities`, `test_policy_facts`, `test_arbiter`, `test_targets`,
+  `test_build_targets`, `test_config_safety`, `test_settings_retired`,
+  `test_settings_migration`, `test_settings_patch_api`, `test_settings_layout`,
+  `test_watch_display`, `test_autoplay` (one timing test there,
+  `test_next_frame_is_taken_during_the_hold`, failed once under load and is not touched
+  by this change); `node --test tests/*.cjs` (203, with the new
+  `test_dashboard_tags.cjs`); the widget at 390 px in `tools/dashboard_preview.py` on both
+  cards (no horizontal overflow). Not verified in game: the pick on live star floors.
+
+### Mine holds can take the frame loop's frame; a capture of their own stays the default (branch `feat/simplify-s6-mine-holds-frames`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`mine_holds` and
+  `transmute_hold` take frames from `core.frames`"), the `mine_holds` half,
+  shadow first.
+- **Problem.** While the holds run, every round forces a screenshot of its
+  own to see whether the mine is up and no rainbow floor shows, about once a
+  second, beside the frame loop that publishes a frame every 0.43 s anyway.
+- **Change.** New live setting `MINE_HOLDS_FRAMES` (Settings -> Mine holds):
+  `own` (default) is the old behaviour; `shared` judges
+  `core.frames.latest(max_age=1 s)` and captures nothing, and without a
+  fresh frame the round holds nothing. In `own` mode each round notes whether
+  a fresh shared frame was there and whether its `on_mine` agreed; the
+  five-minute summary line reports "shared frame fresh in N of M round(s),
+  same answer in K".
+- **Behaviour change.** None with the default. With `shared` the holds
+  follow each other without the capture between them (a tighter cadence),
+  which is why it is a setting and not the default yet.
+- **Verified.** `tests/test_mine_holds.py` (6 new): the default captures and
+  aims from its own frame; the shadow counts a missing and a disagreeing
+  shared frame and the summary reports and resets it; `shared` takes no
+  capture and aims from the shared frame's `before`; no fresh frame, no
+  hold; an unknown value reads as `own`.
+- **Unverified.** Not deployed; no hold with `shared` in the game.
+
+### The items worker is the workflow `items` (branch `feat/simplify-s6-items-workflow`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`items` becomes a
+  workflow with an `every_s` trigger").
+- **Problem.** `features/items.py` ran a thread that tried the action lock
+  every `ITEMS_CHECK_INTERVAL_S` on its own, beside the workflow queue: its
+  own pause check, its own busy retry, invisible on the dashboard's workflow
+  list.
+- **Change.** New shipped workflow `items` ("Items", `every_s` 60, Auto on by
+  default, restored into a saved collection that lacks it) with the one step
+  `items_cycle`, which calls `items.tick()`: off while `ITEMS_ENABLED` is
+  off, otherwise the same `run_cycle` as before; a cycle that stopped or
+  raised leaves the bag alone for 5 minutes (the worker's back-off). The
+  thread, its lock attempt and `items.start()`'s thread start are deleted
+  (`start()` only loads the templates). `ITEMS_CHECK_INTERVAL_S` is retired
+  (`settings_migration.RETIRED`, dropped from a saved file); the cadence is
+  the workflow's trigger. `ITEMS_ENABLED` stays, on purpose: it is also the
+  master switch of every `use_items` step, so it could not become the
+  workflow's Auto switch.
+- **Behaviour change.** With `ITEMS_ENABLED` off (the default) nothing: the
+  step returns at once. With it on, the bag rules run in the workflow queue,
+  so they wait their turn instead of taking a free lock between two
+  workflows, and they show on the workflow list with their last run. A saved
+  `ITEMS_CHECK_INTERVAL_S` other than 60 no longer applies; change the
+  workflow's trigger instead. The worker's 10 s retry on a busy lock is the
+  queue's job now.
+- **Verified.** `tests/test_items.py`: tick off / result passed on / the
+  5-minute wait after an error or an exception / no thread; the shipped
+  definition, the step's registration, a hit only when something was done,
+  the retired setting. Full Python suite and JavaScript tests locally.
+- **Unverified.** Not deployed; the Items feature has never run on the live
+  bot with `ITEMS_ENABLED` on as far as the docs say.
+### Star levels: a resource panel total brings the balance read forward (branch `feat/simplify-s6-star-levels-passive`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`star_levels` uses
+  `resource_panel.latest()` when it is fresh").
+- **Problem.** The star balances are read from the Currencies panel at a
+  time estimated from the last two reads, 5 to 30 minutes apart. The mine's
+  resource panel already shows a star's total after every pickup, and its
+  watcher reads it without the lock, but nothing used it.
+- **Change.** `star_levels.passive_due`: a star row of
+  `resource_panel.latest(30 s)` whose total covers the next level's cost is a
+  hint. On a hint the exact Currencies read happens now instead of at the
+  estimate, at the earliest `min_read_s` (300 s) after the last read or the
+  last hint, and only from the mine. The total itself is never taken as a
+  balance: the panel rounds to three digits ("10.4e3" for a cost of 10,408),
+  and a level that looks affordable but is not is left for an hour. Without
+  `RESOURCE_PANEL_LOG` there are no rows and nothing changes.
+- **Behaviour change.** A Currencies read (about 1 s) can come earlier than
+  before, never more often than `min_read_s`; a level is then bought within
+  about 5 minutes of being affordable instead of at the estimate.
+- **Verified.** `tests/test_star_levels.py`: which rows count (sign icons
+  only, known icon, read total, not blocked), the read brought forward and
+  the minimum kept, a rounded total below the cost ignored, a failed hinted
+  read not repeated every check, no read away from the mine.
+- **Unverified.** Not deployed; no run in the game.
+### The floor Auto guard records what a request would do; requesting is a trial setting (branch `refactor/simplify-s5d-guard-request`)
+
+- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5d, shadow first. With
+  the default settings nothing the bot taps changes.
+- **Problem.** The guard (`features/floor_auto.py`) is a thread of its own
+  that takes the action lock and taps the floor Auto toggle on its own
+  judgement, beside the floor actuator that owns the same toggle. The plan is
+  that it only detects and asks for an urgent `floor_manager` run, whose
+  free-floor action switches Auto on anyway. How much slower that is than the
+  tap is not known.
+- **Change.** One "Auto is off" episode runs from the first read "off" to the
+  next read "on". At its start the guard journals whether a request was
+  possible (`floor_manager`'s Auto switch on): stage `floor_auto`, event
+  `off`, `would_request`, `mode`. At its end: event `on`, `after_s`, `by`
+  (tap / request / other). Counters `state.floor_auto_would_request` and
+  `floor_auto_requested`. New live setting `FLOOR_AUTO_GUARD_REQUEST`
+  (Settings -> Operation, default off): the guard queues the run (urgent,
+  origin `watcher` so the workflow's Auto switch is respected, expires after
+  20 s) and takes no lock and no capture; it taps as before when
+  `floor_manager` is off, the queue refuses, or Auto is still off 20 s after
+  the request. A hold or pause ends the episode, so a later "off" asks again
+  and never inherits an expired grace.
+- **Verified.** `tests/test_floor_auto.py`: the default path still confirms,
+  taps and verifies, with one `off` and one `on` record; one record per
+  episode, not per check; no request and a tap when `floor_manager` is off or
+  the queue refuses; request mode queues once and uses no lock, capture or
+  tap; the tap after the grace and after `floor_manager` is switched off; the
+  hold; the trigger's arguments.
+- **Unverified.** Not deployed. No number yet for how long a requested run
+  takes in the game; that needs the setting to be tried on the live bot.
 
 ## 2026-12-30
 ### Simplification plan S2: one prestige mechanism, with time and floor limits (branch `feat/simplify-s2-prestige`)
@@ -147,6 +347,24 @@ Local, unversioned changes (`config/user_workflows.json`,
   upgrade to version 8 has not run on the live file (it runs at the next start after a
   deploy; this PR was not deployed). The deploy changes what the bot does, so the
   automator is told first.
+### Leftovers of PRs #279, #290 and #291 (branch `fix/leftovers-290-291-statues`)
+
+- Problem: PR #298 brought `runtime` into `main`, but three older PRs held more than
+  `runtime` did. #290 had a rounding fix (a tie in a target amount rounds as the dashboard
+  does), #291 the results of the 2026-12-29 20:02 trial ("prediction stays off"), and #279
+  an open CodeRabbit finding: on a panel without a level box (Statues, Research,
+  Monuments) a purchase counted only when Buy went dark. With resources for the next one
+  too, Buy stays lit, the build went uncounted and the next check could build again.
+- Change: the two commits are cherry-picked (their entries are under 2026-12-29).
+  `check_page` reads the cost amounts before the tap and after it; on a page without a
+  level box, a cost read on both frames that asks for another amount counts as the
+  purchase (`_needs_moved`). The "have" side is not compared: it moves while the bot mines.
+- Behavior change: such a purchase is now counted at once instead of at the next export
+  or by hand. An unread amount on either frame is no evidence, as before.
+- Verified: `tests.test_targets` (new
+  `test_a_lit_buy_counts_when_the_panel_asks_for_the_next_amounts`),
+  `tests.test_upgrade_targets`, `tests.test_build_targets`, `tests.test_game_data`.
+  Simulated only: no build with Buy still lit was seen in game. Deploy: bot restart.
 
 ### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
 
@@ -720,8 +938,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `trial` without `--floor` counts each sample for the floor it was taken on, once a later panel line confirms the
   floor; before, a star park that moved the bot made it drop every sample. New test file in the run: `tests.test_pulse_tool`.
 - Live since 18:29 on `runtime`. Floor 73: both marks react 93 of 95 sets, with prediction 149 of 154; a second Fire tap
-  40-60 ms after the first tagged 7 of 8. Open: the trial on floors 87 and 90. Tables and choices:
+  40-60 ms after the first tagged 7 of 8. Tables and choices:
   [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Second build".
+- Trial 20:02-20:13 (floor 87 held, then floor 60; three arms): sets with both marks, prediction off 100 % of 42 on 87 and
+  96 % of 269 on 60, aim 15 95 % of 80 and 89 % of 315, aim 25 99 % of 82 and 94 % of 298. **Prediction stays off**; if it
+  is ever switched on, aim 25. A predicted tap lands before the refill and marks nothing: `tap without tag` scales with the
+  aim (20 / 12 / 9 on floor 60). The record's model held out of sample on floor 60 (period 372 / 372, R 286 / 284 ms,
+  n=918/802), and `used["repeat"]` was 75-84 ms throughout, the touch delay's p95 plus two frames.
+- Not decided by the trial: floor 90 (another actor set `activities.star_park` and `target_farm` back to `True` at 20:05
+  through the dashboard, so the held floor was lost; a second attempt gave up after 30 min of unbroken star buff), and
+  whether the game takes a second tap inside 100 ms (9 of 42 tagged, but mostly the blind repeat on sets the first tap may
+  already have tagged). No live setting was changed: settings, preset and combo rows were verified back at the baseline.
 
 ### The instant crosshair mode is on while the Digsite shows
 
