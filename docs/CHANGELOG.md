@@ -11,6 +11,30 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Star levels: a resource panel total brings the balance read forward (branch `feat/simplify-s6-star-levels-passive`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`star_levels` uses
+  `resource_panel.latest()` when it is fresh").
+- **Problem.** The star balances are read from the Currencies panel at a
+  time estimated from the last two reads, 5 to 30 minutes apart. The mine's
+  resource panel already shows a star's total after every pickup, and its
+  watcher reads it without the lock, but nothing used it.
+- **Change.** `star_levels.passive_due`: a star row of
+  `resource_panel.latest(30 s)` whose total covers the next level's cost is a
+  hint. On a hint the exact Currencies read happens now instead of at the
+  estimate, at the earliest `min_read_s` (300 s) after the last read or the
+  last hint, and only from the mine. The total itself is never taken as a
+  balance: the panel rounds to three digits ("10.4e3" for a cost of 10,408),
+  and a level that looks affordable but is not is left for an hour. Without
+  `RESOURCE_PANEL_LOG` there are no rows and nothing changes.
+- **Behaviour change.** A Currencies read (about 1 s) can come earlier than
+  before, never more often than `min_read_s`; a level is then bought within
+  about 5 minutes of being affordable instead of at the estimate.
+- **Verified.** `tests/test_star_levels.py`: which rows count (sign icons
+  only, known icon, read total, not blocked), the read brought forward and
+  the minimum kept, a rounded total below the cost ignored, a failed hinted
+  read not repeated every check, no read away from the mine.
+- **Unverified.** Not deployed; no run in the game.
 ### The floor Auto guard records what a request would do; requesting is a trial setting (branch `refactor/simplify-s5d-guard-request`)
 
 - Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5d, shadow first. With
