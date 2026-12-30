@@ -95,6 +95,8 @@ def report(args):
             pulses.setdefault(group_key(rec, args.by), []).append(rec)
     for key, records in pulses.items():
         show_pulse(merge_pulse(records), f"pulse, {args.by} {key}")
+    if args.by == "floor":
+        show_model({key: merge_pulse(records) for key, records in pulses.items()})
     if not groups and not pulses:
         sys.exit("no records (is TRANSMUTE_STATS on?)")
 
@@ -108,7 +110,11 @@ def group_key(rec, by):
 def merge_pulse(records):
     """One record of many; a delay is the median of the lines' medians (and p95s)."""
     out, why, steps, delays = Counter(), Counter(), [], {}
+    again, used = {}, [rec["used"] for rec in records if rec.get("used")]
     for rec in records:
+        for gap, (n, tagged) in rec.get("second_taps", {}).items():
+            old = again.get(gap, (0, 0))
+            again[gap] = (old[0] + n, old[1] + tagged)
         why.update(rec.get("why", {}))
         steps += rec.get("to_step", [])
         for key, value in rec.items():
@@ -116,8 +122,52 @@ def merge_pulse(records):
                 delays.setdefault(key, []).extend([value] if value else [])
             elif key not in ("ts", "floor") and isinstance(value, (int, float)):
                 out[key] += value
-    return {**out, "why": why, "to_step": steps,
+    return {**out, "why": why, "to_step": steps, "second_taps": again, "used": used[-1] if used else None,
+            **{key: merge_timing([rec[key] for rec in records if rec.get(key)]) for key in TIMINGS},
             **{k: [round(statistics.median(x)) for x in zip(*v)] if v else None for k, v in delays.items()}}
+
+
+TIMINGS = ("period", "refill", "life")
+FRAME_MS = 1000 / 60
+
+
+def merge_timing(parts):
+    """One of the record's timings (pulse_record.timing) out of many lines: means by their
+    number, the model's by the same weights (GAME_SPEED can change). None without any."""
+    n = sum(p["n"] for p in parts)
+    if not n:
+        return None
+    frames = Counter()
+    for p in parts:
+        frames.update(p.get("frames", {}))
+    known = [p for p in parts if p.get("model")]
+    weight = sum(p["n"] for p in known)
+    return {"ms": sum(p["ms"] * p["n"] for p in parts) / n, "n": n, "frames": frames,
+            "model": sum(p["model"] * p["n"] for p in known) / weight if weight else None}
+
+
+def show_model(by_floor, out=print):
+    """The model's times against the measured ones, floor by floor."""
+    rows = [(floor, rec) for floor, rec in by_floor.items() if any(rec.get(key) for key in TIMINGS)]
+    if not rows:
+        return
+
+    def cell(got):
+        if not got:
+            return "-"
+        text = f"{got['model']:.0f} / " if got["model"] else "? / "
+        off = got["model"] and abs(got["ms"] - got["model"]) > FRAME_MS
+        return text + f"{got['ms']:.0f} ({got['n']})" + (" !" if off else "")
+    out("model / measured mean in ms (n); ! = more than a frame (17 ms) apart")
+    out(f"  {'floor':>5}  {'period':20} {'last death to refill':22} {'set life':12} {'estimate + aim':15} refill, in frames")
+    for floor, rec in rows:
+        life, used = rec.get("life"), rec.get("used")
+        frames = rec["refill"]["frames"] if rec.get("refill") else {}
+        total = sum(frames.values())
+        out(f"  {str(floor):>5}  {cell(rec.get('period')):20} {cell(rec.get('refill')):22} "
+            + f"{'%.0f (%d)' % (life['ms'], life['n']) if life else '-':12} "
+            + f"{'%d + %d' % (used['refill'], used['aim']) if used else '-':15} "
+            + ", ".join(f"{k}: {n / total:.0%}" for k, n in sorted(frames.items(), key=lambda x: int(x[0])) if n >= 0.03 * total))
 
 
 def show_pulse(rec, title, sent=True, out=print):
@@ -138,6 +188,11 @@ def show_pulse(rec, title, sent=True, out=print):
     out("  ms, median / p95: " + ", ".join(
         f"{name.replace('_', ' ')} " + ("{} / {}".format(*rec[name + "_ms"]) if rec.get(name + "_ms") else "-")
         for name in pulse_record.DELAYS))
+    if rec.get("second_taps"):
+        out("  second Fire taps that tagged, by ms after the first: " + ", ".join(
+            f"{gap}-{int(gap) + pulse_record.AGAIN_STEP_MS}: {tagged} of {n}"
+            for gap, (n, tagged) in sorted(rec["second_taps"].items(), key=lambda x: int(x[0])))
+            + f"; {rec.get('early', 0)} followed a predicted tap that came too early")
     if rec["why"]:
         out("  a mark is missing: " + ", ".join(f"{k} {n}" for k, n in rec["why"].most_common()))
 
@@ -251,15 +306,16 @@ def watch(args):
 
 ARM_KEYS = ("TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
             "TRANSMUTE_HOLD_PULSE_OFFSET_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GAP_MS",
-            "TRANSMUTE_HOLD_CLICKS_STYLE", "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT")
-#        timing, Fire press, click delay, offset, click press, gap, style, react from, predict | clicks of the rows
-ARMS = {"old": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off"), 4),
-        "off": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off"), 0),
-        "fast": (("phase", 25, 0, -15, 22, 25, "taps", 0, "off"), 4),
-        "react-off": (("react", 25, 0, -15, 22, 25, "taps", 0, "off"), 0),
-        "react": (("react", 25, 0, -15, 22, 25, "taps", 0, "off"), 4),
-        "react-hold": (("react", 25, 0, -15, 22, 25, "hold", 0, "off"), 4),
-        "react-predict": (("react", 25, 0, -15, 22, 25, "taps", 0, "on"), 4)}
+            "TRANSMUTE_HOLD_CLICKS_STYLE", "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT", "TRANSMUTE_REACT_AIM_MS")
+#        timing, Fire press, click delay, offset, click press, gap, style, react from, predict, aim | clicks of the rows
+ARMS = {"old": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off", 15), 4),
+        "off": (("phase", 100, 40, -40, 22, 25, "taps", 0, "off", 15), 0),
+        "fast": (("phase", 25, 0, -15, 22, 25, "taps", 0, "off", 15), 4),
+        "react-off": (("react", 25, 0, -15, 22, 25, "taps", 0, "off", 15), 0),
+        "react": (("react", 25, 0, -15, 22, 25, "taps", 0, "off", 15), 4),
+        "react-hold": (("react", 25, 0, -15, 22, 25, "hold", 0, "off", 15), 4),
+        "react-predict": (("react", 25, 0, -15, 22, 25, "taps", 0, "on", 15), 4),
+        "react-predict25": (("react", 25, 0, -15, 22, 25, "taps", 0, "on", 25), 4)}
 ROWS = ("target_ore", "other")
 SETTLE_S = 3.0
 
@@ -290,13 +346,13 @@ class Bot:
             raise RuntimeError("the bot did not take the values")
 
     def now(self):
-        """(floor, status tag) of the last panel line, (None, "") when it is old."""
+        """(floor, status tag, time) of the last panel line, floor None when it is old."""
         with open(self.panel, "rb") as fh:
             fh.seek(max(0, os.path.getsize(self.panel) - 400))
             row = fh.read().decode(errors="replace").strip().splitlines()[-1].split(",")
         if time.time() - float(row[0]) > 6 or not row[2].isdigit():
-            return None, ""
-        return int(row[2]), row[10]
+            return None, "", 0.0
+        return int(row[2]), row[10], float(row[0])
 
 
 def arm_state(before, name):
@@ -358,7 +414,7 @@ def put_back(bot, restore):
 
 def arm_matches(name, status):
     """The status tag is this arm's (transmute_hold._pulse_phase, _pulse_react)."""
-    (timing, _press, delay, offset, *_rest, style, _from, predict), clicks = ARMS[name]
+    (timing, _press, delay, offset, *_rest, style, _from, predict, _aim), clicks = ARMS[name]
     tag, _, phase = status.partition(":")
     if timing == "phase":
         want = f"pulse@phase{offset:+d}"
@@ -368,10 +424,12 @@ def arm_matches(name, status):
 
 
 def measure(stream, bot, name, floor, sets, seconds, out, clock=time.monotonic):
-    """One arm: Tracker records while the status tag and the floor are the arm's."""
-    tracker, number, checked, good = ts.Tracker(), 0, -1e9, False
-    n, end = Counter(), clock() + seconds
-    while n["set"] < sets and clock() < end:
+    """One arm: Tracker records while the status tag is the arm's, {floor: Counter}, and
+    out(record, floor) for each. Only on `floor` when it is given. The bot names its floor
+    every second or so: a record counts once a later line still has the same one."""
+    tracker, number, checked, here = ts.Tracker(), 0, -1e9, None
+    total, waiting, end = {}, [], clock() + seconds
+    while sum(n["set"] for n in total.values()) < sets and clock() < end:
         got = stream.next(after=number, timeout=0.5)
         if got is None:
             if stream.error:
@@ -379,22 +437,29 @@ def measure(stream, bot, name, floor, sets, seconds, out, clock=time.monotonic):
             continue
         number, img, at = got
         if clock() - checked > 0.5:
-            checked, was, now = clock(), good, bot.now()
-            good = now[0] == floor and arm_matches(name, now[1])
-            if not good or not was:
+            checked, was, now = clock(), here, bot.now()
+            here = now[0] if floor in (None, now[0]) and arm_matches(name, now[1]) else None
+            if here is None or here != was:
                 tracker.reset()                          # a set across the change belongs to no arm
-        if img is None or not good:
-            n["dropped"] += 1
+                waiting = []
+            for rec in [rec for seen, rec in waiting if seen <= now[2]]:
+                out(rec, here)
+                count(total.setdefault(here, Counter()), rec)
+            waiting = [(seen, rec) for seen, rec in waiting if seen > now[2]]
+        if img is None or here is None:
+            total.setdefault(floor if here is None else here, Counter())["dropped"] += 1
             continue
-        for rec in tracker.feed(at, img):
-            out(rec)
-            n[rec["kind"]] += 1
-            if rec["kind"] == "set":
-                n["tag"] += rec["transmuter"] > 0
-                n["plenty"] += rec["bombed"]
-                n["both"] += bool(rec["bombed"] and rec["transmuter"] > 0)
-                n["cycle_ms"] += 1000 * (rec["life"] + rec["after_death"])
-    return n
+        waiting += [(at, rec) for rec in tracker.feed(at, img)]
+    return total
+
+
+def count(n, rec):
+    n[rec["kind"]] += 1
+    if rec["kind"] == "set":
+        n["tag"] += rec["transmuter"] > 0
+        n["plenty"] += rec["bombed"]
+        n["both"] += bool(rec["bombed"] and rec["transmuter"] > 0)
+        n["cycle_ms"] += 1000 * (rec["life"] + rec["after_death"])
 
 
 def trial(args):
@@ -429,14 +494,14 @@ def trial(args):
                     check_steps(before, now)
                     bot.write(arm_state(now, name))
                     time.sleep(SETTLE_S)
-                    floor = args.floor or bot.now()[0]
                     left = min(args.arm_seconds, end - time.monotonic())
-                    if floor is None or left <= 0:
+                    if left <= 0:
                         continue
-                    n = measure(stream, bot, name, floor, args.sets, left,
-                                lambda rec: log.write(json.dumps({**rec, "arm": name, "round": i, "floor": floor}) + "\n"))
-                    total.setdefault((name, floor), Counter()).update(n)
-                    print(f"round {i} {name} floor {floor}: {dict(n)}", flush=True)
+                    by_floor = measure(stream, bot, name, args.floor, args.sets, left, lambda rec, floor: log.write(
+                        json.dumps({**rec, "arm": name, "round": i, "floor": floor}) + "\n"))
+                    for floor, n in by_floor.items():
+                        total.setdefault((name, floor), Counter()).update(n)
+                        print(f"round {i} {name} floor {floor or 'unknown'}: {dict(n)}", flush=True)
     finally:
         for number in signals:
             signal.signal(number, signal.SIG_IGN)                # nothing may cut the restore short
@@ -445,8 +510,10 @@ def trial(args):
         finally:
             for number, handler in old.items():
                 signal.signal(number, handler)
-    for (name, floor), n in total.items():
-        sets = n["set"] or 1
+    for (name, floor), n in sorted(total.items(), key=lambda x: (x[0][1] or 0, names.index(x[0][0]))):
+        if not n["set"]:
+            continue
+        sets = n["set"]
         cycle = n["cycle_ms"] / sets
         print(f"{name:14} floor {floor}: {n['set']} sets, tag {n['tag'] / sets:.0%}, Plenty {n['plenty'] / sets:.0%}, "
               f"both {n['both'] / sets:.0%}, both a minute {60000 / cycle * n['both'] / sets if cycle else 0:.0f}, "
@@ -492,7 +559,7 @@ def main(argv=None):
     t.add_argument("--sets", type=int, default=80)
     t.add_argument("--arm-seconds", type=float, default=70)
     t.add_argument("--minutes", type=float, default=14)
-    t.add_argument("--floor", type=int, help="count this floor only; default: the one at the arm's start")
+    t.add_argument("--floor", type=int, help="count this floor only; default: every floor, each by itself")
     t.add_argument("--restore", action="store_true")
     t.add_argument("--base-url", default="http://127.0.0.1:6001")
     t.add_argument("--panel", default=os.path.expanduser("~/repos/Idle-Obelisk-Miner-Bot/temp/resource_panel.csv"))

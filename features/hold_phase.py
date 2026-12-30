@@ -56,6 +56,14 @@ RAMP = 0.514 / PERIOD_S
 FULL_PHASE = RAMP0 + RAMP            # the bar is full from here to the reset
 REFILL = 0.450 / PERIOD_S            # field refill after a clear, in periods
 
+
+def refill_s(period):
+    """Last rock death to the next set, for this auto-fire period, both in seconds: the
+    line through the means of floors 39/41, 78-87 at two game speeds, and 90 (2026-12-29;
+    docs/TRANSMUTE_STATS.md, "Period and refill"). About 1.02 s / speed - 18 ms."""
+    return 0.819 * period - 0.0185
+
+
 # The rock field (transmute_marks.ROI) and its dark share: cleared rocks go
 # dark with the game's mining indication on. Stone zone, floor 2: a fresh set
 # 0.02, a cleared set 0.14 (v1); a half-cleared field 0.08 (v2).

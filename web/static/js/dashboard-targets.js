@@ -22,12 +22,7 @@ let tgtNext = null, tgtDrawTimer = 0;   /* an answer that waits until the rows a
 
 const tgtRow = upgrade => tgtRows.find(row=>row.upgrade===upgrade);
 
-function tgtAmount(value){
-  if(value==null) return '?';
-  if(value<1e5) return String(Math.round(value));
-  const e=Math.floor(Math.log10(value));
-  return (value/10**e).toFixed(2)+'e'+e;
-}
+const tgtAmount = value => value==null ? '?' : fmtGame(value);   /* dashboard-format.js */
 /* "farming floor 70 for ['Volcano veins']" -> "farming floor 70 for Volcano veins" */
 const tgtText = text => String(text||'').replace(/\[?'([^']*)'\]?/g,'$1');
 

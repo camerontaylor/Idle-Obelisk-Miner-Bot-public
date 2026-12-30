@@ -2599,8 +2599,10 @@ def _pulse_react(host, io, img, ts, floor, row, log):
     predict = str(getattr(s, "TRANSMUTE_REACT_PREDICT", "off")).strip().lower() == "on"
     rules = host.react_mem.rules(
         clk.period, clicks=clicks, predict=predict, touch=host.react.rec.touch(),
+        repeat=pulse_react.repeat_after(host.react.rec.touch(0.95)),
         aim=int(getattr(s, "TRANSMUTE_REACT_AIM_MS", 15)) / 1000.0,
         click_aim=int(getattr(s, "TRANSMUTE_REACT_CLICK_AIM_MS", 15)) / 1000.0)
+    pulse_record.note("rules", rules=rules)
     _set_status(host, "tapping", "pulse@react" + (f"+{style}" if clicks else "") + ("+predict" if predict else ""),
                 row=row)
     gate = (io.get("to_mono") or pulse_react.mono_of)(ts)
