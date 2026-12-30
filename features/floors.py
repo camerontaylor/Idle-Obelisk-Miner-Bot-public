@@ -1437,6 +1437,17 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
                 metrics.record(f"bombs.{name}", n, log=False)     # with its own time (Resources tab)
     if exp_count is not None:
         _last_exp_count = exp_count
+    if panel:
+        # Shadow (SIMPLIFY_PLAN S6): would the passive record have told this
+        # check the same slot and counts? Nothing is decided from it.
+        try:
+            from features import hud_record
+            own_counts = {"exp": exp_count, **{n: _bomb_count(img, n) for n in ("plenty", "transmuter", "mega", "infinity")}}
+            diffs = hud_record.shadow({"slot": last_trace.get("slot"), "counts": own_counts}, now=_panel_read_ts)
+            if diffs is not None:
+                last_trace["record_vs_read"] = diffs
+        except Exception:
+            pass
     # The arbiter decides on this check's own observations. No bomb decision
     # (no rows, a row error, an unreadable state) leaves the slot exactly as
     # it is.

@@ -11,6 +11,35 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### A watcher records the bomb panel; the floor check compares its own reads with it (branch `feat/simplify-s6-hud-record`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("watchers that record
+  the auto-fire slot, bomb counts and the Chain and drone toggles"), shadow
+  first. Nothing the bot taps changes.
+- **Problem.** The floor check and the Transmuter pulse worker each read the
+  auto-fire slot and the bomb counts from screenshots of their own, although
+  the frame loop already has a frame of the same pixels.
+- **Change.** New `features/hud_record.py` and watcher `hud_record` (every
+  2 s, mine frames only, never a hit): with the bomb panel open it records
+  the slot (a bomb, `off`, or unsure), the counts of Exp, Plenty,
+  Transmuter, Mega and Infinity and the look of each drone toggle;
+  `latest()` returns it while it is at most 6 s old. `_manage_autofire`
+  compares its own slot and counts with the record (`hud_record.shadow`):
+  the slot exactly, a count when it differs by more than 30 and more than
+  5 % (counts move between two reads). A difference is journaled (stage
+  `hud_record`, with the record's age) and put on the check's trace as
+  `record_vs_read`; `state.hud_record_shadow` counts checks, checks without
+  a record and differing checks.
+- **Not built.** The Chain toggle is not in the record, and no consumer
+  reads the record instead of the screen; both wait for a deployed day of
+  comparisons.
+- **Cost.** One more watcher on the frame loop every 2 s: about eight small
+  template matches and five digit reads. Not measured on saturn.
+- **Verified.** `tests/test_hud_record.py` (12): what is recorded, auto-fire
+  off, a closed panel, age, a failing reader, the comparison's tolerance and
+  texts, the shadow's counters and journal entry. `tests/test_watch_list.py`
+  runs the new row on real frames with the others.
+- **Unverified.** Not deployed; the watcher's load on the live frame loop.
 ### Star priority: one ordered tag list replaces Star zone and Star sign (branch `feat/star-priority`)
 
 - Owner 2026-12-30: "Add and choose a new star zone selection mode which chooses the
@@ -55,8 +84,6 @@ Local, unversioned changes (`config/user_workflows.json`,
   by this change); `node --test tests/*.cjs` (203, with the new
   `test_dashboard_tags.cjs`); the widget at 390 px in `tools/dashboard_preview.py` on both
   cards (no horizontal overflow). Not verified in game: the pick on live star floors.
-
-
 
 ### Mine holds can take the frame loop's frame; a capture of their own stays the default (branch `feat/simplify-s6-mine-holds-frames`)
 
