@@ -58,16 +58,16 @@ class _Check:
         sequence of checks would."""
         if reset:
             floors.reset_after_prestige()
-        floors._world1_done = True          # no floor panel read
-        floors._applied = applied
-        floors._last_exp_count = last_exp
-        floors._last_early.clear()
-        floors._last_early.update(last_early or {})
-        floors._last_destruct.clear()
-        floors._last_destruct.update(last_destruct or {})
-        floors._panel_read_ts = time.time() - panel_age if panel_age else 0.0
-        floors._delve_live = delve
-        floors._arbiter_fallback_logged = 0.0     # the "no bomb decision" line is rate limited
+        floors.S._world1_done = True          # no floor panel read
+        floors.S._applied = applied
+        floors.S._last_exp_count = last_exp
+        floors.S._last_early.clear()
+        floors.S._last_early.update(last_early or {})
+        floors.S._last_destruct.clear()
+        floors.S._last_destruct.update(last_destruct or {})
+        floors.S._panel_read_ts = time.time() - panel_age if panel_age else 0.0
+        floors.S._delve_live = delve
+        floors.S._arbiter_fallback_logged = 0.0     # the "no bomb decision" line is rate limited
         taps = []
         logs = [] if logs is None else logs
         rec = None
@@ -118,14 +118,14 @@ class _Check:
         from features.policy import strategy as policy
         policy._invalidate_store()
         floors.reset_after_prestige()
-        floors.last_trace.clear()
-        floors.last_decision = None
-        floors._last_early.clear()
-        floors._last_destruct.clear()
-        floors._last_exp_count = None
-        floors._last_vein = None
-        floors._panel_read_ts = 0.0
-        floors._arbiter_fallback_logged = 0.0
+        floors.S.last_trace.clear()
+        floors.S.last_decision = None
+        floors.S._last_early.clear()
+        floors.S._last_destruct.clear()
+        floors.S._last_exp_count = None
+        floors.S._last_vein = None
+        floors.S._panel_read_ts = 0.0
+        floors.S._arbiter_fallback_logged = 0.0
         arbiter._latest = None
         arbiter._last_diffs.clear()
 
@@ -140,13 +140,13 @@ class CutoverTest(_Check, unittest.TestCase):
         """Floor 40, the row names Exp and Exp is in stock: the tap is Exp."""
         taps, result, logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                                              counts=EXP_COUNTS, rows=EXP_ROWS)
-        self.assertEqual(floors.last_decision[0].bomb, "exp")          # the request
-        self.assertEqual(floors.last_decision[0].combo["row"], "other")
+        self.assertEqual(floors.S.last_decision[0].bomb, "exp")          # the request
+        self.assertEqual(floors.S.last_decision[0].combo["row"], "other")
         self.assertIn(floors.AF_BOMBS["exp"], taps)
         # The frame keeps showing Plenty (auto-fire on): the switch cannot be
         # confirmed, so the trace records the slot, not the request, and the
         # journal reports the difference.
-        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
+        self.assertEqual(floors.S.last_trace.get("autofire"), "plenty")
         self.assertIn(result, ("switch not confirmed", "Auto button not found"))
         self.assertEqual(rec["differs"], ["autofire actuated=plenty decision=exp"])
         self.assertTrue(any(m.startswith("[DECIDE] ") and "| climb floor 40 | exp" in m for m in logs), logs)
@@ -158,7 +158,7 @@ class CutoverTest(_Check, unittest.TestCase):
                                                counts=EXP_COUNTS, rows=EXP_ROWS,
                                                then=frame("autofire_on_exp_spark"))
         self.assertEqual(result, "exp already on auto-fire")
-        self.assertEqual(floors._applied, "exp")
+        self.assertEqual(floors.S._applied, "exp")
         self.assertEqual(rec["mode"], "cutover")
         self.assertEqual(rec["decision"]["bomb"], "exp")
         self.assertEqual(rec["decision"]["activity"], "climb")
@@ -172,9 +172,9 @@ class CutoverTest(_Check, unittest.TestCase):
     def test_a_decision_equal_to_the_slot_taps_nothing(self):
         taps, result, _logs, rec = self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                                               counts={"exp": 1200, "plenty": 600, "transmuter": 200})
-        self.assertEqual(floors.last_decision[0].bomb, "plenty")
+        self.assertEqual(floors.S.last_decision[0].bomb, "plenty")
         self.assertEqual((taps, result), ([], "unchanged"))
-        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
+        self.assertEqual(floors.S.last_trace.get("autofire"), "plenty")
         self.assertEqual(rec["differs"], [])
 
     def test_the_check_reads_the_slot_not_the_memory(self):
@@ -182,8 +182,8 @@ class CutoverTest(_Check, unittest.TestCase):
         on the slot, so a row that names Plenty has nothing to switch."""
         taps, result, logs, _rec = self.check(frame("autofire_on_plenty"), exact=40, applied="exp",
                                               counts={"exp": 1200, "plenty": 600, "transmuter": 200})
-        self.assertEqual(floors.last_trace["slot"], "plenty")
-        self.assertEqual(floors._applied, "plenty")
+        self.assertEqual(floors.S.last_trace["slot"], "plenty")
+        self.assertEqual(floors.S._applied, "plenty")
         self.assertEqual((taps, result), ([], "unchanged"))
         self.assertTrue(any("following the screen" in m for m in logs), logs)
 
@@ -197,7 +197,7 @@ class CutoverTest(_Check, unittest.TestCase):
         self.assertEqual(lines[0], "[DECIDE] deep | climb floor 40 | exp (Everything else: Exp Bomb)")
         self.check(frame("autofire_on_plenty"), exact=40, applied="exp",
                    counts=EXP_COUNTS, rows=EXP_ROWS, logs=logs, reset=False)
-        self.assertEqual(floors.last_decision[0].bomb, "exp")
+        self.assertEqual(floors.S.last_decision[0].bomb, "exp")
         self.assertEqual([m for m in logs if m.startswith("[DECIDE] ")], lines)   # nothing added
 
     def test_a_raised_decision_keeps_the_slot(self):
@@ -208,18 +208,18 @@ class CutoverTest(_Check, unittest.TestCase):
                                                   counts={"exp": 1200, "plenty": 600, "transmuter": 200},
                                                   logs=logs)
         self.assertEqual((taps, result), ([], "no bomb decision (slot kept)"))
-        self.assertIsNone(floors.last_decision)
+        self.assertIsNone(floors.S.last_decision)
         self.assertTrue(any(m.startswith("[DECIDE] no bomb decision") for m in logs), logs)
 
     def assert_slot_kept(self, taps, result, logs, rec, error):
         self.assertEqual((taps, result), ([], "no bomb decision (slot kept)"))
-        self.assertIsNone(floors.last_decision)
-        self.assertEqual(floors.last_decision_ts, 0.0)
+        self.assertIsNone(floors.S.last_decision)
+        self.assertEqual(floors.S.last_decision_ts, 0.0)
         self.assertIsNone(floors.check_decision())
-        self.assertEqual(floors._applied, "plenty")
-        self.assertNotIn("autofire", floors.last_trace)      # no decision: no slot to compare
-        self.assertNotIn("hand", floors.last_trace)
-        self.assertIn("no combo row decision", floors.last_trace["decision_error"])
+        self.assertEqual(floors.S._applied, "plenty")
+        self.assertNotIn("autofire", floors.S.last_trace)      # no decision: no slot to compare
+        self.assertNotIn("hand", floors.S.last_trace)
+        self.assertIn("no combo row decision", floors.S.last_trace["decision_error"])
         lines = [m for m in logs if m.startswith("[DECIDE] ")]
         self.assertEqual(len(lines), 1, logs)
         self.assertIn("no bomb decision, slot kept", lines[0])
@@ -234,7 +234,7 @@ class CutoverTest(_Check, unittest.TestCase):
         """The rows could not be read: the decision's bomb is None. The slot
         keeps Plenty although Exp is in stock, and the previous decision does
         not outlive the check."""
-        floors.last_decision, floors.last_decision_ts = ("previous", {}), 1234.0
+        floors.S.last_decision, floors.S.last_decision_ts = ("previous", {}), 1234.0
         taps, result, logs, rec = self.check(
             frame("autofire_on_plenty"), exact=40, applied="plenty", rows=None, reset=False,
             counts={"exp": 1200, "plenty": 600, "transmuter": 200})
@@ -243,7 +243,7 @@ class CutoverTest(_Check, unittest.TestCase):
     def test_an_invalid_row_keeps_the_slot_and_clears_the_decision(self):
         rows = ta.preset_rows()
         rows["other"] = {"auto": "exp"}                      # not a whole row
-        floors.last_decision, floors.last_decision_ts = ("previous", {}), 1234.0
+        floors.S.last_decision, floors.S.last_decision_ts = ("previous", {}), 1234.0
         taps, result, logs, rec = self.check(
             frame("autofire_on_plenty"), exact=40, applied="plenty", rows=rows, reset=False,
             counts={"exp": 1200, "plenty": 600, "transmuter": 200})
@@ -254,12 +254,12 @@ class CutoverTest(_Check, unittest.TestCase):
         taps, _result, _logs, _rec = self.check(
             frame("autofire_on_plenty"), exact=40, applied="plenty", force="exp",
             counts={"exp": 1200, "plenty": 600, "transmuter": 600})
-        decision = floors.last_decision[0]
+        decision = floors.S.last_decision[0]
         self.assertEqual(decision.bomb, "exp")
         self.assertIsNone(decision.hand)
         self.assertIsNone(decision.suit)
         self.assertIsNone(decision.combo["row"])
-        self.assertEqual(floors.last_trace["forced"], "exp")
+        self.assertEqual(floors.S.last_trace["forced"], "exp")
         self.assertIn(floors.AF_BOMBS["exp"], taps)
         self.settle.assert_not_called()
 
@@ -267,8 +267,8 @@ class CutoverTest(_Check, unittest.TestCase):
         taps, _result, _logs, rec = self.check(
             frame("autofire_on_plenty"), exact=40, applied="plenty", force="exp", rows=None,
             counts={"exp": 1200, "plenty": 600, "transmuter": 600})
-        self.assertEqual(floors.last_decision[0].bomb, "exp")
-        self.assertNotIn("error", floors.last_decision[0].combo)
+        self.assertEqual(floors.S.last_decision[0].bomb, "exp")
+        self.assertNotIn("error", floors.S.last_decision[0].combo)
         self.assertIn(floors.AF_BOMBS["exp"], taps)
         self.assertEqual(rec["mode"], "cutover")
         self.settle.assert_not_called()
@@ -281,8 +281,8 @@ class CutoverTest(_Check, unittest.TestCase):
         self.settle.assert_called_once()
         self.assertEqual(self.settle.call_args.args[4], ("elixir", "void"))
         self.assertEqual(self.settle.call_args.kwargs, {"blocked": ""})
-        self.assertEqual(floors.last_trace["suit_table"], ("elixir", "void"))
-        self.assertEqual(floors.last_trace["suit_status"], "ok")
+        self.assertEqual(floors.S.last_trace["suit_table"], ("elixir", "void"))
+        self.assertEqual(floors.S.last_trace["suit_status"], "ok")
 
     def test_a_table_error_keeps_the_chain_run_floor_and_pause_off(self):
         """A raised Chain table does not freeze the Chain or the pause mode:
@@ -314,15 +314,15 @@ class CutoverTest(_Check, unittest.TestCase):
                                            guess=None if exact else floor,
                                            applied="plenty",
                                            counts={"exp": 1200, "plenty": 600, "transmuter": 200})
-                                self.assertIn("table error", floors.last_trace.get("table_error", ""), where)
+                                self.assertIn("table error", floors.S.last_trace.get("table_error", ""), where)
                                 if always:
                                     want = "running"
                                 elif run_floor and exact:
                                     want = "running" if floor >= run_floor else "paused"
                                 else:
                                     want = None
-                                self.assertEqual(floors.last_trace.get("chain"), want, where)
-                                self.assertEqual(floors.last_trace.get("drone_table"), "off", where)
+                                self.assertEqual(floors.S.last_trace.get("chain"), want, where)
+                                self.assertEqual(floors.S.last_trace.get("drone_table"), "off", where)
 
     def test_the_setting_is_gone(self):
         from config import registry, validation
@@ -334,16 +334,16 @@ class CutoverTest(_Check, unittest.TestCase):
     def test_a_check_without_a_decision_leaves_no_stale_timestamp(self):
         """The timestamp gates the pulse worker's hand, so a stale one would
         keep the worker firing on a dead decision."""
-        floors.last_decision = ("stale", {})
-        floors.last_decision_ts = 1234.0
+        floors.S.last_decision = ("stale", {})
+        floors.S.last_decision_ts = 1234.0
         self.assertEqual(floors.manage_autofire(lambda: None, lambda *a: None, lambda *_a: None,
                                                 lambda *a: None), "no screenshot")
-        self.assertIsNone(floors.last_decision)
-        self.assertEqual(floors.last_decision_ts, 0.0)
+        self.assertIsNone(floors.S.last_decision)
+        self.assertEqual(floors.S.last_decision_ts, 0.0)
 
     def hidden_mine_check(self, **kw):
-        floors.last_decision = ("previous", {})
-        floors.last_decision_ts = 1234.0
+        floors.S.last_decision = ("previous", {})
+        floors.S.last_decision_ts = 1234.0
         frame_ = np.zeros((1600, 900, 3), np.uint8)
         return floors.manage_autofire(lambda: frame_, lambda *a: None, lambda *_a: None,
                                       lambda *a: None, **kw)
@@ -353,65 +353,65 @@ class CutoverTest(_Check, unittest.TestCase):
         transmute pulse stayed off until the next check (~30 s). It stays,
         with its own timestamp, and is not reported as this check's."""
         self.assertEqual(self.hidden_mine_check(), "skip (mine HUD not visible)")
-        self.assertEqual((floors.last_decision, floors.last_decision_ts), (("previous", {}), 1234.0))
+        self.assertEqual((floors.S.last_decision, floors.S.last_decision_ts), (("previous", {}), 1234.0))
         self.assertIsNone(floors.check_decision())
         # the next check that fails for another reason still clears it
         floors.manage_autofire(lambda: None, lambda *a: None, lambda *_a: None, lambda *a: None)
-        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
+        self.assertEqual((floors.S.last_decision, floors.S.last_decision_ts), (None, 0.0))
 
     def test_an_error_while_closing_floor_select_clears_the_decision(self):
         with mock.patch.object(floors, "close_floor_select", side_effect=RuntimeError("tap failed")):
             with self.assertRaises(RuntimeError):
                 self.hidden_mine_check()
-        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
+        self.assertEqual((floors.S.last_decision, floors.S.last_decision_ts), (None, 0.0))
 
     def test_closing_a_floor_select_left_open_keeps_the_decision(self):
         with mock.patch.object(floors, "close_floor_select", return_value=True):
             self.assertEqual(self.hidden_mine_check(), "closed Floor Select left open")
-        self.assertEqual((floors.last_decision, floors.last_decision_ts), (("previous", {}), 1234.0))
+        self.assertEqual((floors.S.last_decision, floors.S.last_decision_ts), (("previous", {}), 1234.0))
 
     def test_a_forced_check_with_the_mine_hidden_clears_the_decision(self):
         self.assertEqual(self.hidden_mine_check(force="exp"), "skip (mine HUD not visible)")
-        self.assertEqual((floors.last_decision, floors.last_decision_ts), (None, 0.0))
+        self.assertEqual((floors.S.last_decision, floors.S.last_decision_ts), (None, 0.0))
 
     def test_the_previous_decision_stays_readable_during_a_check(self):
         """A check does not clear the decision at its start (the pulse worker
         would see none for the ~2 s of every check): the previous one stays
         until this check's own replaces it or the check ends without one."""
-        floors.last_decision = ("previous", {})
-        floors.last_decision_ts = 1234.0
+        floors.S.last_decision = ("previous", {})
+        floors.S.last_decision_ts = 1234.0
         seen = []
 
         def screen():
-            seen.append((floors.last_decision, floors.last_decision_ts))
+            seen.append((floors.S.last_decision, floors.S.last_decision_ts))
             return None
         self.assertEqual(floors.manage_autofire(screen, lambda *a: None, lambda *_a: None,
                                                 lambda *a: None), "no screenshot")
         self.assertEqual(seen, [(("previous", {}), 1234.0)])     # readable mid-check
-        self.assertIsNone(floors.last_decision)                  # cleared at the end: none of its own
-        self.assertEqual(floors.last_decision_ts, 0.0)
+        self.assertIsNone(floors.S.last_decision)                  # cleared at the end: none of its own
+        self.assertEqual(floors.S.last_decision_ts, 0.0)
 
     def test_settled_records_only_this_checks_decision(self):
         """With the previous decision kept during a check, `_settled` records
         the actuated slot only when the decision is this check's own."""
-        saved = (floors._decision_check, floors._decision_published, floors._applied)
-        self.addCleanup(lambda: (setattr(floors, "_decision_check", saved[0]),
-                                 setattr(floors, "_decision_published", saved[1]),
-                                 setattr(floors, "_applied", saved[2])))
-        floors.last_decision, floors._applied = ("previous", {}), "plenty"
-        floors._decision_check, floors._decision_published = 5, 4      # the previous check's decision
-        floors.last_trace.clear()
+        saved = (floors.S._decision_check, floors.S._decision_published, floors.S._applied)
+        self.addCleanup(lambda: (setattr(floors.S, "_decision_check", saved[0]),
+                                 setattr(floors.S, "_decision_published", saved[1]),
+                                 setattr(floors.S, "_applied", saved[2])))
+        floors.S.last_decision, floors.S._applied = ("previous", {}), "plenty"
+        floors.S._decision_check, floors.S._decision_published = 5, 4      # the previous check's decision
+        floors.S.last_trace.clear()
         self.assertEqual(floors._settled("unchanged"), "unchanged")
-        self.assertNotIn("autofire", floors.last_trace)
-        floors._decision_published = 5                                 # this check's own
+        self.assertNotIn("autofire", floors.S.last_trace)
+        floors.S._decision_published = 5                                 # this check's own
         floors._settled("unchanged")
-        self.assertEqual(floors.last_trace["autofire"], "plenty")
+        self.assertEqual(floors.S.last_trace["autofire"], "plenty")
 
     def test_the_switch_line_shows_the_bombs_last_read_count(self):
-        with mock.patch.dict(floors._last_early, {"transmuter": 3478, "plenty": 3412}), \
-                mock.patch.dict(floors._last_destruct, {"mega": 90}, clear=True), \
-                mock.patch.object(floors, "_last_exp_count", 700), \
-                mock.patch.object(floors, "_last_vein", 55):
+        with mock.patch.dict(floors.S._last_early, {"transmuter": 3478, "plenty": 3412}), \
+                mock.patch.dict(floors.S._last_destruct, {"mega": 90}, clear=True), \
+                mock.patch.object(floors.S, "_last_exp_count", 700), \
+                mock.patch.object(floors.S, "_last_vein", 55):
             self.assertEqual(floors._switch_why("transmuter", 2), "floor 2, charges 3478")
             self.assertEqual(floors._switch_why("plenty", 2), "floor 2, charges 3412")
             self.assertEqual(floors._switch_why("exp", 2), "floor 2, Exp charges 700")
@@ -419,27 +419,27 @@ class CutoverTest(_Check, unittest.TestCase):
             self.assertEqual(floors._switch_why("veinmorph", 2), "floor 2, Veinmorpher charges 55")
 
     def test_an_exception_in_the_check_clears_the_decision(self):
-        floors.last_decision = ("previous", {})
-        floors.last_decision_ts = 1234.0
+        floors.S.last_decision = ("previous", {})
+        floors.S.last_decision_ts = 1234.0
 
         def screen():
             raise RuntimeError("capture failed")
         with self.assertRaises(RuntimeError):
             floors.manage_autofire(screen, lambda *a: None, lambda *_a: None, lambda *a: None)
-        self.assertIsNone(floors.last_decision)
-        self.assertEqual(floors.last_decision_ts, 0.0)
+        self.assertIsNone(floors.S.last_decision)
+        self.assertEqual(floors.S.last_decision_ts, 0.0)
 
     def test_the_bomb_counts_are_read_on_every_check(self):
         """The rows decide on fresh stocks: the counts are read whenever the
         bomb panel is open."""
-        floors._last_early.clear()
+        floors.S._last_early.clear()
         self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                    counts={"exp": 1200, "plenty": 600, "transmuter": 200, "mega": 70, "veinmorph": 9})
-        self.assertEqual(floors._last_early, {"plenty": 600, "transmuter": 200})
-        self.assertEqual(floors._last_exp_count, 1200)
-        self.assertEqual(floors._last_destruct.get("mega"), 70)
-        self.assertEqual(floors._last_vein, 9)
-        snap = floors.last_decision[1]
+        self.assertEqual(floors.S._last_early, {"plenty": 600, "transmuter": 200})
+        self.assertEqual(floors.S._last_exp_count, 1200)
+        self.assertEqual(floors.S._last_destruct.get("mega"), 70)
+        self.assertEqual(floors.S._last_vein, 9)
+        snap = floors.S.last_decision[1]
         self.assertEqual((snap["bombs.transmuter"].value, snap["bombs.transmuter"].exact), (200, True))
 
 
@@ -451,27 +451,27 @@ class PulseHandCutoverTest(_Check, unittest.TestCase):
         _taps, result, logs, _rec = self.check(
             frame("autofire_on_plenty"), exact=44, applied="plenty", target_floor=44,
             counts={"exp": 600, "plenty": 900, "transmuter": 600})
-        self.assertIsNotNone(floors.last_decision, result)
-        self.assertEqual(floors.last_trace.get("autofire"), "plenty")
-        self.assertEqual(floors.last_decision[0].bomb, "plenty")
+        self.assertIsNotNone(floors.S.last_decision, result)
+        self.assertEqual(floors.S.last_trace.get("autofire"), "plenty")
+        self.assertEqual(floors.S.last_decision[0].bomb, "plenty")
         self.assertFalse(any("farm pulse" in line for line in logs), logs)
 
     def test_a_deep_check_carries_the_transmuter_hand(self):
         self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                    counts={"exp": 600, "plenty": 900, "transmuter": 600})
-        decision = floors.last_decision[0]
+        decision = floors.S.last_decision[0]
         self.assertEqual(decision.bomb, "plenty")
         self.assertEqual(decision.hand, HOLD_HAND)
-        self.assertEqual(floors.last_trace["hand"], HOLD_HAND)
+        self.assertEqual(floors.S.last_trace["hand"], HOLD_HAND)
         self.assertTrue(floors.hold_running())
 
     def test_no_hand_below_the_pulse_start_stock(self):
         self.check(frame("autofire_on_plenty"), exact=40, applied="plenty",
                    counts={"exp": 600, "plenty": 900, "transmuter": 20})
-        decision = floors.last_decision[0]
+        decision = floors.S.last_decision[0]
         self.assertEqual(decision.bomb, "plenty")
         self.assertIsNone(decision.hand)
-        self.assertNotIn("hand", floors.last_trace)
+        self.assertNotIn("hand", floors.S.last_trace)
         self.assertFalse(floors.hold_running())
 
 

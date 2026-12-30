@@ -52,9 +52,9 @@ class FloorPriorityTest(unittest.TestCase):
     def flags(self, setting, count=None, delve=False):
         record = legacy_modes.record(setting)
         with mock.patch.object(floors.policy, "current", return_value=record), \
-                mock.patch.object(floors, "_last_vein", count), \
+                mock.patch.object(floors.S, "_last_vein", count), \
                 mock.patch.object(floors, "delve_on", return_value=delve), \
-                mock.patch.object(floors, "_delve_live", delve):
+                mock.patch.object(floors.S, "_delve_live", delve):
             return floors.climbs_first(), floors.park_follows()
 
     def test_veinmorph_and_delve_stars_follow_stars(self):
@@ -209,7 +209,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         self.assertFalse(self.active(buff=True))
 
     def test_a_veinmorpher_stock_is_no_waiter(self):
-        with mock.patch.object(floors, "_last_vein", 5000):
+        with mock.patch.object(floors.S, "_last_vein", 5000):
             self.assertTrue(self.active())
 
     def test_a_switched_off_activity_does_not_wait(self):

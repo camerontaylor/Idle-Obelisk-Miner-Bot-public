@@ -1813,7 +1813,7 @@ def _star_signs_due(decision, now) -> bool:
         # signs, exactly like the old step's first pass on a restart.
         if not free_claim:
             return False
-    if not star_claim and getattr(floors, "_sign_floors", ()) \
+    if not star_claim and getattr(floors.S, "_sign_floors", ()) \
             and (floors.star_target() is not None or not floors.star_sign_possible()):
         # Owner 2026-12-27: a list of maxed signs only, read early in the run,
         # is no reason to stop looking: it hid Orion (floors 65-75) for good.
@@ -1825,8 +1825,8 @@ def _star_signs_due(decision, now) -> bool:
         # `_sign_looked` also moves on a failed panel attempt (live set it
         # before opening), so a broken panel is retried on the next interval,
         # not on every step.
-        read = float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0)
-        looked = float(getattr(floors, "_sign_looked", 0.0) or 0.0)
+        read = float(getattr(floors.S, "_sign_floors_ts", 0.0) or 0.0)
+        looked = float(getattr(floors.S, "_sign_looked", 0.0) or 0.0)
         last = max(read, looked)
         age = float(now) - last
     except (TypeError, ValueError):
@@ -1883,10 +1883,10 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
             return
         _log_buff_no_park.ts = now
         from features.policy import activities
-        signs = tuple(getattr(floors, "_sign_floors", ()) or ())
+        signs = tuple(getattr(floors.S, "_sign_floors", ()) or ())
         max_floor = activities._v(pre, "max_floor")
         _log_step(f"[WF] star buff running but the claim is {_claim_activity(claim) or 'none'}: "
-                  f"known star floors {list(signs)}, signs read {now - float(getattr(floors, '_sign_floors_ts', 0.0) or 0.0):.0f}s ago, "
+                  f"known star floors {list(signs)}, signs read {now - float(getattr(floors.S, '_sign_floors_ts', 0.0) or 0.0):.0f}s ago, "
                   f"deepest floor {max_floor}, veins unlocked to {registry.read(s, 'veins_unlocked_to')}, "
                   f"signs due {_star_signs_due(decision, now)}, star following {_star_following_now(floors)}", wf)
     except Exception:

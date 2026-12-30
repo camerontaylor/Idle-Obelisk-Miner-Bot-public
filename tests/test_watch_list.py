@@ -358,12 +358,12 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (detect_level, "bot_log", lambda *a, **k: None),
                     (buff_zone, "bot_log", lambda *a, **k: None),
                     (state, "floor_star_floor", 17),
-                    (floors, "_hud_sign", {
+                    (floors.S, "_hud_sign", {
                         "floor": None, "ref": None, "cand": None,
                         "misses": 0, "frame_ts": 0.0, "rotated": False}),
-                    (floors, "_buff_misses", 0),
-                    (floors, "_buff_miss_since", 0.0),
-                    (floors, "_buff_eval_ts", 0.0),
+                    (floors.S, "_buff_misses", 0),
+                    (floors.S, "_buff_miss_since", 0.0),
+                    (floors.S, "_buff_eval_ts", 0.0),
                     (floors, "bot_log", lambda *a, **k: None),
                     (freebies, "_gauge_failures", 0),
                     (freebies, "_gauge_fail_log_ts", 0.0),
@@ -386,9 +386,9 @@ class RealWatchListFrameTest(unittest.TestCase):
                 buff_zone.reset()
 
             self.assertTrue(state.game_running)
-            self.assertTrue(floors._hud_sign["ref"] is not None)
-            self.assertFalse(floors._hud_sign["rotated"])
-            self.assertEqual(floors._buff_eval_ts, times[-1])
+            self.assertTrue(floors.S._hud_sign["ref"] is not None)
+            self.assertFalse(floors.S._hud_sign["rotated"])
+            self.assertEqual(floors.S._buff_eval_ts, times[-1])
             self.assertTrue(floor_view.star_active())
             hit_names = {c.args[0] for c in workflows.on_watcher_hit.call_args_list}
             for name in ("lootbug_visible", "founders_crate",

@@ -91,8 +91,8 @@ class PickSignTest(unittest.TestCase):
     LEVELS = {"aries": 20, "scorpio": 40, "sagittarius": 15}
 
     def setUp(self):
-        self._names = floors._sign_names
-        floors._sign_names = {22: "aries", 40: "scorpio", 59: "sagittarius"}
+        self._names = floors.S._sign_names
+        floors.S._sign_names = {22: "aries", 40: "scorpio", 59: "sagittarius"}
         patches = [mock.patch.object(zodiac, "levels", lambda: dict(self.LEVELS)),
                    mock.patch.object(zodiac, "cap_bonus", lambda: 1),
                    mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset())]
@@ -101,7 +101,7 @@ class PickSignTest(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def tearDown(self):
-        floors._sign_names = self._names
+        floors.S._sign_names = self._names
 
     def test_a_named_sign_wins_over_deeper_and_zone(self):
         self.assertEqual(floors.pick_sign([22, 40, 59], ("scorpio",)), 40)
@@ -151,7 +151,7 @@ class PickSignTest(unittest.TestCase):
 
     def test_platinize_overrides_the_setting_with_the_lowest_stone_floor(self):
         from features.policy import strategy as policy
-        floors._sign_names = {2: "aries", 4: "aries", 40: "scorpio", 59: "sagittarius"}
+        floors.S._sign_names = {2: "aries", 4: "aries", 40: "scorpio", 59: "sagittarius"}
         with mock.patch.object(s, "STAR_PRIORITY", ["most_left"], create=True):
             self.assertEqual(floors.pick_sign([2, 4, 40, 59]), 40)
             with mock.patch.object(policy, "current",
@@ -208,15 +208,15 @@ class MaxedSignTest(unittest.TestCase):
     shows on the floors; star chasing skips it."""
 
     def setUp(self):
-        self._names = floors._sign_names
-        floors._sign_names = {22: "aries", 40: "scorpio", 46: "sagittarius", 59: "leo"}
+        self._names = floors.S._sign_names
+        floors.S._sign_names = {22: "aries", 40: "scorpio", 46: "sagittarius", 59: "leo"}
         self.levels = mock.patch.object(zodiac, "_read_levels",
                                         return_value=zodiac.levels_from_export(EXPORT))
         self.levels.start()
 
     def tearDown(self):
         self.levels.stop()
-        floors._sign_names = self._names
+        floors.S._sign_names = self._names
 
     def test_export_order_is_the_sign_order(self):
         levels = zodiac.levels_from_export(EXPORT)
@@ -279,7 +279,7 @@ class MaxedSignTest(unittest.TestCase):
                 self.assertEqual(floors.pick_sign([22, 66, 81]), 81)
                 self.assertEqual(floors.pick_sign([67, 80]), 80)
         with mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()), \
-             mock.patch.object(floors, "_sign_names", {22: "aries", 81: "scorpio"}):
+             mock.patch.object(floors.S, "_sign_names", {22: "aries", 81: "scorpio"}):
             self.assertEqual(floors.pick_sign([22, 81], ("scorpio",)), 22)      # also a named sign
 
     def test_chase_maxed_is_a_live_setting_off_by_default(self):
@@ -294,7 +294,7 @@ class MaxedSignTest(unittest.TestCase):
         levels = {"aries": 15, "taurus": 15, "gemini": 20, "cancer": 15, "leo": 3, "virgo": 22,
                   "libra": 5, "scorpio": 34, "sagittarius": 15, "capricorn": 20, "aquarius": 4,
                   "pisces": 2, "ophiuchus": 2}
-        floors._sign_names = {3: "taurus", 5: None, 9: None, 12: "virgo", 17: "libra", 22: "aries",
+        floors.S._sign_names = {3: "taurus", 5: None, 9: None, 12: "virgo", 17: "libra", 22: "aries",
                               26: "leo", 29: "aquarius", 36: "scorpio", 41: "cancer", 46: None,
                               55: "pisces"}
         with mock.patch.object(zodiac, "_read_levels", return_value=levels), \
@@ -385,8 +385,8 @@ class MaxedSignTest(unittest.TestCase):
         self.assertEqual(zodiac.SIGNS[13], "orion")
 
     def test_an_unread_glyph_may_be_orion_only_on_its_own_floors(self):
-        floors._sign_names = {46: None, 69: None}
-        self.addCleanup(setattr, floors, "_sign_names", {})
+        floors.S._sign_names = {46: None, 69: None}
+        self.addCleanup(setattr, floors.S, "_sign_names", {})
         maxed = set(zodiac.SIGNS) - {"orion"}
         self.assertTrue(floors._floor_maxed(46, maxed))
         self.assertFalse(floors._floor_maxed(69, maxed))
@@ -402,8 +402,8 @@ class MaxedSignTest(unittest.TestCase):
                 self.assertLess(float(cv2.matchTemplate(crop, tpl, cv2.TM_CCOEFF_NORMED)[0][0]), 0.6, name)
 
     def test_an_unread_glyph_may_be_hercules_only_on_its_own_floors(self):
-        floors._sign_names = {46: None, 73: None, 83: None}
-        self.addCleanup(setattr, floors, "_sign_names", {})
+        floors.S._sign_names = {46: None, 73: None, 83: None}
+        self.addCleanup(setattr, floors.S, "_sign_names", {})
         maxed = set(zodiac.SIGNS) - {"hercules"}
         self.assertEqual(zodiac.SIGNS[14], "hercules")
         self.assertTrue(floors._floor_maxed(46, maxed))
@@ -467,7 +467,7 @@ class MaxedSignTest(unittest.TestCase):
 
     def test_world3_is_read_only_when_reached_and_allowed(self):
         for deepest, cap, want in ((None, 78, False), (72, 78, False), (91, 78, True), (91, 60, False), (91, 0, True)):
-            with mock.patch.object(floors, "_max_floor", deepest), \
+            with mock.patch.object(floors.S, "_max_floor", deepest), \
                     mock.patch.object(floors.s, "veins_unlocked_to", cap, create=True):
                 self.assertEqual(floors._world3_signs_wanted(), want, (deepest, cap))
 
@@ -523,8 +523,8 @@ class PreviousRunsExportTest(unittest.TestCase):
         zodiac._levels_cache.update(mtime=None, levels={})
         self.addCleanup(game_data.reset_export_cache)
         self.addCleanup(zodiac._levels_cache.update, mtime=None, levels={})
-        self._names = floors._sign_names
-        self.addCleanup(setattr, floors, "_sign_names", self._names)
+        self._names = floors.S._sign_names
+        self.addCleanup(setattr, floors.S, "_sign_names", self._names)
 
     def test_the_levels_and_the_cap_bonus_are_still_read(self):
         self.assertEqual(zodiac.levels()["orion"], 2)
@@ -538,7 +538,7 @@ class PreviousRunsExportTest(unittest.TestCase):
 
     def test_star_chasing_skips_the_maxed_floors_and_takes_orions(self):
         # floor 69, not 67: STAR_AVOID_BOMB_PENALTY drops a star on 67-68
-        floors._sign_names = {8: "aries", 28: "cancer", 41: "cancer", 69: "orion"}
+        floors.S._sign_names = {8: "aries", 28: "cancer", 41: "cancer", 69: "orion"}
         self.assertEqual(floors.pick_sign([8, 28, 41, 69]), 69)
         self.assertTrue(floors.sign_maxed(41))
         self.assertFalse(floors.sign_maxed(69))

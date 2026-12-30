@@ -100,45 +100,45 @@ def floor_beliefs(r):
     out["parked_floor"] = r.memory("parked_floor", parked, "floors.move")
     # Phase 4a: the star floors of the last floor-panel look, so the star
     # activities can claim a floor without reading the panel themselves.
-    out["star_floors"] = r.memory("star_floors", tuple(floors._sign_floors or ()),
+    out["star_floors"] = r.memory("star_floors", tuple(floors.S._sign_floors or ()),
                                   "star floor panel (memory)", exact=False)
-    out["max_floor"] = Belief(floors._max_floor, "floor panel (memory)",
-                              (floors._floor_checked or None) if floors._max_floor is not None else None)
-    out["world1_done"] = r.memory("world1_done", bool(floors._world1_done), "floors")
+    out["max_floor"] = Belief(floors.S._max_floor, "floor panel (memory)",
+                              (floors.S._floor_checked or None) if floors.S._max_floor is not None else None)
+    out["world1_done"] = r.memory("world1_done", bool(floors.S._world1_done), "floors")
     out["parked_final"] = r.memory("parked_final", floor_view.parked_final(), "floor_view")
-    out["delve_live"] = r.memory("delve_live", bool(floors._delve_live), "floors._delve_live")
-    trace = dict(floors.last_trace)
+    out["delve_live"] = r.memory("delve_live", bool(floors.S._delve_live), "floors.S._delve_live")
+    trace = dict(floors.S.last_trace)
     slot, slot_ts = trace.get("slot"), trace.get("slot_ts") or 0.0
     if r.slot_from_screen and slot is not None and now - slot_ts <= SLOT_FRESH_S:
         out["applied"] = Belief(slot, "auto-fire slot (screen)", slot_ts, True)
         # What legacy's hysteresis started from in that check (None after a restart).
-        out["applied_memory"] = Belief(trace.get("applied_before"), "floors._applied before the check",
+        out["applied_memory"] = Belief(trace.get("applied_before"), "floors.S._applied before the check",
                                        slot_ts, False)
     else:
-        out["applied"] = r.memory("applied", floors._applied, "floors._applied", exact=False)
-        out["applied_memory"] = Belief(floors._applied, "floors._applied", None, False)
+        out["applied"] = r.memory("applied", floors.S._applied, "floors.S._applied", exact=False)
+        out["applied_memory"] = Belief(floors.S._applied, "floors.S._applied", None, False)
     if cur is not None and not stale:
         guess = Belief(cur, out["floor"].source, ts, True)
     elif floor_view.star_active() and parked:
         guess = Belief(parked, "parked star floor (guess)", out["parked_floor"].ts, False)
     else:
-        guess = Belief(floors._max_floor, "deepest floor reached (guess)", out["max_floor"].ts, False)
+        guess = Belief(floors.S._max_floor, "deepest floor reached (guess)", out["max_floor"].ts, False)
     out["floor_guess"] = guess
     # One floor belief (design section 5): `floor` also carries the guess and the
     # run's deepest floor. `floor_guess`/`max_floor` stay readable for the
     # consumers written before that merge.
     out["floor"] = Belief(out["floor"].value, out["floor"].source, out["floor"].ts,
                           out["floor"].exact, estimate=guess.value,
-                          deepest=floors._max_floor)
-    counts = {"exp": floors._last_exp_count}
-    counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
-    counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
-    counts["veinmorph"] = floors._last_vein
+                          deepest=floors.S._max_floor)
+    counts = {"exp": floors.S._last_exp_count}
+    counts.update({k: floors.S._last_early.get(k) for k in ("plenty", "transmuter")})
+    counts.update({k: floors.S._last_destruct.get(k) for k in ("mega", "infinity")})
+    counts["veinmorph"] = floors.S._last_vein
     # The Transmuter pulse already runs when the previous decision carried its
     # hand (owner 2026-12-13): the stock is then spent down to 0; to begin it
     # needs stocks.start (combos.pulse_stocked).
     out["hold_running"] = Belief(hold_running(now), "the previous auto-fire decision", None, True)
-    read = floors._panel_read_ts or None
+    read = floors.S._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
         value = counts[name]
@@ -386,8 +386,8 @@ def snapshot(now=None, memory_from=None, remember=True, slot_from_screen=False):
     check can be judged on the hysteresis memory that check started from.
     `remember` False: do not update the "unchanged since" memory.
     `slot_from_screen`: take the applied bomb from the slot the last
-    manage_autofire saw (floors.last_trace, before it acted) when that is
-    recent; otherwise it is floors._applied, a guess."""
+    manage_autofire saw (floors.S.last_trace, before it acted) when that is
+    recent; otherwise it is floors.S._applied, a guess."""
     r = _Reader(time.time() if now is None else now, remember)
     r.slot_from_screen = slot_from_screen
     out = {}

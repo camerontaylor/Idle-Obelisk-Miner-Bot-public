@@ -51,7 +51,7 @@ def _row(slug):
 def _drones_paused():
     try:
         from features import floors
-        return bool(floors._drones_paused)
+        return bool(floors.S._drones_paused)
     except Exception:
         return False
 

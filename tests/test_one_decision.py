@@ -167,9 +167,9 @@ class DecisionControlsTest(unittest.TestCase):
                                              right_toggle="paused", mine_holds=True)
         last = None if decision is None else (decision, {})
         with mock.patch.object(s, "FLOOR_CHECK_USES_DECISION", setting, create=True), \
-                mock.patch.object(floors, "last_decision", last), \
-                mock.patch.object(floors, "_decision_check", 7), \
-                mock.patch.object(floors, "_decision_published", 7 if published else 6):
+                mock.patch.object(floors.S, "last_decision", last), \
+                mock.patch.object(floors.S, "_decision_check", 7), \
+                mock.patch.object(floors.S, "_decision_published", 7 if published else 6):
             return floors._decision_controls()
 
     def test_off_by_default_and_in_the_registry_as_a_live_setting(self):

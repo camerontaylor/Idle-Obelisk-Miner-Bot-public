@@ -82,15 +82,15 @@ class SwitchUnderAMessageTest(unittest.TestCase):
 
     def setUp(self):
         floors.reset_after_prestige()
-        floors._world1_done = True
+        floors.S._world1_done = True
         self.addCleanup(floors.reset_after_prestige)
 
     def test_a_hidden_icon_is_taken_as_switched_and_not_switched_again(self):
-        floors._applied = "exp"
+        floors.S._applied = "exp"
         img = under_toast()
         result, taps, logs = self._check(img)
         self.assertEqual(result, "switched to mega (slot hidden)")
-        self.assertEqual(floors._applied, "mega")
+        self.assertEqual(floors.S._applied, "mega")
         self.assertIn(floors.AF_BOMBS["mega"], taps)
         self.assertTrue(any("hidden by a game message" in m for m in logs))
         result, taps, _logs = self._check(img)                # the message is still up
@@ -98,19 +98,19 @@ class SwitchUnderAMessageTest(unittest.TestCase):
         self.assertEqual(taps, [])
 
     def test_the_next_readable_frame_decides(self):
-        floors._applied = "exp"
+        floors.S._applied = "exp"
         self._check(under_toast())
-        self.assertEqual(floors._applied, "mega")
+        self.assertEqual(floors.S._applied, "mega")
         # the message is gone and the slot shows Founders after all: the screen wins
         result, taps, _logs = self._check(cv2.imread(str(DATA / "floors/autofire_on_founders.png")))
         self.assertIn(floors.AF_BOMBS["mega"], taps)          # switched again, from what is really there
         self.assertNotEqual(result, "unchanged")
 
     def test_an_unreadable_icon_without_a_message_stays_unconfirmed(self):
-        floors._applied = "exp"
+        floors.S._applied = "exp"
         result, taps, logs = self._check(unreadable())
         self.assertEqual(result, "switch not confirmed")
-        self.assertEqual(floors._applied, "exp")
+        self.assertEqual(floors.S._applied, "exp")
         self.assertTrue(any("not confirmed" in m for m in logs))
 
 

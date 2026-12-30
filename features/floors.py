@@ -35,6 +35,7 @@ World 1 cleared
     prestige). (Until 2026-12-03 15:00 a separate check opened the World 2
     tab every 3 min, which the owner saw as a blank page during the climb.)
 """
+import copy
 import os
 import shutil
 import time
@@ -146,13 +147,47 @@ DESTRUCT_BOMBS = bp.DESTRUCT            # Mega and Infinity
 AF_SLOT_ROI = (60, 970, 160, 1050)
 AF_SLOT_THR = 0.7   # the slot's spark animates: the Exp slot scored 0.799 (2026-12-04), others <= 0.52
 
-_applied = None        # bomb this bot put on auto-fire (None = unknown)
-_max_floor = None      # deepest floor reached in this run (floor panel)
-_floor_checked = 0.0
+class _State:
+    """The module's state in one object (docs/SIMPLIFY_PLAN.md S7): what the
+    floor check, the star park and the panel reads remember between calls.
+    Each piece is declared where it always was, with `S.add(name=default)`;
+    `reset()` puts every one back to its default (a dict or list is emptied
+    and refilled in place, so a reference somebody holds stays valid)."""
+
+    def __init__(self):
+        object.__setattr__(self, "_defaults", {})
+
+    def add(self, **defaults):
+        for name, value in defaults.items():
+            self._defaults[name] = copy.deepcopy(value)
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name, value):
+        if name not in self._defaults:
+            raise AttributeError(f"floors.S has no state {name!r}; declare it with S.add()")
+        object.__setattr__(self, name, value)
+
+    def reset(self):
+        for name, value in self._defaults.items():
+            now, fresh = getattr(self, name), copy.deepcopy(value)
+            if isinstance(now, dict) and isinstance(fresh, dict):
+                now.clear()
+                now.update(fresh)
+            elif isinstance(now, list) and isinstance(fresh, list):
+                now[:] = fresh
+            else:
+                object.__setattr__(self, name, fresh)
+
+
+S = _State()
+
+S.add(_applied=None)        # bomb this bot put on auto-fire (None = unknown)
+S.add(_max_floor=None)      # deepest floor reached in this run (floor panel)
+S.add(_floor_checked=0.0)
 PANEL_RECHECK_S = 120.0
-_buff_misses = 0
-_world1_done = False   # World 1 cleared in this run
-_climb_logged = False  # climb_floor() reached was logged this run
+S.add(_buff_misses=0)
+S.add(_world1_done=False)   # World 1 cleared in this run
+S.add(_climb_logged=False)  # climb_floor() reached was logged this run
 
 
 def park_follows():
@@ -206,7 +241,7 @@ def star_target(maxed_ok=False):
     known, all above veins_unlocked_to, or every one at its level cap (unless
     `maxed_ok`)."""
     cap = star_max_floor()
-    usable = [f for f in _sign_floors if cap is None or f <= cap]
+    usable = [f for f in S._sign_floors if cap is None or f <= cap]
     if not park_follows():
         usable = [f for f in usable if f >= 19]     # a buff park's floor minimum (activities.star_park)
     return pick_sign(usable, None, maxed_ok) if usable else None
@@ -215,13 +250,13 @@ def star_target(maxed_ok=False):
 def signs_outgrown():
     """Only maxed stars are known and the run is deeper than when they were
     read: a better star floor may show by now (the panel lists reached floors)."""
-    return bool(_sign_floors) and (_max_floor or 0) > _sign_read_max and star_target() is None
+    return bool(S._sign_floors) and (S._max_floor or 0) > S._sign_read_max and star_target() is None
 
 
 def signs_incomplete():
     """The last read lacks a star that must be on a reached floor
     (`_missing_signs`), and nothing else on it is worth going to."""
-    return _sign_missing and star_target() is None
+    return S._sign_missing and star_target() is None
 
 
 def star_floor_ready():
@@ -231,7 +266,7 @@ def star_floor_ready():
     if star_target(chase_maxed()) is not None:
         return True
     return floor_view.star_active() and floor_view.parked_floor() is not None \
-        and not _sign_floors
+        and not S._sign_floors
 
 
 def star_sign_possible():
@@ -243,7 +278,7 @@ def star_sign_possible():
         return True
     from features import zodiac
     cap = star_max_floor()
-    top = min((v for v in (_max_floor, cap) if v is not None), default=None)
+    top = min((v for v in (S._max_floor, cap) if v is not None), default=None)
     maxed = zodiac.maxed_signs()
     return any(top is None or min(zodiac.SIGHTING_FLOORS.get(name, (1,))) <= top
                for name in zodiac.SIGNS if name not in maxed)
@@ -278,29 +313,29 @@ def climb_floor():
 
 
 def climb_done():
-    return (_max_floor or 0) >= climb_floor()
-_last_exp_count = None     # last Exp charge count read (kept across prestiges)
-_last_early = {}           # last Plenty / Transmuter charge counts read
-_last_destruct = {}        # last Mega / Infinity charge counts read
-_last_vein = None          # last Veinmorpher charge count read
-_delve_live = False        # Deep Delve past its resource threshold (hysteresis)
+    return (S._max_floor or 0) >= climb_floor()
+S.add(_last_exp_count=None)     # last Exp charge count read (kept across prestiges)
+S.add(_last_early={})           # last Plenty / Transmuter charge counts read
+S.add(_last_destruct={})        # last Mega / Infinity charge counts read
+S.add(_last_vein=None)          # last Veinmorpher charge count read
+S.add(_delve_live=False)        # Deep Delve past its resource threshold (hysteresis)
 # What the last manage_autofire() decided (features/arbiter.py shadow mode
 # compares it with the arbiter). Record only: nothing here reads it back.
-last_trace = {}
-_panel_read_ts = 0.0       # when the bomb counts were last read (record only, for beliefs)
+S.add(last_trace={})
+S.add(_panel_read_ts=0.0)       # when the bomb counts were last read (record only, for beliefs)
 # Phase 3c: the Decision whose bomb manage_autofire actuated in its last check
 # (None: the check made no decision, e.g. a table error).
 # arbiter.shadow_check journals it with the trace of that check.
-_decision_check = 0            # manage_autofire calls so far
-_decision_published = -1       # the check whose decision `last_decision` holds
-last_decision = None           # (Decision, beliefs) or None
-_mine_unseen = False           # the running check ended because a menu hid the mine
-last_decision_ts = 0.0         # when that decision was made (a consumer on
+S.add(_decision_check=0)            # manage_autofire calls so far
+S.add(_decision_published=-1)       # the check whose decision `last_decision` holds
+S.add(last_decision=None)           # (Decision, beliefs) or None
+S.add(_mine_unseen=False)           # the running check ended because a menu hid the mine
+S.add(last_decision_ts=0.0)         # when that decision was made (a consumer on
                                # its own thread waits on a stale one: features
                                # /transmute_hold.py's HAND_MAX_AGE_S)
 ARBITER_FALLBACK_LOG_S = 600.0
-_arbiter_fallback_logged = 0.0
-_hold_seen = (None, 0.0)        # (the last published decision's hold hand or None, when)
+S.add(_arbiter_fallback_logged=0.0)
+S.add(_hold_seen=(None, 0.0))        # (the last published decision's hold hand or None, when)
 HOLD_RUNNING_MAX_AGE_S = 90.0   # = transmute_hold.HAND_MAX_AGE_S: older counts as not running
 
 
@@ -310,7 +345,7 @@ def hold_running(now=None):
     HOLD_RUNNING_MAX_AGE_S ago. A check that publishes no decision does not
     touch it (review P3, PR #27): one skipped check must not end a pulse that
     spends its stock below stocks.start. Read before this check decides."""
-    hand, ts = _hold_seen
+    hand, ts = S._hold_seen
     now = time.time() if now is None else now
     return bool(hand) and now - ts <= HOLD_RUNNING_MAX_AGE_S
 
@@ -322,12 +357,12 @@ def excess():
     """(stocks.excess, stocks.band): the owner's "we have excess" count and
     the hysteresis below it."""
     return int(registry.read(s, "stocks.excess")), int(registry.read(s, "stocks.band"))
-_sign_looked = 0.0     # last floor panel look for star floors
-_sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
-_sign_floors_ts = 0.0  # when that read happened
-_sign_read_max = 0     # the deepest floor reached when the signs were read
-_sign_missing = False  # that read lacked a star that must be there (_missing_signs)
-_sign_names = {}       # {star floor: zodiac sign or None} from the same read (the sign tags of STAR_PRIORITY)
+S.add(_sign_looked=0.0)     # last floor panel look for star floors
+S.add(_sign_floors=())      # the star floors on the last panel read (shadow beliefs)
+S.add(_sign_floors_ts=0.0)  # when that read happened
+S.add(_sign_read_max=0)     # the deepest floor reached when the signs were read
+S.add(_sign_missing=False)  # that read lacked a star that must be there (_missing_signs)
+S.add(_sign_names={})       # {star floor: zodiac sign or None} from the same read (the sign tags of STAR_PRIORITY)
 SIGN_RECHECK_S = 600.0
 # A look whose panel did not open is retried after this, not SIGN_RECHECK_S:
 # 2026-12-18 the first look after a restart failed silently and the next was
@@ -337,26 +372,22 @@ SIGN_RETRY_S = 60.0
 
 def reset_after_prestige():
     """A prestige puts the miner back on floor 1: re-evaluate everything."""
-    global _applied, _max_floor, _floor_checked, _world1_done, _buff_misses
-    global _sign_looked, _climb_logged
-    global _sign_floors, _sign_floors_ts, _sign_names, _sign_missing
-    global last_decision, last_decision_ts, _last_decide_line, _hold_seen
-    _applied = None
-    _hold_seen = (None, 0.0)
-    last_decision = None
-    last_decision_ts = 0.0
-    _last_decide_line = ""
-    last_trace.clear()
-    _max_floor = None
-    _floor_checked = 0.0
-    _world1_done = False
-    _climb_logged = False
-    _buff_misses = 0
-    _sign_looked = 0.0
-    _sign_floors = ()
-    _sign_floors_ts = 0.0
-    _sign_names = {}
-    _sign_missing = False
+    S._applied = None
+    S._hold_seen = (None, 0.0)
+    S.last_decision = None
+    S.last_decision_ts = 0.0
+    S._last_decide_line = ""
+    S.last_trace.clear()
+    S._max_floor = None
+    S._floor_checked = 0.0
+    S._world1_done = False
+    S._climb_logged = False
+    S._buff_misses = 0
+    S._sign_looked = 0.0
+    S._sign_floors = ()
+    S._sign_floors_ts = 0.0
+    S._sign_names = {}
+    S._sign_missing = False
     # The phase 4a claim memory belongs to the run: a contract hold from the
     # old run must not claim a floor in the new one.
     state.policy_claims = {}
@@ -381,7 +412,7 @@ def final_stretch():
     third of the night's runs at level ~125 after ~19 min."""
     if policy.current().prestige.rule != "never":
         return climb_done() or floor_view.parked_final()
-    return _world1_done or floor_view.parked_final()
+    return S._world1_done or floor_view.parked_final()
 
 
 def on_star_floor(gray):
@@ -402,7 +433,7 @@ HUD_GLYPH_DX = (20, 54)     # glyph box x offsets from the telescope match centr
 HUD_GLYPH_DY = (-14, 12)    # ... and y offsets
 HUD_GLYPH_SAME = 0.7        # TM_CCOEFF_NORMED to the remembered glyph: at least this = the same sign
 ROTATION_FRAMES = 2
-_hud_sign = {"floor": None, "ref": None, "cand": None, "misses": 0, "frame_ts": 0.0, "rotated": False}
+S.add(_hud_sign={"floor": None, "ref": None, "cand": None, "misses": 0, "frame_ts": 0.0, "rotated": False})
 
 
 def hud_sign_crop(img_bgr, gray=None):
@@ -424,7 +455,7 @@ def note_hud_sign(img_bgr, floor, ts):
     times) show the box gone or another glyph than the one remembered after
     parking. A new floor restarts the memory; `sign_rotation_seen()` reads
     and clears the result."""
-    st = _hud_sign
+    st = S._hud_sign
     if img_bgr is None or floor is None:
         return False
     if st["floor"] != floor:
@@ -458,7 +489,7 @@ def sign_rotation_seen():
     """A sign rotation was seen on the parked floor since the last panel
     read (a successful read clears it, `_read_sign_panel`; a read blocked by
     a pause or a floor trip leaves it set, so it happens when it can)."""
-    return bool(_hud_sign["rotated"])
+    return bool(S._hud_sign["rotated"])
 
 
 def sign_rotation_check(frame):
@@ -474,7 +505,7 @@ def sign_rotation_check(frame):
         here = detect_floor.known_floor()
         if here is None or int(here) != parked:
             return None
-        was = _hud_sign["rotated"]
+        was = S._hud_sign["rotated"]
         if note_hud_sign(frame.img, parked, float(frame.ts)) and not was:
             bot_log(f"[FLOORS] the sign on floor {parked} changed (rotation seen on the HUD) "
                     "-> floor_manager hit", "TXT")
@@ -699,8 +730,7 @@ def _tab_world(x):
 
 
 def _read_max_floor(screen, tap, sleep, log=lambda m: None):
-    global _max_floor, _floor_checked
-    _floor_checked = time.time()
+    S._floor_checked = time.time()
     img = _open_panel(screen, tap, sleep)
     if img is None:
         return None
@@ -727,10 +757,10 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     if again is not None:
         close_floor_select(cv2.cvtColor(again, cv2.COLOR_BGR2GRAY), screen, tap, sleep)
     if value is not None:
-        _max_floor = max(_max_floor or 0, value)
-        if _max_floor >= WORLD1_LAST and not _world1_done:
+        S._max_floor = max(S._max_floor or 0, value)
+        if S._max_floor >= WORLD1_LAST and not S._world1_done:
             _mark_world1_done(log)
-        if climb_done() and not _climb_logged:
+        if climb_done() and not S._climb_logged:
             _note_climb_done(log)
     return value
 
@@ -739,19 +769,18 @@ def sync_max_floor(log=lambda m: None):
     """Passive deepest floor (FLOOR_PANEL_READ off): the deepest exact floor
     of this run (floor banners, Floor Select reads by other steps, floor taps;
     features/econ.py keeps it with the run, so it survives a restart)."""
-    global _max_floor
     try:
         from features import econ
         deepest = int(econ.deepest_floor() or 0)
     except Exception:
-        return _max_floor
-    if deepest > (_max_floor or 0):
-        _max_floor = deepest
-        if _max_floor >= WORLD1_LAST and not _world1_done:
+        return S._max_floor
+    if deepest > (S._max_floor or 0):
+        S._max_floor = deepest
+        if S._max_floor >= WORLD1_LAST and not S._world1_done:
             _mark_world1_done(log)
-        if climb_done() and not _climb_logged:
+        if climb_done() and not S._climb_logged:
             _note_climb_done(log)
-    return _max_floor
+    return S._max_floor
 
 
 def slot_bomb(gray):
@@ -858,7 +887,7 @@ def current_floor():
         return int(known)
     if floor_view.star_active() and floor_view.parked_floor():
         return floor_view.parked_floor()
-    return _max_floor
+    return S._max_floor
 
 
 def delve_on():
@@ -866,9 +895,8 @@ def delve_on():
     (deep delves while overflowing with resource bombs) and the larger of
     Plenty / Transmuter is at stocks.excess; it stays live down to
     stocks.excess - stocks.band."""
-    global _delve_live
-    _delve_live = bp.delve_next("delve" in policy.current().activities, _delve_live, _last_early, *excess())
-    return _delve_live
+    S._delve_live = bp.delve_next("delve" in policy.current().activities, S._delve_live, S._last_early, *excess())
+    return S._delve_live
 
 
 # The Golden Rainbow hunting workflow is gone (docs/COMBO_ROWS_PLAN.md PR 1):
@@ -908,13 +936,13 @@ def _manage_drone_mode(screen, tap, sleep, img, log, want=_UNSET, why=None):
     from features import drone_pause
     if want is _UNSET:
         want = "off"
-    last_trace.update(drone=want, drone_because=why)
+    S.last_trace.update(drone=want, drone_because=why)
     if want is None:
         return   # the floor is a guess: leave the pause mode as it is
     mode, _dist = drone_pause.classify(img)
     if mode is None or mode == want:
         return
-    last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
+    S.last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
     ok = drone_pause.set_mode(screen, tap, sleep, want, log)
     log(f"[DRONE] drone pause mode {mode} -> {want} ({why or 'kept off'})"
         + ("" if ok else " NOT confirmed"))
@@ -940,26 +968,24 @@ def _table_fallback(floor, exact):
     return ("running" if floor >= run_floor else "paused"), "off"
 
 
-_drones_paused = False   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
+S.add(_drones_paused=False)   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
 
 
 def drones_paused():
     """True when the right drone toggle was last seen paused (set by the
     auto-fire step's pause-below-floor row, cleared when the leave-mine hook
     switches it back on)."""
-    return bool(_drones_paused)
+    return bool(S._drones_paused)
 
 
 def note_drones_look(look):
     """Record the right drone toggle's look after an unverified tap
     (drone_pause TOGGLES "verify": False); the next frame that shows the
     toggle (`_note_drones`) corrects it if the tap did not land."""
-    global _drones_paused
-    _drones_paused = look == "paused"
+    S._drones_paused = look == "paused"
 
 
 def _note_drones(img):
-    global _drones_paused
     if img is None:
         return
     try:
@@ -968,7 +994,7 @@ def _note_drones(img):
     except Exception:
         return
     if look in ("paused", "running"):
-        _drones_paused = look == "paused"
+        S._drones_paused = look == "paused"
 
 
 def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep, why="leaving the mine"):
@@ -982,8 +1008,7 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     The auto-fire check's drone row takes over again on the mine. Returns
     True when it switched the toggle and verified it (False also when there
     was nothing to do)."""
-    global _drones_paused
-    if not _drones_paused:
+    if not S._drones_paused:
         return False
     if getattr(state, "automation_paused", False):
         return False
@@ -1010,7 +1035,7 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
             paused=bool(getattr(state, "automation_paused", False))))
     except Exception as exc:
         leave_want, leave_why = "running", f"leaving the mine: row error {type(exc).__name__}"
-    last_trace.update(right_leave=leave_want, right_leave_because=leave_why)
+    S.last_trace.update(right_leave=leave_want, right_leave_because=leave_why)
     if leave_want != "running":
         return False
     opened = False
@@ -1032,7 +1057,7 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
     ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
         "right", screen, tap, sleep, img, log, want="running"))
     if ok:
-        _drones_paused = False
+        S._drones_paused = False
         log(f"[FLOORS] {why} -> drones on (the pause-below-floor row resumes on the mine)")
     if opened:
         img = screen()
@@ -1090,7 +1115,7 @@ def _table_cfg():
             "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 90) or 0)}
 
 
-_last_decide_line = ""
+S.add(_last_decide_line="")
 
 
 def decide_line(decision, bomb):
@@ -1115,21 +1140,20 @@ def _switch_why(want, floor):
     """The "(...)" of the "[FLOORS] auto-fire: <bomb>" switch line: the floor
     and the switched-to bomb's last-read count."""
     if want == "exp":
-        return (f"floor {floor}, Exp charges {_last_exp_count}"
-                + (", 3x Experience buff" if last_trace.get("exp_buff") else ""))
+        return (f"floor {floor}, Exp charges {S._last_exp_count}"
+                + (", 3x Experience buff" if S.last_trace.get("exp_buff") else ""))
     if want in DESTRUCT_BOMBS + ("founders",):
-        return f"floor {floor}, charges {_last_destruct}"
+        return f"floor {floor}, charges {S._last_destruct}"
     if want == "veinmorph":
-        return f"floor {floor}, Veinmorpher charges {_last_vein}"
-    return f"floor {floor}, charges {_last_early.get(want)}"
+        return f"floor {floor}, Veinmorpher charges {S._last_vein}"
+    return f"floor {floor}, charges {S._last_early.get(want)}"
 
 
 def _log_decide(decision, bomb, log):
     """One `[DECIDE]` line per changed decision (design section 8)."""
-    global _last_decide_line
     line = decide_line(decision, bomb)
-    if line and line != _last_decide_line:
-        _last_decide_line = line
+    if line and line != S._last_decide_line:
+        S._last_decide_line = line
         log("[DECIDE] " + line)
 
 
@@ -1139,8 +1163,8 @@ def _settled(result):
     switch that did not take, so the trace must carry the actuated slot, not
     the request (the request lives in `last_decision` and the `[DECIDE]`
     line). A check without a decision records nothing."""
-    if last_decision is not None and _decision_published == _decision_check:
-        last_trace["autofire"] = _applied
+    if S.last_decision is not None and S._decision_published == S._decision_check:
+        S.last_trace["autofire"] = S._applied
     return result
 
 
@@ -1150,7 +1174,6 @@ def _decide_bomb(exact, guess, exp_count, force, log, now=None):
     the slot seen on screen (last_trace), the workflow's forced bomb (`force`,
     the prestige's). Any failure or no choice: None, logged at most every
     ARBITER_FALLBACK_LOG_S, and the slot is kept."""
-    global last_decision, last_decision_ts, _arbiter_fallback_logged
     now = time.time() if now is None else now
     try:
         from features import arbiter, beliefs
@@ -1172,30 +1195,29 @@ def _decide_bomb(exact, guess, exp_count, force, log, now=None):
         if decision.bomb != "off" and decision.bomb not in AF_BOMBS:
             raise ValueError(f"bomb {decision.bomb!r} cannot be actuated here")
     except Exception as exc:
-        last_trace["decision_error"] = f"{type(exc).__name__}: {exc}"
-        if now - _arbiter_fallback_logged >= ARBITER_FALLBACK_LOG_S:
-            _arbiter_fallback_logged = now
+        S.last_trace["decision_error"] = f"{type(exc).__name__}: {exc}"
+        if now - S._arbiter_fallback_logged >= ARBITER_FALLBACK_LOG_S:
+            S._arbiter_fallback_logged = now
             log(f"[DECIDE] no bomb decision, slot kept: {type(exc).__name__}: {exc}")
-        last_decision, last_decision_ts = None, 0.0       # this check has no decision
+        S.last_decision, S.last_decision_ts = None, 0.0       # this check has no decision
         return None
-    global _decision_published, _hold_seen
-    last_decision = (decision, snap)                       # replaced in one assignment
-    _hold_seen = (dict(decision.hand) if decision.hand else None, now)
-    last_decision_ts = now
-    _decision_published = _decision_check
+    S.last_decision = (decision, snap)                       # replaced in one assignment
+    S._hold_seen = (dict(decision.hand) if decision.hand else None, now)
+    S.last_decision_ts = now
+    S._decision_published = S._decision_check
     if decision.hand:
-        last_trace["hand"] = dict(decision.hand)
+        S.last_trace["hand"] = dict(decision.hand)
     if decision.bomb_because:
-        last_trace["decision_because"] = decision.bomb_because
+        S.last_trace["decision_because"] = decision.bomb_because
     if force:
-        last_trace["forced"] = force
+        S.last_trace["forced"] = force
     return decision.bomb
 
 
 def check_decision():
     """The (Decision, beliefs) the last auto-fire check made itself, or None.
     `last_decision` may be an earlier check's, kept while a menu hid the mine."""
-    return last_decision if _decision_published == _decision_check else None
+    return S.last_decision if S._decision_published == S._decision_check else None
 
 
 def manage_autofire(screen, tap, sleep, log, force=None):
@@ -1210,16 +1232,15 @@ def manage_autofire(screen, tap, sleep, log, force=None):
     timestamp and expires by HAND_MAX_AGE_S. Clearing it kept the transmute
     pulse off until the next check, ~30 s after the menu closed. A forced
     check (prestige) still clears it."""
-    global _decision_check, last_decision, last_decision_ts, _suit_pending, _mine_unseen
-    _decision_check += 1
-    _suit_pending = None
-    _mine_unseen = False
+    S._decision_check += 1
+    S._suit_pending = None
+    S._mine_unseen = False
     try:
         result = _manage_autofire(screen, tap, sleep, log, force=force)
     finally:
-        if _decision_published != _decision_check and (force or not _mine_unseen):
-            last_decision, last_decision_ts = None, 0.0
-    pending, _suit_pending = _suit_pending, None
+        if S._decision_published != S._decision_check and (force or not S._mine_unseen):
+            S.last_decision, S.last_decision_ts = None, 0.0
+    pending, S._suit_pending = S._suit_pending, None
     if pending is not None:
         # Owner 2026-12-18: the suits follow the bomb this check chose, not the
         # one it found (before: one check of lag, and a swap undone 4-5 s later
@@ -1230,7 +1251,7 @@ def manage_autofire(screen, tap, sleep, log, force=None):
     return result
 
 
-_suit_pending = None   # the check's suit inputs, settled after its bomb decision
+S.add(_suit_pending=None)   # the check's suit inputs, settled after its bomb decision
 
 
 def claim_auto_floor():
@@ -1250,9 +1271,9 @@ def _decision_controls():
     Decision, or the Decision's tables failed (its answers are fallbacks)."""
     if not getattr(s, "FLOOR_CHECK_USES_DECISION", False):
         return None
-    if last_decision is None or _decision_published != _decision_check:
+    if S.last_decision is None or S._decision_published != S._decision_check:
         return None
-    decision = last_decision[0]
+    decision = S.last_decision[0]
     if str(getattr(decision, "chain_because", "") or "").startswith("table error"):
         return None
     return (decision.chain, decision.drone_mode, decision.drone_because,
@@ -1285,9 +1306,9 @@ def _settle_suits(screen, tap, sleep, log, p):
     the suits alone and a paused bot change nothing. Returns "suit swap left
     the mine" when a failed visit left the Drones menu open, else ""."""
     from features import drone_suits
-    decision = last_decision[0] if (last_decision and p["decided"]) else None
+    decision = S.last_decision[0] if (S.last_decision and p["decided"]) else None
     want = tuple(decision.suit) if decision is not None and decision.suit else None
-    last_trace.update(suit_table=want,
+    S.last_trace.update(suit_table=want,
                       suit_because=getattr(decision, "suit_because", None))
     if want and not getattr(state, "automation_paused", False):
         # The ONE suit decision per auto-fire check (audit B2). `blocked` is
@@ -1295,7 +1316,7 @@ def _settle_suits(screen, tap, sleep, log, p):
         # Drones menu.
         rec = drone_suits.settle(screen, tap, sleep, log, want,
                                  blocked=("prestige" if p["force"] or prestige_runs() else ""))
-        last_trace["suit_status"] = rec["status"]
+        S.last_trace["suit_status"] = rec["status"]
         if "not back on the mine" in str(rec.get("why") or ""):
             # A failed visit left the Drones menu open (CodeRabbit F4 on PR #13).
             log("[FLOORS] suit swap left the Drones menu open")
@@ -1311,9 +1332,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     charge counts whenever the bomb panel is open.
     `force`: the workflow's forced bomb (the prestige's bomb, strategy
     buy.prestige_bomb)."""
-    global _applied, _last_exp_count, _panel_read_ts, last_decision, last_decision_ts, _last_vein
-    global _suit_pending, _mine_unseen
-    last_trace.clear()
+    S.last_trace.clear()
     # Review follow-up 1 (M3): a check without a decision of its own clears
     # the decision and its timestamp - at its end (manage_autofire), not at its
     # start, so the hold keeps the previous one while this check runs.
@@ -1323,7 +1342,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if not on_mine(gray):
         closed = close_floor_select(gray, screen, tap, sleep)
-        _mine_unseen = True        # only now: an error in the close clears the decision
+        S._mine_unseen = True        # only now: an error in the close clears the decision
         if closed:
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
@@ -1335,10 +1354,10 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     # off): it follows the exact floors seen passively instead.
     if not getattr(s, "FLOOR_PANEL_READ", False):
         sync_max_floor(log)
-    recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
+    recheck = PANEL_RECHECK_S if (S._max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
     climbing = climbs_first() and not climb_done()
     if getattr(s, "FLOOR_PANEL_READ", False) and not floor_view.star_active() \
-            and (not _world1_done or climbing) and time.time() - _floor_checked >= recheck:
+            and (not S._world1_done or climbing) and time.time() - S._floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:
             return "floor panel unreadable"
         img = screen()
@@ -1375,13 +1394,13 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         # a shallow floor. Keep what is applied until the floor is read (found
         # by the shadow arbiter, 2026-12-05).
         floor = None
-    last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=_applied)
+    S.last_trace.update(floor=floor, exact=exact, panel=panel, applied_before=S._applied)
     if panel:
         from features import drone_pause
         from features.policy import chain as chain_policy, drones as drone_policy, facts, mine_holds
         table_cfg = _table_cfg()
         try:
-            table_facts = facts.live(floor=floor, exact=bool(exact), applied=_applied,
+            table_facts = facts.live(floor=floor, exact=bool(exact), applied=S._applied,
                                      strategy=policy.current(), cfg=table_cfg,
                                      paused=bool(getattr(state, "automation_paused", False)),
                                      target_veins=bool(getattr(state, "target_veins", "")),
@@ -1409,8 +1428,8 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             fixed, fixed_why = {"cherry": "paused"}, reason
             state.mine_holds_allowed = None
             state.mine_holds_floor = None
-            last_trace["table_error"] = reason
-        last_trace.update(chain=chain_want,
+            S.last_trace["table_error"] = reason
+        S.last_trace.update(chain=chain_want,
                           chain_table=chain_want, chain_because=chain_why,
                           drone_table=pause_want, drone_because=pause_why,
                           toggles=fixed, toggles_because=fixed_why,
@@ -1421,30 +1440,30 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
-                _last_destruct[name] = n
+                S._last_destruct[name] = n
         n = vein_count(img, gray)
         if n is not None:
-            _last_vein = n
+            S._last_vein = n
             # 2026-12-07: kept per check (like bombs.exp) so Veinmorpher
             # spending and time at the cap can be audited from metrics.csv.
             from features import metrics
             metrics.record("bombs.veinmorph", n, log=False)
-        _panel_read_ts = time.time()
+        S._panel_read_ts = time.time()
         on_now = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
         seen = slot_bomb(gray) if on_now else "off"
-        last_trace.update(slot=seen, slot_ts=_panel_read_ts)
+        S.last_trace.update(slot=seen, slot_ts=S._panel_read_ts)
         # Trust the screen, not the memory, before deciding (as the arbiter
         # does): auto-fire switched by hand (2026-12-04 19:06: _applied
         # claimed Mega) or a restart (memory empty) must not drive the
         # hysteresis, nor be re-applied on a guessed floor (2026-12-05: Exp
         # re-applied over an observed Founders). None: slot icon unsure.
-        if seen is not None and seen != _applied:
-            if _applied is not None:
-                log(f"[FLOORS] auto-fire shows {seen}, expected {_applied} -> following the screen")
-            _applied = seen
+        if seen is not None and seen != S._applied:
+            if S._applied is not None:
+                log(f"[FLOORS] auto-fire shows {seen}, expected {S._applied} -> following the screen")
+            S._applied = seen
         # The suits are settled by manage_autofire after the bomb decision
         # (owner 2026-12-18).
-        _suit_pending = {"force": force, "decided": False}
+        S._suit_pending = {"force": force, "decided": False}
     if exp_count is not None:
         from features import metrics
         metrics.record("bombs.exp", exp_count, log=False)
@@ -1452,33 +1471,33 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         for name in EARLY_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
-                _last_early[name] = n
+                S._last_early[name] = n
                 from features import metrics
                 metrics.record(f"bombs.{name}", n, log=False)     # with its own time (Resources tab)
     if exp_count is not None:
-        _last_exp_count = exp_count
+        S._last_exp_count = exp_count
     if panel:
         # Shadow (SIMPLIFY_PLAN S6): would the passive record have told this
         # check the same slot and counts? Nothing is decided from it.
         try:
             from features import hud_record
             own_counts = {"exp": exp_count, **{n: _bomb_count(img, n) for n in ("plenty", "transmuter", "mega", "infinity")}}
-            diffs = hud_record.shadow({"slot": last_trace.get("slot"), "counts": own_counts}, now=_panel_read_ts)
+            diffs = hud_record.shadow({"slot": S.last_trace.get("slot"), "counts": own_counts}, now=S._panel_read_ts)
             if diffs is not None:
-                last_trace["record_vs_read"] = diffs
+                S.last_trace["record_vs_read"] = diffs
         except Exception:
             pass
     # The arbiter decides on this check's own observations. No bomb decision
     # (no rows, a row error, an unreadable state) leaves the slot exactly as
     # it is.
     want = _decide_bomb(exact, guess, exp_count, force, log)
-    if _suit_pending is not None:
-        _suit_pending["decided"] = True
-    if panel and last_decision is not None and _decision_published == _decision_check:
-        differs = decision_vs_live(last_decision[0], last_trace,
+    if S._suit_pending is not None:
+        S._suit_pending["decided"] = True
+    if panel and S.last_decision is not None and S._decision_published == S._decision_check:
+        differs = decision_vs_live(S.last_decision[0], S.last_trace,
                                    getattr(state, "mine_holds_allowed", None))
         if differs:
-            last_trace["decision_vs_live"] = differs
+            S.last_trace["decision_vs_live"] = differs
     if panel:
         # S5b of docs/SIMPLIFY_PLAN.md: with FLOOR_CHECK_USES_DECISION the
         # Chain, the fixed toggles, the right toggle, the pause mode and the
@@ -1489,8 +1508,8 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         used = _decision_controls()
         if used is not None:
             chain_want, pause_want, pause_why, fixed, right_want = used
-            state.mine_holds_allowed = last_decision[0].mine_holds
-        last_trace["controls_from"] = "decision" if used is not None else "tables"
+            state.mine_holds_allowed = S.last_decision[0].mine_holds
+        S.last_trace["controls_from"] = "decision" if used is not None else "tables"
         toggle_want = {"chain": chain_want, **fixed, "right": right_want}
         if getattr(state, "automation_paused", False):
             toggle_want["cherry"] = None      # guard 6: no toggle is tapped while paused
@@ -1501,8 +1520,8 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
                            want=pause_want, why=pause_why)
     if want is None:
         return _settled("no bomb decision (slot kept)")
-    _log_decide(last_decision[0] if last_decision else None, want, log)
-    if want == _applied or want == "off":
+    _log_decide(S.last_decision[0] if S.last_decision else None, want, log)
+    if want == S._applied or want == "off":
         # "off" is only ever the slot as it was found: no row switches
         # auto-fire off, so there is nothing to tap for it.
         return _settled("unchanged")
@@ -1519,7 +1538,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             return _settled("bomb panel not visible")
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
         if stop["found"] and slot_bomb(gray) == want:
-            _applied = want
+            S._applied = want
             return _settled(f"{want} already on auto-fire")
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
             tap(stop["cx"], stop["cy"])
@@ -1557,7 +1576,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             except Exception:
                 pass
         if ok:
-            _applied = want
+            S._applied = want
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({_switch_why(want, floor)})")
             return _settled(f"switched to {want}")
         if seen["hidden"]:
@@ -1567,7 +1586,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             # off and on again while the message is up (2026-12-31: three
             # "not confirmed" in a row). The first check that sees the icon
             # follows the screen, whatever it shows.
-            _applied = want
+            S._applied = want
             log(f"[FLOORS] auto-fire: {AF_NAMES[want]} ({_switch_why(want, floor)}); "
                 f"the slot icon is hidden by a game message, read again at the next check")
             return _settled(f"switched to {want} (slot hidden)")
@@ -1657,8 +1676,7 @@ def _note_move(floor):
 
 
 def _note_climb_done(log):
-    global _climb_logged
-    _climb_logged = True
+    S._climb_logged = True
     log(f"[FLOORS] floor {climb_floor()} reached (STAR_CHASE_FROM_FLOOR): progression mode follows stars from here")
 
 
@@ -1666,8 +1684,7 @@ def _mark_world1_done(log):
     """World 1 done: floor 42 reached (owner 2026-12-03: clearing it is
     optional). Logged once per run with the minutes since the prestige
     (metric world1_reached_min)."""
-    global _world1_done
-    _world1_done = True
+    S._world1_done = True
     minutes = None
     try:
         from features import run_tracker
@@ -1683,12 +1700,12 @@ def _mark_world1_done(log):
 
 def sign_note():
     """ ' (59 sagittarius, 22 ?)' for the log: the signs of the last read."""
-    if not _sign_names:
+    if not S._sign_names:
         return ""
     from features import zodiac
     maxed = zodiac.maxed_signs()
     return " (" + ", ".join(f"{f} {n or '?'}" + (" maxed" if n in maxed else "")
-                            for f, n in sorted(_sign_names.items())) + ")"
+                            for f, n in sorted(S._sign_names.items())) + ")"
 
 
 def sign_maxed(floor):
@@ -1707,13 +1724,13 @@ def _floor_maxed(floor, maxed):
     star floors carry the twelve signs once each (2026-12-22: floors 5, 9 and
     46 read "?" while the named nine lacked exactly the maxed Gemini,
     Capricorn and Sagittarius, and the bot parked on 46)."""
-    if floor not in _sign_names:
+    if floor not in S._sign_names:
         return False
-    name = _sign_names[floor]
+    name = S._sign_names[floor]
     if name is not None:
         return name in maxed
     from features import zodiac
-    unnamed = set(zodiac.SIGNS) - {n for n in _sign_names.values() if n}
+    unnamed = set(zodiac.SIGNS) - {n for n in S._sign_names.values() if n}
     unnamed = {n for n in unnamed if floor in zodiac.SIGHTING_FLOORS.get(n, (floor,))}
     return bool(unnamed) and unnamed <= set(maxed)
 
@@ -1765,7 +1782,7 @@ def pick_sign(usable, priority=None, maxed_ok=False):
             target = None
     bonus = zodiac.cap_bonus()
     caps = {name: base + bonus for name, base in zodiac.BASE_CAPS.items()}
-    return sp.choose(usable, tags, signs=_sign_names, levels=zodiac.levels(), caps=caps, target=target)
+    return sp.choose(usable, tags, signs=S._sign_names, levels=zodiac.levels(), caps=caps, target=target)
 
 
 # With the strategy's "Lowest Stone floor" (the Platinize preset) star chasing
@@ -1838,7 +1855,7 @@ def _world3_signs_wanted():
     open would throw the other worlds' read away. After a restart
     `_read_sign_panel` restores that floor first."""
     first, cap = world_offset(3) + 1, star_max_floor()
-    return _max_floor is not None and _max_floor >= first and (cap is None or cap >= first)
+    return S._max_floor is not None and S._max_floor >= first and (cap is None or cap >= first)
 
 
 SIGN_REREADS = 2           # more passes over the open panel when a star is missing
@@ -1857,7 +1874,7 @@ def _missing_signs(names):
     from features import zodiac
     levels, maxed = zodiac.levels(), zodiac.maxed_signs()
     return [sign for sign, at in zodiac.SIGHTING_FLOORS.items()
-            if levels.get(sign, 0) > 0 and sign not in maxed and max(at) <= _max_floor
+            if levels.get(sign, 0) > 0 and sign not in maxed and max(at) <= S._max_floor
             and sign not in names.values()
             and not any(f in names and names[f] is None for f in at)]
 
@@ -1887,7 +1904,7 @@ def _read_sign_tabs(screen, tap, sleep):
     # World 2 too, unless it is known not to be reached (a locked tab reads as
     # no floors; _max_floor is unknown in a run without any floor read).
     tab = 1
-    if _max_floor is None or _max_floor > WORLD1_LAST:
+    if S._max_floor is None or S._max_floor > WORLD1_LAST:
         for world in (2, 3) if _world3_signs_wanted() else (2,):
             more = _world_signs(screen, tap, sleep, world, names)
             tab = world
@@ -1905,7 +1922,6 @@ def _read_sign_panel(screen, tap, sleep):
     panel title and `sign_floors`/`_world_signs` validate their frames, so a
     failed capture never clears or replaces the remembered list.
     """
-    global _sign_floors, _sign_floors_ts, _sign_names, _sign_read_max, _sign_missing
     # A restart forgets the deepest floor, and without it World 3 is skipped
     # (Orion on 73 was lost twice on 2026-12-27); the run state has it.
     sync_max_floor(lambda m: bot_log(m, "TXT"))
@@ -1939,12 +1955,12 @@ def _read_sign_panel(screen, tap, sleep):
     # The activities read the star floors from the beliefs; this is a record
     # of the panel look. A verified read replaces the remembered list, even
     # when it found no star floor.
-    _sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
-    _sign_floors_ts = time.time()
-    _sign_names = {int(f): names.get(int(f)) for f in _sign_floors}
-    _sign_read_max = _max_floor or 0
-    _sign_missing = bool(missing)
-    _hud_sign.update(floor=None, ref=None, cand=None, misses=0, rotated=False)   # a fresh read: start over
+    S._sign_floors = tuple(sorted({int(f) for f in floors if f is not None}))
+    S._sign_floors_ts = time.time()
+    S._sign_names = {int(f): names.get(int(f)) for f in S._sign_floors}
+    S._sign_read_max = S._max_floor or 0
+    S._sign_missing = bool(missing)
+    S._hud_sign.update(floor=None, ref=None, cand=None, misses=0, rotated=False)   # a fresh read: start over
     return floors, tab
 
 
@@ -1961,7 +1977,6 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     screen. The paused-rainbow skip that used to precede it went with Grainbow
     hunting (PR 1 of docs/COMBO_ROWS_PLAN.md): the pause mode is kept off.
     """
-    global _sign_looked
     img = screen()
     if img is None:
         if log:
@@ -1971,7 +1986,7 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
         if log:
             log("[FLOORS] star floor panel skip (mine HUD not visible)")
         return None
-    _sign_looked = time.time()
+    S._sign_looked = time.time()
     floors, _tab = _read_sign_panel(screen, tap, sleep)
     if floors is None:
         if log:
@@ -1984,21 +1999,21 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     return tuple(floors)
 
 
-_super_tpl = {"ts": 0.0, "exists": False, "warned": False}
+S.add(_super_tpl={"ts": 0.0, "exists": False, "warned": False})
 
 
 def super_star_template_exists(now=None):
     """True when the 3x Super Star icon template is on disk (re-checked once a
     minute). Logs once while it is missing; the super star then counts as absent."""
     now = time.time() if now is None else now
-    if not _super_tpl["ts"] or now - _super_tpl["ts"] > 60.0:
-        _super_tpl["ts"] = now
-        _super_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, SUPER_STAR_BUFF))
-    if not _super_tpl["exists"] and not _super_tpl["warned"]:
-        _super_tpl["warned"] = True
+    if not S._super_tpl["ts"] or now - S._super_tpl["ts"] > 60.0:
+        S._super_tpl["ts"] = now
+        S._super_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, SUPER_STAR_BUFF))
+    if not S._super_tpl["exists"] and not S._super_tpl["warned"]:
+        S._super_tpl["warned"] = True
         bot_log(f"[FLOORS] super star buff template missing ({SUPER_STAR_BUFF}); "
                 "only the telescope buff counts as the star buff until it is cut", "TXT")
-    return bool(_super_tpl["exists"])
+    return bool(S._super_tpl["exists"])
 
 
 def telescope_buff(gray):
@@ -2018,20 +2033,20 @@ def star_buff(gray):
     return bool(telescope_buff(gray) or super_star_buff(gray))
 
 
-_exp_tpl = {"ts": 0.0, "exists": False, "warned": False}
+S.add(_exp_tpl={"ts": 0.0, "exists": False, "warned": False})
 
 
 def exp_buff_template_exists(now=None):
     """True when the 3x Experience icon template is on disk (re-checked once a
     minute). Logs once while it is missing; the buff then counts as absent."""
     now = time.time() if now is None else now
-    if not _exp_tpl["ts"] or now - _exp_tpl["ts"] > 60.0:
-        _exp_tpl["ts"] = now
-        _exp_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, EXP_BUFF))
-    if not _exp_tpl["exists"] and not _exp_tpl["warned"]:
-        _exp_tpl["warned"] = True
+    if not S._exp_tpl["ts"] or now - S._exp_tpl["ts"] > 60.0:
+        S._exp_tpl["ts"] = now
+        S._exp_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, EXP_BUFF))
+    if not S._exp_tpl["exists"] and not S._exp_tpl["warned"]:
+        S._exp_tpl["warned"] = True
         bot_log(f"[FLOORS] 3x Experience buff template missing ({EXP_BUFF}); the buff counts as absent", "TXT")
-    return bool(_exp_tpl["exists"])
+    return bool(S._exp_tpl["exists"])
 
 
 def exp_buff(gray):
@@ -2105,8 +2120,8 @@ BUFF_WATCH_EVERY_S = 4.0   # legacy star_buff_end cadence (BUFF_ZONE_MODE off)
 BUFF_WATCH_MISSES = 3      # legacy: misses in a row (>= 8 s) before it queues the floor manager
 BUFF_FAST_MISSES = 4       # BUFF_ZONE_MODE observe/act: stream frames without the icon ...
 BUFF_FAST_MIN_S = 1.5      # ... spanning at least this long (a banner hides it for a frame or two)
-_buff_miss_since = 0.0
-_buff_eval_ts = 0.0
+S.add(_buff_miss_since=0.0)
+S.add(_buff_eval_ts=0.0)
 
 
 def buff_parked():
@@ -2146,29 +2161,28 @@ def star_buff_end_detect(frame):
     (Watcher.fast): BUFF_FAST_MISSES misses spanning BUFF_FAST_MIN_S is a hit.
     BUFF_ZONE_MODE off keeps the old pace: one look per BUFF_WATCH_EVERY_S,
     BUFF_WATCH_MISSES in a row."""
-    global _buff_misses, _buff_miss_since, _buff_eval_ts
     img, gray, now = frame.img, frame.gray, frame.ts
     if not buff_parked():
-        _buff_miss_since = 0.0
+        S._buff_miss_since = 0.0
         return None
     fast = str(getattr(s, "BUFF_ZONE_MODE", "act")).strip().lower() != "off"
-    if not fast and now - _buff_eval_ts < BUFF_WATCH_EVERY_S:
+    if not fast and now - S._buff_eval_ts < BUFF_WATCH_EVERY_S:
         return None
-    _buff_eval_ts = now
+    S._buff_eval_ts = now
     if gray is None:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     if star_buff(gray):
-        _buff_misses = 0
-        _buff_miss_since = 0.0
+        S._buff_misses = 0
+        S._buff_miss_since = 0.0
         return None
-    if not _buff_miss_since:
-        _buff_miss_since = now
-    _buff_misses += 1
+    if not S._buff_miss_since:
+        S._buff_miss_since = now
+    S._buff_misses += 1
     need = BUFF_FAST_MISSES if fast else BUFF_WATCH_MISSES
-    if _buff_misses < need or (fast and now - _buff_miss_since < BUFF_FAST_MIN_S):
+    if S._buff_misses < need or (fast and now - S._buff_miss_since < BUFF_FAST_MIN_S):
         return None
-    release_buff_park(bot_log, f"star buff gone ({_buff_misses} checks)")
-    return f"star buff gone ({_buff_misses} checks)"
+    release_buff_park(bot_log, f"star buff gone ({S._buff_misses} checks)")
+    return f"star buff gone ({S._buff_misses} checks)"
 
 
 def log_line(msg):

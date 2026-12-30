@@ -321,11 +321,11 @@ class FloorsClaimMemoryTest(unittest.TestCase):
         with mock.patch.object(beliefs, "snapshot", return_value=snap), \
                 mock.patch.object(activities, "memory", return_value=memory), \
                 mock.patch.object(arbiter, "decide", side_effect=fake_decide), \
-                mock.patch.object(floors, "last_decision", None), \
-                mock.patch.object(floors, "last_decision_ts", 0.0), \
-                mock.patch.object(floors, "_hold_seen", (None, 0.0)), \
-                mock.patch.object(floors, "_decision_published", -1), \
-                mock.patch.dict(floors.last_trace, clear=True):
+                mock.patch.object(floors.S, "last_decision", None), \
+                mock.patch.object(floors.S, "last_decision_ts", 0.0), \
+                mock.patch.object(floors.S, "_hold_seen", (None, 0.0)), \
+                mock.patch.object(floors.S, "_decision_published", -1), \
+                mock.patch.dict(floors.S.last_trace, clear=True):
             got = floors._decide_bomb(30, 30, 100, None, lambda *a, **k: None, now=NOW)
         self.assertEqual(got, "plenty")
         self.assertEqual(captured["memory"], memory)

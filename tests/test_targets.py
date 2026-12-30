@@ -349,19 +349,19 @@ class MoveToWorldTests(unittest.TestCase):
         mine = _floor_img("mine_deepest_floor.png")
         shots = iter([world3, world3, mine, mine, mine])
         taps = []
-        old = floors._max_floor
+        old = floors.S._max_floor
         try:
-            floors._max_floor = None
+            floors.S._max_floor = None
             with mock.patch.object(floors, "_open_panel", return_value=world2), \
                     mock.patch.object(floors, "_note_panel"), \
                     mock.patch.object(floors, "close_floor_select"):
                 value = floors._read_max_floor(lambda: next(shots, None), lambda *xy: taps.append(xy),
                                                lambda _s: None)
             self.assertEqual(value, 74)
-            self.assertEqual(floors._max_floor, 74)
+            self.assertEqual(floors.S._max_floor, 74)
             self.assertIn(floors.WORLD3_TAB, taps)
         finally:
-            floors._max_floor = old
+            floors.S._max_floor = old
 
     def test_the_sign_read_waits_for_its_own_tab(self):
         # owner 2026-12-20: "Star chasing might be confused with w3 tab": the
@@ -372,16 +372,16 @@ class MoveToWorldTests(unittest.TestCase):
         self.assertIsNone(floors._show_tab(lambda: world3, lambda *xy: taps.append(xy), lambda _s: None, 1))
         self.assertEqual(taps, [floors.WORLD1_TAB, floors.WORLD1_TAB])     # one more tap, then give up
         self.assertIs(floors._show_tab(lambda: world2, lambda *xy: None, lambda _s: None, 2), world2)
-        old = (floors._sign_floors, floors._max_floor)
+        old = (floors.S._sign_floors, floors.S._max_floor)
         try:
-            floors._sign_floors, floors._max_floor = (47, 53), 75
+            floors.S._sign_floors, floors.S._max_floor = (47, 53), 75
             with mock.patch.object(floors, "_open_panel", return_value=world3), \
                     mock.patch.object(floors, "_note_panel"):
                 out = floors._read_sign_panel(lambda: world3, lambda *xy: None, lambda _s: None)
             self.assertEqual(out, (None, 1))
-            self.assertEqual(floors._sign_floors, (47, 53))      # the remembered list stays
+            self.assertEqual(floors.S._sign_floors, (47, 53))      # the remembered list stays
         finally:
-            floors._sign_floors, floors._max_floor = old
+            floors.S._sign_floors, floors.S._max_floor = old
 
     def test_a_locked_target_world_keeps_the_old_wait(self):
         # A locked world draws no floor buttons: the poll runs to the old 0.8 s
@@ -482,13 +482,13 @@ class TargetFlowTest(unittest.TestCase):
         logs, moves = [], []
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                 mock.patch.object(targets, "move_to", side_effect=lambda s, t, sl, f: moves.append(f) or f"moved to floor {f}"):
-            floors._max_floor = 31
+            floors.S._max_floor = 31
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
             self.assertIn("climbing", r)
             self.assertEqual(state.target_hold, "t")                 # prestige held already
             self.assertIsNone(state.target_floor)                    # floor Auto still climbs
             self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (False, False))
-            floors._max_floor = 42
+            floors.S._max_floor = 42
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
         # Owner 2026-12-19: the LAST missing cost (Cranium) is farmed, not the
         # floor with the most unmet bars (40).
@@ -501,7 +501,7 @@ class TargetFlowTest(unittest.TestCase):
     def test_next_floor_when_a_cost_is_met(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         mine = _img("mine_bombs_1029.png")
-        floors._max_floor = 42
+        floors.S._max_floor = 42
         page = {"met": [True, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                 mock.patch.object(targets, "move_to", return_value="moved to floor 42"):
@@ -510,7 +510,7 @@ class TargetFlowTest(unittest.TestCase):
 
     def test_climbs_when_the_farm_floor_is_not_reached(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
-        floors._max_floor = 40
+        floors.S._max_floor = 40
         page = {"met": [True, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
@@ -543,7 +543,7 @@ class TargetFlowTest(unittest.TestCase):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [True, False, True, True, False, False], "lit": False, "cy": 469, "buy": (708, 395)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
-                mock.patch.object(floors, "_max_floor", 72):
+                mock.patch.object(floors.S, "_max_floor", 72):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              lambda m: None, cfg)
         self.assertNotIn("waiting", r)
@@ -572,7 +572,7 @@ class TargetFlowTest(unittest.TestCase):
         page = {"met": [None, True, True], "lit": False, "cy": 469, "buy": (770, 550)}   # gems unknown (data)
         with mock.patch.object(targets, "check_page", return_value=("short by the data", page, False)), \
                 mock.patch.object(floors, "target_yield", return_value=""), \
-                mock.patch.object(floors, "_max_floor", 72):
+                mock.patch.object(floors.S, "_max_floor", 72):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              logs.append, cfg)
         self.assertIn("collected (", r)
@@ -653,7 +653,7 @@ class TargetFlowTest(unittest.TestCase):
         cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, True, False], "lit": False, "cy": 469, "buy": (708, 400)}
-        floors._max_floor = 72
+        floors.S._max_floor = 72
         moves, logs = [], []
         try:
             with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
@@ -689,7 +689,7 @@ class TargetFlowTest(unittest.TestCase):
         cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, False, True], "lit": False, "cy": 469, "buy": (708, 400)}
-        floors._max_floor = 72
+        floors.S._max_floor = 72
         try:
             with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                     mock.patch.object(targets, "move_to", return_value="moved to floor 19"):
@@ -716,7 +716,7 @@ class TargetFlowTest(unittest.TestCase):
 
     def test_armed_survives_a_restart(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
-        floors._max_floor = 30
+        floors.S._max_floor = 30
         page = {"met": [False, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
             targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
@@ -897,7 +897,7 @@ class TargetFlowTest(unittest.TestCase):
     CHALLENGE = make_cfg(name="Challenge: mine floor 61", page="challenge", costs=["Macawrock"], min_charges=300)
 
     def test_a_restart_does_not_leave_the_challenge_climbing(self):
-        """2026-12-18: after a restart floors._max_floor is None; the challenge
+        """2026-12-18: after a restart floors.S._max_floor is None; the challenge
         takes the run's deepest floor from econ (floors.sync_max_floor) instead
         of waiting for a climb that star following never makes."""
         import numpy as np
@@ -905,7 +905,7 @@ class TargetFlowTest(unittest.TestCase):
         img = np.zeros((1600, 900, 3), np.uint8)
         saved = getattr(state, "target_floor", None)
         self.addCleanup(lambda: setattr(state, "target_floor", saved))
-        self.assertIsNone(floors._max_floor)
+        self.assertIsNone(floors.S._max_floor)
         with mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(challenges, "dot_pixels", return_value=0), \
                 mock.patch.object(targets, "_read_charges",
@@ -1388,7 +1388,7 @@ class LastMissingResourceTest(unittest.TestCase):
                 mock.patch.object(targets, "_read_charges",
                                   side_effect=lambda _i: targets._charges.update(plenty=0, transmuter=0)), \
                 mock.patch.object(floors, "target_yield", return_value=""), \
-                mock.patch.object(floors, "_max_floor", 72):
+                mock.patch.object(floors.S, "_max_floor", 72):
             self.assertEqual(targets.vein_farm_floor("Volcano"), 70)
             self.assertEqual(targets.vein_farm_floor("Jungle"), 66)
             try:

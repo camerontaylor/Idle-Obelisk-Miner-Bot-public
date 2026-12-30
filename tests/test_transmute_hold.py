@@ -21,7 +21,7 @@ READY = {"on_mine": True, "rainbow": False, "panel": True,
          # the decision put Plenty on auto-fire and named the pulsed Transmuter
          "auto": True, "slot": "plenty"}
 HAND = {"bomb": "transmuter", "style": "hold"}
-SLOT = "plenty"        # floors.last_decision[0].bomb: the bomb the decision put in the slot
+SLOT = "plenty"        # floors.S.last_decision[0].bomb: the bomb the decision put in the slot
 FLOOR = 70             # the known floor of _Env
 
 
@@ -53,7 +53,7 @@ def decision(row, hand=HAND, slot=SLOT, combo=None):
 class _Env:
     """Settings and state for a known floor, with a fresh decision whose combo
     row pulses the Transmuter. `decision=None`: no fresh decision.
-    `patch_decision=False`: the worker reads floors.last_decision itself."""
+    `patch_decision=False`: the worker reads floors.S.last_decision itself."""
 
     def __init__(self, view=None, hand=HAND, slot=SLOT, row=_ROW, combo=None, patch_decision=True, **over):
         self.view = dict(READY, **(view or {}))
@@ -576,20 +576,20 @@ class ReadTest(unittest.TestCase):
 
 
 class HandTest(unittest.TestCase):
-    """The hand is read from floors.last_decision, not patched here: the
+    """The hand is read from floors.S.last_decision, not patched here: the
     worker acts on what the last decision said and on nothing when that is
     old (a stale picture must not hold the Transmuter)."""
 
     def setUp(self):
         from features import arbiter, floors
         self.floors, self.arbiter = floors, arbiter
-        saved = (floors.last_decision, floors.last_decision_ts)
-        self.addCleanup(setattr, floors, "last_decision", saved[0])
-        self.addCleanup(setattr, floors, "last_decision_ts", saved[1])
+        saved = (floors.S.last_decision, floors.S.last_decision_ts)
+        self.addCleanup(setattr, floors.S, "last_decision", saved[0])
+        self.addCleanup(setattr, floors.S, "last_decision_ts", saved[1])
 
     def install(self, hand, age=0.0):
-        self.floors.last_decision = (self.arbiter.Decision(bomb=SLOT, hand=hand, combo={"row_value": pulse_row()}), {})
-        self.floors.last_decision_ts = time.time() - age
+        self.floors.S.last_decision = (self.arbiter.Decision(bomb=SLOT, hand=hand, combo={"row_value": pulse_row()}), {})
+        self.floors.S.last_decision_ts = time.time() - age
 
     def test_a_fresh_decision_hand_is_read(self):
         self.install(HAND)
@@ -600,7 +600,7 @@ class HandTest(unittest.TestCase):
         self.assertIsNone(th._hand())
 
     def test_no_decision_is_none(self):
-        self.floors.last_decision, self.floors.last_decision_ts = None, 0.0
+        self.floors.S.last_decision, self.floors.S.last_decision_ts = None, 0.0
         self.assertIsNone(th._hand())
 
     def test_the_worker_holds_on_a_fresh_decision(self):
@@ -692,8 +692,8 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
                    mock.patch.object(state, "floor_applied", floor_view.record("star_follow"), create=True),
                    mock.patch.object(state, "target_floor", None, create=True),
                    mock.patch.object(state, "floor_star_floor", 65, create=True),
-                   mock.patch.object(floors, "_applied", "veinmorph"),
-                   mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
+                   mock.patch.object(floors.S, "_applied", "veinmorph"),
+                   mock.patch.dict(floors.S._last_early, {"plenty": 2700, "transmuter": 2700}),
                    mock.patch("features.drone_suits.settle", return_value={"status": "ok"}),
                    mock.patch.object(floors, "prestige_runs", return_value=False),
                    # the strategy store was read: the check has its combo rows
@@ -704,12 +704,12 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
             self.addCleanup(p.stop)
         result = floors.manage_autofire(lambda: img, lambda *a, **k: taps.append(a), lambda *_a: None,
                                         lambda _m: None, **kw)
-        return result, taps, dict(floors.last_trace)
+        return result, taps, dict(floors.S.last_trace)
 
     def test_prestige_forced_bomb_still_wins(self):
         from features import floors
         _result, taps, _trace = self._run(force="transmuter")
-        self.assertEqual(floors.last_decision[0].bomb, "transmuter")
+        self.assertEqual(floors.S.last_decision[0].bomb, "transmuter")
         self.assertIn(floors.AF_BOMBS["transmuter"], taps)
 
     def test_a_forced_bomb_leaves_the_worker_nothing_to_pulse(self):
@@ -717,7 +717,7 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         worker reads it as "no combo row in charge"."""
         from features import floors
         self._run(force="transmuter")
-        d = floors.last_decision[0]
+        d = floors.S.last_decision[0]
         self.assertIsNone(d.hand)
         self.assertIsNone(d.combo.get("row_value"))
         self.assertIs(th._row(), th._ROW_NONE)

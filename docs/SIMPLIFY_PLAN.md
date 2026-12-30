@@ -424,6 +424,15 @@ difference disappears with the second path.
 
 ### S7. Structure
 
+**Status.**
+
+| Piece | State |
+| --- | --- |
+| `floors.py` state in one object | built 2026-12-31 (step A): `floors.S`, by `tools/floors_state_rewrite.py`; re-run the tool on any branch from before it |
+| `floors.py` split, one group per PR | not built: buff reads, drone toggles, auto-fire slot actuator, floor and sign panel reads |
+| Shared helpers: atomic JSON, rotation, frame poll, close-button region | built 2026-12-31 |
+| Shared helpers: menu-open and close-menu in `ui_nav` | not built (after the split) |
+
 - Old R11: `floors.py` split into the auto-fire slot actuator, the toggles and
   the floor panel reads; module state in one object with `reset()`.
 - One home each for menu-open and close-menu (`ui_nav`), the close-button
