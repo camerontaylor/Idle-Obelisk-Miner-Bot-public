@@ -1229,10 +1229,12 @@ cannot combine two presets.
   `registry.read(settings, key)`. A save from the new WebUI
   writes the new names only, so a rollback after a settings change restores
   the backup file.
-- **Policy switches**: `auto_prestige`, `contracts_delve`, `target_upgrade`,
-  `contracts_buy` and `exp_gain_rush` are views of strategy fields
-  (`grainbow_fire` went with Grainbow hunting, PR 1 of
-  `docs/COMBO_ROWS_PLAN.md`). Scheduling reads the strategy (fail closed); their Auto button in
+- **Policy switches**: `auto_prestige`, `contracts_delve`, `target_upgrade`
+  and `contracts_buy` are views of strategy fields, and `exp_gain_rush` is on
+  exactly while the setting `EXP_GAIN_TARGET` is above 0 (it has no switch
+  since 2026-12-31; `grainbow_fire` went with Grainbow hunting, PR 1 of
+  `docs/COMBO_ROWS_PLAN.md`). On the dashboard these rows show On/Off and
+  lead to the one control (Activities and its sections) instead of a switch. Scheduling reads the strategy (fail closed); their Auto button in
   the Workflows card writes the field and logs `[STRATEGY] owner: ...`. Every
   change also mirrors the derived on/off into `temp/workflow_auto.json` and
   the runtime entries (the rollback mirror). The Auto-Prestige switch on a

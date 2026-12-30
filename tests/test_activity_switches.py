@@ -507,3 +507,95 @@ class FloorModeDissolvedTest(unittest.TestCase):
                         offenders.append(f"{path.relative_to(ROOT)}:{number}")
         self.assertEqual(offenders, [])
         self.assertIsNone(registry.by_key("DEEP_HOLD_FLOOR"))
+
+
+class ExpGainRushSwitchTest(unittest.TestCase):
+    """S3c: the Exp Gain rush has no switch. An Exp Gain target above 0 (the
+    setting EXP_GAIN_TARGET) is the switch; before, it needed its own switch
+    as well, and the target was 0 on the live bot."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name)
+        (self.root / "config").mkdir()
+        self.path = self.root / "config/user_settings.json"
+        self.path.write_text(json.dumps({"strategy": {
+            "active": "deep", "version": strategies.STORE_VERSION, "overrides": {}}}),
+            encoding="utf-8")
+        app = Flask(__name__)
+        app.register_blueprint(api.config_bp)
+        self.client = app.test_client()
+        self.mirrored = []
+        for target, name, value in ((api, "BASE_DIR", self.root), (strategy, "BASE_DIR", self.root),
+                                    (s, "TEMP_DIR", self.root / "temp"), (s, "EXP_GAIN_TARGET", 0),
+                                    (state, "workflows", {})):
+            patcher = patch.object(target, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for patcher in (patch.object(api, "_push_log", lambda message: None),
+                        patch.object(core_log, "bot_log", lambda message, *a, **k: None),
+                        patch.object(workflows, "apply_policy_switch",
+                                     lambda slug, enabled, log=True, persist=True:
+                                     self.mirrored.append((slug, bool(enabled))))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        strategy._invalidate_store()
+        self.addCleanup(strategy._invalidate_store)
+
+    def test_the_workflow_is_on_exactly_while_a_target_is_set(self):
+        self.assertFalse(strategy.policy_switch_state()["exp_gain_rush"])
+        for preset in strategies.PRESET_NAMES:           # whatever the preset
+            with patch.object(s, "EXP_GAIN_TARGET", 24):
+                record = strategy._record({"active": preset, "overrides": {}})
+                self.assertTrue(strategy.policy_switch_state(record)["exp_gain_rush"], preset)
+            self.assertFalse(strategy.policy_switch_state(
+                strategy._record({"active": preset, "overrides": {}}))["exp_gain_rush"], preset)
+        with patch.object(s, "EXP_GAIN_TARGET", "abc"):   # unreadable means off
+            self.assertFalse(strategy.policy_switch_state()["exp_gain_rush"])
+
+    def test_setting_the_target_mirrors_the_workflow_at_once(self):
+        r = self.client.post("/api/config/settings/patch", json={"prestige": {"EXP_GAIN_TARGET": 24}})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertIn(("exp_gain_rush", True), self.mirrored)
+        self.mirrored.clear()
+        self.client.post("/api/config/settings/patch", json={"prestige": {"EXP_GAIN_TARGET": 0}})
+        self.assertIn(("exp_gain_rush", False), self.mirrored)
+
+    def test_there_is_no_field_and_no_toggle(self):
+        self.assertNotIn("buy.exp_gain_rush", strategies.FIELD_BY_KEY)
+        self.assertNotIn("buy.exp_gain_rush", {key for _s, rows in strategies.LAYOUT for key in rows})
+        self.assertNotIn("exp_gain_rush", strategy.POLICY_FIELDS)
+        self.assertFalse(hasattr(strategy.current().buy, "exp_gain_rush"))
+        r = self.client.post("/api/strategy/field",
+                             json={"key": "buy.exp_gain_rush", "value": True, "preset": "deep"})
+        self.assertEqual(r.status_code, 400)
+        with self.assertRaises(RuntimeError):
+            strategy.toggle_policy_switch("exp_gain_rush")
+        # The dashboard command reports the state that still stands.
+        self.assertFalse(workflows.toggle_wf("exp_gain_rush"))
+        with patch.object(s, "EXP_GAIN_TARGET", 24):
+            self.assertTrue(workflows.toggle_wf("exp_gain_rush"))
+
+    def test_a_saved_switch_loads_quietly_and_is_written_no_more(self):
+        clean, warnings = strategies.normalize_section({
+            "active": "deep", "version": strategies.STORE_VERSION,
+            "overrides": {"deep": {"buy.exp_gain_rush": True, "buy.buy_all_passes": 3}}})
+        self.assertEqual(clean["overrides"], {"deep": {"buy.buy_all_passes": 3}})
+        self.assertEqual(warnings, [])
+        for preset in strategies.PRESET_NAMES:
+            self.assertNotIn("buy.exp_gain_rush", strategies.preset(preset))
+
+    def test_the_rush_itself_still_needs_the_floor_and_a_level_below_the_target(self):
+        """The workflow's own condition is unchanged: the switch only decides
+        whether it is scheduled."""
+        from config import config_workflows as cw
+        from features import econ
+        steps = cw.WORKFLOWS["exp_gain_rush"]["steps"]
+        self.assertEqual(steps[0]["branches"][0]["condition"], {"kind": "exp_gain_rush"})
+        with patch.object(econ, "exp_gain_pending", return_value=True), \
+                patch.object(econ, "deepest_floor", return_value=econ.EXP_GAIN_FIRST_FLOOR - 1):
+            self.assertFalse(econ.exp_gain_rush())
+        with patch.object(econ, "exp_gain_pending", return_value=True), \
+                patch.object(econ, "deepest_floor", return_value=econ.EXP_GAIN_FIRST_FLOOR):
+            self.assertTrue(econ.exp_gain_rush())
