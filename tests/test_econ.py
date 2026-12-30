@@ -190,40 +190,22 @@ class EconStateTest(unittest.TestCase):
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
             self.assertIsNone(econ.exp_gain_level())
 
-    def test_the_exp_bomb_gate_is_unmet_in_world2_until_its_level(self):
-        # owner 2026-12-26: the Exp Bomb fired before the Exp Gain upgrades
-        from types import SimpleNamespace
-        from config import strategies
+    def test_the_exp_bomb_gate_condition_is_always_false(self):
+        """The condition kind stays valid for saved workflows and never holds,
+        whatever the floor and the Exp Gain level read this run."""
+        from config import validation
         from features import workflows
 
         def unmet():
             return workflows._eval_condition({"kind": "exp_bomb_gate_unmet"}, {}, True, "false")[0]
 
-        def record(after):
-            return SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=after)))
-        # owner 2026-12-26: the prestige preset's Exp Gain gate is off (its
-        # floor tiers gate instead). `pets` extends prestige without overriding
-        # bombs.exp, so it inherits the gate-off; the independent presets keep
-        # the gate at 24.
-        for name in ("prestige", "pets", "happybot"):
-            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 0, name)
-        for name in ("deep", "platinize", "leveling"):
-            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 24, name)
-        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True), \
-                mock.patch("features.policy.strategy.current", return_value=record(24)) as current:
-            floors._max_floor = 42
-            self.assertFalse(unmet())        # World 1: the row may not be listed, no scan
-            floors._max_floor = 43
-            self.assertTrue(unmet())         # not read yet
+        self.assertIn("exp_bomb_gate_unmet", validation.CONDITION_LEAF_KINDS)
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
+            for floor in (42, 43, 80):
+                floors._max_floor = floor
+                self.assertFalse(unmet(), floor)
             econ.note_exp_gain(23)
-            self.assertTrue(unmet())
-            econ.note_exp_gain(24)
-            self.assertFalse(unmet())        # met: no more scans this run
-            econ.reset_after_prestige()
-            floors._max_floor = 43
-            self.assertTrue(unmet())
-            current.return_value = record(0)
-            self.assertFalse(unmet())        # no gate (Happy-Bot)
+            self.assertFalse(unmet())
 
     def test_exp_gain_rush_from_the_sandcasium_floors(self):
         # owner 2026-12-09 21:45: Craft + Buy every 2 min from floor 49 until the target

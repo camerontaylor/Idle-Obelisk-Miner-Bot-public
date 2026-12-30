@@ -2161,10 +2161,8 @@ Pitfalls:
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
 Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
-`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, retired in 4d; plus
-`SUIT_PROTOCOL_ACTUATE` from the 2026-12-12 suit-protocol review - live,
-because its only use is `getattr(s, KEY)` inside
-`drone_suits.protocol_actuate_enabled`).
+`tuning`. (To remove one again, see "Retiring a setting" under "Bombs, pulse
+and suits after PR 5 of the combo rows".)
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
@@ -2772,6 +2770,47 @@ tap jitter is 0, `bot_log` is captured).
   frames, 440 KB.
 - Limits: only the case's slot is served; state the code reads that is not a
   scalar in `state.json` stays live; `time.monotonic` is not virtual.
+
+## Bombs, pulse and suits after PR 5 of the combo rows (2026-12-30)
+
+The sections below this one ("Arbiter experiment" and the phase notes inside
+it) and many dated notes above describe the old bomb table, the legacy chain,
+the suit protocols and the hold modes. All of that code was deleted on
+2026-12-30 ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) section 13). Those notes
+stay as the record of why the rules were what they were; none of them
+describes the running bot. What does:
+
+- One decision: `arbiter.decide` -> the activity claim -> `combos.decide` on
+  that claim's row -> bomb, Transmuter pulse, suits. To change what fires
+  where, edit a row on the Home card "Bombs & drones" (or `PUT
+  /api/combos/<row>`), not the code. A new rule that applies to every row is
+  a fixed rule in `features/policy/combos.py` (there are six) with its test
+  in `tests/test_combos.py`.
+- No fallback. No rows, an invalid row or a table error means no bomb
+  decision: the slot keeps what is firing and the pulse stops until the next
+  good check. The log says why (`[COMBO] decision unavailable: ...`), once per
+  distinct error. Do not add a second rule set "for safety": the owner removed
+  it on purpose.
+- The pulse worker (`features/transmute_hold.py`) reads only the row on the
+  fresh decision (`Decision.combo["row_value"]`). A test or a tool that wants
+  a pulse must give it a decision with a row; setting a `TRANSMUTE_HOLD_*`
+  mode key does nothing (those keys are gone, only timing keys are left).
+- Excess is not a reason to pick a bomb or to move the miner any more.
+  `stocks.excess` and `stocks.band` are read by the bomb rotation and by Deep
+  Delve's liveness only; `stocks.start` only by the pulse.
+- Retiring a setting (what PR 5 did 28 times): delete its row in
+  `config/registry.py` (and from `LIVE_KEYS` / `QUICK`), add `(section, key)`
+  to `RETIRED` in `config/settings_migration.py`, and if `MOVED` carries an
+  older name to it, add that older name to `RETIRED` too (the module filters
+  `MOVED` entries whose target is retired). The loader then drops the key
+  before validation, so an old file never fails to load, and the key leaves
+  the file (with a backup) once the strategy store is saved. A value
+  another setting depended on needs its own carry rule
+  (`_mine_holds_floor` is the example).
+- Retiring a strategy field: delete it from `strategies.FIELDS` and the
+  presets, add the key to `RETIRED_FIELD_KEYS`, bump `STORE_VERSION`. The
+  lenient loader drops the override without a warning and the next start
+  rewrites the store.
 
 ## Arbiter experiment (shadow mode, branch `exp/arbiter`, 2026-12-04)
 

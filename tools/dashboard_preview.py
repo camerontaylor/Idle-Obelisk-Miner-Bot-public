@@ -156,11 +156,9 @@ def _seed_resources(state, now):
 
 def install_preview_combos(webapp, strategy_store):
     """Use the real /api/combos blueprint on the preview's temporary store,
-    with `actuate` on and a sample `now` answer so the card can be reviewed
-    live (the preview never talks to the bot or a device)."""
-    from config import settings as settings_module
+    with a sample `now` answer so the card can be reviewed live (the preview
+    never talks to the bot or a device)."""
     from web import combos_api
-    settings_module.COMBO_ROWS_ACTUATE = True
 
     def preview_now(record):
         switching = bool(record.drones.switching)

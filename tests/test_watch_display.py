@@ -56,13 +56,14 @@ class WatchDisplayTests(unittest.TestCase):
         from features import arbiter, beliefs
         from features.actuators import floor as floor_actuator
         floors = types.SimpleNamespace(manage_autofire=Mock(return_value="switched to exp"),
-                                       EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
                                        parse_range=Mock(return_value=None),
                                        star_prefer=Mock(return_value=(None, "")))
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
         claim = {"activity": "target_farm", "floor": 19, "expires": None, "why": "test"}
+        # The current floor is read exactly, so the move needs no panel read first.
+        known = {"floor": beliefs.Belief(41, "test", time.time(), True)}
         with patch.object(features, "floors", floors, create=True), \
-                patch.object(beliefs, "snapshot", return_value={}), \
+                patch.object(beliefs, "snapshot", return_value=known), \
                 patch.object(arbiter, "decide", return_value=Mock(claim=claim)), \
                 patch.object(floor_actuator, "reconcile", return_value="moved to floor 19"):
             rt = self.run_due("floor_manager", {"steps": [{"type": "star_floor"}]})

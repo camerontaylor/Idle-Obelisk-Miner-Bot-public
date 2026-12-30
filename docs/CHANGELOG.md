@@ -11,6 +11,72 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### The old bomb rules, suit protocols and hold modes are deleted (branch `chore/combo-rows-pr5`)
+
+- Problem (owner 2026-12-30: "Complete the implementation please"): PR 5 of
+  [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) was never built. The combo rows had decided the
+  bomb, the pulse and the suits on the live bot since 2026-12-27, but everything they
+  replaced was still in the tree behind the switch `COMBO_ROWS_ACTUATE`, whose repo default
+  was still off: a settings reset would have put the old rules back in charge.
+- The rows are now the only decision. `arbiter.decide` takes the bomb, the Transmuter pulse
+  and the suits from the row the activity claim selects. There is no switch and no second
+  rule set: when the rows cannot be read or a row fails, the check decides no bomb, so the
+  slot keeps what is firing, no pulse goes out and the suits stay (`[COMBO] decision
+  unavailable: ...`, `[DECIDE] no bomb decision, slot kept: ...`).
+- Deleted: `features/policy/autofire.py`, `legacy_autofire.py`, `guards.py`, `hold_bands.py`,
+  `combos_legacy.py`, `combo_diffs.py`, `tools/strategy_replay.py`; most of
+  `features/bomb_policy.py`; the `alternate` and `inverted` ("transmute+pulse") hold modes
+  with the press scheduler, the Chain pause and the drone re-pause
+  (`features/transmute_hold.py` 2,721 -> 1,480 lines); the suit protocols and the interim
+  pair switcher; the action-lock acquire/release hooks and the tapper's input hook, which
+  only the inverted hold used. About 8,000 lines of runtime code.
+- 28 settings removed (listed in COMBO_ROWS_PLAN.md section 13). The settings migration
+  drops them on load. One value is carried: `MINE_HOLDS_MIN_FLOOR` 0 meant "from
+  `BOMB_DESTRUCT_FLOOR`", so a file that still has 0 gets the saved destruct floor (else
+  90), and the setting's default is 90 now.
+- Home card "Run settings" lost Transmute hold, Plenty before Veinmorpher, Megabomb by
+  depth and Megabomb from floor; the Strategy card lost Suit protocol and Vein spending;
+  the Bombs & drones card lost its read-only "Old rules in use" state.
+- Strategy store version 7: `drones.protocol`, `activities.vein_spend` and the preset data
+  `bombs.order` / `bombs.park` / `bombs.exp` are gone. Stored overrides for them load
+  quietly and the next start writes the file without them. No prestige field is touched.
+- Behaviour that changes on purpose (COMBO_ROWS_PLAN.md section 7's three consequences):
+  `vein_spend` is gone as an activity, so no preset detours to a vein floor for an excess
+  Veinmorpher; Deep Delve no longer refuses while the Veinmorpher is in excess; the floor
+  modes `veinmorph` and `delve_stars` are plain star following. All three were already the
+  live behaviour under the switch.
+- Behaviour that changes for a bot that had NOT cut over (the live bot had): the old bomb,
+  hold and click settings are not converted into rows. Such a store gets the preset's
+  default rows. A suit protocol of "off" becomes `drones.switching` false so the suits
+  stay untouched.
+- Also gone because nothing read it any more: the Exp Bomb's Exp Gain gate and the Craft +
+  Buy row scan that fed it (the condition `exp_bomb_gate_unmet` stays registered and always
+  answers no), the Exp buff watcher's floor-manager trigger, the auto-fire step's
+  parameters (`exp_floor_tiers`, `resource_bombs`, `resource_min`; a saved workflow that
+  carries them still validates), `targets.saving()`.
+- Docs: COMBO_ROWS_PLAN.md (status, new section 13), PROJECT_CONTEXT.md ("Facts and the
+  Decision", "Combo Rows", the tables and the activities), README.md, AGENTS.md,
+  AUTOPLAY.md, RELIABILITY.md, PULSE_CLICKS.md; INVERTED_HOLD.md and
+  DRONE_SUIT_PROTOCOL.md are marked as history.
+- Two bugs the test repair found, both fixed with a test: a forced prestige bomb was not
+  put on the slot when the rows could not be read (it is an input, not a row's answer),
+  and the old `CHAIN_RUN_FLOOR` 0 migration no longer saw a saved `BOMB_DESTRUCT_FLOOR`.
+- Tests: 11 modules that only covered removed code are deleted; about 35 are adapted, with
+  successors for the no-rows and row-error decisions, the store version 7 rewrite on the
+  shape of the live store, the settings drop and the mine-hold floor carry.
+- Verified: the Python suite (`tools/run_tests.sh`, 4,010 tests) passes except
+  `test_config_safety.test_live_file_loads_without_drops`, which reads the live bot's
+  settings file on saturn and fails here because that file has a `STAR_PREFER_ZONE` choice
+  the `runtime` branch has and `main` had not; it skips in CI. `node --test tests/*.cjs`:
+  192 pass. The Deep Delve latch (note of 2026-12-28) is covered by
+  `tests/test_star_parity.DelveLatchTest`: the star step advances it before the snapshot.
+- Not verified: nothing was run against the game. The live bot is untouched: this is a
+  branch for a PR into `main`. On deploy the first start rewrites
+  `config/user_settings.json` (strategy store version 7; the retired settings leave the
+  file, which is backed up first); check the first `[DECIDE]` lines, one
+  `[TRANSMUTE_HOLD] pulse:` summary and a suit swap after it.
+
+
 ### Settings retired and merged, old keys leave the file, full-replace save removed (S4, second PR; branch `feat/simplify-s4-retire`)
 
 - Problem (owner decision 3 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Retire
@@ -224,6 +290,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_strategy_replay`, `test_watch_list`: all green; `node --test tests/*.cjs`: 192
   pass. `tests.test_watch_display.test_check_steps_report_hits` fails at the branch base
   `c1303198` as well (KeyError `last_hit`), unrelated. Simulated only, nothing run in game.
+- Merged `fork/main` twice while this PR waited: S4 (PR #295/#299/#301) and combo rows
+  PR 5 (PR #297, which deleted the old bomb rules, the suit protocols, the hold modes and
+  `tools/strategy_replay.py`). The migration tables are the union (`MOVED` 21, `RETIRED`
+  157). `test_strategy_replay`, `test_policy_autofire`, `test_legacy_autofire` and the two
+  replay-owner tests of `test_floor_actuator` went with #297; the `smart_craft_trip` guards
+  stayed removed where #297 kept them. The 2026-12-30 `test_watch_display` failure is gone
+  with main's own fix. Verified again on the merged branch: the 15 modules
+  `test_settings_migration`, `test_registry`, `test_settings_layout`,
+  `test_settings_patch_api`, `test_config_safety`, `test_strategy_store`,
+  `test_screen_readers`, `test_floor_auto`, `test_bot_app_startup`, `test_settings_retired`,
+  `test_arbiter`, `test_floor_actuator`, `test_star_parity`, `test_workflow_engine`,
+  `test_prestige_safety` (404 tests), 27 related modules
+  (`test_dashboard_state`, `test_watch_list`, `test_policy_activities`, `test_targets`,
+  `test_workflow_safety`, `test_lock_at_input`, `test_read_text`, `test_skill_tree`,
+  `test_freebies`, `test_triggers`, `test_arbiter_cutover`, `test_workflow_hit_accounting`,
+  `test_ui_nav`, `test_hang_watch`, `test_stars`, `test_transmute_hold`, `test_combos`,
+  `test_combo_shadow`, `test_combo_cutover`, `test_strategy_api`, `test_strategy_adapter`,
+  `test_mine_holds`, `test_drone_suits`, `test_policy_facts`, `test_policy_journal`,
+  `test_policy_chain_drones`, `test_stocks_settings`, 779 tests) and `test_watch_display`
+  (10 tests): OK; `node --test tests/*.cjs`: 194 pass. Nothing run in game.
 
 ### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
 

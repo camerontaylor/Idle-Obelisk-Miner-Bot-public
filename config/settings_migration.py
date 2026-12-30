@@ -158,6 +158,40 @@ RETIRED = {
     ("bombs", "BOMB_GRAINBOW_PAUSE_MODE"),
     ("bombs", "BOMB_GRAINBOW_FROZEN_PX"),
     ("bombs", "BOMB_FARM_PULSE"),
+    # PR 5 of docs/COMBO_ROWS_PLAN.md (2026-12-30): the old bomb rules, the suit
+    # protocols and the other hold modes are gone, with the settings only they
+    # read. The combo rows (Home card "Bombs & drones") decide instead. The old
+    # `floors` names of the ones that had moved are listed too, so a file from
+    # before phase 6 loses them in the same load.
+    ("stocks", "stocks.excess_overrides"),
+    ("bombs", "BOMB_EXCESS_OVERRIDES"),
+    ("bombs", "BOMB_DESTRUCT_ON"),
+    ("bombs", "BOMB_DESTRUCT_FLOOR"),
+    ("bombs", "DEEP_RESOURCE_BOMBS"),
+    ("bombs", "PLENTY_FIRST"),
+    ("bombs", "EXP_MIN_FLOOR"),
+    ("prestige", "HAPPYBOT_EXP_FLOOR"),
+    ("prestige", "HAPPYBOT_EXP_EXCESS_FLOOR"),
+    ("prestige", "EXP_BUFF_AUTOFIRE"),
+    ("stars", "VEINMORPH_MIN_FLOOR"),
+    ("stars", "STAR_EXP_MIN_FLOOR"),
+    ("tuning", "SUIT_SWITCH"),
+    ("tuning", "SUIT_PROTOCOL_ACTUATE"),
+    ("tuning", "COMBO_ROWS_ACTUATE"),
+    ("mine_holds", "MINE_HOLDS_BOMB_MIN"),
+    ("transmute_hold", "TRANSMUTE_HOLD"),
+    ("transmute_hold", "TRANSMUTE_HOLD_BANDS"),
+    ("transmute_hold", "TRANSMUTE_HOLD_HAND_BOMB"),
+    ("transmute_hold", "TRANSMUTE_HOLD_HAND_TIMING"),
+    ("transmute_hold", "TRANSMUTE_HOLD_HAND_EVERY_MS"),
+    ("transmute_hold", "TRANSMUTE_HOLD_PHASE_OFFSET_MS"),
+    ("transmute_hold", "TRANSMUTE_HOLD_FORCE"),
+    ("transmute_hold", "TRANSMUTE_HOLD_MIN_FLOOR"),
+    ("transmute_hold", "TRANSMUTE_HOLD_MAX_S"),
+    ("transmute_hold", "TRANSMUTE_HOLD_CLICKS"),
+    ("transmute_hold", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"),
+    ("transmute_hold", "TRANSMUTE_HOLD_CYCLE_MS"),
+    ("transmute_hold", "TRANSMUTE_HOLD_MINE_MS"),
     # Phase S4 of docs/SIMPLIFY_PLAN.md (2026-12-30). One log level per
     # component: the per-event levels are gone (LOOTBUG_LOG_LEVEL_BUSY had no
     # reader at all). A saved value is dropped, not carried to the component's
@@ -211,6 +245,43 @@ RETIRED = {
     ("smart_craft", "SMART_CRAFT_LOG_LEVEL"),
 }
 
+# Old (section, key) pairs that MOVED sends to a key retired above. The move
+# is skipped for them, so the value is dropped where it stands instead of
+# being carried to a section that no longer has the key.
+MOVED = {old: new for old, new in MOVED.items() if new not in RETIRED}
+RETIRED |= {
+    ("floors", "HAPPYBOT_EXP_FLOOR"), ("floors", "HAPPYBOT_EXP_EXCESS_FLOOR"),
+    ("floors", "EXP_BUFF_AUTOFIRE"), ("floors", "VEINMORPH_MIN_FLOOR"),
+    ("floors", "STAR_EXP_MIN_FLOOR"), ("floors", "SUIT_SWITCH"),
+    ("floors", "DEEP_RESOURCE_BOMBS"), ("floors", "EXP_MIN_FLOOR"),
+    ("floors", "MINE_HOLDS_BOMB_MIN"), ("floors", "TRANSMUTE_HOLD"),
+    ("floors", "TRANSMUTE_HOLD_BANDS"), ("floors", "TRANSMUTE_HOLD_HAND_BOMB"),
+    ("floors", "TRANSMUTE_HOLD_HAND_TIMING"), ("floors", "TRANSMUTE_HOLD_HAND_EVERY_MS"),
+    ("floors", "TRANSMUTE_HOLD_PHASE_OFFSET_MS"), ("floors", "TRANSMUTE_HOLD_FORCE"),
+    ("floors", "TRANSMUTE_HOLD_MIN_FLOOR"), ("floors", "TRANSMUTE_HOLD_MAX_S"),
+    ("floors", "TRANSMUTE_HOLD_CYCLE_MS"), ("floors", "TRANSMUTE_HOLD_MINE_MS"),
+}
+
+# MINE_HOLDS_MIN_FLOOR 0 meant "from BOMB_DESTRUCT_FLOOR" until that setting
+# went (PR 5 of docs/COMBO_ROWS_PLAN.md). The floor is now always the mine
+# holds' own number: a saved 0 becomes the saved destruct floor, or its
+# default of the time when the file never named one.
+OLD_DESTRUCT_FLOOR_DEFAULT = 90
+
+
+def _mine_holds_floor(result):
+    """Rewrite a saved MINE_HOLDS_MIN_FLOOR of 0 in `result`. True when it did."""
+    holds = result.get("mine_holds")
+    if not isinstance(holds, dict) or holds.get("MINE_HOLDS_MIN_FLOOR") != 0 \
+            or isinstance(holds.get("MINE_HOLDS_MIN_FLOOR"), bool):
+        return False
+    bombs = result.get("bombs") if isinstance(result.get("bombs"), dict) else {}
+    floor = bombs.get("BOMB_DESTRUCT_FLOOR")
+    if isinstance(floor, bool) or not isinstance(floor, int) or not 1 <= floor <= 1000:
+        floor = OLD_DESTRUCT_FLOOR_DEFAULT
+    holds["MINE_HOLDS_MIN_FLOOR"] = floor
+    return True
+
 
 def migrate_sections(document, keep_legacy=False):
     """(new document, changed) with every moved key renamed and, by default,
@@ -251,6 +322,9 @@ def migrate_sections(document, keep_legacy=False):
                 result.pop(section, None)
             else:
                 result[section] = values
+    # Before the retired keys go: this one reads a value among them.
+    if _mine_holds_floor(result):
+        changed = True
     for section, key in RETIRED:
         values = result.get(section)
         if not isinstance(values, dict) or key not in values:

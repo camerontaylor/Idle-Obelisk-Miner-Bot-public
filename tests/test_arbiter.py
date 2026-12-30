@@ -1,6 +1,6 @@
-"""Arbiter experiment (features/arbiter.py, features/beliefs.py): table-driven
-tests for decide() covering the scenarios of tests/test_autoplay.py,
-tests/test_targets.py and tests/test_drone_pause.py, and the shadow journal."""
+"""The arbiter (features/arbiter.py, features/beliefs.py): decide() on built
+beliefs (the tables, the activity claim and the combo row that claim selects)
+and the journal passes (compare, shadow_check, shadow_star, latest)."""
 import itertools
 import json
 import os
@@ -9,20 +9,43 @@ import unittest
 from unittest import mock
 
 import config.app_state as state
+from config import strategies
 from tests.frame_helpers import isolate_temp
 from features import arbiter, beliefs
 from features.beliefs import Belief
+from features.policy import combos
 
 NOW = 1_000_000.0
-CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 1050, "excess_range": 100,
-       "destruct_floor": 60, "destruct_min": 50}
+CFG = {"stocks_start": 100, "destruct_min": 50, "mine_holds": False, "mine_holds_min_floor": 90,
+       "star_max_floor": 48, "star_chase_maxed": False, "star_zone": None, "veins_last_floor": 78,
+       "vein_swap": "plenty", "delve_hold_s": 45.0, "deep_hold_floor": 0, "climb_floor": 102}
+HOLD_HAND = {"bomb": "transmuter", "style": "hold"}
+_PRESET = object()
+
+
+def preset_rows(name="deep"):
+    """The preset's own combo rows, whole (with the card's clicks default)."""
+    return {row: combos.with_defaults(combos.validate_row(value), strategies.COMBO_DEFAULTS)
+            for row, value in strategies.COMBO_ROWS[name].items()}
+
+
+def rows_with(**other):
+    """The deep preset's rows with these parts replaced in the `other` row."""
+    rows = preset_rows()
+    rows["other"] = combos.validate_row({**rows["other"], **other})
+    return rows
+
+
+# The `other` row's bomb changes with the floor, so a guessed floor cannot name it.
+FLOOR_ROWS = dict(auto="exp", steps=[{"from": 50, "auto": "mega"}])
 
 
 def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, transmuter=None, mega=None,
-         infinity=None, star=False, parked=None, target_floor=None, target_hold="", hold_until=0.0,
-         drone_mode=None, wf=None, cfg=None, saving="", world1_done=False, delve_live=False,
-         paused=False, stale_counts=False, slot=None, memory=None):
-    """Beliefs as features.beliefs.snapshot() returns them."""
+         infinity=None, veinmorph=None, star=False, parked=None, target_floor=None, target_hold="",
+         hold_until=0.0, drone_mode=None, wf=None, cfg=None, world1_done=False, delve_live=False,
+         paused=False, stale_counts=False, slot=None, memory=None, rows=_PRESET):
+    """Beliefs as features.beliefs.snapshot() returns them. `rows`: the combo
+    rows (the deep preset's by default); None leaves the belief out."""
     wf = dict(wf or {})
     b = {
         "floor": Belief(floor, "detect_floor:banner" if exact else "detect_floor:look stale", NOW - 5,
@@ -35,35 +58,31 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
         "target_floor": Belief(target_floor, "state", NOW), "target_hold": Belief(target_hold, "state", NOW),
         "floor_hold_until": Belief(hold_until, "state", hold_until or None),
         "drone_mode": Belief(drone_mode, "drone_pause", NOW),
-        "saving": Belief(saving, "targets", NOW), "world1_done": Belief(world1_done, "floors", NOW),
+        "world1_done": Belief(world1_done, "floors", NOW),
         "delve_live": Belief(delve_live, "floors", NOW),
         "automation_paused": Belief(paused, "state", NOW),
         "cfg": Belief({**CFG, **(cfg or {})}, "test", None),
     }
     for name, value in (("exp", exp), ("plenty", plenty), ("transmuter", transmuter), ("mega", mega),
-                        ("infinity", infinity)):
+                        ("infinity", infinity), ("veinmorph", veinmorph)):
         b[f"bombs.{name}"] = Belief(value, "bomb panel", NOW - (900 if stale_counts else 5), not stale_counts)
     for name in beliefs.WATCHED_WORKFLOWS:
         b[f"wf.{name}"] = Belief(wf.get(name, name == "auto_prestige"), "state.workflows", NOW)
-    # Phase 3c: the bomb table reads the strategy, so the fixture carries the
-    # deep preset built from the same toggles the adapter reads (prestige rule
-    # and activities), as features.beliefs.snapshot() does in production.
-    from config import strategies as ps_config
+    # The strategy record built from the same toggles (prestige rule and
+    # activities), as features.beliefs.snapshot() carries it in production.
     from features.policy import strategy as ps
-    acts = {"vein_spend"}   # on in every floor mode but leveling (FLOOR_MODE_ACTIVITIES)
+    acts = set()
     if wf.get("contracts_delve", False):
         acts.add("delve")
     if wf.get("target_upgrade"):
         acts.add("target_farm")
     rule = "level" if wf.get("auto_prestige", True) else "never"
-    prestige_run = rule != "never"
-    b["strategy"] = Belief(ps.Strategy(
-        prestige=ps.Prestige(rule=rule),
-        activities=frozenset(acts),
-        bombs=ps.Bombs(order=ps_config.PRESTIGE_BOMB_ORDER if prestige_run else ps_config.DEEP_BOMB_ORDER,
-                       park=ps_config.PRESTIGE_BOMB_PARK if prestige_run else (),
-                       exp=ps.Exp(after_exp_gain=24, from_floor=44, excess_from_floor=38))).as_dict(),
-        "test", None)
+    b["strategy"] = Belief(ps.Strategy(prestige=ps.Prestige(rule=rule),
+                                       activities=frozenset(acts)).as_dict(), "test", None)
+    if rows is _PRESET:
+        rows = preset_rows()
+    if rows is not None:
+        b["combo_rows"] = Belief(rows, "test", NOW)
     return b
 
 
@@ -71,44 +90,108 @@ def run(b):
     return arbiter.decide(b, NOW)
 
 
-EX = {"cfg": {"resource_min": "excess"}}
-
-
 class BombDecisionTest(unittest.TestCase):
-    """Phase 3c: the auto-fire decision is the bomb table's answer (the
-    legacy chain is gone; the owner rules are pinned in test_policy_autofire
-    and test_policy_facts)."""
+    """The auto-fire bomb, the Transmuter hand and the suits are the answer of
+    the combo row the activity claim selects. Nothing else decides them."""
 
-    def test_the_decision_is_the_table_answer(self):
-        from features.policy import autofire
+    def test_the_bomb_is_the_row_answer_and_the_activity_is_the_claim(self):
+        rows = rows_with(auto="exp", pulse="off", drones=["elixir", "void"])
         for kwargs in (dict(floor=30, exp=100), dict(floor=38, exp=100, applied="exp"),
-                       dict(floor=64, mega=900, infinity=600),
-                       dict(floor=29, star=True, parked=29, exp=200),
-                       dict(floor=30, target_floor=30, applied="plenty")):
-            b = make(**kwargs)
+                       dict(floor=64, exp=300, mega=900, infinity=600),
+                       dict(floor=30, exp=500, applied="plenty")):
+            b = make(rows=rows, wf={"auto_prestige": False}, **kwargs)
             d = run(b)
-            self.assertEqual(d.bomb, autofire.table(b, arbiter._v(b, "strategy"), now=NOW)[0],
-                             (kwargs, d.because))
-            self.assertEqual(d.activity, arbiter.autofire.facts.build(
-                b, arbiter._v(b, "strategy"), now=NOW).activity)
+            self.assertIsNone(d.claim_error, kwargs)
+            self.assertEqual(d.activity, "climb", kwargs)
+            self.assertEqual(d.activity, d.claim["activity"])
+            self.assertEqual(d.combo["row"], "other")
+            self.assertEqual(d.combo["row_value"], rows["other"])
+            self.assertNotIn("actuated", d.combo)
+            self.assertEqual(d.bomb, "exp", (kwargs, d.because))
+            self.assertEqual(d.bomb_because, d.combo["why"])
+            self.assertIsNone(d.hand)
+            self.assertEqual(d.suit, ("elixir", "void"))
+
+    def assert_undecided(self, d, error):
+        self.assertIsNone(d.bomb)
+        self.assertIsNone(d.hand)
+        self.assertIsNone(d.suit)
+        self.assertEqual(set(d.combo), {"error"})
+        self.assertIn(error, d.combo["error"])
+        self.assertTrue(d.bomb_because.startswith("no combo row decision:"), d.bomb_because)
+        self.assertEqual(d.suit_because, d.bomb_because)
+        self.assertIn(d.bomb_because, d.because)
 
     def test_a_table_error_leaves_the_bomb_undecided(self):
-        with mock.patch.object(arbiter.autofire, "judge", side_effect=RuntimeError("boom")):
-            d = run(make(floor=30, exp=100))
-        self.assertIsNone(d.bomb)
-        self.assertIn("table error", d.bomb_because)
-        self.assertTrue(d.because)
+        with mock.patch.object(arbiter.chain, "decide", side_effect=RuntimeError("boom")), \
+                mock.patch.object(arbiter, "_combo_error"):
+            d = run(make(floor=30, exp=100, plenty=500, applied="exp"))
+        self.assert_undecided(d, "table facts unavailable")
+        self.assertIsNone(d.chain)
+        self.assertIn("table error: RuntimeError: boom", d.chain_because)
+        self.assertIsNone(d.mine_holds)
+
+    def test_without_rows_nothing_is_decided(self):
+        """No `combo_rows` belief (the store was not read): the slot keeps
+        what fires, no pulse goes out, the suits stay. The Chain, the drone
+        tables and the claim still answer."""
+        with mock.patch.object(arbiter, "_combo_error") as logged:
+            d = run(make(floor=30, plenty=500, transmuter=500, applied="exp", rows=None))
+        self.assert_undecided(d, "no combo_rows belief")
+        logged.assert_called_once()
+        self.assertEqual(d.drone_mode, "off")
+        self.assertEqual(d.activity, "climb")
+
+    def test_an_invalid_row_decides_nothing(self):
+        for rows, error in (({"star": {"auto": "plenty"}}, "KeyError"),      # the claim's row is missing
+                            ("plenty", "combo_rows belief is not an object"),
+                            ({**preset_rows(), "other": {"auto": "plenty"}}, "KeyError")):
+            with self.subTest(rows=rows), mock.patch.object(arbiter, "_combo_error"):
+                d = run(make(floor=30, plenty=500, transmuter=500, applied="exp", rows=rows))
+                self.assert_undecided(d, error)
+
+    def test_a_forced_prestige_bomb_bypasses_the_rows(self):
+        b = make(floor=30, plenty=500, transmuter=500, applied="plenty")
+        b["forced"] = Belief("exp", "workflow step (forced bomb)", NOW)
+        d = run(b)
+        self.assertEqual(d.bomb, "exp")
+        self.assertIsNone(d.hand)
+        self.assertIsNone(d.suit)
+        self.assertIn("forced bomb, suits left as is", d.suit_because)
+        self.assertIsNone(d.combo["row"])
+        self.assertIsNone(d.combo["row_value"])
+        self.assertNotIn("error", d.combo)
+
+    def test_a_forced_prestige_bomb_decides_without_readable_rows(self):
+        """The forced bomb is an input, not a row's answer: it goes on the
+        slot even when the rows are missing or not an object."""
+        for rows in (None, "plenty"):
+            with self.subTest(rows=rows), mock.patch.object(arbiter, "_combo_error") as logged:
+                b = make(floor=30, plenty=500, transmuter=500, applied="plenty", rows=rows)
+                b["forced"] = Belief("exp", "workflow step (forced bomb)", NOW)
+                d = run(b)
+                self.assertEqual(d.bomb, "exp")
+                self.assertIsNone(d.hand)
+                self.assertIsNone(d.suit)
+                self.assertIn("forced bomb, suits left as is", d.suit_because)
+                self.assertIsNone(d.combo["row"])
+                self.assertIsNone(d.combo["row_value"])
+                self.assertNotIn("error", d.combo)
+                logged.assert_not_called()
 
     def test_guess_never_escalates(self):
-        """Owner rule by construction: on a guessed floor auto-fire only keeps
-        what is applied (guard 1)."""
+        """Owner rule: a bomb that depends on the floor is not named on a
+        guessed floor. The slot keeps what is applied, the suits stay and the
+        Chain is left alone."""
+        rows = rows_with(**FLOOR_ROWS)
         for guess, applied, exp in itertools.product((None, 5, 19, 38, 45, 64), (None, "off", "plenty", "exp",
                                                                                    "mega", "founders"),
                                                      (None, 0, 150, 400, 1100)):
             d = run(make(floor=None, exact=False, guess=guess, applied=applied, exp=exp, plenty=1100,
-                         mega=500, infinity=500))
-            same = "early" if applied in arbiter.EARLY else applied
-            self.assertIn(d.bomb, (applied, same, "off", None), (guess, applied, exp, d.because))
+                         mega=500, infinity=500, rows=rows))
+            self.assertEqual(d.bomb, applied, (guess, applied, exp, d.because))
+            self.assertIsNone(d.combo["auto"])
+            self.assertIsNone(d.suit)
             self.assertIsNone(d.chain)
             self.assertEqual(d.drone_mode, "off")   # the pause mode is off everywhere but paused
 
@@ -117,14 +200,16 @@ class JournalFindingsTest(unittest.TestCase):
     """Fixes from the first live shadow journal (2026-12-05, 322 checks)."""
 
     def test_restart_keeps_the_bomb_on_the_slot(self):
-        """02:40:05: after a restart (no memory) the slot showed Mega; legacy
-        switched to Infinity (more charges), the arbiter keeps Mega."""
-        d = run(make(floor=64, slot="mega", memory=None, mega=1332, infinity=1435))
+        """After a restart the memory is empty and the slot shows Mega: the
+        slot read is what is firing. The row names Infinity with its count
+        unread, which keeps the applied bomb; without a known applied bomb the
+        row's own bomb goes on."""
+        rows = rows_with(auto="infinity")
+        d = run(make(floor=64, slot="mega", memory=None, mega=1332, infinity=None, rows=rows))
         self.assertEqual(d.bomb, "mega")
         text = " | ".join(d.because)
-        self.assertIn("hysteresis seeded from the slot: mega is firing (memory: empty, e.g. after a restart)", text)
-        self.assertIn("value order: destruct -> mega", text)
-        d = run(make(floor=64, mega=1332, infinity=1435))                  # nothing known applied
+        self.assertIn("the slot shows mega (memory: empty, e.g. after a restart)", text)
+        d = run(make(floor=64, mega=1332, infinity=None, rows=rows))   # nothing known applied
         self.assertEqual(d.bomb, "infinity")
 
     def test_drone_switch_settles_before_it_counts(self):
@@ -163,10 +248,10 @@ class JournalFindingsTest(unittest.TestCase):
         self.assertEqual(aj.summarise(recs, stage="star_floor")["checks"], 1)
 
 
-class LegacyAgreementTest(unittest.TestCase):
-    """Since 0c39cd6 legacy treats any unread floor as unknown: it agrees with
-    the arbiter on the guess the port first flagged (Plenty -> Exp on a
-    guessed floor 45). Runs the real manage_autofire on a saved frame."""
+class GuessedFloorCheckTest(unittest.TestCase):
+    """A real manage_autofire on a saved frame with an unread floor: the
+    guess (45) is not used, a row whose bomb depends on the floor keeps the
+    Plenty on the slot, and the journal pass agrees with the check."""
 
     def setUp(self):
         isolate_temp(self, "arbiter-")
@@ -182,8 +267,10 @@ class LegacyAgreementTest(unittest.TestCase):
         floors._applied = "plenty"
         floors._last_exp_count = 400
         logs = []
+        rows = Belief(rows_with(**FLOOR_ROWS), "test", None)
         try:
             with mock.patch("features.detect_floor.known_floor", return_value=None), \
+                    mock.patch.object(beliefs, "combo_rows_belief", return_value=rows), \
                     mock.patch.object(state, "current_floor", 45, create=True), \
                     mock.patch.object(state, "current_floor_stale", True, create=True), \
                     mock.patch.object(state, "star_floor_active", False, create=True), \
@@ -199,8 +286,11 @@ class LegacyAgreementTest(unittest.TestCase):
                 floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
                 self.assertIsNone(floors.last_trace["floor"])                 # the guess is unknown
                 self.assertEqual(floors.last_trace["slot"], "plenty")
-                rec = arbiter.shadow_check(pre, {}, "", logs.append)
+                self.assertEqual(floors.last_decision[0].bomb, "plenty")
+                rec = arbiter.shadow_check(pre, "", logs.append)
+            self.assertEqual(rec["mode"], "cutover")           # the check's own decision
             self.assertEqual(rec["decision"]["bomb"], "plenty")
+            self.assertIsNone(rec["decision"]["combo"]["auto"])     # the row named nothing
             self.assertTrue(rec["beliefs"]["applied"]["exact"])                 # read from the slot
             self.assertEqual(rec["differs"], [])
         finally:
@@ -211,17 +301,15 @@ class LegacyAgreementTest(unittest.TestCase):
 
 
 class GrainbowGoneTest(unittest.TestCase):
-    """PR 1 of docs/COMBO_ROWS_PLAN.md: Grainbow and the farm pulse are gone.
-    The plan's trap: the pulse ran only while `hunting` was False; the hunting
-    fact and its readers are gone now, and a deep decision on an exact floor
-    still carries the Transmuter hand."""
+    """Grainbow hunting and the farm pulse are gone: no hunting fact gates the
+    pulse, so a deep decision on an exact floor carries the Transmuter hand,
+    and a stored `rainbow` activity claims nothing."""
 
     def test_a_deep_decision_still_carries_the_transmuter_hand(self):
-        b = make(floor=30, plenty=300, transmuter=400, wf={"auto_prestige": False},
-                 cfg={"transmute_hold": "pulse"})
+        b = make(floor=30, plenty=300, transmuter=400, wf={"auto_prestige": False})
         d = run(b)
         self.assertEqual(d.bomb, "plenty")
-        self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
+        self.assertEqual(d.hand, HOLD_HAND)
 
     def test_a_stored_rainbow_activity_claims_nothing(self):
         b = make(floor=20, wf={"auto_prestige": False})
@@ -239,9 +327,11 @@ class ShadowTest(unittest.TestCase):
         arbiter._last_diffs.clear()
 
     def test_compare_and_journal(self):
-        d = run(make(floor=64, exact=False, guess=64, applied="exp", exp=500))
+        d = run(make(floor=64, exact=False, guess=64, applied="exp", exp=500,
+                     rows=rows_with(**FLOOR_ROWS)))
+        self.assertEqual(d.bomb, "exp")
         diffs, notes = arbiter.compare(d, {"autofire": "exp", "chain": None, "drone": "off"}, "exp")
-        self.assertEqual(diffs, [])
+        self.assertEqual((diffs, notes), ([], []))
         diffs, _ = arbiter.compare(d, {"autofire": "mega"}, "exp")
         self.assertEqual(len(diffs), 1)   # the auto-fire slot only: no floor guard since 4b
         exact = run(make(floor=64, exact=True, applied="exp", exp=500))
@@ -251,8 +341,11 @@ class ShadowTest(unittest.TestCase):
         # so a mode the game still shows is a difference there as well.
         diffs, _ = arbiter.compare(d, {"drone": "off"}, "exp", observed_drone="grainbow")
         self.assertEqual(diffs, ["drone state shows grainbow, both want off"])
-        d = run(make(floor=30, exp=100, applied="plenty"))     # "early" = the applied resource bomb
+        d = run(make(floor=30, exp=100, plenty=500, applied="plenty"))
         self.assertEqual(arbiter.compare(d, {"autofire": "plenty"}, "plenty")[0], [])
+        # The slot is compared literally: the other resource bomb is a difference.
+        self.assertEqual(arbiter.compare(d, {"autofire": "transmuter"}, "plenty")[0],
+                         ["autofire actuated=transmuter decision=plenty"])
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "decisions.jsonl")
             with mock.patch.object(arbiter, "JOURNAL_MAX_BYTES", 300):
@@ -265,11 +358,11 @@ class ShadowTest(unittest.TestCase):
 
     def test_shadow_logs_only_changes(self):
         from features import floors
-        # Mega on floor 64 is the right decision only while the destruct floor
-        # is 60; the default became 90 on 2026-12-27 (owner) and this test is
-        # about the shadow logging a difference, not about the default. The
-        # patch has to cover beliefs.snapshot() below as well as shadow_check.
-        patch = mock.patch.object(floors.s, "BOMB_DESTRUCT_FLOOR", 60)
+        # The rows name Mega everywhere. The patch has to cover
+        # beliefs.snapshot() below as well as shadow_check, which decides on a
+        # snapshot of its own when the check made no decision.
+        patch = mock.patch.object(beliefs, "combo_rows_belief",
+                                  return_value=Belief(rows_with(auto="mega"), "test", None))
         patch.start()
         self.addCleanup(patch.stop)
         floors.reset_after_prestige()
@@ -283,7 +376,7 @@ class ShadowTest(unittest.TestCase):
             state.star_floor_active, state.target_floor, state.target_hold = False, None, ""
             floors._applied = "mega"
             floors._last_destruct.update(mega=500, infinity=100)
-            floors._last_exp_count = 0   # Exp empty: Mega is right in a prestige run too (exp_first)
+            floors._last_exp_count = 0
             floors._panel_read_ts = NOW - 1
             pre = beliefs.snapshot(NOW)
             with tempfile.TemporaryDirectory() as tmp, \
@@ -291,18 +384,20 @@ class ShadowTest(unittest.TestCase):
                     mock.patch("features.floor_auto._blocked", return_value=""):
                 floors.last_trace.clear()
                 floors.last_trace.update(autofire="mega", chain="running", drone="off", slot="mega", slot_ts=NOW - 1)
-                rec = arbiter.shadow_check(pre, {}, "unchanged", logs.append, now=NOW)
+                rec = arbiter.shadow_check(pre, "unchanged", logs.append, now=NOW)
+                self.assertEqual(rec["mode"], "shadow")
+                self.assertEqual(rec["decision"]["bomb"], "mega")
                 self.assertEqual(rec["differs"], [])
                 self.assertEqual(logs, [])
                 self.assertEqual(rec["beliefs"]["floor"]["value"], 64)
                 floors.last_trace["autofire"] = "exp"
                 for _ in range(3):
-                    rec = arbiter.shadow_check(pre, {}, "switched to exp", logs.append, now=NOW)
+                    rec = arbiter.shadow_check(pre, "switched to exp", logs.append, now=NOW)
                 self.assertEqual(rec["repeat"], 3)
                 self.assertEqual(len(logs), 1)                     # logged once, counted in the journal
                 self.assertIn("[ARBITER] shadow differs (exp_autofire): autofire actuated=exp decision=mega", logs[0])
                 floors.last_trace["autofire"] = "mega"
-                arbiter.shadow_check(pre, {}, "unchanged", logs.append, now=NOW)
+                arbiter.shadow_check(pre, "unchanged", logs.append, now=NOW)
                 self.assertEqual(len(logs), 2)
                 self.assertIn("agrees again", logs[1])
                 with open(os.path.join(tmp, "d.jsonl"), encoding="utf-8") as fh:
@@ -331,7 +426,7 @@ class ShadowTest(unittest.TestCase):
                     mock.patch.object(state, "star_floor_active", True, create=True):
                 floors._parked_floor = 22
                 floors._applied = "exp"
-                snap = beliefs.snapshot(NOW, {"resource_min": None})
+                snap = beliefs.snapshot(NOW)
                 self.assertFalse(snap["floor"].exact)
                 self.assertEqual((snap["floor_guess"].value, snap["floor_guess"].exact), (22, False))
                 self.assertEqual((snap["applied"].value, snap["applied"].exact), ("exp", False))  # not seen
@@ -339,116 +434,6 @@ class ShadowTest(unittest.TestCase):
                 self.assertTrue(state.star_floor_active)
         finally:
             floors.reset_after_prestige()
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-class ContractBombTest(unittest.TestCase):
-    """Owner 2026-12-05: on a contract floor Plenty / Transmuter in excess
-    replace Mega / Infinity (also on floors from BOMB_DESTRUCT_FLOOR)."""
-
-    def test_contract_hold_prefers_resource_bombs_over_destruct(self):
-        from features import bomb_policy as bp
-        kw = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min="excess", saving="",
-                  delve=lambda: True, prefer=True, parked=False, ex=1050, ex_range=100, destruct_floor=60)
-        early = {"plenty": 1300, "transmuter": 1200}
-        self.assertEqual(bp.wanted(65, 500, "mega", early, **kw), "destruct")
-        self.assertEqual(bp.wanted(65, 500, "mega", early, contract=True, **kw), "early")
-        low = {"plenty": 100, "transmuter": 100}                 # not in excess (Deep Delve off): Mega stays
-        kw["delve"] = lambda: False
-        self.assertEqual(bp.wanted(65, 500, "mega", low, contract=True, **kw), "destruct")
-
-    def test_prestige_runs_fire_exp_past_the_destruct_floor(self):
-        """Owner 2026-12-10: no hold floor, the climb passes floor 60; the
-        Exp Bomb keeps firing there (exp_first) and Mega comes only when
-        the Exp Bomb's own rule says no."""
-        from features import bomb_policy as bp
-        kw = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min="excess", saving="",
-                  delve=lambda: False, prefer=False, parked=False, ex=1050, ex_range=100, destruct_floor=60)
-        early = {"plenty": 2400, "transmuter": 2400}
-        self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, **kw), "early")
-        self.assertEqual(bp.wanted(61, 1300, "plenty", early, deep_resource=True, exp_first=True, **kw), "exp")
-        self.assertEqual(bp.wanted(61, 0, "exp", early, deep_resource=True, exp_first=True, **kw), "early")
-
-
-class PresetExpMinimumTest(unittest.TestCase):
-    """CodeRabbit F1 (PR #10): the arbiter's buff row gets the preset's own
-    Exp floor, so platinize cannot pick Exp on a Stone floor or a guess."""
-
-    def strategy(self, min_floor):
-        return Belief({"prestige": {"rule": "never", "first": False}, "activities": [],
-                       "bombs": {"exp": {"min_floor": min_floor, "first": False}}, "chain": {}},
-                      "test", NOW)
-
-    def test_the_buff_stays_off_exp_below_the_preset_floor(self):
-        b = make(floor=2, applied="plenty", exp=500)
-        b["exp_buff"] = Belief(True, "buff watcher", NOW)
-        b["strategy"] = self.strategy(60)
-        self.assertNotEqual(run(b).bomb, "exp")
-
-    def test_an_unknown_floor_also_stays_off_exp(self):
-        b = make(floor=None, exact=False, applied="plenty", exp=500)
-        b["exp_buff"] = Belief(True, "buff watcher", NOW)
-        b["strategy"] = self.strategy(60)
-        self.assertNotEqual(run(b).bomb, "exp")
-
-    def test_a_zero_minimum_keeps_the_buff_exp(self):
-        b = make(floor=30, applied="plenty", exp=500)
-        b["exp_buff"] = Belief(True, "buff watcher", NOW)
-        b["strategy"] = self.strategy(0)
-        self.assertEqual(run(b).bomb, "exp")
-
-
-class ExpFloorAfterGuardsTest(unittest.TestCase):
-    """Audit B1: the Exp floor is guard 7's rule only. The arbiter used to
-    re-apply `bp.exp_floor_block` after the guards with `unknown_blocks=True`,
-    so an applied Exp Bomb was switched away on a floor that is neither read
-    nor guessed, against guard 1 (which keeps what is applied) and against
-    live's `floors.exp_floor_blocked(None)` (False). The preset's own minimum
-    is folded into guard 7 instead (`guards.exp_floor_limit`)."""
-
-    def test_an_unknown_floor_keeps_the_exp_bomb(self):
-        # No read and no guess: `floor_guess` is None, so guard 7 has no floor
-        # to compare and guard 1's 3x-buff exception keeps Exp.
-        b = make(floor=None, exact=False, applied="exp", exp=500,
-                 wf={"auto_prestige": False}, cfg={"exp_min_floor": 60})
-        b["exp_buff"] = Belief(True, "buff watcher", NOW)
-        d = run(b)
-        self.assertEqual(d.bomb, "exp")
-        self.assertNotIn("Exp Bomb held", " ".join(d.because))
-
-    def test_the_arbiter_adds_nothing_after_the_guards(self):
-        """Parity grid: the arbiter's bomb is the table's answer in every Exp
-        floor case (unknown, guessed, below/at/above the limit, a preset
-        minimum, deep and prestige orders)."""
-        from features.policy import autofire
-        cases = [
-            dict(floor=None, exact=False, applied="exp", exp=500,
-                 wf={"auto_prestige": False}, cfg={"exp_min_floor": 60}, buff=True),
-            dict(floor=30, exact=False, guess=30, applied="exp", exp=2900,
-                 cfg={"exp_min_floor": 60}, buff=True),
-            dict(floor=59, applied="exp", exp=2900, cfg={"exp_min_floor": 60}),
-            dict(floor=60, applied="exp", exp=2900, cfg={"exp_min_floor": 60}),
-            dict(floor=70, applied="exp", exp=2900, cfg={"exp_min_floor": 60}),
-            dict(floor=40, applied="exp", exp=2900, wf={"auto_prestige": True}),
-            dict(floor=2, applied="plenty", exp=500, wf={"auto_prestige": False},
-                 buff=True, preset=60),
-        ]
-        for kw in cases:
-            with self.subTest(**kw):
-                buff, preset = kw.pop("buff", False), kw.pop("preset", None)
-                b = make(**kw)
-                if buff:
-                    b["exp_buff"] = Belief(True, "buff watcher", NOW)
-                if preset is not None:
-                    b["strategy"] = Belief(
-                        {"prestige": {"rule": "never", "first": False}, "activities": [],
-                         "bombs": {"exp": {"min_floor": preset, "first": False}}, "chain": {}},
-                        "test", NOW)
-                table = autofire.table(b, arbiter._v(b, "strategy"), now=NOW)[0]
-                self.assertEqual(run(b).bomb, table)
 
 
 class ClaimMemoryTest(unittest.TestCase):
@@ -467,11 +452,10 @@ class ClaimMemoryTest(unittest.TestCase):
         self.assertNotIn("delve", memory)
 
     def test_shadow_check_does_not_remember(self):
-        """Review follow-up N1: `shadow_check` runs after `star_floor` in
-        `floor_manager` and recomputes the claims without the memory, so its
-        own `remember` stored a delve claim on exactly the tick B3 is about (a
-        paused tick, a resume before the floor read) and the star step's
-        silence was undone."""
+        """`shadow_check` runs after `star_floor` in `floor_manager`: a
+        `remember` of its own would store a delve claim on a tick where the
+        star step stayed silent (a paused tick, a resume before the floor
+        read)."""
         from features import floors
         from features.policy import activities
         saved = floors.last_decision
@@ -488,3 +472,7 @@ class ClaimMemoryTest(unittest.TestCase):
             self.assertNotIn("delve", memory)
         finally:
             floors.last_decision = saved
+
+
+if __name__ == "__main__":
+    unittest.main()

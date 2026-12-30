@@ -593,8 +593,7 @@ print(json.dumps(out))`));
       assert.equal(plain(m[1]), String(engine[f.k]), `${type}.${f.k} rendered default`);
     }
   }
-  for (const key of ['swipe.speed', 'event_collect.mode', 'event_collect.snowflakes',
-                     'exp_autofire.resource_bombs']) {
+  for (const key of ['swipe.speed', 'event_collect.mode', 'event_collect.snowflakes']) {
     assert.ok(checked.includes(key), `engine default was checked for ${key}`);
   }
 });

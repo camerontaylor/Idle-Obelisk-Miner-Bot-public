@@ -1,7 +1,7 @@
 # Transmute stats: do the Transmuter pulses mark the rocks?
 
 Owner 2026-12-28: "Create a reusable mechanism that can be turned on and collect
-stats." The pulse (`TRANSMUTE_HOLD` pulse, [PULSE_CLICKS.md](PULSE_CLICKS.md))
+stats." The pulse (a combo row's Transmuter pulse, [PULSE_CLICKS.md](PULSE_CLICKS.md))
 taps Fire so that the Transmuter lands just before the auto-fire Plenty. The
 bot's log only counts the taps it sent. This counts what they did.
 

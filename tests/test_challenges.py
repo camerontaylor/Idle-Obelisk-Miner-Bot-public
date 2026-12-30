@@ -143,9 +143,8 @@ class ChallengeTargetTest(unittest.TestCase):
     def tick(self, img):
         return self.targets.tick(lambda: img, lambda x, y: None, lambda s: None, self.logs.append, self.cfg)
 
-    def test_arms_holds_and_farms_floor_18_with_plenty(self):
+    def test_arms_holds_and_farms_floor_18(self):
         import config.app_state as state
-        from features import bomb_policy as bp
         r = self.tick(frame("main_no_dot"))
         self.assertIn("floor 18 for", r)          # requested; the floor actuator moves
         self.targets.note_farmed(18)              # what the actuator does after the move
@@ -157,10 +156,6 @@ class ChallengeTargetTest(unittest.TestCase):
         # second tick within check_every_s: no new move request
         self.assertIn("farming floor 18", self.tick(frame("main_no_dot")))
         self.assertEqual(self.moves, [])
-        # ore challenge: Plenty even with the Transmuter stocked (bars do not count)
-        self.assertEqual(bp.farm_bomb({"plenty": 500, "transmuter": 900}, None, 1050, 100, ore=True), "plenty")
-        self.assertEqual(bp.farm_bomb({"plenty": 0, "transmuter": 900}, "plenty", 1050, 100, ore=True), "transmuter")
-        self.assertEqual(bp.farm_bomb({"plenty": 500, "transmuter": 900}, None, 1050, 100), "transmuter")
 
     def test_yellow_dot_completes_and_releases(self):
         import config.app_state as state

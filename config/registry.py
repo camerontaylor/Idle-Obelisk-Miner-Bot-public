@@ -70,40 +70,40 @@ _ACCOUNT_NOTE = ('<b>Account</b>: what the account has unlocked. These values ch
                  'the deepest vein zone unlocked (0: none known, no limit); the star-floor cap and the '
                  'Veinmorpher limit both derive from it. Saved changes apply at once.')
 
-_STOCKS_NOTE = ('<b>Stock levels</b> (Tuning, design 4): the owner\'s "we have excess" charge count and '
-                'the two thresholds around it. <code>stocks.excess</code>: the rotation fires Basic / Infinity / '
-                'Chain above it, Plenty / Transmuter go on auto-fire from it and the Exp Bomb fires on any floor '
-                'from it. <code>stocks.start</code>: the <i>available</i> threshold (a bomb with charges starts '
-                'from here). Once firing, a bomb keeps going down to <code>excess - stocks.band</code> (excess) or '
-                '0 (available). <code>stocks.excess_overrides</code> optionally gives one bomb its own excess '
-                'count (e.g. <code>veinmorph=2500,plenty=1500</code>); empty uses the general count. '
+_STOCKS_NOTE = ('<b>Stock levels</b> (Tuning): the owner\'s "we have excess" charge count and its band, for '
+                'the bomb rotation and Deep Delve. <code>stocks.excess</code>: the rotation fires Basic / '
+                'Infinity / Chain / Mega above it, and Deep Delve is live while the larger of Plenty / Transmuter '
+                'is at it, down to <code>excess - stocks.band</code>. <code>stocks.start</code>: the Transmuter '
+                'pulse begins from this many Transmuter charges and then spends them to 0. Which bomb is on '
+                'auto-fire does not depend on these counts: that is the Home card <b>Bombs &amp; drones</b>. '
                 'Saved changes apply at once.')
 
-_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation and the destructive / deep-run rules. '
-              'The "we have excess" count and its thresholds are under <b>Bomb stock levels</b>. '
-              'Saved changes apply at once.')
+_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinity count as empty. '
+              'The "we have excess" count is under <b>Bomb stock levels</b>; which bomb is on auto-fire is '
+              'the Home card <b>Bombs &amp; drones</b>. Saved changes apply at once.')
 
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
                      'shared frame loop (one frame every ~0.43 s, compared over the last three). The catch lead '
                      'aims a moving star ahead for the capture and tap latency. Saved changes apply at once.')
 
-_STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow, how deep to chase and '
-               'when the Veinmorpher may take a star floor. Since phase 4b the activities and the floor '
+_STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow and how deep to chase. '
+               'Since phase 4b the activities and the floor '
                'actuator own the move; these are the inputs they read. The account\'s deepest unlocked vein '
                'zone caps the star floors under <b>Account</b>. Saved changes apply at once.')
 
-_PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): when an Exp Bomb is worth firing and how '
+_PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): the Exp Gain buying target and how '
                   'long a due prestige may hold for a buff or the XP bar. The prestige rule and its target '
                   'levels are fields of the Home <b>Strategy</b> card; these are the remaining knobs the '
                   'prestige code reads. Saved changes apply at once.')
 
 _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): background holds on the deep '
-                    'floors while nothing else needs the game. Saved changes apply at once.')
+                    'floors while nothing else needs the game. They do not choose a bomb. Saved changes '
+                    'apply at once.')
 
-_TRANSMUTE_HOLD_NOTE = ('<b>Transmute hold</b> (Tuning, features/transmute_hold.py): the slow-mode '
-                        'experiment (docs/INVERTED_HOLD.md). The master switch is <code>TRANSMUTE_HOLD</code>; '
-                        'the floor bands pick the mode per floor. Saved changes apply at once.')
+_TRANSMUTE_HOLD_NOTE = ('<b>Transmuter pulse</b> (Tuning, features/transmute_hold.py): how the pulse and its '
+                        'clicks are timed. Whether a situation pulses at all, and with how many clicks, is its row '
+                        'on the Home card <b>Bombs &amp; drones</b>. Saved changes apply at once.')
 
 _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
                    'Saved changes apply at once where marked live; the rest needs a restart.')
@@ -151,7 +151,7 @@ _LOOTBUG_REWARDS_NOTE = ('<b>Lootbug rewards</b> (Strategy tier, features/lootbu
                          'going back to <code>ignore</code> keeps the last state. Saved changes apply at once.')
 
 _TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
-                'that keep a menu navigation from repeating every tick, and the drone-suit shadow switch. '
+                'that keep a menu navigation from repeating every tick. '
                 'Saved changes apply at once where marked live; the rest needs a restart.')
 
 SECTIONS = (
@@ -159,7 +159,7 @@ SECTIONS = (
     Section("stocks", "Bomb stock levels", _STOCKS_NOTE, "Tuning"),
     Section("bombs", "Bombs", _BOMB_NOTE, "Tuning"),
     Section("mine_holds", "Mine holds", _MINE_HOLDS_NOTE, "Tuning"),
-    Section("transmute_hold", "Transmute hold", _TRANSMUTE_HOLD_NOTE, "Tuning"),
+    Section("transmute_hold", "Transmuter pulse", _TRANSMUTE_HOLD_NOTE, "Tuning"),
     Section("stars", "Star chasing", _STARS_NOTE, "Strategy"),
     Section("prestige", "Prestige and experience", _PRESTIGE_NOTE, "Strategy"),
     Section("selling", "Selling", _SELLING_NOTE, "Strategy"),
@@ -206,23 +206,18 @@ LOOTBUG_REWARDS = (
 
 # Owner rationale (moved here from config/settings.py when the section was migrated):
 # - BOMB_EXCESS / BOMB_EXCESS_RANGE (owner 2026-12-04): one "we have excess" charge
-#   count for every rule that spends a stock down: the bomb rotation fires
-#   Basic/Infinity/Chain above it (bomb_count_gt without a value), Plenty/Transmuter go
-#   on auto-fire for contracts from it (exp_autofire resource_min "excess"), the Exp
-#   Bomb fires on any floor from it (tier "excess:1"). Auto-fire stays on until
-#   BOMB_EXCESS - RANGE.
+#   count: the bomb rotation fires Basic/Infinity/Chain above it (bomb_count_gt
+#   without a value) and Deep Delve is live from it, down to BOMB_EXCESS - RANGE.
+#   It no longer picks the auto-fire bomb (the combo rows do).
 # - BOMB_EXCESS_CLEAR (owner 2026-12-04: off): a bomb_count_gt condition without a
 #   value needs it on. The built-in rotation no longer uses it: Chain (2026-12-06),
 #   Infinity (2026-12-11) and Basic and Mega (2026-12-15) all pass value "excess"
 #   and fire above BOMB_EXCESS regardless (owner: on deep clears their damage
 #   matters more spread out than dumped at once, was why it was off).
-# - BOMB_DESTRUCT_FLOOR / BOMB_DESTRUCT_MIN (owner 2026-12-04): from this floor resource
-#   bombs are slow and wasteful, so Mega or Infinity (more charges) goes on auto-fire,
-#   and the Founders bomb when both are below BOMB_DESTRUCT_MIN. Owner 2026-12-27:
-#   raised 60 -> 90, with BOMB_DESTRUCT_ON as the switch that turns the depth rule off
-#   entirely. Both are on the Home card "Run settings" (QUICK), the toggle and the
-#   floor together; `features.floors.destruct_floor()` is the one place that resolves
-#   them, and returns DESTRUCT_OFF while the switch is off.
+# - BOMB_DESTRUCT_MIN (owner 2026-12-04): Mega / Infinity count as empty below it, and
+#   the Founders bomb fires when both are. The floor from which they replaced the
+#   resource bombs (BOMB_DESTRUCT_FLOOR, with its switch BOMB_DESTRUCT_ON) is a floor
+#   step on a combo row now (PR 5 of docs/COMBO_ROWS_PLAN.md).
 # Order is the dashboard order and the API key order (same as the old hand-written dicts).
 SETTINGS = (
     # Account tier: the one progress fact the bot must be told.
@@ -235,46 +230,28 @@ SETTINGS = (
     # dashboard show the tier name.
     Setting("stocks.excess", "stocks", 1050, "int",
             hint='"we have excess" charge count: the bomb rotation fires Basic/Chain/Infinity/Mega above it, '
-                 'Plenty/Transmuter go on auto-fire for contracts from it, the Exp Bomb fires on any floor from it',
+                 'and Deep Delve is live while the larger of Plenty / Transmuter is at it',
             min=1, max=100000, attr="BOMB_EXCESS"),
     Setting("stocks.start", "stocks", 100, "int",
-            hint='the "available" threshold: a bomb that fires while it has charges starts only from this many. '
-                 'Once firing it keeps going down to 0',
+            hint='the Transmuter pulse begins only from this many Transmuter charges. Once pulsing it keeps '
+                 'going down to 0',
             min=0, max=100000, attr="BOMB_EXCESS_START"),
     Setting("stocks.band", "stocks", 100, "int",
-            hint='hysteresis below the excess count: auto-fire (Plenty/Transmuter, Exp on any floor) stays on '
-                 'until the stock is this far below stocks.excess',
+            hint='hysteresis below the excess count: Deep Delve stays live until the larger stock is this '
+                 'far below stocks.excess',
             min=0, max=100000, attr="BOMB_EXCESS_RANGE"),
-    Setting("stocks.excess_overrides", "stocks", "", "text",
-            hint='optional per-bomb excess counts, e.g. "veinmorph=2500,plenty=1500"; empty uses stocks.excess '
-                 'for every bomb',
-            attr="BOMB_EXCESS_OVERRIDES"),
     _b("BOMB_EXCESS_CLEAR", False, "bool",
        'on: a bomb_count_gt condition with no value uses the excess count; off (default): it does not fire. '
        'The built-in bomb rotation passes value "excess" for Chain, Infinity, Basic and Mega and ignores this switch'),
-    _b("BOMB_DESTRUCT_ON", True, "bool",
-       'on (default): from BOMB_DESTRUCT_FLOOR Mega / Infinity replace the resource bombs on auto-fire; '
-       'off: depth never switches away from the Exp Bomb or Plenty/Transmuter, however deep the run goes'),
-    _b("BOMB_DESTRUCT_FLOOR", 90, "int",
-       'from this floor the floor manager puts Mega or Infinity (more charges) on auto-fire instead of '
-       'the Exp Bomb or Plenty/Transmuter (raised 60 -> 90, owner 2026-12-27); ignored while '
-       'BOMB_DESTRUCT_ON is off',
-       min=1, max=100000),
     _b("BOMB_DESTRUCT_MIN", 50, "int",
-       'Mega/Infinity count as empty below this many charges; when both are, the Founders bomb goes on '
-       'auto-fire (back to Mega/Infinity from 3x this)',
+       'a Bombs & drones row that names Mega or Infinity: the bomb counts as empty below this many '
+       'charges and the other one fires; when both are, the Founders bomb goes on auto-fire (back to '
+       'Mega/Infinity from 3x this)',
        min=0, max=100000),
     # Owner 2026-12-11: a forgotten pause (61 min) cost a run; resume after this long.
     Setting("AUTO_RESUME_PAUSE_MIN", "operation", 15, "int",
             hint='"Pause after current" ends by itself after this many minutes (0: never)',
             unit="min", min=0, max=1440),
-    Setting("HAPPYBOT_EXP_FLOOR", "prestige", 30, "int",
-            hint='FLOOR_PRIORITY happybot: the Exp Bomb fires from this floor (with the stocks.start buffer)',
-            min=1, max=200),
-    Setting("HAPPYBOT_EXP_EXCESS_FLOOR", "prestige", 22, "int",
-            hint='FLOOR_PRIORITY happybot: the Exp Bomb fires from this floor while its stock is in excess '
-                 '(stocks.excess, down to stocks.excess - stocks.band)',
-            min=1, max=200),
     # Owner 2026-12-11: "Hold back a prestige" while a valuable buff runs (Elixir 3x
     # Experience, the star buffs) or the XP bar is past half way to the next level.
     Setting("PRESTIGE_HOLD_MAX_MIN", "prestige", 8, "int",
@@ -287,16 +264,11 @@ SETTINGS = (
             hint='0: off. A due prestige waits while the XP bar (the latest HUD reading, at most 2.5 min old) is '
                  'more than this fraction of the way to the next level (counts against PRESTIGE_HOLD_MAX_MIN)',
             min=0, max=0.99),
-    # Owner 2026-12-11: the Elixir drone's 3x Experience buff -> Exp Bomb on auto-fire.
-    Setting("EXP_BUFF_AUTOFIRE", "prestige", True, "bool",
-            hint='on (default): while the 3x Experience buff shows, the Exp Bomb goes on auto-fire whenever it '
-                 'has charges, over every other choice, except a target farming its floor and floors from '
-                 'BOMB_DESTRUCT_FLOOR outside prestige runs unless Exp is in excess'),
     # Owner 2026-12-09: Exp Gain (World 2 row, x(1 + 0.15 L) on all XP) first; 24 is the owner value.
     Setting("EXP_GAIN_TARGET", "prestige", 0, "int",
             hint='0: off. Otherwise, from the first World 2 floor until the Experience Gain upgrade reaches '
-                 'this level, Craft + Buy buys only the pickaxe and Exp Gain (then Buy All again), and the '
-                 'Exp Bomb never goes on auto-fire before that (overrides the floor tiers and excess rules)',
+                 'this level, Craft + Buy buys only the pickaxe and Exp Gain (then Buy All again). It gates '
+                 'buying only; the bomb on auto-fire is the Bombs & drones row',
             min=0, max=100),
     # Owner 2026-12-18: sell by bar targets (features/policy/sell_targets.py).
     Setting("SELL_MODE", "selling", "pass", "choice",
@@ -330,45 +302,6 @@ SETTINGS = (
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',
             min=1, max=1000),
-    Setting("VEINMORPH_MIN_FLOOR", "stars", 0, "int",
-            hint='0: no minimum. Otherwise the Veinmorpher Bomb goes on auto-fire below this floor only '
-                 'while in excess (stocks.excess); 31: Cloud, 37: Atomic. A target farming its veins is not limited',
-            min=0, max=1000),
-    # Owner 2026-12-06: Exp charges in excess may fire while star hunting from
-    # this floor; raise it as deeper floors become the norm.
-    Setting("STAR_EXP_MIN_FLOOR", "stars", 25, "int",
-            hint='not in use: the bomb choice does not read this value; on a star floor the Exp Bomb is '
-                 'chosen like any other bomb, from the park order and the excess count',
-            min=0, max=1000),
-    # Owner 2026-12-12 ~20:05: interim drone suit switching by the bomb in use.
-    # LIVE: with SUIT_PROTOCOL_ACTUATE (Tuning) off this is the only suit
-    # actuator; with it on the protocol's settle() acts and this path is skipped.
-    Setting("SUIT_SWITCH", "tuning", "off", "choice",
-            hint='on: swap the drone suits to those of the bomb in auto-fire (Plenty: Chain Bomber + '
-                 'Midas + Elixir; other bombs: Elixir + Void + Veinseeker; with two slots the first '
-                 'two) and queue the floor manager when a failed visit may be retried. The live actuator until the Tuning SUIT_PROTOCOL_ACTUATE '
-                 'switch takes over; the two never act together',
-            choices=("off", "on")),
-    # Owner 2026-12-12: "we want to collect super stars and gold ... confirm
-    # that Veinmorpher or BoP will be used".
-    Setting("DEEP_RESOURCE_BOMBS", "bombs", "transmuter+plenty", "choice",
-            hint='deep runs (no prestige): the resource bombs after the Veinmorpher and their rank, '
-                 'in excess first, else available. transmuter+plenty: as before (bars first); '
-                 'plenty+transmuter: Plenty first (ore, gold); plenty: Plenty only, never the Transmuter',
-            choices=("transmuter+plenty", "plenty+transmuter", "plenty")),
-    # Owner 2026-12-13: "Repriorioritise bop over veinmorpher. Make simple way to switch."
-    Setting("PLENTY_FIRST", "bombs", "off", "choice",
-            hint='deep runs (no prestige): on = the Bomb of Plenty goes before the Veinmorpher at each stock '
-                 'level (Plenty in excess before the Veinmorpher in excess, Plenty available before the '
-                 'Veinmorpher available), and the Veinmorpher\'s own rows (star floor preference, vein '
-                 'spending) give way while Plenty can fire; off (default) = the Veinmorpher first',
-            choices=("off", "on")),
-    # Owner 2026-12-12: "For now, disable exp bomb use below floor 60."
-    Setting("EXP_MIN_FLOOR", "bombs", 0, "int",
-            hint='the Exp Bomb never goes on auto-fire below this floor, whatever rule picks it '
-                 '(tiers, star floors, 3x Experience buff, Exp over Veinmorpher); the next choice '
-                 'takes the slot. A guessed floor counts. The prestige forced bomb is exempt. 0 = no limit',
-            min=0, max=1000),
     # Owner 2026-12-05 20:40: star chasing with one vein zone's star floors first.
     Setting("STAR_PREFER_ZONE", "stars", "auto", "choice",
             hint='star floors of this vein zone first (deepest inside it; virtual+cloud, valley+stone: the deepest inside either, so the deeper zone first), else the deepest; auto: the '
@@ -417,95 +350,37 @@ SETTINGS = (
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "mine_holds", "off", "choice",
-            hint='on: hold the mine field in the background from the destruct floor, whenever nothing else '
-                 'needs the game; a resource bomb replaces Mega / Infinity there while its stock lasts',
+            hint='on: hold the mine field in the background from MINE_HOLDS_MIN_FLOOR, whenever nothing '
+                 'else needs the game',
             choices=("off", "on")),
     Setting("DEEP_HOLD_FLOOR", "mine_holds", 0, "int",
             hint='runs without prestige: hold this floor (farming its bars) instead of delving / climbing; star '
-                 'parks and the Veinmorpher star follow still leave it and come back; the Veinmorpher never '
-                 'fires on it. 0 (default): off (owner 2026-12-11: 65 for the triple contract upgrade)',
+                 'parks and star following still leave it and come back. 0 (default): off (owner 2026-12-11: '
+                 '65 for the triple contract upgrade)',
             min=0, max=1000),
-    Setting("MINE_HOLDS_MIN_FLOOR", "mine_holds", 0, "int",
-            hint='0: mine holds from the destruct floor (BOMB_DESTRUCT_FLOOR). Otherwise from this floor on '
-                 '(55: the "Ultra crit+ only" floors)',
-            min=0, max=1000),
+    Setting("MINE_HOLDS_MIN_FLOOR", "mine_holds", 90, "int",
+            hint='mine holds from this read floor on (55: the "Ultra crit+ only" floors; 90: the deep floors, '
+                 'where the old 0 = "from BOMB_DESTRUCT_FLOOR" pointed)',
+            min=1, max=1000),
     Setting("MINE_HOLDS_MS", "mine_holds", 500, "int",
             hint='length of one hold; another feature waits at most this long for the screen',
             unit="ms", min=100, max=2000),
-    Setting("MINE_HOLDS_BOMB_MIN", "mine_holds", 300, "int",
-            hint='mine holds: the resource bomb fires on the deep floors from this many charges '
-                 '(down to half once firing), Mega / Infinity below',
-            min=0, max=100000),
-    # Owner 2026-12-11: slow-fire the Transmuter (bomb panel fire mode "slow") while
-    # Bomb of Plenty runs on auto-fire, features/transmute_hold.py. An experiment:
-    # three variants, measured with the resource panel log.
-    Setting("TRANSMUTE_HOLD", "transmute_hold", "off", "choice",
-            hint='master switch (off: no hold anywhere). With TRANSMUTE_HOLD_BANDS set, any other value only '
-                 'means "on" and the bands pick the mode per floor; with no bands this mode applies from '
-                 'TRANSMUTE_HOLD_MIN_FLOOR. Where the bomb policy picks either resource bomb (both stocked): '
-                 'pulse / alternate = Bomb of Plenty on auto-fire and the '
-                 'Transmuter fired in the panel\'s slow mode (pulse = tap Fire every TRANSMUTE_HOLD_TAP_EVERY_MS; '
-                 'alternate = tap Fire, then hold '
-                 'the mine field TRANSMUTE_HOLD_MINE_MS, once per TRANSMUTE_HOLD_CYCLE_MS); transmute+pulse '
-                 '(was "inverted") = the Transmuter on auto-fire and TRANSMUTE_HOLD_HAND_BOMB pulsed in slow '
-                 'mode every TRANSMUTE_HOLD_HAND_EVERY_MS (low floors; drones and Chain stay paused there); '
-                 'when the Transmuter runs out the pulsed bomb goes on auto-fire at once. Leave MINE_HOLDS off '
-                 'with it',
-            # Owner 2026-12-26: "Remove long as a mechanism, for simplicity. Just pulse
-            # now." A saved "long" is dropped by salvage_user_settings (back to the
-            # default) and reads as "pulse" in a band text (hold_bands.RETIRED).
-            choices=("off", "pulse", "alternate", "transmute+pulse")),
-    # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md section 4): the floor picks the mode.
-    Setting("TRANSMUTE_HOLD_BANDS", "transmute_hold", "", "text",
-            hint='per-floor hold modes as from:mode,... e.g. 60:pulse,1:transmute+pulse: on a read floor the '
-                 'band with the highest from-floor at or below it wins; below every band: off. Modes: '
-                 'pulse, alternate, transmute+pulse; from-floors 1-999, each once. Empty (default): TRANSMUTE_HOLD from '
-                 'TRANSMUTE_HOLD_MIN_FLOOR. TRANSMUTE_HOLD off still turns every band off'),
-    Setting("TRANSMUTE_HOLD_HAND_BOMB", "transmute_hold", "plenty", "choice",
-            hint='transmute+pulse: the bomb pulsed by hand while the Transmuter auto-fires. plenty: Plenty wherever '
-                 'a resource bomb is picked (a Veinmorpher pick stays on auto-fire); veinmorph: the Veinmorpher '
-                 'for resource and Veinmorpher picks; auto: the Veinmorpher where its row picks it, else Plenty',
-            choices=("auto", "plenty", "veinmorph")),
-    # Coordinator 2026-12-12 (docs/INVERTED_HOLD.md 10): pressing on the
-    # Transmuter mark gave every set its mark; fixed gaps under ~1 s did not.
-    Setting("TRANSMUTE_HOLD_HAND_TIMING", "transmute_hold", "mark", "choice",
-            hint='transmute+pulse: when the hand bomb is pressed. mark (default): as soon as the press frame shows the '
-                 'rock set Transmuter-marked (features/transmute_marks.py), or once TRANSMUTE_HOLD_HAND_EVERY_MS '
-                 'has passed since the last press without a mark (fallback); interval: one press every '
-                 'TRANSMUTE_HOLD_HAND_EVERY_MS, marked or not; phase: timed from the auto-fire timer bar so the '
-                 'hand bomb lands TRANSMUTE_HOLD_PHASE_OFFSET_MS after the Transmuter, on every auto tick whose '
-                 'rock set is back (features/hold_phase.py; an unreadable bar falls back to '
-                 'TRANSMUTE_HOLD_HAND_EVERY_MS)',
-            choices=("mark", "interval", "phase")),
-    Setting("TRANSMUTE_HOLD_HAND_EVERY_MS", "transmute_hold", 1200, "int",
-            hint='inverted: with TRANSMUTE_HOLD_HAND_TIMING mark, the fallback timeout (press without a mark '
-                 'once this long has passed since the last press); with interval, the fixed gap between two '
-                 'presses, measured from the start of the step',
-            unit="ms", min=300, max=60000),
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "transmute_hold", 100, "int",
-            hint='inverted: length of one hand press on Fire; 0 or anything shorter than the minimum '
-                 'press for the input backend (core/tapper.min_press_ms: adb 100, gRPC 20) sends that minimum',
+            hint='pulse timing phase and react: length of one Fire press; 0 or anything shorter than the '
+                 'minimum press for the input backend (core/tapper.min_press_ms: adb 100, gRPC 20) sends that '
+                 'minimum',
             unit="ms", min=0, max=3000),
-    # Owner 2026-12-12 (docs/INVERTED_HOLD.md 12): the hand press phase-locked to
-    # the auto-fire timer bar. Measured window on floor 2: the hand bomb must land
-    # after the Transmuter and within ~0.13 s of it for one clear per auto tick.
-    Setting("TRANSMUTE_HOLD_PHASE_OFFSET_MS", "transmute_hold", 60, "int",
-            hint='inverted, timing phase: when the hand bomb should land after the auto-fire Transmuter '
-                 '(floor 2: 0-130 ms gives one clear per auto tick; later loses rate, earlier clears unmarked '
-                 'sets)',
-            unit="ms", min=0, max=1500),
     Setting("TRANSMUTE_HOLD_PHASE_LATENCY_MS", "transmute_hold", 235, "int",
-            hint='inverted, timing phase: the time from the tap call to the hand bomb '
-                 'landing, on the clock that stamps frames at their arrival (so the screenshot age is '
-                 'included). Measured from the swipe call: live trials 226 / 239 ms, v3 257; a harness or anything '
-                 'between the press call and the swipe adds to it. Fixed: a seen clear (fresh then cleared frames, Stone) '
-                 'is logged against it (OBELISK_PHASE_TRACE) but does not change it',
+            hint='pulse timing phase: the time from the tap call to the Transmuter landing, on the clock '
+                 'that stamps frames at their arrival (so the screenshot age is included). Measured from the '
+                 'swipe call: live trials 226 / 239 ms, v3 257; a harness or anything between the press call '
+                 'and the swipe adds to it. Fixed, not fitted live',
             unit="ms", min=0, max=2000),
     # Owner 2026-12-16: the game speed replaces TRANSMUTE_HOLD_PHASE_PERIOD_MS;
     # the auto-fire period is 1250 ms / speed (hold_phase.auto_fire_period_s).
     # Fixed, not fitted live; the period the frames imply is only logged.
     Setting("GAME_SPEED", "transmute_hold", 2.08, "float",
-            hint='inverted and pulse, timing phase: the overall game speed, as shown in game on a World 1 or 2 '
+            hint='pulse timing phase and react: the overall game speed, as shown in game on a World 1 or 2 '
                  'floor (e.g. 3.29). World 3 (0.70x) and floors with "Game speed -25%" (0.75x) are worked out from '
                  'the floor. The auto-fire period the taps are planned on is 1250 ms / the speed on the floor. '
                  'Change it when the overall speed changes (contracts, skins, speed upgrades)',
@@ -522,30 +397,20 @@ SETTINGS = (
                  'sheet (e.g. a Google Play dialog) with the Back key only, a game menu left open with its '
                  'close button; anything else is left alone and reported after 5 min',
             choices=("on", "off")),
-    # Owner 2026-12-11 trial: "force on hold floor only".
-    Setting("TRANSMUTE_HOLD_FORCE", "transmute_hold", "off", "choice",
-            hint='hold_floor: while TRANSMUTE_HOLD is on, Plenty + the hold replace any auto-fire pick '
-                 '(Exp, Veinmorpher, Mega ...) on DEEP_HOLD_FLOOR in runs without prestige (not while parked '
-                 'on a star floor or farming a target); off: only where a resource bomb is picked',
-            choices=("off", "hold_floor")),
-    Setting("TRANSMUTE_HOLD_MIN_FLOOR", "transmute_hold", 0, "int",
-            hint='deprecated (use TRANSMUTE_HOLD_BANDS): with no bands, TRANSMUTE_HOLD applies only from this '
-                 'floor on; 0 = any known floor. Ignored while TRANSMUTE_HOLD_BANDS is set',
-            min=0, max=1000),
     Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "transmute_hold", 1250, "int",
             hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate. '
                  'With TRANSMUTE_HOLD_PULSE_TIMING phase, rounded to whole auto-fire ticks (1250: every '
                  'other tick; 600: every tick)',
             unit="ms", min=200, max=60000),
     # Owner 2026-12-16: the pulsed Transmuter timed from the auto-fire timer bar
-    # (the clock calibrated for transmute+pulse, docs/INVERTED_HOLD.md 12) so it
-    # marks the set just before the auto-fire Plenty clears it.
+    # (features/hold_phase.py) so it marks the set just before the auto-fire
+    # bomb clears it.
     Setting("TRANSMUTE_HOLD_PULSE_TIMING", "transmute_hold", "interval", "choice",
             hint='pulse: when the Transmuter is tapped. interval (default): every TRANSMUTE_HOLD_TAP_EVERY_MS, '
                  'blind to the auto-fire cycle; phase: timed from the auto-fire timer bar so the Transmuter '
                  'lands TRANSMUTE_HOLD_PULSE_OFFSET_MS against the auto-fire Plenty (an unreadable bar falls '
                  'back to the interval). Uses GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS and '
-                 '_HAND_PRESS_MS; react: from the frames the emulator pushes (gRPC input only, from '
+                 'TRANSMUTE_HOLD_HAND_PRESS_MS; react: from the frames the emulator pushes (gRPC input only, from '
                  'TRANSMUTE_REACT_FROM on): Fire when the set comes back, mine clicks from Plenty\'s '
                  'landing on, until it is dead (docs/TRANSMUTE_REACT_PLAN.md); phase wherever that cannot run',
             choices=("interval", "phase", "react")),
@@ -570,17 +435,6 @@ SETTINGS = (
                  'negative = before it. -60: it marks the fresh set 60 ms before Plenty clears it (the set '
                  'is back ~480 ms after a clear at the 600 ms period, so -120 to 0 lands on a fresh set)',
             unit="ms", min=-1500, max=1500),
-    # Owner 2026-12-20 (docs/PULSE_CLICKS.md): rapid manual mine presses after
-    # each phase pulse's auto landing, gRPC input only, off by default.
-    Setting("TRANSMUTE_HOLD_CLICKS", "transmute_hold", 0, "int",
-            hint='transmute+pulse with pulse timing phase: manual mine presses after each auto landing '
-                 '(0 = off). gRPC input only; presses stop before the set respawns and never delay the '
-                 'next Transmuter pulse (docs/PULSE_CLICKS.md)',
-            min=0, max=12),
-    Setting("TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "transmute_hold", 73, "int",
-            hint='pulse clicks: lowest read floor that clicks (the deep floors where a set needs several '
-                 'auto ticks)',
-            min=0, max=1000),
     Setting("TRANSMUTE_HOLD_CLICKS_DELAY_MS", "transmute_hold", 40, "int",
             hint='pulse clicks: first press starts this long after the predicted auto landing',
             unit="ms", min=0, max=400),
@@ -600,19 +454,13 @@ SETTINGS = (
                  'pulse step\'s capture and checks; 0 = frame capture + 150 ms',
             unit="ms", min=0, max=500),
     Setting("TRANSMUTE_HOLD_CLICKS_STYLE", "transmute_hold", "taps", "choice",
-            hint='pulse clicks: taps = TRANSMUTE_HOLD_CLICKS presses; hold = one press held over the '
+            hint='pulse clicks: taps = the row\'s number of presses; hold = one press held over the '
                  'window (comparison, owner 2026-12-20)',
             choices=("taps", "hold")),
     Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
             hint='pulse clicks (phase): off = click after every phase pulse; marks = click only when a fresh '
                  'frame shows the set Transmuter-marked (count_icons)',
             choices=("off", "marks")),
-    Setting("TRANSMUTE_HOLD_CYCLE_MS", "transmute_hold", 1250, "int",
-            hint='alternate: total time of one Fire tap + mine-field hold cycle',
-            unit="ms", min=300, max=60000),
-    Setting("TRANSMUTE_HOLD_MINE_MS", "transmute_hold", 700, "int",
-            hint='alternate: length of the mine-field hold after each Fire tap',
-            unit="ms", min=100, max=5000),
     # Automator 2026-12-13: the aim-ahead was a constant fitted to adb taps
     # (~0.2 s from the tap call to the touch); gRPC input lands ~0.2 s sooner.
     Setting("STAR_CATCH_LEAD_MS", "star_stream", 200, "int",
@@ -643,21 +491,6 @@ SETTINGS = (
                  '(gRPC only, about 25 % of one core, no taps); read it with tools/transmute_stats.py report. '
                  'off (default): nothing',
             choices=("off", "on")),
-    # Phase 4d (docs/DRONE_SUIT_PROTOCOL.md): the whole-grid read makes the
-    # actuator safe, but shadow before control (ARCHITECTURE_IMPLEMENTATION_PLAN
-    # section 1) keeps the live bot's interim pair switcher authoritative until
-    # the coordinator has watched this one journal the same pairs.
-    Setting("SUIT_PROTOCOL_ACTUATE", "tuning", False, "bool",
-           hint='off (default): the suit protocol decides and is journaled (suit_table / suit_urgent / '
-                'suit_because / suit_status) but the Drones menu is never opened; on: the actuator '
-                'wears the protocol pair (75 s hold, 120 s between attempts, 30 min back-off). '
-                'Rollback: off'),
-    # PR 3 of docs/COMBO_ROWS_PLAN.md (11.4): the combo rows decide the bomb,
-    # hand, hold and suits only when this is on; off, the old rules decide and
-    # the Bombs & drones card is read-only.
-    Setting("COMBO_ROWS_ACTUATE", "tuning", False, "bool",
-            hint='on: the Bombs & drones card decides; off: the old rules decide and the card is '
-                 'read-only'),
 ) + tuple(
     Setting(key, "lootbug_rewards", "ignore", "choice", hint=name,
             choices=("ignore", "check", "uncheck"))
@@ -670,29 +503,18 @@ SETTINGS = (
 # function), never at import time or once when a worker starts. Checked for each key below on
 # 2026-12-10. A setting that is not listed stays restart_required, which is always safe.
 LIVE_KEYS = frozenset({
-    "veins_unlocked_to",
-    "stocks.excess", "stocks.start", "stocks.band", "stocks.excess_overrides",
-    "BOMB_EXCESS_CLEAR",
-    "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN",
-    "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
-    "EXP_GAIN_TARGET",
-    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR",
-    "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "PLENTY_FIRST", "SUIT_SWITCH",
-    "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
-    "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR",
-    "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
-    "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
-    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
-    "TRANSMUTE_HOLD_PHASE_OFFSET_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED", "STATS_EXPORT_GAME_SPEED",
-    "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
+    "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
+    "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
+    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
+    "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
+    "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
+    "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
+    "STATS_EXPORT_GAME_SPEED", "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT", "TRANSMUTE_REACT_AIM_MS",
-    "TRANSMUTE_REACT_CLICK_AIM_MS",
-    "TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
-    "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
-    "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE",
-    "RESOURCE_PANEL_LOG", "RESOURCE_PANEL_INTERVAL_S", "TRANSMUTE_STATS", "STAR_CATCH_LEAD_MS",
-    "SUIT_PROTOCOL_ACTUATE", "COMBO_ROWS_ACTUATE", "SELL_MODE", "SELL_BAR_TARGETS",
+    "TRANSMUTE_REACT_CLICK_AIM_MS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS", "TRANSMUTE_HOLD_CLICKS_WINDOW_MS",
+    "TRANSMUTE_HOLD_CLICKS_PRESS_MS", "TRANSMUTE_HOLD_CLICKS_GATE", "TRANSMUTE_HOLD_CLICKS_GAP_MS",
+    "TRANSMUTE_HOLD_CLICKS_RESERVE_MS", "TRANSMUTE_HOLD_CLICKS_STYLE", "RESOURCE_PANEL_LOG",
+    "RESOURCE_PANEL_INTERVAL_S", "TRANSMUTE_STATS", "STAR_CATCH_LEAD_MS", "SELL_MODE", "SELL_BAR_TARGETS",
 }) | {key for key, _name in LOOTBUG_REWARDS}
 
 # The targets, modes and priorities changed most often: (key, label), in the order of the
@@ -706,11 +528,9 @@ QUICK = (
     ("veins_unlocked_to", "Veins unlocked to"),
     ("stocks.excess", "Bomb excess count"),
     ("MINE_HOLDS", "Mine holds"),
-    ("TRANSMUTE_HOLD", "Transmute hold"),
-    ("PLENTY_FIRST", "Plenty before Veinmorpher"),   # owner 2026-12-13: "Make simple way to switch"
-    # owner 2026-12-27: "make that accessible on the UI as both a toggle and a variable"
-    ("BOMB_DESTRUCT_ON", "Megabomb by depth"),
-    ("BOMB_DESTRUCT_FLOOR", "Megabomb from floor"),
+    # The four entries that chose a bomb (Transmute hold, Plenty before
+    # Veinmorpher, Megabomb by depth / from floor) went with the old rules:
+    # the Home card "Bombs & drones" has a row per situation instead.
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)
 
@@ -787,14 +607,7 @@ def field(s):
 def quick(settings_module):
     """Home card rows: the QUICK_KEYS fields with section and the value in use right now."""
     rows = []
-    hidden = ({"PLENTY_FIRST", "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "TRANSMUTE_HOLD"}
-              if getattr(settings_module, "COMBO_ROWS_ACTUATE", False) else set())
     for key, label in QUICK:
-        if key in hidden:
-            # The replaced Run settings entries: hidden while the combo rows
-            # actuate (PR 3), shown again when the switch is off. The patch
-            # endpoint still accepts them, so no server refusal.
-            continue
         s = by_key(key)
         rows.append({**field(s), "label": label, "section": s.section,
                      "value": getattr(settings_module, s.name)})

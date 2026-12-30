@@ -203,11 +203,12 @@ to save: `POST /api/config/settings` (whole document) was removed on 2026-12-30
 the entire file, so a partial body wiped every other saved setting
 (2026-12-10).
 
-The live Tuning switch `COMBO_ROWS_ACTUATE` (default off) is read at call time
-by the arbiter and `/api/combos`: turning it on or off changes which
-bomb/pulse/suit rules and card controls apply at the next check without a
-restart. Stored combo rows and saved combos stay in the strategy store either
-way; card writes are refused with 409 while the switch is off.
+The combo rows (the Home card "Bombs & drones", `/api/combos`) are read from
+the strategy store on every check, so a saved row applies at the next check
+without a restart. There is no switch between them and older rules: the rows
+are the only bomb, pulse and suit decision (the switch `COMBO_ROWS_ACTUATE`
+went on 2026-12-30). When the rows cannot be read the check decides no bomb
+and the slot keeps what is firing.
 
 ## Configuration Protection
 

@@ -4,84 +4,49 @@ sections 4 and 7): one place that turns the beliefs and the strategy record
 into the facts every row conditions on, so a new condition is a new fact
 rather than a new mode check.
 
-The auto-fire table has actuated since phase 3c, and the Chain, drone, suit
-and mine-hold tables since phase 4c. This module is pure: it reads only
-`beliefs` (features/beliefs.py) and the strategy record (a dict as
+The readers are the combo rows (`features/policy/combos.py`: the auto-fire
+bomb, the Transmuter pulse and the suits), the Chain table, the drone toggle
+rows and the mine-hold field. This module is pure: it reads only `beliefs`
+(features/beliefs.py) and the strategy record (a dict as
 `features/policy/strategy.Strategy.as_dict()` returns it, or the record
-itself). It never reads settings, never taps and keeps no memory. The stock
-level hysteresis is seeded from the bomb that is firing (`applied`), which the
-screen confirmed in the last check (guard 4 in design 7.8).
+itself). It never reads settings, never taps and keeps no memory.
 
 The facts:
 
 - `floor`, `floor_exact`: the miner's floor, exact only when detect_floor
-  knew it (a guess may only keep or switch off, guard 1).
+  knew it (a guess may only keep what is there).
 - `applied`, `applied_exact`: the bomb in the auto-fire slot; the screen is
   the truth when it was read.
-- `stocks`, `levels`, `counts`: the four stock levels (design 4) per bomb,
-  from `stocks.excess` and `stocks.band`. `unknown` is never `empty`.
-- `exp_buff`: the Elixir 3x Experience buff shows.
-- `plenty_firing`: the Bomb of Plenty is the auto-fire bomb (owner decision
-  j: Midas while Plenty is in use).
-- `veinmorph_in_use`, `transmuter_in_use`: the Veinmorpher or the Transmuter
-  is the auto-fire bomb (phase 4d protocol conditions; a vein target pulses
-  the Veinmorpher, so its slot is the bomb in use).
-- `crit_floor`: the floor has a crit requirement (a Game fact, ore_map).
-- `activity`, `claims`: which activity claims the miner, highest first, from
-  today's flags. `features/policy/activities.py` derives the same order from the
-  strategy (the two derivations coexist, audit A1). The
-  Veinmorpher excess latch (`cfg["vein_excess"]` from
-  `floors.vein_excess_peek()`) is preferred over the stock level so a latched
-  excess below the count still pre-empts `delve` (owner 2026-12-12).
-- `order`, `park`, `exp`: the strategy's bomb data. `order` is what the
-  value rows read: for a run that does not prestige it is the strategy's
-  order with the DEEP_RESOURCE_BOMBS rank and the Exp entries dropped below
-  EXP_MIN_FLOOR (`value_order`, live `5bd9c50`).
-- `forced`: the prestige workflow's forced bomb (row 1's input).
+- `stocks`, `counts`: `stocks.start` (a bomb that is not firing is usable for
+  a pulse from this many charges) and the last fresh count per bomb. An unread
+  count is None, never 0.
+- `crit_floor`: the floor has a crit requirement (a Game fact, game/crit.py).
+- `paused`: "Pause after current" is set; nothing actuates.
+- `target_veins`: an armed target farms its vein zone (the `target_veins`
+  combo row instead of `target_ore`).
 - `away`: a workflow is about to leave the mine screen (menus, shop, bag,
   contracts); the drone right-toggle row runs the drones then (owner
   2026-12-12). The leave hook (features/floors.resume_drones_for_leaving)
   supplies it; the floor check passes False.
-- `hold_mode`: the transmute hold in force on the read floor ("off", or the
-  configured kind such as "pulse"); the drone right toggle's inverted-hold row
-  reads it. `features/floors.transmute_hold_mode(floor)` supplies it.
+- `hold_running`: the previous decision carried the Transmuter pulse, so its
+  stock is spent down to 0 instead of needing `stocks.start` again.
+- `auto_floor`: the floor claim has floor Auto on (climbing) or delves, so the
+  drones run. Set only by the live floor check (features/floors.py).
 
-`activity` derives the design's eight activities from today's flags: the
-prestige workflow's forced bomb, an armed target, a star park (buff) or star
-follow, a Veinmorpher in excess (the phase 4 `vein_spend` placeholder, which
-also implements owner decision c: an excess Veinmorpher pre-empts a contract
-hold), a contract floor hold with Deep Delve live, a DEEP_HOLD_FLOOR /
-climb-floor hold, else the climb. The hold floors are not star floors (owner
-decision a). Grainbow hunting (the `rainbow` activity) is gone (PR 1 of
-docs/COMBO_ROWS_PLAN.md).
+Who claims the miner is not a fact here: `features/policy/activities.py`
+decides it, and the combo rows are chosen from that claim. The old bomb
+table's own claim list, its stock levels (excess, available) and its order
+went with the old rules (PR 5 of docs/COMBO_ROWS_PLAN.md).
 """
 from dataclasses import dataclass, field
 
-from features import bomb_policy as bp
-
-UNKNOWN = "unknown"
-EMPTY = "empty"
-AVAILABLE = "available"
-EXCESS = "excess"
-LEVEL_RANK = {UNKNOWN: 0, EMPTY: 1, AVAILABLE: 2, EXCESS: 3}
-EARLY = ("plenty", "transmuter")
 BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph")
-DESTRUCT = ("mega", "infinity")
-# Bombs the screen templates cannot count: only destructive picks, never a
-# stock guard (review follow-up 1, F1).
-UNTRACKED = ("founders",)
-# The design's activity priority, highest first (section 6).
-ACTIVITY_ORDER = ("prestige", "target_farm", "star_park", "vein_spend",
-                  "star_follow", "delve", "hold", "climb")
 # The rules that prestige (config/strategies.PRESTIGE_RULES without "never").
 PRESTIGE_RULES = ("level", "xp")
 
 
 def is_prestige(rule) -> bool:
-    """One definition of "this run prestiges" (audit B8). `Facts.prestige`
-    tested `rule in ("level", "xp")` while `build` passed `rule != "never"`
-    to `value_order`; both agree for every valid rule, but a fourth rule would
-    have split them."""
+    """One definition of "this run prestiges" (audit B8)."""
     return str(rule or "never") in PRESTIGE_RULES
 
 
@@ -94,21 +59,6 @@ def _fresh(beliefs, key):
     """The value when the belief is exact, else None (an old read is unknown)."""
     b = beliefs.get(key)
     return b.value if b is not None and b.exact else None
-
-
-def combo_actuate_on(beliefs=None):
-    """COMBO_ROWS_ACTUATE for this check, from the snapshot belief when it
-    carries one else the live setting. While on, the vein_spend miner and
-    bomb claims are retired (PR 3 of docs/COMBO_ROWS_PLAN.md)."""
-    b = (beliefs or {}).get("combo_actuate")
-    if b is not None:
-        return bool(b.value)
-    try:
-        from features.policy import strategy
-        return bool(strategy.combo_rows_actuate())
-    except Exception:
-        from config import settings as s
-        return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
 
 
 def strategy_view(strategy):
@@ -126,82 +76,26 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
-def entry(entry):
-    """One bomb entry as (bomb, stock). Accepts a tuple, a list or a dict."""
-    if isinstance(entry, str):
-        return entry, None
-    if isinstance(entry, dict):
-        return entry.get("bomb"), entry.get("stock")
-    if isinstance(entry, (tuple, list)) and entry:
-        return entry[0], (entry[1] if len(entry) > 1 else None)
-    return None, None
+def _int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 @dataclass(frozen=True)
 class Stocks:
-    """The stock thresholds (design section 4). `stocks.excess` and
-    `stocks.band` are the general counts; `stocks.start` is the available
-    threshold; `overrides` optionally gives one bomb its own excess count."""
+    """`start`: the charges a bomb needs before a pulse begins with it
+    (BOMB_EXCESS_START). A pulse that already runs spends its stock to 0."""
     start: int = 100
-    excess: int = 1050
-    band: int = 100
-    overrides: dict = field(default_factory=dict)
-
-    def excess_for(self, bomb):
-        """The excess count for one bomb (the general count when it has no
-        override)."""
-        try:
-            return int(self.overrides.get(bomb, self.excess))
-        except (TypeError, ValueError):
-            return self.excess
 
     @classmethod
     def from_cfg(cls, cfg):
-        def number(key, default):
-            try:
-                return max(0, int(cfg.get(key, default)))
-            except (TypeError, ValueError):
-                return default
-        excess = number("excess", 1050)
-        band = number("excess_range", 100)
-        start = number("stocks_start", band)
-        overrides = {}
-        raw = cfg.get("stocks_overrides") or {}
-        if isinstance(raw, str):
-            for part in raw.split(","):
-                name, sep, value = part.partition("=")
-                try:
-                    overrides[name.strip().lower()] = max(0, int(value))
-                except (TypeError, ValueError):
-                    continue
-        elif isinstance(raw, dict):
-            for name, value in raw.items():
-                try:
-                    overrides[str(name).strip().lower()] = max(0, int(value))
-                except (TypeError, ValueError):
-                    continue
-        return cls(start=start, excess=excess, band=band, overrides=overrides)
-
-
-def stock_level(count, firing, stocks, bomb=None):
-    """`unknown` (no fresh count), `excess` (from the bomb's excess count,
-    kept down to `excess - band` once firing), `available` (from `start`, kept
-    down to 0 once firing) or `empty`."""
-    if count is None:
-        return UNKNOWN
-    excess = stocks.excess_for(bomb)
-    if count >= (excess - stocks.band if firing else excess):
-        return EXCESS
-    if count > 0 and (firing or count >= stocks.start):
-        return AVAILABLE
-    return EMPTY
-
-
-def at_least(level, need):
-    """Whether `level` reaches `need` (None means no level is required)."""
-    if not need:
-        return level != UNKNOWN
-    return LEVEL_RANK.get(level, 0) >= LEVEL_RANK.get(need, 0)
+        try:
+            start = max(0, int(cfg.get("stocks_start", 100)))
+        except (TypeError, ValueError):
+            start = 100
+        return cls(start=start)
 
 
 @dataclass(frozen=True)
@@ -212,163 +106,19 @@ class Facts:
     applied_exact: bool = False
     stocks: Stocks = field(default_factory=Stocks)
     counts: dict = field(default_factory=dict)
-    levels: dict = field(default_factory=dict)
-    exp_buff: bool = False
-    plenty_firing: bool = False
     crit_floor: bool = False
-    activity: str = "climb"
-    claims: tuple = ()
-    order: tuple = ()
-    park: tuple = ()
-    exp: dict = field(default_factory=dict)
-    forced: object = None
     cfg: dict = field(default_factory=dict)
     strategy: dict = field(default_factory=dict)
     paused: bool = False
-    saving: str = ""
-    parked: bool = False
-    delve_live: bool = False
-    target_floor: object = None
     target_veins: bool = False
-    target_ore: bool = False
     away: bool = False          # a workflow is about to leave the mine screen
-    hold_mode: str = "off"      # the transmute hold in force on this floor
-    hold_running: bool = False  # the previous decision carried a hold hand (stocks.start, owner 2026-12-13)
-    pulse_bomb: object = None   # the bomb transmute+pulse pulses by hand while it runs (suits, owner 2026-12-13)
+    hold_running: bool = False  # the previous decision carried the Transmuter pulse
     # Owner 2026-12-20: the floor claim has floor Auto on (climbing) or delves:
     # the drones run. Set only by the live floor check (features/floors.py).
     auto_floor: bool = False
-    # PR 3 (docs/COMBO_ROWS_PLAN.md): COMBO_ROWS_ACTUATE for this check. On,
-    # the old vein_spend miner and bomb claims are retired.
-    combo_actuate: bool = False
-
-    @property
-    def prestige(self):
-        return is_prestige((self.strategy.get("prestige") or {}).get("rule", "never"))
-
-    @property
-    def destruct_floor(self):
-        """The floor from which Mega / Infinity replace the resource bombs.
-        Already resolved against BOMB_DESTRUCT_ON by
-        `features.floors.destruct_floor()`, so with the switch off this is
-        floors.DESTRUCT_OFF and every comparison against it is False."""
-        return _int(self.cfg.get("destruct_floor"), 90)
-
-    @property
-    def deep_floor(self):
-        """Where the deep part of a run begins: BOMB_DESTRUCT_FLOOR itself,
-        which BOMB_DESTRUCT_ON does not move. Falls back to `destruct_floor`
-        so a cfg written before 2026-12-27 keeps its old meaning."""
-        value = self.cfg.get("deep_floor")
-        return self.destruct_floor if value is None else _int(value, 90)
-
-    @property
-    def resource_bombs(self):
-        return self.cfg.get("resource_bombs", True) is not False
-
-    @property
-    def veinmorph_in_use(self):
-        """The Veinmorpher is the auto-fire bomb (a vein target pulses it)."""
-        return self.applied == "veinmorph"
-
-    @property
-    def plenty_engaged(self):
-        """Plenty is in use for the suit rows (owner 2026-12-13): on auto-fire,
-        or pulsed by hand by transmute+pulse."""
-        return bool(self.plenty_firing) or self.pulse_bomb == "plenty"
-
-    @property
-    def veinmorph_engaged(self):
-        """The Veinmorpher is in use for the suit rows: on auto-fire, or
-        pulsed by hand by transmute+pulse (owner 2026-12-13)."""
-        return self.veinmorph_in_use or self.pulse_bomb == "veinmorph"
-
-    @property
-    def transmuter_in_use(self):
-        """The Transmuter is the auto-fire bomb."""
-        return self.applied == "transmuter"
-
-    @property
-    def mining(self):
-        """The value of `bombs.exp`'s floor_estimate_ok (happybot)."""
-        return bool(self.exp.get("floor_estimate_ok"))
-
-    def level(self, bomb):
-        return self.levels.get(bomb, UNKNOWN)
 
     def count(self, bomb):
         return self.counts.get(bomb)
-
-    @property
-    def star_exp_min_floor(self):
-        return _int(self.cfg.get("star_exp_min_floor"), 0)
-
-    @property
-    def mine_holds(self):
-        return bool(self.cfg.get("mine_holds", False))
-
-    @property
-    def mine_holds_bomb_min(self):
-        return _int(self.cfg.get("mine_holds_bomb_min"), 300)
-
-
-def _int(value, default=0):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _deep_exp(cfg, floor):
-    """Is the Exp Bomb in the deep order here (live `5bd9c50`)? Below
-    EXP_MIN_FLOOR it is out, so an Exp stock in excess cannot outrank an
-    available resource bomb there. An unknown floor or no limit keeps it, as
-    live's `deep_value(floor)` does."""
-    limit = _int(cfg.get("exp_min_floor"), 0)
-    if not limit or floor is None:
-        return True
-    return int(floor) >= limit
-
-
-def plenty_ranked(order):
-    """The order has a Bomb of Plenty entry (PLENTY_FIRST applies only then:
-    owner 2026-12-13; a preset whose order has no Plenty entry, e.g. platinize
-    with its single `destruct` row, keeps its own order)."""
-    return any(entry(item)[0] == "plenty" for item in bomb_entries(order or ()))
-
-
-def value_order(order, cfg, floor, prestige=False):
-    """The value rows' order: the strategy's `bombs.order` with the
-    DEEP_RESOURCE_BOMBS choice applied to a run that does not prestige (live
-    `5bd9c50`'s deep pick; a prestige order keeps Exp first, owner decision
-    b). Below EXP_MIN_FLOOR the Exp entries drop out of the deep order."""
-    if prestige:
-        return tuple(order)
-    return bp.deep_order(order, cfg.get("deep_resource_bombs"),
-                         exp=_deep_exp(cfg, floor), plenty_first=bool(cfg.get("plenty_first")))
-
-
-def _early_counts(beliefs):
-    return {name: _fresh(beliefs, f"bombs.{name}") for name in EARLY}
-
-
-def _counts(beliefs):
-    out = {name: _fresh(beliefs, f"bombs.{name}") for name in BOMBS}
-    return out
-
-
-def exp_buff_active(beliefs):
-    return bool(_v(beliefs, "exp_buff", False))
-
-
-def plenty_in_use(applied):
-    """The Bomb of Plenty is in use: it is the auto-fire bomb (owner decision
-    j / plan 11.2). A vein target pulses the Veinmorpher, not Plenty (review
-    follow-up 1, F3), so it does not count. The one definition `build` and
-    `live` share, so the actuated suit facts and the shadow cannot drift
-    (audit B5). The farm pulse that also fired it is gone (PR 1 of
-    docs/COMBO_ROWS_PLAN.md)."""
-    return applied == "plenty"
 
 
 def crit_floor(floor):
@@ -392,187 +142,39 @@ def _applied(beliefs):
     return b.value, bool(b.exact and b.value is not None)
 
 
-def _delve(beliefs, strategy, cfg, early, stocks):
-    activities = set(strategy.get("activities") or [])
-    live = bool(_v(beliefs, "delve_live", False))
-    return bp.delve_next("delve" in activities, live, early, stocks.excess, stocks.band)
-
-
-def _hold_floor(cfg):
-    """The two hold floors this phase knows: DEEP_HOLD_FLOOR and the climb
-    floor (prestige runs). A hold there is not a star floor (decision a)."""
-    return tuple(f for f in (_int(cfg.get("deep_hold_floor"), 0),
-                             _int(cfg.get("climb_floor"), 0)) if f > 0)
-
-
-def _switch_on(strategy, name):
-    """The strategy's activity switch; a view without activities (the legacy
-    adapter, tests) keeps the old flag-derived claim. 2026-12-13 08:52: with
-    `activities.vein_spend` off the bomb table still named "vein spend"."""
-    activities = (strategy or {}).get("activities")
-    if activities is None:
-        return True
-    if isinstance(activities, dict):
-        return activities.get(name) is True
-    return name in activities
-
-
-def _plenty_first_claims(strategy, cfg, levels, floor=None, count=None, saving=""):
-    """PLENTY_FIRST (owner 2026-12-13): Plenty is at least available on a deep
-    run whose order ranks it, so an excess Veinmorpher claims nothing (the
-    table's twin of `activities._plenty_first`; live 2026-12-13 20:59 floor 60
-    still claimed vein spend with Plenty 3629 in excess)."""
-    if not cfg.get("plenty_first"):
-        return False
-    view = strategy or {}
-    if is_prestige((view.get("prestige") or {}).get("rule", "never")):
-        return False
-    if not plenty_ranked((view.get("bombs") or {}).get("order")):
-        return False
-    return plenty_fires_here(levels.get("plenty"), floor, cfg, count, saving)
-
-
-def _exact_claim_floor(beliefs):
-    b = beliefs.get("floor")
-    if b is None or not getattr(b, "exact", False) or b.value is None:
-        return None
-    return _int(b.value, 0) or None
-
-
-def plenty_fires_here(level, floor, cfg, count=None, saving=""):
-    """Plenty at this stock level can fire on `floor` (exact or None), as the
-    table's `autofire._resource_eligible` decides (review P3 and CodeRabbit,
-    PR #36): never with resource bombs off; in excess on any floor; merely
-    available below the destruct floor, or past it with mine holds on and at
-    least MINE_HOLDS_BOMB_MIN charges. An armed target no longer banks the
-    charges (owner 2026-12-27, `bp.target_banks_charges`)."""
-    if cfg.get("resource_bombs", True) is False or bp.target_banks_charges(str(saving or "")):
-        return False
-    if level == EXCESS:
-        return True
-    if level != AVAILABLE or floor is None:
-        return False
-    if int(floor) < _int(cfg.get("destruct_floor"), 90):
-        return True
-    return (bool(cfg.get("mine_holds", False)) and count is not None
-            and count >= _int(cfg.get("mine_holds_bomb_min"), 300))
-
-
-def _claims(beliefs, strategy, cfg, forced, levels):
-    """The activities that claim the miner, highest priority first (design 6)."""
-    out = []
-    if forced:
-        out.append("prestige")
-    if _v(beliefs, "target_floor") and not cfg.get("vein_yield"):
-        # delve_stars + Veinmorpher in excess: a target yields its floor
-        # (owner 2026-12-12, features/floors.vein_yield), so the vein spend
-        # claim below fires on that tick.
-        out.append("target_farm")
-    star = bool(_v(beliefs, "star_floor_active", False))
-    parked = _v(beliefs, "parked_floor")
-    final = bool(_v(beliefs, "parked_final", False))
-    # A non-numeric parked floor skips only this claim (review follow-up 1,
-    # Muse minor): the rest of the table still answers.
-    hold = parked if final and _int(parked, 0) in _hold_floor(cfg) else None
-    if star and hold is None:
-        out.append("star_follow" if final else "star_park")
-    vein_excess = cfg.get("vein_excess")
-    if vein_excess is None:
-        vein_excess = levels.get("veinmorph") == EXCESS
-    if (vein_excess and not combo_actuate_on(beliefs)
-            and _switch_on(strategy, "vein_spend") and "target_farm" not in out \
-            and "star_park" not in out and "star_follow" not in out \
-            and not _plenty_first_claims(strategy, cfg, levels, _exact_claim_floor(beliefs),
-                                         _fresh(beliefs, "bombs.plenty"),
-                                         str(_v(beliefs, "saving", "") or ""))):
-        # The phase 4 `vein_spend` placeholder. An excess Veinmorpher
-        # pre-empts the next contract hold and does not fire inside one
-        # (owner c), so `delve` below is skipped while it is in excess.
-        out.append("vein_spend")
-    early = _early_counts(beliefs)
-    if "vein_spend" not in out and _delve(beliefs, strategy, cfg, early, Stocks.from_cfg(cfg)):
-        out.append("delve")
-    if star and hold is not None:
-        out.append("hold")
-    if not out:
-        out.append("climb")
-    return tuple(sorted(out, key=lambda name: ACTIVITY_ORDER.index(name)
-                        if name in ACTIVITY_ORDER else len(ACTIVITY_ORDER)))
-
-
-def build(beliefs, strategy=None, now=0.0, forced=None):
-    """Every fact of the auto-fire table for these beliefs and strategy.
-    `now` is no longer read (Grainbow hunting's release deadline went, PR 1 of
-    docs/COMBO_ROWS_PLAN.md); the argument stays for the callers."""
+def build(beliefs, strategy=None):
+    """Every fact for these beliefs and strategy."""
     strategy = strategy_view(strategy)
     cfg = dict(_v(beliefs, "cfg", {}) or {})
     floor, exact = _floor(beliefs)
     applied, applied_exact = _applied(beliefs)
-    stocks = Stocks.from_cfg(cfg)
-    counts = _counts(beliefs)
-    levels = {name: stock_level(counts.get(name), applied == name, stocks, name) for name in BOMBS}
-    claims = _claims(beliefs, strategy, cfg, forced, levels)
-    bombs = _mapping(strategy.get("bombs"))
-    exp = _mapping(bombs.get("exp"))
-    target_floor = _v(beliefs, "target_floor")
-    order = value_order(bomb_entries(bombs.get("order")), cfg, floor,
-                        prestige=is_prestige((strategy.get("prestige") or {})
-                                             .get("rule", "never")))
     return Facts(
         floor=floor, floor_exact=exact, applied=applied, applied_exact=applied_exact,
-        stocks=stocks, counts=counts, levels=levels,
-        exp_buff=exp_buff_active(beliefs),
-        plenty_firing=plenty_in_use(applied),
+        stocks=Stocks.from_cfg(cfg),
+        counts={name: _fresh(beliefs, f"bombs.{name}") for name in BOMBS},
         crit_floor=crit_floor(floor),
-        activity=claims[0], claims=claims,
-        order=order,
-        park=tuple(bomb_entries(bombs.get("park"))),
-        exp=dict(exp), forced=forced, cfg=cfg, strategy=strategy,
+        cfg=cfg, strategy=strategy,
         paused=bool(_v(beliefs, "automation_paused", False)),
-        saving=str(_v(beliefs, "saving", "") or ""),
-        parked=bool(_v(beliefs, "star_floor_active", False)),
-        delve_live=bool(_v(beliefs, "delve_live", False)),
-        target_floor=target_floor,
         target_veins=bool(_v(beliefs, "target_veins", "")),
-        target_ore=bool(_v(beliefs, "target_ore", False)),
-        hold_running=bool(_v(beliefs, "hold_running", False)),
-        pulse_bomb=_v(beliefs, "hold_pulse"),
-        combo_actuate=combo_actuate_on(beliefs))
+        hold_running=bool(_v(beliefs, "hold_running", False)))
 
 
 def live(floor=None, exact=False, applied=None, strategy=None, cfg=None,
-         paused=False, crit=None, target_floor=None, target_veins=False, target_ore=False,
-         plenty_firing=None, activity="climb", away=False, hold_mode="off",
-         pulse_bomb=None, parked=False, auto_floor=False, combo_actuate=False):
+         paused=False, crit=None, target_veins=False, away=False, auto_floor=False):
     """The facts the Chain, drone and mine-hold tables need, from the values a
     caller already observed (features/actuators/floor.py, features/floors.py).
-    The auto-fire table keeps `build()`; this factory is for actuators that
-    hold the screen themselves and must not read beliefs again."""
+    The combo rows keep `build()`; this factory is for actuators that hold the
+    screen themselves and must not read beliefs again."""
     view = strategy_view(strategy)
     cfg = dict(cfg or {})
     exact = bool(exact and floor is not None)
     return Facts(
         # A guessed floor keeps its number with floor_exact False (as build()
-        # does): the suit protocol's guard 1 needs to tell a guess from an
-        # unknown floor. Every table checks floor_exact before using it.
+        # does). Every table checks floor_exact before using it.
         floor=int(floor) if floor is not None else None, floor_exact=exact,
         applied=applied, applied_exact=applied is not None,
         stocks=Stocks.from_cfg(cfg),
-        plenty_firing=(plenty_in_use(applied)
-                       if plenty_firing is None else bool(plenty_firing)),
         crit_floor=crit_floor(floor) if exact and crit is None else bool(crit),
-        activity=activity, cfg=cfg, strategy=view, paused=bool(paused),
-        target_floor=target_floor, target_veins=bool(target_veins), target_ore=bool(target_ore),
-        away=bool(away), hold_mode=str(hold_mode or "off"), pulse_bomb=pulse_bomb,
-        parked=bool(parked), auto_floor=bool(auto_floor),
-        combo_actuate=bool(combo_actuate))
-
-
-def bomb_entries(value):
-    """Normalize a strategy's bomb order: tuples, lists or dicts -> (bomb, stock)."""
-    out = []
-    for item in value or ():
-        bomb, stock = entry(item)
-        if bomb:
-            out.append((bomb, stock or None))
-    return out
+        cfg=cfg, strategy=view, paused=bool(paused),
+        target_veins=bool(target_veins),
+        away=bool(away), auto_floor=bool(auto_floor))

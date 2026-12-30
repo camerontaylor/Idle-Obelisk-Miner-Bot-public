@@ -15,41 +15,27 @@ cfg = None
 # Features should prefer non-blocking acquire and reschedule themselves if
 # the lock is held by another feature.
 class ActionLock:
-    """threading.Lock with an acquire-side hook (coordinator 2026-12-12, PR
-    #11: "unpause prior to another workflow getting the lock"). Same API as
-    threading.Lock: acquire(blocking=True, timeout=-1), release(), locked(),
-    `with`. After a successful acquire the hook (set by features/floors.py)
-    runs in the acquiring thread, before the caller's own body: it puts back
-    what the inverted transmute hold paused. It costs a flag check when
-    nothing is held, never raises into the caller, does not re-enter itself,
-    and is skipped inside `action_lock_hook_suppressed()` (the hold's own lock
-    takes)."""
+    """threading.Lock that knows its holder. Same API as threading.Lock:
+    acquire(blocking=True, timeout=-1), release(), locked(), `with`.
+
+    The acquire, release and input hooks it carried (coordinator 2026-12-12,
+    PR #11) existed for the transmute+pulse hold, which paused the drones and
+    the Chain and had to put them back before another feature's first input.
+    That hold mode is gone (PR 5 of docs/COMBO_ROWS_PLAN.md) and so are they."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._hook = None
-        self._release_hook = None
         self._holder = None             # (thread, monotonic acquire time) while held
-
-    def set_acquire_hook(self, fn):
-        self._hook = fn
-
-    def set_release_hook(self, fn):
-        """Runs in the releasing thread right after the release (the lock is
-        free again; the hook must not tap). Same guards as the acquire hook."""
-        self._release_hook = fn
 
     def acquire(self, blocking=True, timeout=-1):
         ok = self._lock.acquire(blocking, timeout)
         if ok:
             self._holder = (threading.current_thread(), time.monotonic())
-            _run_acquire_hook(self._hook)
         return ok
 
     def release(self):
         self._holder = None
         self._lock.release()
-        _run_acquire_hook(self._release_hook)
 
     def holder(self):
         """(thread, monotonic time it took the lock) while held, else None
@@ -66,59 +52,6 @@ class ActionLock:
     def __exit__(self, *exc):
         self.release()
         return False
-
-
-_hook_local = threading.local()
-
-
-def _run_acquire_hook(hook):
-    if hook is None or getattr(_hook_local, "depth", 0):
-        return
-    _hook_local.depth = 1
-    try:
-        hook()
-    except Exception:
-        pass
-    finally:
-        _hook_local.depth = 0
-
-
-class action_lock_hook_suppressed:
-    """`with action_lock_hook_suppressed(): lock.acquire(...)`: this thread's
-    acquires skip the acquire hook (the inverted hold's own setup and
-    restore). Works with any lock object (tests patch a plain Lock)."""
-
-    def __enter__(self):
-        self._before = getattr(_hook_local, "depth", 0)
-        _hook_local.depth = 1
-        return self
-
-    def __exit__(self, *exc):
-        _hook_local.depth = self._before
-        return False
-
-
-class acquiring_for:
-    """`with acquiring_for(slug): lock.acquire(...)`: names the workflow this
-    thread takes the lock for, so the acquire hook can tell the inverted
-    hold's own auto-fire check (floor_manager) from any other workflow."""
-
-    def __init__(self, slug):
-        self.slug = slug
-
-    def __enter__(self):
-        self._before = getattr(_hook_local, "slug", None)
-        _hook_local.slug = self.slug
-        return self
-
-    def __exit__(self, *exc):
-        _hook_local.slug = self._before
-        return False
-
-
-def acquiring_slug():
-    """The workflow this thread is taking the action lock for, or None."""
-    return getattr(_hook_local, "slug", None)
 
 
 ingame_action_lock = ActionLock()

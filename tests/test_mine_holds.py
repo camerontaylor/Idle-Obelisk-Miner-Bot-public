@@ -6,16 +6,16 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
-from features import bomb_policy as bp
 from features import mine_holds as mh
+from features.policy import facts
+from features.policy import mine_holds as policy_holds
 
 
 class _Env:
     """Settings and state for a deep floor with MINE_HOLDS on."""
 
     def __init__(self, **over):
-        self.over = {"MINE_HOLDS": "on", "MINE_HOLDS_MS": 500, "BOMB_GRAINBOW_MAX_FLOOR": 60,
-                     "BOMB_DESTRUCT_FLOOR": 60, **over}
+        self.over = {"MINE_HOLDS": "on", "MINE_HOLDS_MS": 500, **over}
         self.allowed = self.over.pop("mine_holds_allowed", True)
         self.floor = self.over.pop("floor", 70)
 
@@ -131,22 +131,41 @@ class BlockedTest(unittest.TestCase):
         self.assertEqual(logs, ["[MINE_HOLDS] stopped: not on the mine"])
 
 
-class DeepEarlyPolicyTest(unittest.TestCase):
-    KW = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min="excess", saving="",
-              delve=lambda: False, prefer=False, parked=False, ex=1050, ex_range=100, destruct_floor=60)
+class AllowedTest(unittest.TestCase):
+    """policy/mine_holds.allowed: the one field the worker reads."""
 
-    def test_threshold_with_hysteresis(self):
-        self.assertTrue(bp.deep_early(True, "mega", {"plenty": 400, "transmuter": 10}, 300))
-        self.assertFalse(bp.deep_early(True, "mega", {"plenty": 200, "transmuter": 10}, 300))
-        self.assertTrue(bp.deep_early(True, "plenty", {"plenty": 200, "transmuter": 10}, 300))
-        self.assertFalse(bp.deep_early(True, "plenty", {"plenty": 100, "transmuter": 10}, 300))
-        self.assertFalse(bp.deep_early(False, "mega", {"plenty": 2000}, 300))
+    @staticmethod
+    def _facts(floor=95, exact=True, paused=False, **cfg):
+        return facts.live(floor=floor, exact=exact, paused=paused,
+                          cfg={"mine_holds": True, "mine_holds_min_floor": 90, **cfg})
 
-    def test_resource_bomb_replaces_destruct_on_deep_floors_only(self):
-        early = {"plenty": 400, "transmuter": 400}
-        self.assertEqual(bp.wanted(70, 500, "mega", early, deep_resource=True, **self.KW), "early")
-        self.assertEqual(bp.wanted(70, 500, "mega", early, deep_resource=False, **self.KW), "destruct")
-        self.assertNotEqual(bp.wanted(30, 500, "mega", early, deep_resource=True, **self.KW), "destruct")
+    def test_allowed_from_the_minimum_floor_on(self):
+        self.assertFalse(policy_holds.allowed(self._facts(floor=89)))
+        self.assertTrue(policy_holds.allowed(self._facts(floor=90)))
+        self.assertTrue(policy_holds.allowed(self._facts(floor=120)))
+
+    def test_the_minimum_floor_is_the_whole_floor_rule(self):
+        self.assertTrue(policy_holds.allowed(self._facts(floor=20, mine_holds_min_floor=20)))
+        self.assertFalse(policy_holds.allowed(self._facts(floor=19, mine_holds_min_floor=20)))
+
+    def test_a_missing_or_zero_minimum_floor_reads_as_floor_1(self):
+        for value in (0, None, "", -5):
+            with self.subTest(value=value):
+                self.assertTrue(policy_holds.allowed(self._facts(floor=1, mine_holds_min_floor=value)))
+        f = facts.live(floor=1, exact=True, cfg={"mine_holds": True})
+        self.assertTrue(policy_holds.allowed(f))
+
+    def test_never_with_the_setting_off(self):
+        self.assertFalse(policy_holds.allowed(self._facts(mine_holds=False)))
+        self.assertFalse(policy_holds.allowed(facts.live(floor=95, exact=True, cfg={"mine_holds_min_floor": 90})))
+
+    def test_never_on_a_guessed_or_unknown_floor(self):
+        self.assertFalse(policy_holds.allowed(self._facts(floor=95, exact=False)))
+        self.assertFalse(policy_holds.allowed(self._facts(floor=None, exact=False)))
+        self.assertFalse(policy_holds.allowed(self._facts(floor=None, exact=True)))
+
+    def test_never_while_paused(self):
+        self.assertFalse(policy_holds.allowed(self._facts(paused=True)))
 
 
 if __name__ == "__main__":

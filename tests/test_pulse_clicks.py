@@ -1,6 +1,6 @@
 """Pulse clicks (docs/PULSE_CLICKS.md, owner 2026-12-20): after each phase
-pulse's auto landing, rapid manual mine presses over gRPC input. Off by
-default (TRANSMUTE_HOLD_CLICKS=0)."""
+pulse's auto landing, rapid manual mine presses over gRPC input. How many is
+the combo row's `extra.clicks` on the worker's floor (0 = none)."""
 import json
 import os
 import tempfile
@@ -11,7 +11,7 @@ from unittest import mock
 import config.app_state as state
 import config.settings as s
 from features import transmute_hold as th
-from tests.test_transmute_hold import _IO, READY
+from tests.test_transmute_hold import _IO, READY, decision, pulse_row
 
 T0, PERIOD, LATENCY = 1000.05, 0.600, 0.070
 FIRE = th.FIRE
@@ -19,21 +19,23 @@ MINE = (430, 810)
 
 
 class _Env:
-    """Settings and state for a pulse floor with the click keys available."""
+    """Settings and state for a floor whose fresh decision carries a combo row
+    with the Transmuter pulse. `clicks` are the row's clicks from floor
+    `clicks_from` on (a step; none below it)."""
 
     def __init__(self, floor=76, input_method="grpc", view=None,
-                 hand={"bomb": "transmuter", "style": "hold"}, slot="plenty", **over):
+                 hand={"bomb": "transmuter", "style": "hold"}, slot="plenty",
+                 clicks=0, clicks_from=73, **over):
         self.floor = floor
+        self.decision = decision(pulse_row(clicks, clicks_from), hand, slot)
         self.input_method = input_method
         self.view = dict(READY, **(view or {}))
         self.hand = hand
         self.slot = slot
-        self.over = {"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_MIN_FLOOR": 0,
-                     "TRANSMUTE_HOLD_PULSE_TIMING": "phase", "TRANSMUTE_HOLD_PULSE_OFFSET_MS": -60,
+        self.over = {"TRANSMUTE_HOLD_PULSE_TIMING": "phase", "TRANSMUTE_HOLD_PULSE_OFFSET_MS": -60,
                      "TRANSMUTE_HOLD_HAND_PRESS_MS": 30, "GAME_SPEED": 1.25 / PERIOD,
                      "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 70,
                      "TAP_HOLD_MS": 30, "INPUT_MIN_GAP_MS": 30,
-                     "TRANSMUTE_HOLD_CLICKS": 0, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 73,
                      "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 40, "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": 360,
                      "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 0, "TRANSMUTE_HOLD_CLICKS_GATE": "off",
                      **over}
@@ -46,14 +48,13 @@ class _Env:
                          mock.patch.object(state, "game_running", True, create=True),
                          mock.patch.object(state, "workflows_waiting", {}),
                          mock.patch.object(state, "ingame_action_lock", self.lock),
-                         mock.patch.object(th, "_hand", return_value=self.hand),
-                         mock.patch.object(th, "_slot_bomb", return_value=self.slot),
+                         mock.patch.object(th, "_decision", lambda now=None: self.decision),
                          mock.patch.object(th, "_known_floor", return_value=self.floor),
                          # GAME_SPEED here is the speed on the floor (tests/test_floor_speed.py has the factors)
                          mock.patch("features.ore_map.speed_factor", return_value=1.0),
                          mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
                          mock.patch("core.tapper.input_method", return_value=self.input_method),
-                         mock.patch.object(th, "read", lambda img, bomb="transmuter": dict(self.view))]
+                         mock.patch.object(th, "read", lambda img: dict(self.view))]
         for p in self.patches:
             p.start()
         return self
@@ -151,11 +152,8 @@ def _split_bursts(sim):
     return out
 
 
-class OffByDefaultTest(unittest.TestCase):
-    def test_the_registry_default_is_zero(self):
-        self.assertEqual(s.TRANSMUTE_HOLD_CLICKS, 0)
-
-    def test_no_extra_ptap_by_default(self):
+class NoClicksTest(unittest.TestCase):
+    def test_a_row_without_clicks_sends_no_mine_press(self):
         sim = _Sim(seconds=4.0).run()
         self.assertEqual(sim.click_down, [])
         self.assertGreaterEqual(len(sim.pulse_taps), 3)
@@ -171,7 +169,7 @@ class BurstTest(unittest.TestCase):
         old = os.environ.get("OBELISK_PHASE_TRACE")
         os.environ["OBELISK_PHASE_TRACE"] = trace
         try:
-            sim = _Sim(seconds=6.0, TRANSMUTE_HOLD_CLICKS=5,
+            sim = _Sim(seconds=6.0, clicks=5,
                        TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         finally:
             if old is None:
@@ -204,7 +202,7 @@ class BurstTest(unittest.TestCase):
         self.assertAlmostEqual(ev["start"], ev["landing"] + 0.040, places=6)
 
     def test_press_ms_setting(self):
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=1,
+        sim = _Sim(seconds=4.0, clicks=1,
                    TRANSMUTE_HOLD_CLICKS_PRESS_MS=25,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertTrue(sim.click_down)
@@ -214,7 +212,7 @@ class BurstTest(unittest.TestCase):
         # GATE_VALID_S lifted so the clamp to the next Transmuter tap is the limit
         with mock.patch.object(th, "GATE_VALID_S", 5.0):
             base = _Sim(seconds=6.0, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
-            sim = _Sim(seconds=6.0, TRANSMUTE_HOLD_CLICKS=8,
+            sim = _Sim(seconds=6.0, clicks=8,
                        TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                        TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertTrue(sim.click_down)
@@ -234,7 +232,7 @@ class BurstTest(unittest.TestCase):
         self.assertTrue(any(len(d) == 5 for _pt, d in bursts), [len(d) for _pt, d in bursts])
 
     def test_frame_expiry_drops_late_presses(self):
-        sim = _Sim(seconds=6.0, TRANSMUTE_HOLD_CLICKS=8,
+        sim = _Sim(seconds=6.0, clicks=8,
                    TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
@@ -242,23 +240,23 @@ class BurstTest(unittest.TestCase):
         self.assertTrue(all(len(d) < 8 for _pt, d in bursts))   # GATE_VALID_S from the pulse frame
 
     def test_adb_input_method_never_clicks(self):
-        sim = _Sim(seconds=4.0, input_method="adb", TRANSMUTE_HOLD_CLICKS=5,
+        sim = _Sim(seconds=4.0, input_method="adb", clicks=5,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertEqual(sim.click_down, [])
         self.assertEqual(th.status(), "pulse@phase-60:tapping")
 
-    def test_below_the_min_floor_never_clicks(self):
-        sim = _Sim(seconds=4.0, floor=72, TRANSMUTE_HOLD_CLICKS=5,
+    def test_below_the_floor_of_the_rows_clicks_step_never_clicks(self):
+        sim = _Sim(seconds=4.0, floor=72, clicks=5,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertEqual(sim.click_down, [])
-        sim = _Sim(seconds=4.0, floor=73, TRANSMUTE_HOLD_CLICKS=5,
+        sim = _Sim(seconds=4.0, floor=73, clicks=5,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertTrue(sim.click_down)
 
     def test_no_room_skips_without_waiting(self):
         # CodeRabbit PR #127: delay 400 past window 360 must not wait into the reserve
         waits = []
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_CLICKS_DELAY_MS=400,
+        sim = _Sim(seconds=4.0, clicks=5, TRANSMUTE_HOLD_CLICKS_DELAY_MS=400,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600,
                    wait_fn=lambda clock, sec: (waits.append(sec), clock.__setitem__("t", clock["t"] + sec))[-1] or True)
         base = _Sim(seconds=4.0, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
@@ -270,19 +268,23 @@ class BurstTest(unittest.TestCase):
         for a_, b_ in zip(base.pulse_taps[:n], sim.pulse_taps[:n]):
             self.assertAlmostEqual(a_, b_, delta=0.02)
 
-    def test_min_floor_raised_during_the_wait_stops_the_burst(self):
-        # CodeRabbit PR #127: the live minimum is re-read after the wait
+    def test_a_decision_without_the_pulse_after_the_wait_stops_the_burst(self):
+        """The decision is read again after the burst's wait: one that dropped
+        the pulse while the worker waited for the landing gets no clicks."""
         def wait_fn(clock, sec):
             clock["t"] += sec
-            s.TRANSMUTE_HOLD_CLICKS_MIN_FLOOR = 80
+            if sim.pulse_taps:                      # the wait of the burst, after the first Fire tap
+                sim.env.decision = decision(pulse_row(0), hand=None)
             return True
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600,
-                   wait_fn=wait_fn).run()
+        sim = _Sim(seconds=4.0, clicks=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600, wait_fn=wait_fn)
+        sim.run()
+        self.assertEqual(len(sim.pulse_taps), 1)
         self.assertEqual(sim.click_down, [])
+        self.assertGreater(sim.host.clicks_skipped, 0)
 
     def test_presses_end_by_the_window_with_the_input_gap(self):
         # CodeRabbit PR #127: the gap before each press counts against the window end
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=8, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=200,
+        sim = _Sim(seconds=4.0, clicks=8, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=200,
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
         self.assertTrue(bursts)
@@ -293,7 +295,7 @@ class BurstTest(unittest.TestCase):
 
 class InterruptTest(unittest.TestCase):
     def test_busy_mid_burst_stops_it(self):
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600)
+        sim = _Sim(seconds=4.0, clicks=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600)
 
         def busy(ignore_rainbow=False, waiters=True):
             return "action lock busy" if len(sim.click_down) >= 2 else ""
@@ -305,7 +307,7 @@ class InterruptTest(unittest.TestCase):
         self.assertGreater(sim.host.clicks_skipped, 0)
 
     def test_input_wanted_mid_burst_stops_it(self):
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600)
+        sim = _Sim(seconds=4.0, clicks=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600)
         sim.io.io["wanted"] = lambda: len(sim.click_down) >= 2
         sim.run()
         self.assertEqual(len(sim.click_down), 2)
@@ -323,7 +325,7 @@ class InterruptTest(unittest.TestCase):
                 if state["n"] == 3:
                     return "skipped"
             return "tapped"
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600,
+        sim = _Sim(seconds=4.0, clicks=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600,
                    hook=hook).run()
         bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
         self.assertGreaterEqual(len(bursts), 2)
@@ -336,7 +338,7 @@ class InterruptTest(unittest.TestCase):
 class GateTest(unittest.TestCase):
     def _run(self, labels):
         with mock.patch("features.transmute_marks.count_icons", return_value=labels):
-            return _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5,
+            return _Sim(seconds=4.0, clicks=5,
                         TRANSMUTE_HOLD_CLICKS_GATE="marks",
                         TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
 
@@ -379,7 +381,7 @@ class GateTest(unittest.TestCase):
 
 class NoPulseNoClicksTest(unittest.TestCase):
     def test_a_fallback_pulse_never_clicks(self):
-        with _Env(floor=76, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600) as _env:
+        with _Env(floor=76, clicks=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600) as _env:
             io = _IO()
             host = th._Host()
             th.step(host, io=io.io, log=lambda m: None)
@@ -387,7 +389,7 @@ class NoPulseNoClicksTest(unittest.TestCase):
         self.assertEqual((host.pulse_fallback, host.clicks_sent), (1, 0))
 
     def test_a_skipped_pulse_never_clicks(self):
-        sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600,
+        sim = _Sim(seconds=3.0, clicks=5, TRANSMUTE_HOLD_TAP_EVERY_MS=600,
                    wait_fn=lambda clock, sec: False).run()
         self.assertEqual(sim.pulse_taps, [])
         self.assertEqual(sim.click_down, [])
@@ -396,7 +398,7 @@ class NoPulseNoClicksTest(unittest.TestCase):
 
 class SummaryTest(unittest.TestCase):
     def test_the_summary_adds_the_clicks_line(self):
-        with _Env(TRANSMUTE_HOLD_CLICKS=5):
+        with _Env(clicks=5):
             host = th._Host()
             host.taps = 1
             host.clicks_sent, host.click_bursts, host.clicks_skipped = 7, 2, 3
@@ -428,15 +430,15 @@ class FastClicksTest(unittest.TestCase):
     def test_refresh_lets_presses_go_past_the_pulse_frame(self):
         with mock.patch.object(th, "GATE_VALID_S", 0.35):
             with mock.patch.object(th, "_click_refresh", return_value=None):
-                cut = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+                cut = _Sim(seconds=4.0, clicks=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                            TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
-            full = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+            full = _Sim(seconds=4.0, clicks=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                         TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertGreater(len(full.click_down), len(cut.click_down))
         self.assertGreater(full.host.click_refreshes, 0)
 
     def test_an_off_mine_refresh_stops_the_burst(self):
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+        sim = _Sim(seconds=4.0, clicks=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                    TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60, TRANSMUTE_HOLD_TAP_EVERY_MS=600)
         with mock.patch.object(th, "GATE_VALID_S", 0.35):
             def refresh(io):
@@ -446,9 +448,9 @@ class FastClicksTest(unittest.TestCase):
         self.assertEqual(sim.host.click_refreshes, 0)
 
     def test_reserve_setting_ends_the_burst_closer_to_the_next_tap(self):
-        base = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+        base = _Sim(seconds=4.0, clicks=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                     TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
-        fast = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+        fast = _Sim(seconds=4.0, clicks=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                     TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertGreater(len(fast.click_down), len(base.click_down))
         for pt, downs in _split_bursts(fast):
@@ -460,7 +462,7 @@ class FastClicksTest(unittest.TestCase):
             self.assertAlmostEqual(a_, b_, delta=0.02)      # the Transmuter does not move
 
     def test_hold_style_sends_one_long_press_over_the_window(self):
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=5, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+        sim = _Sim(seconds=4.0, clicks=5, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
                    TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
         self.assertTrue(bursts)
@@ -473,7 +475,7 @@ class FastClicksTest(unittest.TestCase):
 
     def test_clicks_use_their_own_gap_through_cptap(self):
         calls = []
-        sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=3, TRANSMUTE_HOLD_CLICKS_GAP_MS=25,
+        sim = _Sim(seconds=3.0, clicks=3, TRANSMUTE_HOLD_CLICKS_GAP_MS=25,
                    TRANSMUTE_HOLD_CLICKS_PRESS_MS=22, TRANSMUTE_HOLD_TAP_EVERY_MS=600)
         ptap = sim.io.io["ptap"]
         sim.io.io["cptap"] = lambda x, y, since, ms, gap: (calls.append((ms, gap)), ptap(x, y, since, ms))[1]
@@ -487,7 +489,7 @@ class FastClicksTest(unittest.TestCase):
 class FastClicksReviewTest(unittest.TestCase):
     def test_reserve_never_below_the_global_input_gap(self):
         # CodeRabbit PR #129: the Transmuter tap waits INPUT_MIN_GAP_MS after the last click
-        sim = _Sim(seconds=4.0, TRANSMUTE_HOLD_CLICKS=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
+        sim = _Sim(seconds=4.0, clicks=12, TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000,
                    TRANSMUTE_HOLD_CLICKS_RESERVE_MS=10, TRANSMUTE_HOLD_CLICKS_GAP_MS=10,
                    INPUT_MIN_GAP_MS=80, TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         for pt, downs in _split_bursts(sim):
@@ -504,7 +506,7 @@ class FastClicksReviewTest(unittest.TestCase):
             return io["screen"]()[1], th._mono(io)()
         with mock.patch.object(th, "GATE_VALID_S", 0.2), \
                 mock.patch.object(th, "_click_refresh", side_effect=refresh):
-            sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+            sim = _Sim(seconds=3.0, clicks=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
                        TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000, TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60,
                        TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertTrue(sim.click_down)
@@ -520,7 +522,7 @@ class FastClicksReviewTest(unittest.TestCase):
             return io["screen"]()[1], th._mono(io)()
         with mock.patch.object(th, "GATE_VALID_S", 0.35), \
                 mock.patch.object(th, "_click_refresh", side_effect=refresh):
-            sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+            sim = _Sim(seconds=3.0, clicks=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
                        TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000, TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60,
                        TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         bursts = [(pt, d) for pt, d in _split_bursts(sim) if d]
@@ -538,7 +540,7 @@ class FastClicksReviewTest(unittest.TestCase):
     def test_an_off_mine_refresh_stops_a_hold(self):
         with mock.patch.object(th, "GATE_VALID_S", 0.35), \
                 mock.patch.object(th, "_click_refresh", return_value=None):
-            sim = _Sim(seconds=3.0, TRANSMUTE_HOLD_CLICKS=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
+            sim = _Sim(seconds=3.0, clicks=1, TRANSMUTE_HOLD_CLICKS_STYLE="hold",
                        TRANSMUTE_HOLD_CLICKS_WINDOW_MS=1000, TRANSMUTE_HOLD_CLICKS_RESERVE_MS=60,
                        TRANSMUTE_HOLD_TAP_EVERY_MS=600).run()
         self.assertEqual(sim.click_down, [])

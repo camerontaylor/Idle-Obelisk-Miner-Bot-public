@@ -1,4 +1,15 @@
-# Inverted transmute hold, now "transmute+pulse" (built, live on floors 1-59)
+# Inverted transmute hold, "transmute+pulse" (REMOVED 2026-12-30)
+
+> **Removed on 2026-12-30** (PR 5 of [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md),
+> owner 2026-12-27: "Remove the other hold modes"). This hold mode, the
+> `alternate` mode, the hold bands (`TRANSMUTE_HOLD`, `TRANSMUTE_HOLD_BANDS`),
+> the press scheduler, the Chain pause and the drone re-pause that served it
+> are no longer in the code; git history has them. What is left is the
+> Transmuter pulse, switched per situation on the Home card "Bombs & drones"
+> and timed as [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md) and
+> [PULSE_CLICKS.md](PULSE_CLICKS.md) describe. This document is kept as the
+> record of the design and its measurements (the phase clock in section 12 is
+> the one the pulse still uses).
 
 > **Name (owner 2026-12-13):** this mode is called **`transmute+pulse`** in the
 > settings (`TRANSMUTE_HOLD`, `TRANSMUTE_HOLD_BANDS`), the logs and the
