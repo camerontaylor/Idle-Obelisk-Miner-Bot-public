@@ -234,3 +234,21 @@ test('a GET response does not replace the card while the owner is editing', asyn
   assert.notEqual(top.innerHTML, before);
   assert.equal(vm.runInContext('stratData.active', h.ctx), 'farm');
 });
+
+test('the summary names a prestige limit only when it is set and the rule prestiges', () => {
+  const top = extra => {
+    const h = harness(true);
+    vm.runInContext(`stratRender(${JSON.stringify(payload(extra))})`, h.ctx);
+    return h.ctx.document.getElementById('strat-top').innerHTML;
+  };
+  const level = {rule: 'level', at_level: 160, source: 'PRESTIGE_TARGET_LEVEL'};
+  assert.doesNotMatch(top({prestige: {...level, after_minutes: 0, at_floor: 0}}), /or after|or at floor/);
+  assert.doesNotMatch(top({prestige: level}), /or after|or at floor/);       // an older payload
+  assert.match(top({prestige: {...level, after_minutes: 240, at_floor: 96}}),
+               /prestiges at level 160, or after 240 min, or at floor 96/);
+  assert.match(top({prestige: {rule: 'xp', at_level: 0, source: '', at_floor: 96}}),
+               /prestiges by the XP bar, or at floor 96/);
+  const never = top({prestige: {rule: 'never', at_level: 0, source: '', after_minutes: 240, at_floor: 96}});
+  assert.match(never, /never prestiges/);
+  assert.doesNotMatch(never, /or after|or at floor/);
+});

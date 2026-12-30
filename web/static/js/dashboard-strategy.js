@@ -41,8 +41,11 @@ function stratRender(data){
   if(!top||!rows) return;
   const preset=data.presets.find(p=>p.name===data.active)||{};
   const options=data.presets.map(p=>`<option value="${esc(p.name)}"${p.name===data.active?' selected':''}>${esc(p.label)}</option>`).join('');
+  /* The two limits (plan S2) only count while the rule prestiges; 0 is off. */
+  const limits=(data.prestige.after_minutes>0?`, or after ${data.prestige.after_minutes} min`:'')
+    +(data.prestige.at_floor>0?`, or at floor ${data.prestige.at_floor}`:'');
   const prestige=data.prestige.rule==='never'?'never prestiges'
-    :`prestiges ${data.prestige.rule==='level'?'at level '+data.prestige.at_level:'by the XP bar'}`;
+    :`prestiges ${data.prestige.rule==='level'?'at level '+data.prestige.at_level:'by the XP bar'}${limits}`;
   const count=data.fields.filter(f=>f.changed).length;
   const source=data.prestige.rule==='never'?'':` Prestige level from ${esc(data.prestige.source)}.`;
   /* The bot runs on the conservative fallback and this card shows that same

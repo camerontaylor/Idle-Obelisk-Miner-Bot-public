@@ -10,11 +10,10 @@ The activity claim is the wanted floor. This module reconciles it:
              the contract floor button and taps it)
 
 It is the only caller of `targets.move_to` from the live path: the target and
-star steps set their beliefs, this module moves the miner. The legacy flags
-(`star_floor_active`, `_parked_final`, `_buff_parked`, `floor_hold_until`,
-`target_floor`) stay as views for the dashboard and the legacy auto-fire chain;
-some are still read as inputs by the floor manager and the legacy chain (audit
-A3). `state.floor_claim_hold` is what the floor Auto guard reads.
+star steps set their beliefs, this module moves the miner. Once an action
+succeeded it notes the claim as applied (`features/floor_view.py`), and every
+"is the miner parked on a star floor?" question is answered from that one
+record. `state.floor_claim_hold` is what the floor Auto guard reads.
 
 The caller holds `state.ingame_action_lock` (a workflow step), as with every
 other workflow action; the module does not acquire it again.
@@ -23,6 +22,7 @@ from dataclasses import dataclass
 
 import config.app_state as state
 from core.poll import poll_frames
+from features import floor_view
 from features.policy.activities import FREE, HOLD, remember as remember_claim
 
 AUTO = "auto"
@@ -73,8 +73,8 @@ def plan(claim):
 def _remember(claim, action):
     """Publish the claim for the floor Auto guard and the dashboard.
 
-    The legacy views are synced only after the action succeeded (reconcile),
-    so a failed move cannot make the auto-fire chain think the miner is on
+    The claim is noted as applied only after the action succeeded
+    (`_applied`), so a failed move cannot make anything think the miner is on
     the claimed floor."""
     state.floor_claim = (claim if isinstance(claim, dict) else claim.to_json()) if claim is not None else None
     state.floor_claim_activity = _read(claim, "activity", "")
@@ -82,62 +82,32 @@ def _remember(claim, action):
     state.floor_claim_published = True
 
 
-def _sync_legacy(claim, action, beliefs):
-    """Keep the legacy views the auto-fire facts and the dashboard still read.
+def _applied(claim, action, beliefs):
+    """The action succeeded: note the claim as applied (features/floor_view).
 
-    These are views of the claim, not decision inputs: `star_floor_active`
-    (and the floors park flags) say whether the claim parks on a star floor,
-    `floor_hold_until` is a contract/delve expiry, and `target_floor` is
-    cleared while another activity holds the floor (the target stays armed).
-    """
+    One more thing happens here because it is the same moment: while another
+    activity holds the floor, an armed target's `target_floor` is cleared (the
+    target stays armed and asks for its floor again when the claim is its)."""
     if claim is None:
-        # No claim: the stale star/park views must not keep the auto-fire
-        # facts thinking the miner is parked.
-        state.star_floor_active = False
-        try:
-            from features import floors
-            floors._buff_parked = False
-            floors._parked_final = False
-        except Exception:
-            pass
+        floor_view.note_none()
         return
     activity = _read(claim, "activity")
-    star = activity in ("star_park", "star_follow", "hold")
-    state.star_floor_active = star
     # `floor_hold_until` is set by `_queue_delve` only after the jump is
     # queued: publishing the claim's expiry here would block the very run it
     # queued (review follow-up 1, Muse B1).
     if activity != "target_farm" and getattr(state, "target_hold", ""):
         state.target_floor = None
-    try:
-        from features import floors
-    except Exception:
-        return
-    if action.kind == AUTO:
-        # Free floor: no star park may stay behind (final_stretch and the
-        # auto-fire "parked" flag would keep the old floor's behaviour).
-        floors._buff_parked = False
-        floors._parked_final = False
-        return
-    floor = action.floor if action.kind == MOVE else None
-    if star:
+    floor = None
+    if action.kind != AUTO and activity in floor_view.STAR_ACTIVITIES:
+        floor = action.floor if action.kind == MOVE else None
         if floor is None:
             claim_floor = _read(claim, "floor")
             floor = claim_floor if isinstance(claim_floor, int) else _exact_floor(beliefs)
-        if floor is not None:
-            floors._parked_floor = int(floor)
-        # `star_park` is the priority label in `stars`/`platinize`, where the
-        # step follows rather than parks on a buff. `buff_park` (None on old
-        # journal records) says whether this claim is a real buff park.
-        buff_park = _read(claim, "buff_park", None)
-        if buff_park is None:
-            buff_park = activity == "star_park"
-        floors._buff_parked = bool(activity == "star_park" and buff_park)
-        floors._parked_final = activity in ("star_follow", "hold") \
-            or (activity == "star_park" and not buff_park)
-    elif activity not in ("star_park", "star_follow", "hold"):
-        floors._buff_parked = False
-        floors._parked_final = False
+    # `star_park` is the priority label in `stars`/`platinize`, where the step
+    # follows rather than parks on a buff. `buff_park` (None on old journal
+    # records) says whether this claim is a real buff park.
+    floor_view.note_applied(activity, auto=action.kind == AUTO,
+                            buff_park=_read(claim, "buff_park", None), floor=floor)
 
 
 def _auto(on, screen, tap, sleep, log):
@@ -271,7 +241,7 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         # the star and target claims afterwards.
         remember_claim(claim, now)
         _auto(False, screen, tap, sleep, log)
-        _sync_legacy(claim, action, beliefs)
+        _applied(claim, action, beliefs)
         return result
     if action.kind == MOVE and (_read(claim, "activity") == "star_park"
                                 or _read(claim, "needs_buff", False)):
@@ -297,11 +267,11 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
     _remember(claim, action)
     if action.kind == AUTO:
         result = _auto(True, screen, tap, sleep, log)
-        _sync_legacy(claim, action, beliefs)
+        _applied(claim, action, beliefs)
         return result
     if action.kind == HOLD_KIND:
         result = _auto(False, screen, tap, sleep, log)
-        _sync_legacy(claim, action, beliefs)
+        _applied(claim, action, beliefs)
         if action.why.startswith("guessed floor"):
             return action.why
         return result
@@ -316,11 +286,11 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
             from features import targets
             targets.note_farmed(action.floor)
         _auto(False, screen, tap, sleep, log)
-        _sync_legacy(claim, action, beliefs)
+        _applied(claim, action, beliefs)
         return f"on floor {action.floor} (tracked)"
     # A move: `targets.move_to` reads the panel and checks the green current
     # button itself. A failed move is retried on the next tick: the target's
-    # `_farm_floor` mark and the legacy views are updated only after a
+    # `_farm_floor` mark and the applied claim are updated only after a
     # successful result, so a failed move cannot look like success.
     from features import targets
     result = targets.move_to(screen, tap, sleep, action.floor)
@@ -333,5 +303,5 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         if _read(claim, "activity") == "target_farm":
             targets.note_farmed(action.floor)
         _auto(False, screen, tap, sleep, log)
-        _sync_legacy(claim, action, beliefs)
+        _applied(claim, action, beliefs)
     return result

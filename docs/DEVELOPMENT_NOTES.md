@@ -2134,8 +2134,8 @@ Pitfalls:
   and size, so an in-place edit or a replacing write with a restored mtime is
   read again. If you change what the store reads, keep a change time in the
   key.
-- A present but invalid `prestige.at_level` / `prestige.mode_level` in the
-  file means `never` for that preset (an absent one still inherits); the same
+- A present but invalid `prestige.at_level` / `prestige.after_minutes` /
+  `prestige.at_floor` in the file means `never` for that preset (an absent one still inherits); the same
   applies to a negative legacy level in the migration, which is dropped with a
   `[STRATEGY] migration:` warning rather than blocking the candidate.
 - While the store is unavailable (`store_unavailable()`) the six Auto
@@ -3176,7 +3176,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     d). The jump stays in `contracts_delve`; removing the branch from
     `_DEFAULT_WORKFLOWS` does not remove the `contract_follow_on` leaf kind,
     because a saved user workflow may still use it.
-  - The old flags stay as views: the actuator's `_sync_legacy()` sets
+  - (Replaced 2026-12-30, SIMPLIFY_PLAN S5c: one applied-claim record in
+    `features/floor_view.py`; the flags and `_sync_legacy()` are gone.)
+    The old flags stay as views: the actuator's `_sync_legacy()` sets
     `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
     `floor_hold_until` and clears `target_floor` while another activity owns
     the floor. The auto-fire chain and `detect_level` still read them, so

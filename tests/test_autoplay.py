@@ -1,5 +1,6 @@
 """Core-loop helpers added 2026-12-02: run tracking and prestige timing,
 event ore slots on a live frame, and affordable-button detection."""
+from features import floor_view
 import collections
 import os
 from pathlib import Path
@@ -263,10 +264,10 @@ class RunTrackerTest(unittest.TestCase):
             self.assertEqual(policy.current().floor_mode, "happybot")
             self.assertEqual(floors.active_priority(), "progression")
 
-    def test_prestige_level_watcher_hits_at_the_mode_level(self):
+    def test_prestige_level_watcher_hits_at_the_prestige_level(self):
         """Owner 2026-12-11: the passive check on frame-loop frames queues
-        auto_prestige once the mode's prestige level is reached (after min
-        run). The separate `level` watcher reads the digits and feeds the run
+        auto_prestige once the prestige level is reached (after min run;
+        since plan S2 the strategy's one level, `prestige.at_level`). The separate `level` watcher reads the digits and feeds the run
         tracker; this check only compares the snapshot with the target. A hit
         also needs the prestige interlock (auto_prestige on): the watcher must
         never start a prestige by itself."""
@@ -1974,7 +1975,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_suits.settle", return_value=dict(SETTLED)), \
                     mock.patch.object(floors, "_bomb_count",
                                       side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
-                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 taps = []
                 floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
@@ -2015,7 +2016,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch.object(floors, "slot_bomb", return_value="off"), \
                     mock.patch.object(floors, "_bomb_count", return_value=900), \
                     mock.patch("features.metrics.record"), \
-                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 floors.manage_autofire(lambda: img, tap, lambda s: None, logs.append)
             self.assertIn((816, 1302), taps)
@@ -2042,7 +2043,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                         mock.patch.object(floors, "_bomb_count",
                                           side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
-                        mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                        mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     taps = []
                     floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
@@ -2078,7 +2079,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
-                        mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                        mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
                 self.assertEqual(toggles.call_args.kwargs["want"],
@@ -2106,7 +2107,7 @@ class AutofireAndXpTest(unittest.TestCase):
                                              "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "automation_paused", False, create=True), \
-                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None,
                                        lambda m: None)
@@ -2142,7 +2143,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch.object(floors, "_bomb_count",
                                       side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                     mock.patch.object(floors.state, "automation_paused", False, create=True), \
-                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)),
                                                 lambda s: None, lambda m: None)
@@ -2203,7 +2204,7 @@ class AutofireAndXpTest(unittest.TestCase):
                                                  "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
                         mock.patch.object(floors, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "automation_paused", False, create=True), \
-                        mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                        mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None,
                                            force=force)
@@ -2234,7 +2235,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                     mock.patch.object(floors, "_bomb_count", return_value=None), \
-                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 taps = []
                 result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
@@ -2265,7 +2266,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
                     mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
-                    mock.patch.object(floors.state, "star_floor_active", False, create=True), \
+                    mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 taps = []
                 result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
@@ -2367,12 +2368,12 @@ class AutofireAndXpTest(unittest.TestCase):
         self.assertTrue(any("beliefs unavailable" in m for m in logs))
 
     def test_star_floor_conditions(self):
-        state.star_floor_active = True
+        state.floor_applied = floor_view.record("star_park")
         try:
             self.assertEqual(workflows._eval_condition({"kind": "star_floor_active"}, {}, True, "false"), (True, False))
             self.assertEqual(workflows._eval_condition({"kind": "star_floor_inactive"}, {}, True, "false"), (False, False))
         finally:
-            state.star_floor_active = False
+            state.floor_applied = None
 
 
 class StarBuffParkTest(unittest.TestCase):
@@ -2380,7 +2381,7 @@ class StarBuffParkTest(unittest.TestCase):
 
     The park itself is the star_park claim (tests/test_policy_activities.py);
     the old star step that these tests drove is deleted (audit 2026-12-13,
-    D5). `_buff_parked` is the view the floor actuator publishes.
+    D5). `floor_view.buff_parked()` is the view of the claim the floor actuator applied.
     """
 
     def setUp(self):
@@ -2471,10 +2472,11 @@ class StarBuffParkTest(unittest.TestCase):
 
     def test_prestige_releases_the_star_floor(self):
         from features import floors
-        state.star_floor_active = True
-        floors._parked_final = True
+        state.floor_applied = floor_view.record("star_follow")
+        state.floor_star_floor = 60
+        self.assertTrue(floors.final_stretch())
         floors.reset_after_prestige()
-        self.assertFalse(state.star_floor_active)
+        self.assertFalse(floor_view.star_active())
         self.assertFalse(floors.final_stretch())
 
 
@@ -2486,7 +2488,7 @@ class StarBuffParkTest(unittest.TestCase):
         from features import floors
         img = np.zeros((1600, 900, 3), np.uint8)
         self.assertIsNone(floors.star_buff_end_detect(make_frame(img)))      # not parked: no look
-        floors._buff_parked = True
+        state.floor_applied = floor_view.record("star_park")
         self.buff = True
         self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))   # the buff is on
         self.buff = False
@@ -2496,7 +2498,7 @@ class StarBuffParkTest(unittest.TestCase):
                 make_frame(img, ts=101.0 + 0.4 * k)))
         self.assertIn("star buff gone", floors.star_buff_end_detect(
             make_frame(img, ts=102.5)))
-        self.assertFalse(state.star_floor_active)
+        self.assertFalse(floor_view.star_active())
         self.assertFalse(floors.buff_parked())
         self.assertIsNone(floors.star_buff_end_detect(make_frame(img)))       # left: the watcher is idle again
         from features import watch_list
@@ -2512,7 +2514,7 @@ class StarBuffParkTest(unittest.TestCase):
         from features import floor_auto, floors
         img = np.zeros((1600, 900, 3), np.uint8)
         with mock.patch.object(floor_auto, "wake") as wake:
-            floors._buff_parked = True
+            state.floor_applied = floor_view.record("star_park")
             self.buff = True
             self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))
             self.buff = False
@@ -2534,7 +2536,7 @@ class StarBuffParkTest(unittest.TestCase):
         from features import floor_auto, floors
         img = np.zeros((1600, 900, 3), np.uint8)
         with mock.patch.object(floor_auto, "wake"):
-            floors._buff_parked = True
+            state.floor_applied = floor_view.record("star_park")
             self.buff = True
             self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))
             self.buff = False
@@ -2578,7 +2580,7 @@ class WorldPanelTest(unittest.TestCase):
         """Phase 4b: a stale star flag no longer blocks or unblocks the guard;
         the actuator's claim hold does."""
         from features import floor_auto
-        state.star_floor_active = True
+        state.floor_applied = floor_view.record("star_park")
         state.floor_claim_hold = False
         try:
             self.assertEqual(floor_auto._blocked(), "")
@@ -2586,7 +2588,7 @@ class WorldPanelTest(unittest.TestCase):
             state.floor_claim_hold = True
             self.assertEqual(floor_auto._blocked(), "holding the floor for star_park")
         finally:
-            state.star_floor_active = False
+            state.floor_applied = None
             state.floor_claim_hold = False
             state.floor_claim_activity = ""
 

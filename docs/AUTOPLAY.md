@@ -465,6 +465,43 @@ the reasons change), `[PRESTIGE] prestige hold over after N min`,
 `[PRESTIGE] prestige hold cap reached`. A held check runs again at the next
 `auto_prestige` interval (60 s) or `prestige_level` watcher hit (45 s).
 
+### Limits: after minutes, at floor (2026-12-30)
+
+Two more ways to end a run, on the Strategy card (group Prestige), saved per
+preset like the level. Both are 0, off, until set:
+
+| Field | Prestige when | Needs, or it does not fire |
+|---|---|---|
+| `prestige.after_minutes` | the run is this many minutes old | the run age |
+| `prestige.at_floor` | the deepest floor reached in this run is this floor | the deepest floor, an exact current floor, a run at least `min_run_s` (300 s) old |
+
+Both also need a level reading no older than 30 s that can belong to the run
+the tracker is timing (not more than 5 levels below its best). After a
+prestige by hand the tracker needs three low readings to start the new run;
+until then the old run's age and deepest floor are not used, and the line
+reads `limit not checked: no recent level reading of this run`.
+
+The same window is closed for every rule (2026-12-30): while a fresh level
+reading is more than 5 levels below the tracked run's best, `prestige_check`
+answers `not due - level N read, far below this run's best M: a new run is
+not confirmed yet` and the `prestige_level` watcher does not fire. It lasts
+two or three level readings (about 10 s) and only postpones.
+
+Whichever of level, time and floor comes first ends the run. A limit only
+counts while Auto-Prestige is on (rule `level` or `xp`); it does not override
+a target that holds the prestige, and the buff hold above still postpones it,
+up to `PRESTIGE_HOLD_MAX_MIN`. `prestige_check` logs every set limit with
+what it compared: `...; limit after 240 min: run 212.4 min, at floor 96:
+deepest 91`. Code: `features/prestige_gate.limits_due`. Not yet seen firing
+in the game (2026-12-30): tests only.
+
+One level per preset: `prestige.mode_level` ("Floor mode prestige level")
+is gone since store version 8. The check always prestiged at
+`prestige.at_level`; `mode_level` only told the `prestige_level` watcher when
+to ask for an earlier check, which is how a preset could show two different
+levels (pets, 2026-12-26: 180 and 163). The watcher now takes the same one
+level, or "at the latest" when that is higher, in every preset.
+
 ### The rule
 
 Prestige Points depend only on the level reached in a run (wiki, Prestige

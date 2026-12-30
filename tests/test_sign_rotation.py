@@ -1,5 +1,6 @@
 """Owner 2026-12-13: re-read the star signs right after a rotation, seen
 passively on the parked floor's HUD sign box (features/floors.note_hud_sign)."""
+from features import floor_view
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -110,7 +111,7 @@ class StreamFeedTest(unittest.TestCase):
         floors._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
         self.addCleanup(floors._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
                         rotated=False)
-        for target, name, value in ((floors, "_parked_floor", 12), (state, "star_floor_active", True)):
+        for target, name, value in ((state, "floor_star_floor", 12), (state, "floor_applied", floor_view.record("star_park"))):
             p = mock.patch.object(target, name, value, create=True)
             p.start(); self.addCleanup(p.stop)
         p = mock.patch.object(detect_floor, "known_floor", return_value=12)

@@ -320,6 +320,11 @@ SETTINGS = (
     Setting("FLOOR_AUTO_GUARD", "operation", True, "bool",
             hint='keep auto-descend on: when the floor Auto toggle (below the floor button) shows dark red, '
                  'take the game, confirm on a fresh screenshot and tap it back to green; never while paused'),
+    Setting("FLOOR_AUTO_GUARD_REQUEST", "operation", False, "bool",
+            hint='trial (default off): when floor Auto is found off, the guard asks for an urgent floor check '
+                 '(floor_manager), which switches it on, instead of tapping itself; it still taps when '
+                 'floor_manager is off or Auto is not on after 20 s. Off: the guard taps and only records '
+                 'that it would have asked'),
     Setting("FLOOR_AUTO_CHECK_INTERVAL_S", "operation", 5.0, "float",
             hint='seconds between floor Auto checks; a check only reads the latest screenshot unless Auto is off',
             unit="s", min=5, max=3600),
@@ -510,7 +515,7 @@ SETTINGS = (
 LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
-    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
+    "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",

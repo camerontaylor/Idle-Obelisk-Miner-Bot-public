@@ -92,6 +92,10 @@ floor_claim = None
 floor_claim_activity = ""
 floor_claim_hold = False
 floor_claim_published = False      # the actuator published a claim (or none) since the start
+# The claim the actuator last applied successfully, and the last star floor
+# such a claim named (features/floor_view.py derives every "parked?" answer).
+floor_applied = None
+floor_star_floor = None
 # Decision errors since the start, by kind (features/arbiter.note_errors):
 # {"tables" | "claim" | "rows": {"count", "last", "ts"}}. Shown on the Why? card.
 policy_errors = {}
@@ -163,6 +167,8 @@ items_used = 0                       # confirmed item uses
 items_chest_batches = 0              # item chest openings
 items_relic_batches = 0              # relic chest openings
 floor_auto_restored = 0               # floor Auto switched back on by features/floor_auto.py
+floor_auto_would_request = 0          # ... times it found Auto off and a floor_manager request was possible (S5d shadow)
+floor_auto_requested = 0              # ... times it requested the run instead of tapping (FLOOR_AUTO_GUARD_REQUEST)
 
 # ========= Stars (features/stars.py) =========
 star_catcher_enabled = False

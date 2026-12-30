@@ -39,7 +39,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/poll.py` | Read-only waits on fresh frames (`poll_frames(screen, predicate, timeout_s, step_s, sleep, now)`): a failed capture is skipped, the poll count and the wall clock are bounded by the timeout, so a timeout costs the old fixed sleep. Used by the workflow `settle` field and the menu, floor, auto-fire and purchase waits. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). |
 | `features/rock_frame.py`, `pulse_react.py`, `pulse_record.py` | The reactive Transmuter pulse (`TRANSMUTE_HOLD_PULSE_TIMING` react, from floor `TRANSMUTE_REACT_FROM`, gRPC only): a detector on every pushed frame, a pure decision with a thin loop called from `transmute_hold._pulse_react`, and the record `temp/pulse_react.jsonl`. Falls back to `phase` for 60 s. See TRANSMUTE_REACT_PLAN.md. |
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
-| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
+| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); the phase 5 prestige shadow table `prestige.py` was deleted on 2026-12-30 (docs/SIMPLIFY_PLAN.md S2: the `prestige_check` step, `features/prestige_gate.py` and `features/prestige_hold.py` are the one prestige mechanism), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
 | `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
@@ -210,7 +210,10 @@ conditions read these values.
   `state.current_level` and `run_tracker.note_level` once per reading; a
   failed read keeps the last good level, which becomes unknown after 120 s.
   The 60 s XP metrics sample is unchanged. `prestige_level` runs after it on
-  the same Frame and never parses digits. There is no level worker or
+  the same Frame and never parses digits: it compares the run's best level
+  with `prestige_gate.early_check_level` (the level rule's `prestige.at_level`,
+  or `prestige.latest_level` when that is higher) and only queues the
+  `auto_prestige` check. There is no level worker or
   screenshot cache; display and manual scan still work.
 - **Floor tracking** (`features/detect_floor.py`, 2026-12-03): publishes
   `state.current_floor` (plus `_source`, `_stale`, `_ts`) without opening
@@ -850,7 +853,17 @@ rationale is not documented:
   every `FLOOR_AUTO_CHECK_INTERVAL_S` = 5 s): reads the toggle on the newest
   `core.frames.Frame` within the interval (no lock, no fallback capture); only
   if it is dark red (off) it takes the action
-  lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
+  lock, confirms on a fresh frame, taps it and verifies green. Shadow of
+  SIMPLIFY_PLAN S5d (2026-12-31): once per "Auto is off" episode it journals
+  whether an urgent `floor_manager` run could have been requested instead
+  (stage `floor_auto`, event `off` with `would_request`, then event `on` with
+  `after_s` and `by` tap / request / other, in `temp/decisions.jsonl`;
+  counters `state.floor_auto_would_request` / `floor_auto_requested`). With
+  the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off, a trial) it
+  queues that run (`queue_run`, urgent, origin `watcher`, expires after 20 s)
+  and takes no lock and no capture; it still taps when `floor_manager`'s Auto
+  is off, the queue refuses, or Auto is not on 20 s after the request
+  (`REQUEST_GRACE_S`). A hold or pause ends the episode. After `wake()`
   it waits for a frame captured after the wake so an old floor cannot trigger
   it. Skipped while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
@@ -891,6 +904,10 @@ rationale is not documented:
     median-filters three readings, starts a new run on `mark_prestige` or a
     confirmed level drop, and persists to `temp/run_tracker.json`. A reading
     older than 120 s blocks the decision.
+    While a fresh level reading is more than 5 levels below the tracked run's
+    best (`run_tracker.drop_pending`: a prestige by hand that the tracker
+    has not confirmed yet), the step answers not due before any rule and the
+    `prestige_level` watcher stays silent.
     A due prestige is then offered to `features/prestige_hold.py` (owner
     2026-12-11): held while the Elixir 3x Experience buff or a star buff
     shows (latest frame loop frame under 10 s old, else one fresh
@@ -899,6 +916,20 @@ rationale is not documented:
     XP, `run_tracker.level_fraction`), at most `PRESTIGE_HOLD_MAX_MIN` per run
     (clock keyed on `run_tracker.run_start_ts`); never at
     `PRESTIGE_MAX_LEVEL`.
+    Two limits can make the check due besides the level (2026-12-30, Strategy
+    card, group Prestige; `features/prestige_gate.limits_due`):
+    `prestige.after_minutes` (the run is this old) and `prestige.at_floor`
+    (the deepest floor reached in this run is this floor). Both are 0 (off)
+    in every preset. They apply only while the rule is `level` or `xp`, after
+    the target hold and before the buff hold, and a missing fact is never
+    due: both need a level reading no older than 30 s that can belong to
+    the tracker's run (`run_tracker.level_in_run`; a manual prestige the
+    tracker has not confirmed yet reads as a level far below the run's
+    best), the time limit then needs the run age, the floor limit
+    `econ.deepest_floor()`, an exact current floor and a run at least
+    `min_run_s` old. The log line names every set
+    limit: `prestige_check: DUE - ...; limit after 240 min: run 241.3 min,
+    reached`.
   - `mark_prestige`: starts a new run in the tracker (the prestige workflow
     calls it right after Confirm, so the next check does not see the old
     run's stall).
@@ -974,7 +1005,7 @@ rationale is not documented:
     workflow and ignored; settings `stocks.excess` / `stocks.band` are the
     default of `bomb_count_gt` and Deep Delve's threshold), `star_floor` (`mode` immediate / after_world1 /
     buff_only, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
-    while `state.star_floor_active` and the HUD shows the zodiac telescope;
+    while a star claim is applied (`features/floor_view.star_active()`) and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
   - `build_targets` (no fields; the only step of the workflow
@@ -1195,9 +1226,11 @@ cannot combine two presets.
   preset's own arming marker dropped (an unknown name is not a permission).
   The normalized section keeps `prestige.rule: never` for the fallback so a
   later save cannot rediscover the preset's default. A present but invalid
-  `prestige.at_level` or `prestige.mode_level` does the same for that preset:
-  the unreadable threshold means never, not the preset's own level (an absent
-  threshold still inherits). If the file cannot be
+  `prestige.at_level`, `prestige.after_minutes` or `prestige.at_floor` does
+  the same for that preset: the unreadable threshold means never, not the
+  preset's own value (an absent threshold still inherits). A
+  `prestige.mode_level` left in a store from before version 8 is dropped on
+  the read whatever its value (it merged into `prestige.at_level`). If the file cannot be
   read at all, `ensure_store()` runs on the conservative record
   (`Strategy()`: prestige never, no activities, contracts off, upgrades on),
   logs it, and mirrors the switches in memory only: `temp/workflow_auto.json`
@@ -1473,7 +1506,7 @@ never raised. Phase 4b applies the winning claim through
   target farming, not a park. In the `_buff_only` modes
   (progression/pets/happybot/contracts)
   `buff_park=True` and an existing park holds even when a deeper star floor is
-  known. The actuator uses the flag for the legacy `_buff_parked` view; old
+  known. The actuator notes the flag with the applied claim (`features/floor_view.py`, `buff_parked()`); old
   journal claims without the field keep the previous park reading.
 - **No star floor known, remembered park**: while the star activity is
   latched (`star_floor_active`) and `parked_floor` is set but the last panel
@@ -1502,9 +1535,16 @@ never raised. Phase 4b applies the winning claim through
   `reconcile()` runs inside the
   `floor_manager` workflow under the action lock, publishes
   `state.floor_claim` / `floor_claim_activity` / `floor_claim_hold`, and
-  syncs the legacy views the rest of the bot still reads
-  (`star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
-  `floor_hold_until`, `target_floor`). The `star_floor` step is now only a
+  once the action succeeded, notes the claim as applied in
+  `features/floor_view.py` (`state.floor_applied`, `state.floor_star_floor`).
+  The questions the rest of the bot asks are views of that one record
+  (`star_active()`, `buff_parked()`, `parked_final()`, `parked_floor()`);
+  the four flags they replace (`state.star_floor_active`,
+  `floors._buff_parked`, `_parked_final`, `_parked_floor`) and the
+  actuator's `_sync_legacy` are gone since 2026-12-30 (SIMPLIFY_PLAN S5c).
+  The record is memory only, so after a restart nothing is parked until
+  the first claim is applied, as before. The actuator still clears
+  `target_floor` while another activity holds the floor. The `star_floor` step is now only a
   call to the claim and the actuator; its old `mode`/`prefer_floors` fields
   remain valid JSON but decide nothing.
   A resume marks the floor stale and asks `floor_confirm` to read at once

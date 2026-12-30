@@ -1,6 +1,7 @@
 """The arbiter (features/arbiter.py, features/beliefs.py): decide() on built
 beliefs (the tables, the activity claim and the combo row that claim selects)
 and the journal passes (compare, shadow_check, shadow_star, latest)."""
+from features import floor_view
 import itertools
 import json
 import os
@@ -273,7 +274,7 @@ class GuessedFloorCheckTest(unittest.TestCase):
                     mock.patch.object(beliefs, "combo_rows_belief", return_value=rows), \
                     mock.patch.object(state, "current_floor", 45, create=True), \
                     mock.patch.object(state, "current_floor_stale", True, create=True), \
-                    mock.patch.object(state, "star_floor_active", False, create=True), \
+                    mock.patch.object(state, "floor_applied", None, create=True), \
                     mock.patch.object(state, "target_floor", None, create=True), \
                     mock.patch.object(state, "target_hold", "", create=True), \
                     mock.patch("features.drone_pause.fix_toggles"), \
@@ -368,12 +369,12 @@ class ShadowTest(unittest.TestCase):
         floors.reset_after_prestige()
         logs = []
         saved = {k: getattr(state, k, None) for k in ("current_floor", "current_floor_stale", "current_floor_source",
-                                                       "current_floor_ts", "star_floor_active", "target_floor",
+                                                       "current_floor_ts", "floor_applied", "target_floor",
                                                        "target_hold")}
         try:
             state.current_floor, state.current_floor_stale = 64, False
             state.current_floor_source, state.current_floor_ts = "banner", NOW - 3
-            state.star_floor_active, state.target_floor, state.target_hold = False, None, ""
+            state.floor_applied, state.target_floor, state.target_hold = None, None, ""
             floors._applied = "mega"
             floors._last_destruct.update(mega=500, infinity=100)
             floors._last_exp_count = 0
@@ -423,15 +424,15 @@ class ShadowTest(unittest.TestCase):
         try:
             with mock.patch.object(state, "current_floor", 20, create=True), \
                     mock.patch.object(state, "current_floor_stale", True, create=True), \
-                    mock.patch.object(state, "star_floor_active", True, create=True):
-                floors._parked_floor = 22
+                    mock.patch.object(state, "floor_applied", floor_view.record("star_follow"), create=True), \
+                    mock.patch.object(state, "floor_star_floor", 22, create=True):
                 floors._applied = "exp"
                 snap = beliefs.snapshot(NOW)
                 self.assertFalse(snap["floor"].exact)
                 self.assertEqual((snap["floor_guess"].value, snap["floor_guess"].exact), (22, False))
                 self.assertEqual((snap["applied"].value, snap["applied"].exact), ("exp", False))  # not seen
-                self.assertEqual(floors._parked_floor, 22)
-                self.assertTrue(state.star_floor_active)
+                self.assertEqual(floor_view.parked_floor(), 22)
+                self.assertTrue(floor_view.star_active())
         finally:
             floors.reset_after_prestige()
 

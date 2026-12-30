@@ -154,7 +154,7 @@ become one control "Chain: running / paused / running from floor N".
 |---|---|---|---|
 | **S0** | Sweep: dead code, a dead setting, superseded workflows and route, the Smart Craft pause gap, doc statuses | none, except the pause fix | built |
 | **S1** | Combo rows PR 5: delete the old rules, the other hold modes, the interim suit switcher and their settings | none while the rows are on | the two items below |
-| **S2** | Prestige: one mechanism, with the limits of section 3 | new limits only when set | S1 not needed |
+| **S2** | Prestige: one mechanism, with the limits of section 3 | new limits only when set | built |
 | **S3** | One switch per feature: section 3, `floor_mode` dissolved | dashboard; parity grid for the floor | S1 |
 | **S4** | Settings: Advanced fold, retire and merge, drop migrated keys | dashboard | - |
 | **S5** | One claim, one decision | small; shadow first | S1 |
@@ -217,7 +217,7 @@ settings migration drops the keys.
 Covers old R7 (obsolete: the table it reshapes is deleted), R10, the bomb and
 buy halves of R13, change 2 of R8 and most of R12's readers.
 
-### S2. Prestige (decision 4)
+### S2. Prestige (decision 4) (built 2026-12-30)
 
 - Keep `prestige_check`, `prestige_gate` and `prestige_hold`.
   Delete `policy/prestige.py` as a shadow table and the journal comparison in
@@ -227,6 +227,45 @@ buy halves of R13, change 2 of R8 and most of R12's readers.
 - Merge `prestige.mode_level` into `prestige.at_level` (store migration).
 - `test_prestige_safety` passes with no case removed; every new limit defaults
   to never.
+
+As built:
+
+- Fields `prestige.after_minutes` (0 to 10080) and `prestige.at_floor` (0 to
+  999), store version 8. `prestige_gate.limits_due` is the one reader; the
+  `prestige_check` step asks it on all three of its paths (level, XP, stall)
+  after the target hold and before the buff hold. A limit only ever turns
+  "not due" into "due", and only while the rule is `level` or `xp`.
+- What "fresh" means. Both limits first need a level reading no older than
+  30 s that can belong to the tracker's run (`run_tracker.level_in_run`: not
+  more than 5 levels below the run's best), because after a prestige the
+  tracker has not confirmed yet the old run's age and deepest floor are still
+  stored (PR #300 review). Then, after minutes: the run tracker's run age. At
+  floor: `econ.deepest_floor()` above 0, an exact current floor
+  (`state.current_floor` set and not stale) and a run at least as old as the
+  step's `min_run_s`. Anything else is not due.
+- `prestige.mode_level`: the check always prestiged at `at_level`, so the
+  migration keeps every saved `at_level` as it is and drops the second number
+  (the live store had pets at 180 beside a `mode_level` of 163). **One
+  behaviour change comes with it:** the `prestige_level` watcher, which only
+  asks for an earlier check, used to read `mode_level` and so was silent
+  outside the pets and Happy-Bot floor modes. It now reads
+  `prestige_gate.early_check_level`: the level rule's `at_level`, or its
+  `latest_level` when that is higher, in every preset. In the `prestige`
+  preset the check at the "at the latest" level therefore comes up to 60 s
+  sooner.
+- One guard was added to the kept mechanism, from the review of PR #300:
+  while a fresh level reading is more than 5 levels below the tracked run's
+  best (a prestige by hand, not yet confirmed by the tracker's three
+  readings), `prestige_check` is not due and the watcher is silent. It only
+  postpones, by about 10 s.
+- Safety case 18 asked the deleted table; it now asks the live path the same
+  question on the same grid (interlock refuses, watcher silent, no limit due,
+  the real `auto_prestige` steps tap nothing), also with both limits set.
+  Cases 19 to 24 are the limits. `tests/test_policy_prestige.py` went with
+  the table.
+- Left for S3: the Prestige section's layout and the "by XP" wording for
+  "At level" 0. The two limits are ordinary rows of the Strategy card's
+  Prestige group until then, and the card's summary line names a set limit.
 
 ### S3. One switch per feature
 
@@ -291,8 +330,8 @@ Shadow first where a tap could change, as the old plan says.
 | --- | --- | --- |
 | S5a | The claim before the tables; the star step journals the decision it acted on (no second `decide`); `auto_floor` is a belief, so `facts.build` and `facts.live` answer alike; table, claim and row errors counted in `state.policy_errors` and shown on the Why? card; the floor check compares its own Chain, pause mode, toggles, right toggle and mine-hold answers with the Decision and journals differences as `decision_vs_live` | built 2026-12-30, **comparing only** |
 | S5b | `_manage_autofire` actuates the Decision for those controls; its own `facts.live` call goes | not built: needs a deployed day of `decision_vs_live` in `temp/decisions.jsonl` first |
-| S5c | The legacy flags as views of `state.floor_claim`; `_sync_legacy` goes | not built |
-| S5d | The Floor Auto guard requests an urgent `floor_manager` run instead of tapping (shadow `would_request` first) | not built |
+| S5c | The legacy flags as views; `_sync_legacy` goes. Built as views of the claim the actuator last **applied** (`features/floor_view.py`: `state.floor_applied`, `state.floor_star_floor`), not of `state.floor_claim`: that one is published before the action and would call a failed move a park. `state.star_floor_active`, `floors._buff_parked`, `_parked_final` and `_parked_floor` are deleted. Not done on purpose: `release_buff_park` still ends the park itself (the old plan's "only request the run" would change when the drones unpause), and the actuator still clears `target_floor` | built 2026-12-30, same answers as the flags |
+| S5d | The Floor Auto guard requests an urgent `floor_manager` run instead of tapping. Built as a shadow: once per "Auto is off" episode the guard journals `would_request` (stage `floor_auto` in `temp/decisions.jsonl`) and, when Auto is on again, after how long and by which path; it keeps tapping. The request itself is behind the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off), with a tap when `floor_manager` is off, the queue refuses or Auto is still off after 20 s | shadow and trial setting built 2026-12-31, **the guard still taps by default**. To finish: read the `floor_auto` records of a deployed day, try the setting, compare `after_s` by tap and by request, then make the request the default and delete the setting |
 
 Why S5a only compares: a parity grid (`tests/test_one_decision.py`, about 4,000
 combinations of floor, slot, strategy, mine-hold setting, pause and floor
