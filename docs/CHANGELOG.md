@@ -80,6 +80,47 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified: the real bot and the live dashboard. Deploy: back up
   `config/user_settings.json`, then restart.
 
+### Test window A on the live bot: the floor check now switches its controls from the Decision (local config)
+
+- **Why a window.** The live preset is `deep` (prestige never) and the bot
+  sits on a star park, so the journal only ever showed the claim
+  `star_park`: 253 floor checks from 00:53 to 03:03 without a difference
+  between the check's own tables and the Decision, all on one claim. A free
+  floor had to be made to see the others. Ordered by the plan's
+  orchestrator under the owner's "proceed with necessary deployed tests";
+  restarts were held by the deploy owner for the window.
+- **What was changed, through the bot's own API, 03:37:57 to 03:48:25:**
+
+| Time | File | Key | Before | After |
+| --- | --- | --- | --- | --- |
+| 03:37:57 | strategy store, preset `deep` | `activities.star_park` | `true` | `false` |
+| 03:42:17 | strategy store, preset `deep` | `activities.target_farm` | `true` | `false` |
+| 03:44:58 | `config/user_settings.json` | `operation.FLOOR_CHECK_USES_DECISION` | `false` | `true` (**left on**) |
+| 03:48:25 | strategy store, preset `deep` | `activities.target_farm` | `false` | `true` (restored) |
+| 03:48:25 | strategy store, preset `deep` | `activities.star_park` | `false` | `true` (restored) |
+
+- **What happened.** With the star park off the first check claimed `climb`
+  on floor 78; 27 s later the armed build target (`build_w3_statues`)
+  claimed the floor (`target_farm`, held on 78). With the target off as well
+  the claim became `delve`: the miner jumped from floor 78 to 36 and climbed
+  to 39. **The delve was not foreseen**: the journal's claim list before the
+  window named only `star_park` and `climb`. It ran for six minutes and
+  ended when the star park was restored (floor 78 again at 03:48:45).
+- **Result for S5b.** 35 floor checks from 03:37:57 to 03:49:33 over the
+  claims `climb` (1), `target_farm` (8), `delve` (24) and `star_park` (2):
+  no `decision_vs_live` difference, no table or decision error. The last 18
+  were switched from the Decision (`controls_from: decision`). The setting
+  stays on. Back to the old path at any time, without a restart:
+  `operation.FLOOR_CHECK_USES_DECISION` = `false` through
+  `/api/config/settings/patch`.
+- **Not tested.** `FLOOR_AUTO_GUARD_REQUEST` was never switched on: the
+  guard was blocked by a hold for the whole window (`target_farm`, then
+  `delve`), and during the one free check the floor check itself had
+  already switched Auto on. The guard wrote no `floor_auto` record. On this
+  preset the guard only acts if the game switches Auto off on a free floor,
+  which did not happen; the request mode stays an untested trial.
+- **Also seen.** The recorder watcher's comparison stayed without a
+  difference through the bomb change (Veinmorpher -> Plenty -> Veinmorpher).
 ### Counted: screenshot streams open at the same time (branch `feat/simplify-s6-stream-count`)
 
 - Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("one shared gRPC stream
