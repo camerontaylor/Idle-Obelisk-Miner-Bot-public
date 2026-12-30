@@ -370,7 +370,7 @@ class MaxedSignTest(unittest.TestCase):
             {"stats": {"stars_super_star_upgrades_array": {str(i): 1 for i in range(8)}}}), 0)
 
     def test_every_sign_is_labelled_priced_capped_and_selectable(self):
-        """What a newly discovered star needs (last: Hercules, 2026-12-28)."""
+        """What a newly discovered star needs (last: Draco, 2026-12-31)."""
         from config import registry
         from features import currency_panel
         from game import star_costs
@@ -410,6 +410,28 @@ class MaxedSignTest(unittest.TestCase):
         self.assertTrue(floors._floor_maxed(46, maxed))
         self.assertFalse(floors._floor_maxed(73, maxed))
         self.assertFalse(floors._floor_maxed(83, maxed))
+
+    def test_draco_glyph_of_another_floor_is_read(self):
+        """The template is the crop the bot saved on floor 86; this is the one
+        it saved on floor 82 (both 2026-12-31, read as "?" until then)."""
+        name, score = zodiac.classify(frame("floors/sign_draco_floor_82.png"))
+        self.assertEqual(name, "draco")
+        self.assertGreater(score, 0.95)
+        self.assertEqual(zodiac.SIGNS[15], "draco")      # its index in stars_star_level_array
+
+    def test_draco_differs_from_every_other_sign(self):
+        crop = zodiac.templates()["draco"]
+        for name, tpl in zodiac.templates().items():
+            if name != "draco":
+                self.assertLess(float(cv2.matchTemplate(crop, tpl, cv2.TM_CCOEFF_NORMED)[0][0]), 0.6, name)
+
+    def test_an_unread_glyph_may_be_draco_only_on_its_own_floors(self):
+        floors.S._sign_names = {46: None, 86: None, 90: None}
+        self.addCleanup(setattr, floors.S, "_sign_names", {})
+        maxed = set(zodiac.SIGNS) - {"draco"}
+        self.assertTrue(floors._floor_maxed(46, maxed))
+        self.assertFalse(floors._floor_maxed(86, maxed))
+        self.assertFalse(floors._floor_maxed(90, maxed))
 
     def test_a_frame_caught_while_the_tab_draws_loses_signs(self):
         """The defect, from two crops the live bot saved on 2026-12-25: an
@@ -534,8 +556,8 @@ class PreviousRunsExportTest(unittest.TestCase):
         self.assertEqual(zodiac.permanent_cap_bonus(), zodiac.cap_bonus())
 
     def test_every_sign_but_the_new_ones_is_maxed(self):
-        # Hercules was not discovered yet in this export (level 0)
-        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion", "hercules"})
+        # Hercules and Draco were not discovered yet in this export (level 0)
+        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion", "hercules", "draco"})
 
     def test_star_chasing_skips_the_maxed_floors_and_takes_orions(self):
         # floor 69, not 67: STAR_AVOID_BOMB_PENALTY drops a star on 67-68
@@ -545,6 +567,46 @@ class PreviousRunsExportTest(unittest.TestCase):
         self.assertFalse(floors.sign_maxed(69))
         # with no Orion floor in reach there is no star floor worth parking on
         self.assertIsNone(floors.pick_sign([8, 28, 41]))
+
+    def test_a_cap_seen_on_the_stars_page_beats_the_calculated_one(self):
+        """Owner 2026-12-31: Aries 24/28 and Gemini 22/28 were not chosen. The
+        calculated cap (base + bought cap levels) made them maxed; other
+        sources raise single stars and only the page shows the real cap."""
+        self.addCleanup(zodiac.forget_noted)
+        floors.S._sign_names = {8: "aries", 28: "cancer", 69: "orion"}
+        calculated = zodiac.cap("aries")
+        self.assertIn("aries", zodiac.maxed_signs())
+        self.assertIsNone(floors.pick_sign([8, 28]))
+        zodiac.note_cap("aries", calculated + 6)
+        self.assertEqual(zodiac.cap("aries"), calculated + 6)
+        self.assertEqual(zodiac.caps()["aries"], calculated + 6)
+        self.assertNotIn("aries", zodiac.maxed_signs())
+        self.assertIn("cancer", zodiac.maxed_signs())
+        self.assertEqual(floors.pick_sign([8, 28]), 8)
+        # caps only rise, and a level at the seen cap is maxed again
+        zodiac.note_cap("aries", calculated)
+        self.assertEqual(zodiac.cap("aries"), calculated + 6)
+        self.assertIn("aries", zodiac.maxed_signs({"aries": calculated + 6}))
+        for bad in (("aries", None), ("aries", 0), ("aries", True), ("aries", "30"), ("nosign", 30)):
+            zodiac.note_cap(*bad)
+        self.assertEqual(zodiac._noted_caps, {"aries": calculated + 6})
+
+    def test_seen_caps_survive_a_restart(self):
+        import tempfile
+        from pathlib import Path
+        self.addCleanup(zodiac.forget_noted)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "star_caps.json"
+            with mock.patch.object(zodiac, "_CAPS_PATH", path):
+                zodiac.forget_noted()
+                zodiac.note_cap("gemini", 28)
+                zodiac.forget_noted()                   # the restart
+                self.assertEqual(zodiac.cap("gemini", 2), 28)
+                path.write_text("not json", encoding="utf-8")
+                zodiac.forget_noted()
+                self.assertEqual(zodiac.cap("gemini", 2), 22)      # unreadable: calculated
+        zodiac.forget_noted()
+        self.assertIsNone(zodiac._caps_file())          # tests never touch the live file
 
 
 if __name__ == "__main__":

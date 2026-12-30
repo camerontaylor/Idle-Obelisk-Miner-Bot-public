@@ -108,7 +108,7 @@ STAR_TAG_GROUPS = (
     ("Vein zones", ("stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea", "beach", "valley",
                     "jungle", "volcano", "jurassic", "roman", "industrial", "warfront", "neon")),
     ("Stars", ("aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio", "sagittarius",
-               "capricorn", "aquarius", "pisces", "ophiuchus", "orion", "hercules")),
+               "capricorn", "aquarius", "pisces", "ophiuchus", "orion", "hercules", "draco")),
     ("Worlds", ("w1", "w2", "w3")),
 )
 

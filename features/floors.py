@@ -1249,9 +1249,8 @@ def pick_sign(usable, priority=None, maxed_ok=False):
             target = targets.vein_prefer()
         except Exception:
             target = None
-    bonus = zodiac.cap_bonus()
-    caps = {name: base + bonus for name, base in zodiac.BASE_CAPS.items()}
-    return sp.choose(usable, tags, signs=S._sign_names, levels=zodiac.levels(), caps=caps, target=target)
+    return sp.choose(usable, tags, signs=S._sign_names, levels=zodiac.levels(), caps=zodiac.caps(),
+                     target=target)
 
 
 # With the strategy's "Lowest Stone floor" (the Platinize preset) star chasing
