@@ -74,7 +74,7 @@ test('registry sections render from the schema: select, unit, hint and note',()=
   assert.match(html,/\[1\.\.100000\]/);
   assert.match(html,/charge &quot;count&quot;/);
   assert.match(html,/<span class="cfg-unit">ch<\/span>/);
-  // text kind (TRANSMUTE_HOLD_BANDS): a wide plain text input, no numeric keypad or range
+  // text kind: a wide plain text input, no numeric keypad or range
   const bands=html.match(/<input[^>]*id="cfg-bombs-BOMB_BANDS"[^>]*>/)[0];
   assert.match(bands,/value="60:long,1:inverted"/);
   assert.doesNotMatch(bands,/inputmode/);

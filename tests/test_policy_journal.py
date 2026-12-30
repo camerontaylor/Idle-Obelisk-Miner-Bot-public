@@ -1,5 +1,5 @@
-"""The decision journal: phase 3a wrote `table` next to `actuated`; since
-phase 3c the table's bomb IS the decision (`decision.bomb`).
+"""The decision journal (`arbiter._finish`, temp/decisions.jsonl): the
+decision, its claim, the claim memory and the run inputs a reader needs.
 
 No ADB, no store: the journal is written to a temporary directory.
 """
@@ -10,41 +10,32 @@ import unittest
 from unittest import mock
 
 import config.settings as s
-from config import strategies
 from features import arbiter
 from features.beliefs import Belief
-from features.policy import autofire
 from features.policy import strategy as ps
+from tests import test_arbiter as ta
 
 NOW = 1000.0
-CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 1050,
-       "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
-       "chain_floor": 60, "mine_holds": False,
-       "mine_holds_bomb_min": 300, "transmute_hold": "off", "transmute_hold_force": "off",
-       "exp_buff_autofire": True, "deepest_floor": 40, "star_exp_min_floor": 25,
-       "veinmorph_min_floor": 0, "star_max_floor": 48, "star_prefer": None}
+HOLD_HAND = {"bomb": "transmuter", "style": "hold"}
 
 
 def deep():
-    return ps.Strategy(activities=frozenset({"delve"}),
-                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER,
-                                      exp=ps.Exp(after_exp_gain=24, from_floor=44,
-                                                 excess_from_floor=38)))
+    return ps.Strategy(activities=frozenset({"delve"}))
 
 
 def belief(value, exact=True):
     return Belief(value, "test", NOW, exact)
 
 
-def make():
+def make(rows=None):
     b = {
         "floor": belief(30), "floor_guess": belief(30), "applied": belief("plenty"),
         "automation_paused": belief(False), "star_floor_active": belief(False),
         "parked_floor": belief(None), "target_floor": belief(None), "target_veins": belief(""),
-        "target_ore": belief(False), "saving": belief(""), "delve_live": belief(False),
-        "floor_hold_until": belief(0.0),
+        "delve_live": belief(False), "floor_hold_until": belief(0.0),
         "exp_buff": belief(False), "world1_done": belief(True),
-        "cfg": belief(dict(CFG)), "strategy": belief(deep().as_dict()),
+        "cfg": belief(dict(ta.CFG)), "strategy": belief(deep().as_dict()),
+        "combo_rows": belief(rows if rows is not None else ta.preset_rows("deep")),
     }
     for name in ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph"):
         b[f"bombs.{name}"] = belief({"plenty": 300, "transmuter": 400}.get(name, 0))
@@ -52,13 +43,12 @@ def make():
 
 
 class JournalTest(unittest.TestCase):
-    def test_decide_takes_the_table_answer(self):
-        """Phase 3c: the table is the decision, not a shadow next to it."""
-        snap = make()
-        d = arbiter.decide(snap, NOW)
-        self.assertEqual((d.bomb, d.bomb_because), autofire.table(snap, deep(), now=NOW))
+    def test_decide_takes_the_row_answer(self):
+        """The combo row is the decision, not a shadow next to it."""
+        d = arbiter.decide(make(ta.rows_with(auto="transmuter")), NOW)
         self.assertEqual(d.bomb, "transmuter")
-        self.assertIn("value order", d.bomb_because)
+        self.assertEqual(d.bomb_because, "Everything else: Transmuter Bomb")
+        self.assertEqual(d.bomb_because, d.combo["why"])
 
     def test_a_claim_error_is_journaled_not_raised(self):
         snap = make()
@@ -70,9 +60,8 @@ class JournalTest(unittest.TestCase):
         self.assertIn("ValueError", d.claim_error)
 
     def test_finish_journals_the_memory_the_decision_used(self):
-        # Review follow-up 1 (CR F2): the actuated decide call passes no
-        # memory, so its record must carry {} even when the shadow memory is
-        # non-empty.
+        # A decide call that passes no memory journals {} even when the
+        # module's claim memory is non-empty.
         snap = make()
         memory = {"delve": {"floor": 35, "expires": NOW + 30}}
         with mock.patch.object(arbiter.claims_policy, "memory", return_value=memory):
@@ -100,15 +89,18 @@ class JournalTest(unittest.TestCase):
 
     def test_the_table_error_is_journaled_not_raised(self):
         snap = make()
-        malformed = deep().as_dict()
-        malformed["bombs"]["order"] = 5        # the arbiter reads only bombs.exp.first
-        snap["strategy"] = belief(malformed)
-        d = arbiter.decide(snap, NOW)
+        with mock.patch.object(arbiter.drones, "right_toggle", side_effect=TypeError("bad row")), \
+                mock.patch.object(arbiter, "_combo_error"):
+            d = arbiter.decide(snap, NOW)
         self.assertIsNone(d.bomb)
-        self.assertIn("table error", d.bomb_because)
+        self.assertEqual(d.chain_because, "table error: TypeError: bad row")
+        self.assertEqual(d.right_because, d.chain_because)
+        self.assertEqual(d.combo, {"error": "RuntimeError: table facts unavailable"})
+        self.assertTrue(d.bomb_because.startswith("no combo row decision:"))
+        self.assertEqual(d.activity, "climb")           # the claim is still made
 
-    def test_finish_writes_the_bomb_and_the_hold_settings(self):
-        snap = make()
+    def test_finish_writes_the_bomb_the_claim_and_the_run_inputs(self):
+        snap = make(ta.rows_with(pulse="off"))
         d = arbiter.decide(snap, NOW)
         arbiter._last_claim_memory = None
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
@@ -127,28 +119,30 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(lines[0]["claims"], ["climb"])
         self.assertIsNone(lines[0]["claim_error"])
         self.assertIsInstance(lines[0]["claim_memory"], dict)
-        self.assertNotIn("legacy_owner", lines[0])   # audit 2026-12-13 (D6): no legacy owner
+        self.assertEqual(lines[0]["forced"], "transmuter")      # from the check's trace
         self.assertIn("target_prestige_hold", lines[0])
-        self.assertIn("settings", lines[0])
-        self.assertIn("TRANSMUTE_HOLD", lines[0]["settings"])
-        self.assertIn("TRANSMUTE_HOLD_FORCE", lines[0]["settings"])
-        self.assertIn("TRANSMUTE_HOLD_BANDS", lines[0]["settings"])
+        self.assertEqual(set(lines[0]["settings"]),
+                         {"PRESTIGE_TRANSMUTER", "FLOOR_PRIORITY", "STAR_CHASE_FROM_FLOOR"})
+        for gone in ("legacy_owner", "legacy_bomb", "legacy_because", "suit_actuate",
+                     "suit_switch", "suit_interim", "exp_gate_open"):
+            self.assertNotIn(gone, lines[0])
+        self.assertNotIn("actuated", lines[0]["decision"]["combo"])
         self.assertEqual(rec["decision"]["bomb"], d.bomb)
-        self.assertIsNone(rec["decision"]["hand"])       # mask off: no background input
+        self.assertEqual(d.bomb, "plenty")
+        self.assertIsNone(rec["decision"]["hand"])       # the row has no pulse: no background input
 
     def test_the_journal_carries_the_hand(self):
         """Owner 2026-12-12: the decision says which background input the
-        worker sends, so the journal must carry it (TRANSMUTE_HOLD=long)."""
+        worker sends, so the journal must carry it (a row with the pulse)."""
         snap = make()
-        snap["cfg"] = belief({**CFG, "transmute_hold": "pulse"})
         d = arbiter.decide(snap, NOW)
         self.assertEqual(d.bomb, "plenty")
-        self.assertEqual(d.hand, {"bomb": "transmuter", "style": "hold"})
+        self.assertEqual(d.hand, HOLD_HAND)
         with tempfile.TemporaryDirectory(prefix="policy-journal-") as tmp, \
                 mock.patch.object(s, "TEMP_DIR", tmp):
             rec = arbiter._finish("exp_autofire", NOW, "ok", {}, d, [], [], snap,
                                   ["autofire"], None)
-        self.assertEqual(rec["decision"]["hand"], {"bomb": "transmuter", "style": "hold"})
+        self.assertEqual(rec["decision"]["hand"], HOLD_HAND)
 
 
 if __name__ == "__main__":

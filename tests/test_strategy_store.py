@@ -192,8 +192,7 @@ class StoreActionsTest(StoreTestCase):
         record = strategy.current()
         self.assertEqual((record.name, record.floor_mode), ("deep", "veinmorph"))
         self.assertEqual(record.activities,
-                         frozenset({"target_farm", "delve",
-                                    "star_park", "star_follow", "vein_spend"}))
+                         frozenset({"target_farm", "delve", "star_park", "star_follow"}))
         self.assertEqual(record.buy.contracts, "deep")
         self.assertEqual(record.prestige.rule, "never")
 
@@ -245,8 +244,7 @@ class StoreActionsTest(StoreTestCase):
         save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
         with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
             record = strategy.current()
-        self.assertTrue({"star_park", "star_follow", "vein_spend", "hold"}
-                        <= record.activities)
+        self.assertTrue({"star_park", "star_follow", "hold"} <= record.activities)
 
     def test_an_activity_matching_the_preset_survives_the_mode_fallback(self):
         # Review follow-up 1 (CR F8): deep's own star_follow is True, but the
@@ -273,7 +271,7 @@ class StoreActionsTest(StoreTestCase):
             "prestige": {"floor_mode": "contracts"}}})
         record = strategy.current()
         self.assertEqual(record.floor_mode, "contracts")
-        self.assertTrue({"star_park", "vein_spend"} <= record.activities)
+        self.assertIn("star_park", record.activities)
         self.assertNotIn("star_follow", record.activities)
         self.assertNotIn("hold", record.activities)
 
@@ -496,20 +494,17 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current(), expected)
 
     def test_the_live_2026_12_12_settings_survive_the_migration(self):
-        """The settings the live base gained on 2026-12-12 survive the migration:
-        every setting the phase does not own stays exactly as written, and the
-        rows phases 4c and 4d own become overrides (never half-written plain
-        settings).
+        """The live settings of 2026-12-12 survive the migration: every setting
+        the store does not own stays exactly as written, and the Chain and drone
+        rows (`chain.default`, `chain.run_floor`, `drones.pause_below_floor`)
+        become overrides, never half-written plain settings.
 
-        Per the plan's "Where new things go", `DEEP_RESOURCE_BOMBS` becomes the
-        deep order in phase 3 (presets gain bombs.order); `SUIT_SWITCH` stays a
-        plain setting and the suit pairs are the protocol rows. Phase 4c owns
-        the Chain and drone rows (`chain.default`, `chain.run_floor`,
-        `drones.pause_below_floor`), and phase 4d replaces the 4c suit rows with
-        `drones.protocol` (which here equals the preset default, so no override
-        is written). The record still equals the phase 1 answer for the same
-        file (the dry run of the live saturn copies prints the same section:
-        active deep, floor_mode stars, prestige never)."""
+        `DEEP_RESOURCE_BOMBS`, `EXP_MIN_FLOOR` and `SUIT_SWITCH` are retired
+        settings: they stay in the old `floors` section of the file and are not
+        carried to a new section, and the named suit of `GRAINBOW_CHAIN_SUIT`
+        seeds nothing (the combo rows name the suits). The record still equals
+        the phase 1 answer for the same file: active deep, floor_mode stars,
+        prestige never."""
         data = json.loads(LIVE_2026_12_12.read_text(encoding="utf-8"))
         floors = dict(data["floors"])
         self.write({"floors": dict(floors)})
@@ -537,10 +532,14 @@ class MigrationTest(StoreTestCase):
                                             "GRAINBOW_CHAIN_SUIT", "GRAINBOW_CHAIN_SUIT_RESTORE",
                                             "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR",
                                             "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL",
+                                            "DEEP_RESOURCE_BOMBS", "EXP_MIN_FLOOR", "SUIT_SWITCH",
                                             # retired in S4 (docs/SIMPLIFY_PLAN.md)
                                             "CONTRACT_FLOOR_FOLLOW"}}
         self.assertNotIn("contracts", saved)
         self.assertEqual(self.migrated_floors(saved), expected_migrated)
+        # A retired setting is not copied to the section it used to move to.
+        self.assertNotIn("bombs", saved)
+        self.assertNotIn("tuning", saved)
         self.assertEqual(saved["strategy"]["overrides"]["deep"], {
             "activities.delve": False, "buy.contracts_on": False,
             "buy.prestige_transmuter": True, "chain.default": "paused",
@@ -548,15 +547,13 @@ class MigrationTest(StoreTestCase):
             "floor_mode": "stars",
             "prestige.at_level": 160, "prestige.latest_level": 185})
         fields = set(strategies.field_names())
-        # Phases 4c and 4d claim the Chain and drone rows the live base carried;
-        # 4d replaces the 4c suit rows with the protocol, so `drones.suit` is
-        # gone (a stored one would migrate to `drones.protocol`).
+        # The store has the Chain and drone rows the live base carried, and no
+        # suit row: the combo rows name the suits.
         self.assertTrue({"chain.default", "chain.run_floor",
-                         "drones.pause_below_floor", "drones.protocol"} <= fields)
-        self.assertNotIn("drones.suit", fields)
-        # The settings these phases do not own stay plain settings: phase 3
-        # (bombs) and the live interim suit switch take them, so the store must
-        # not half-claim them here.
+                         "drones.pause_below_floor"} <= fields)
+        self.assertFalse(set(strategies.RETIRED_FIELD_KEYS) & fields)
+        # The retired settings are not strategy fields either, and the store
+        # has no bomb fields.
         self.assertFalse({"DEEP_RESOURCE_BOMBS", "SUIT_SWITCH", "EXP_MIN_FLOOR"} & fields)
         self.assertFalse({key for key in fields if key.startswith("bombs.")})
         # The record is exactly the phase 1 answer for the same configuration.
@@ -703,9 +700,9 @@ class MigrationTest(StoreTestCase):
         self.assertFalse(any("migration" in w for w in self.warnings), self.warnings)
 
     def test_the_old_chain_and_suit_keys_become_overrides(self):
-        """Phase 4c: an explicit CHAIN_RUN_FLOOR / GRAINBOW_CHAIN_SUIT is the
-        owner's choice and is carried as a row; the old 0 means the destruct
-        floor and the old paused default. The backup keeps the old keys."""
+        """An explicit CHAIN_RUN_FLOOR / DRONE_PAUSE_BELOW_FLOOR is the owner's
+        choice and is carried as a row, with the old paused default. A named
+        GRAINBOW_CHAIN_SUIT seeds nothing. The backup keeps the old keys."""
         legacy = {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 55,
                   "GRAINBOW_CHAIN_SUIT": "frogger",
                   "GRAINBOW_CHAIN_SUIT_RESTORE": "off",
@@ -717,10 +714,10 @@ class MigrationTest(StoreTestCase):
         overrides = self.saved()["strategy"]["overrides"]["deep"]
         self.assertEqual(overrides["chain.run_floor"], 55)
         self.assertEqual(overrides["chain.default"], "paused")
-        # 4d: a named suit means "manage the suits", and stars_gold is the
-        # preset, so it seeds nothing; the retired restore key seeds nothing.
-        self.assertNotIn("drones.protocol", overrides)
-        self.assertNotIn("drones.chain_restore", overrides)
+        # A named suit only said "manage the suits" (the combo rows say
+        # which), so it seeds nothing; the restore key seeds nothing either.
+        self.assertFalse(set(strategies.RETIRED_FIELD_KEYS) & set(overrides))
+        self.assertNotIn("drones.switching", overrides)
         self.assertEqual(overrides["drones.pause_below_floor"], 62)
         # The old keys were read once into the store; with the store saved
         # they leave the file (S4) and stay in the backup.
@@ -732,8 +729,15 @@ class MigrationTest(StoreTestCase):
         self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 0}})
         self.migrate({"auto_prestige": False, "exp_gain_rush": False})
         overrides = self.saved()["strategy"]["overrides"]["deep"]
-        self.assertEqual((overrides["chain.run_floor"], overrides["chain.default"]),
-                         (int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)), "paused"))
+        # no saved BOMB_DESTRUCT_FLOOR: the setting's last default
+        self.assertEqual((overrides["chain.run_floor"], overrides["chain.default"]), (90, "paused"))
+
+    def test_an_explicit_zero_takes_the_saved_destruct_floor(self):
+        self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 0},
+                    "bombs": {"BOMB_DESTRUCT_FLOOR": 60}})
+        self.migrate({"auto_prestige": False, "exp_gain_rush": False})
+        overrides = self.saved()["strategy"]["overrides"]["deep"]
+        self.assertEqual((overrides["chain.run_floor"], overrides["chain.default"]), (60, "paused"))
 
     def test_an_existing_store_gets_the_4c_rows_once(self):
         self.write({"floors": {"CHAIN_RUN_FLOOR": 55, "GRAINBOW_CHAIN_SUIT": "midas",
@@ -762,35 +766,41 @@ class MigrationTest(StoreTestCase):
         # Version 2 already had the Chain and suit rows: seeding their old
         # settings again would overwrite the owner's own edits (F1).
         self.assertNotIn("chain.run_floor", overrides)
-        self.assertNotIn("drones.protocol", overrides)
+        self.assertNotIn("drones.switching", overrides)
+        self.assertFalse(set(strategies.RETIRED_FIELD_KEYS) & set(overrides))
 
-    def test_old_suit_off_becomes_protocol_off(self):
-        """4d: GRAINBOW_CHAIN_SUIT off meant no suit management; it becomes the
-        protocol's off row (which differs from the preset, so it seeds)."""
+    def test_old_suit_off_turns_suit_switching_off(self):
+        """GRAINBOW_CHAIN_SUIT off meant no suit management: the migrated store
+        has suit switching off (which differs from the preset, so it seeds)."""
         self.write({"floors": {"GRAINBOW_CHAIN_SUIT": "off"}})
         self.migrate({"auto_prestige": False, "exp_gain_rush": False})
         overrides = self.saved()["strategy"]["overrides"]["deep"]
-        self.assertEqual(overrides["drones.protocol"], "off")
-        # `drones.chain_clear` went with the golden-clear row (PR 1).
-        self.assertNotIn("drones.chain_clear", overrides)
+        self.assertIs(overrides["drones.switching"], False)
+        self.assertFalse(set(strategies.RETIRED_FIELD_KEYS) & set(overrides))
+        self.assertIs(strategy.current().drones.switching, False)
 
-    def test_a_version_3_store_converts_its_suit_rows(self):
-        """4d (store version 4): every preset's drones.suit / plenty_suit /
-        chain_restore collapse into drones.protocol, in one commit."""
+    def test_a_version_3_store_loses_its_suit_rows(self):
+        """A version 3 store carries the old suit rows (drones.suit,
+        plenty_suit, chain_restore). They are dropped in one commit; on a store
+        without combo rows a suit of "off" is kept as suit switching off, and
+        named suits leave nothing behind."""
         self.write({"floors": {},
                     "strategy": {"active": "deep", "version": 3, "overrides": {
                         "deep": {"drones.suit": "off", "drones.plenty_suit": "frogger",
-                                 "drones.chain_restore": "off", "drones.chain_clear": "off"},
+                                 "drones.chain_restore": "off"},
                         "leveling": {"drones.suit": "veinseeker", "drones.plenty_suit": "midas",
                                      "drones.chain_restore": "on"}}}})
         strategy.ensure_store()
         saved = self.saved()["strategy"]
         self.assertEqual(saved["version"], strategies.STORE_VERSION)
-        self.assertEqual(saved["overrides"]["deep"], {"drones.protocol": "off"})
-        self.assertEqual(saved["overrides"]["leveling"], {"drones.protocol": "stars_gold"})
-        self.assertEqual(strategy.current().drones.protocol, "off")
-        self.assertTrue(any("drones.suit 'off' -> drones.protocol 'off'" in w
+        self.assertEqual(saved["overrides"], {"deep": {"drones.switching": False}})
+        self.assertIs(strategy.current().drones.switching, False)
+        # The one value that is carried over is named once; the dropped keys
+        # are not.
+        self.assertTrue(any("the suit protocol was off -> drones.switching false" in w
                             for w in self.warnings), self.warnings)
+        self.assertFalse(any("unknown" in w or "dropped" in w for w in self.warnings),
+                         self.warnings)
 
     def test_a_version_3_store_seeds_nothing_from_the_old_settings(self):
         """CodeRabbit F1 on PR #13: a version-3 store already has every 4c row,
@@ -816,6 +826,198 @@ class MigrationTest(StoreTestCase):
         self.assertNotIn("chain.run_floor", overrides)
         self.assertNotIn("drones.pause_below_floor", overrides)
         self.assertTrue(any("outside the row's range" in w for w in self.warnings), self.warnings)
+
+
+class DropRetiredFieldsTest(unittest.TestCase):
+    """`strategies.drop_retired_fields`: the override keys of removed fields
+    (`strategies.RETIRED_FIELD_KEYS`) leave a preset's overrides."""
+
+    def test_the_retired_keys_are_dropped_without_a_warning(self):
+        fields = {"drones.protocol": "el_bear_plus", "drones.suit": "midas",
+                  "drones.plenty_suit": "frogger", "drones.chain_restore": "on",
+                  "activities.vein_spend": False,
+                  "prestige.at_level": 160, "chain.default": "paused"}
+        before = dict(fields)
+        for rows_set_up in (True, False):
+            warnings = []
+            out = strategies.drop_retired_fields(fields, "deep", warnings, rows_set_up=rows_set_up)
+            self.assertEqual(out, {"prestige.at_level": 160, "chain.default": "paused"})
+            self.assertEqual(warnings, [])
+        # A new dict: the caller's overrides are not edited.
+        self.assertEqual(fields, before)
+
+    def test_fields_without_a_retired_key_come_back_unchanged(self):
+        fields = {"prestige.at_level": 192, "drones.switching": True, "floor_mode": "pets"}
+        warnings = []
+        self.assertEqual(strategies.drop_retired_fields(fields, "prestige", warnings,
+                                                        rows_set_up=False), fields)
+        self.assertEqual(warnings, [])
+
+    def test_off_without_rows_becomes_suit_switching_off(self):
+        for key in ("drones.protocol", "drones.suit"):
+            for value in ("off", " OFF "):
+                warnings = []
+                out = strategies.drop_retired_fields({key: value, "prestige.at_level": 180},
+                                                     "pets", warnings, rows_set_up=False)
+                self.assertEqual(out, {"prestige.at_level": 180, "drones.switching": False},
+                                 (key, value))
+                self.assertEqual(len(warnings), 1, warnings)
+                self.assertIn("strategy.overrides.pets", warnings[0])
+                self.assertIn("drones.switching false", warnings[0])
+
+    def test_off_with_rows_set_up_adds_nothing(self):
+        warnings = []
+        out = strategies.drop_retired_fields({"drones.protocol": "off", "prestige.at_level": 180},
+                                             "pets", warnings, rows_set_up=True)
+        self.assertEqual(out, {"prestige.at_level": 180})
+        self.assertEqual(warnings, [])
+        # Rows set up is the default answer.
+        self.assertEqual(strategies.drop_retired_fields({"drones.protocol": "off"}, "pets"), {})
+
+    def test_off_never_replaces_a_stored_switching_value(self):
+        warnings = []
+        out = strategies.drop_retired_fields({"drones.protocol": "off", "drones.switching": True},
+                                             "deep", warnings, rows_set_up=False)
+        self.assertEqual(out, {"drones.switching": True})
+        self.assertEqual(warnings, [])
+
+    def test_only_off_is_carried_over(self):
+        # The other retired keys never said "no suit changes", whatever they hold.
+        for fields in ({"drones.protocol": "stars_gold"}, {"drones.plenty_suit": "off"},
+                       {"drones.chain_restore": "off"}, {"activities.vein_spend": False}):
+            self.assertEqual(strategies.drop_retired_fields(fields, "deep", [], rows_set_up=False),
+                             {}, fields)
+
+    def test_no_retired_key_is_a_field(self):
+        self.assertFalse(set(strategies.RETIRED_FIELD_KEYS) & set(strategies.field_names()))
+
+
+class RetiredFieldsStoreTest(StoreTestCase):
+    """A stored section from before version 7 still carries the suit protocol
+    and the `vein_spend` activity as overrides. It loads without them and the
+    next `ensure_store` writes the file back without them; nothing else in the
+    store may change, the prestige fields least of all."""
+
+    RETIRED = set(strategies.RETIRED_FIELD_KEYS)
+    DEEP_ROW = {"auto": "mega", "pulse": "transmuter",
+                "drones": ["elixir", "bombbear", "frogger"], "steps": []}
+
+    def section(self):
+        """The shape of the owner's store at version 6."""
+        return {
+            "active": "deep", "version": 6,
+            "overrides": {
+                "pets": {"activities.target_farm": False, "activities.vein_spend": False,
+                         "buy.sell_surplus": True, "drones.protocol": "off",
+                         "prestige.at_level": 180, "prestige.mode_level": 163},
+                "deep": {"activities.star_follow": False, "chain.default": "paused",
+                         "chain.run_floor": 55, "drones.pause_below_floor": 62,
+                         "drones.protocol": "el_bear_plus", "floor_mode": "delve_stars",
+                         "prestige.at_level": 160, "prestige.latest_level": 185},
+                "prestige": {"activities.vein_spend": False, "drones.switching": False,
+                             "floor_mode": "pets", "prestige.at_level": 192,
+                             "prestige.mode_level": 192}},
+            "rows": {"deep": {"other": dict(self.DEEP_ROW)}},
+            "combo_defaults": {"clicks": 4, "clicks_from": 90, "vein_swap": "plenty"},
+        }
+
+    def without_retired(self, overrides):
+        return {preset: {key: value for key, value in fields.items() if key not in self.RETIRED}
+                for preset, fields in overrides.items()}
+
+    def prestige_of(self, section, preset):
+        fields = strategies.resolve(preset, section["overrides"].get(preset))
+        return {key: value for key, value in fields.items() if key.startswith("prestige.")}
+
+    def test_a_version_6_store_loads_without_the_retired_overrides(self):
+        before = self.section()
+        self.write({"strategy": before})
+        record = strategy.current()
+        # Nothing is said about the retired keys: no "unknown field" warning,
+        # no carry-over note.
+        self.assertEqual(self.warnings, [])
+        loaded = strategy._read_store()
+        self.assertEqual(loaded["overrides"], self.without_retired(before["overrides"]))
+        self.assertEqual(loaded["rows"], before["rows"])
+        self.assertEqual(loaded["combo_defaults"], before["combo_defaults"])
+        # The read alone writes nothing.
+        self.assertEqual(self.saved()["strategy"], before)
+        # The active preset still never prestiges, at the owner's levels.
+        self.assertEqual((record.name, record.floor_mode), ("deep", "delve_stars"))
+        self.assertEqual((record.prestige.rule, record.prestige.at_level,
+                          record.prestige.latest_level), ("never", 160, 185))
+        self.assertNotIn("star_follow", record.activities)
+        self.assertNotIn("vein_spend", record.activities)
+        self.assertEqual((record.chain.default, record.chain.run_floor), ("paused", 55))
+        self.assertEqual((record.drones.switching, record.drones.pause_below_floor), (True, 62))
+
+    def test_ensure_store_rewrites_it_at_version_7_and_changes_nothing_else(self):
+        before = self.section()
+        self.write({"strategy": before, "bombs": {"BOMB_EXCESS_START": 100}})
+        strategy.ensure_store(self.root)
+        saved = self.saved()
+        after = saved["strategy"]
+        self.assertEqual(strategies.STORE_VERSION, 7)
+        self.assertEqual(after["version"], 7)
+        self.assertEqual(after["active"], "deep")
+        # Every override except the retired ones, value for value.
+        self.assertEqual(after["overrides"], self.without_retired(before["overrides"]))
+        for fields in after["overrides"].values():
+            self.assertFalse(self.RETIRED & set(fields), fields)
+        # The rows are set up, so the retired protocol "off" of `pets` adds no
+        # suit-switching override.
+        self.assertNotIn("drones.switching", after["overrides"]["pets"])
+        self.assertIs(after["overrides"]["prestige"]["drones.switching"], False)
+        self.assertEqual(after["rows"], before["rows"])
+        self.assertEqual(after["combo_defaults"], before["combo_defaults"])
+        self.assertEqual(set(after), {"active", "version", "overrides", "rows", "combo_defaults"})
+        # The rest of the settings file is not touched.
+        self.assertEqual(saved["bombs"], {"BOMB_EXCESS_START": 100})
+        self.assertFalse(any(key in w for w in self.warnings for key in self.RETIRED),
+                         self.warnings)
+        # No preset's prestige rule or level moved.
+        for preset in strategies.PRESET_NAMES:
+            self.assertEqual(self.prestige_of(after, preset),
+                             self.prestige_of({"overrides": self.without_retired(before["overrides"])},
+                                              preset), preset)
+        self.assertEqual(self.prestige_of(after, "deep")["prestige.rule"], "never")
+        self.assertEqual(self.prestige_of(after, "deep")["prestige.at_level"], 160)
+        self.assertEqual(self.prestige_of(after, "deep")["prestige.latest_level"], 185)
+        self.assertEqual(self.prestige_of(after, "pets")["prestige.rule"], "level")
+        self.assertEqual(self.prestige_of(after, "pets")["prestige.at_level"], 180)
+        self.assertEqual(self.prestige_of(after, "pets")["prestige.mode_level"], 163)
+        self.assertEqual(self.prestige_of(after, "prestige")["prestige.rule"], "level")
+        self.assertEqual(self.prestige_of(after, "prestige")["prestige.at_level"], 192)
+        self.assertEqual(self.prestige_of(after, "prestige")["prestige.mode_level"], 192)
+        record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
+        self.assertEqual(strategy.effective_rows("deep")["other"]["auto"], "mega")
+
+    def test_the_rewrite_happens_once(self):
+        self.write({"strategy": self.section()})
+        strategy.ensure_store(self.root)
+        first = self.path.read_bytes()
+        self.warnings.clear()
+        strategy.ensure_store(self.root)
+        self.assertEqual(self.path.read_bytes(), first)
+        self.assertEqual(self.saved()["strategy"]["version"], 7)
+
+    def test_without_rows_a_protocol_of_off_is_kept_as_suit_switching_off(self):
+        section = self.section()
+        del section["rows"]
+        self.write({"strategy": section})
+        strategy.ensure_store(self.root)
+        after = self.saved()["strategy"]
+        self.assertEqual(after["version"], 7)
+        expected = self.without_retired(section["overrides"])
+        expected["pets"]["drones.switching"] = False
+        self.assertEqual(after["overrides"], expected)
+        # The other presets had no "off": nothing is added to them.
+        self.assertNotIn("drones.switching", after["overrides"]["deep"])
+        for preset in ("deep", "pets", "prestige"):
+            self.assertEqual(self.prestige_of(after, preset),
+                             self.prestige_of({"overrides": self.without_retired(section["overrides"])},
+                                              preset), preset)
 
 
 class PresetShapeTest(unittest.TestCase):

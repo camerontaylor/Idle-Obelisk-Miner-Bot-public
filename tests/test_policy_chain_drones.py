@@ -1,32 +1,28 @@
-"""Phase 4c/4d policy tables: the Chain bomb, the drone pause mode and suit
-protocol, the fixed toggles, the mine-hold decision field and the suit
-protocol actuator (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md "Phase 4c"/"Phase
-4d"; docs/DRONE_SUIT_PROTOCOL.md; design 7.3-7.5, owner decisions f and j).
+"""The policy tables of the Chain bomb, the drone pause mode, the fixed
+toggles, the right "Drones Paused" toggle and the mine-hold decision field
+(design 7.3-7.5, owner decisions f and j), and the suit actuator's retry
+clock.
 
-One test per row and per guard, plus the actuator's hold, interval and
-back-off. The tables are pure: each test builds facts from the beliefs-like
-record `facts.live` takes and the strategy record's rows.
+One test per row and per guard. The tables are pure: each test builds facts
+from the values `facts.live` takes and the strategy record's rows. Which suits
+are worn is not a table here: the combo rows decide it.
 """
 import dataclasses
 import unittest
 from unittest import mock
 
-import config.settings as s
 from config import strategies
 from features import drone_suits
 from features.policy import chain, drones, facts, mine_holds
 
 
 def live(floor=30, exact=True, applied=None, crit=None, paused=False,
-         plenty_firing=None, strategy=None, cfg=None, away=False,
-         hold_mode="off"):
-    config = {"destruct_floor": 60,
-              "mine_holds": True, "mine_holds_min_floor": 0}
+         strategy=None, cfg=None, away=False):
+    config = {"mine_holds": True, "mine_holds_min_floor": 60}
     config.update(cfg or {})
     return facts.live(floor=floor, exact=exact, applied=applied,
-                      crit=crit, paused=paused,
-                      plenty_firing=plenty_firing, strategy=strategy or {},
-                      cfg=config, away=away, hold_mode=hold_mode)
+                      crit=crit, paused=paused, strategy=strategy or {},
+                      cfg=config, away=away)
 
 
 def strategy(**sections):
@@ -48,21 +44,11 @@ class ChainTableTest(unittest.TestCase):
         state, why = chain.decide(live(floor=50, strategy=strategy(chain={"default": "paused"})))
         self.assertEqual((state, "crit floor" in why), ("running", True))
 
-    def test_the_inverted_hold_pauses_the_chain(self):
-        """PR #11: while the inverted hold presses (hold_mode "inverted") the
-        Chain is paused, beating the strategy rows (the challenge's
-        always_running too); a crit floor still runs it, and a guess or the
-        paused bot leave it."""
-        def ch(**k):
-            return chain.decide(live(**k))[0]
-        self.assertEqual(ch(floor=2, hold_mode="inverted"), "paused")
-        self.assertEqual(ch(floor=2, hold_mode="inverted",
-                            strategy=strategy(chain={"always_running": True})), "paused")
-        self.assertEqual(ch(floor=50, hold_mode="inverted", crit=True), "running")
-        self.assertIsNone(ch(floor=2, exact=False, hold_mode="inverted"))
-        self.assertIsNone(ch(floor=2, hold_mode="inverted", paused=True))
-        for mode in ("off", "pulse"):
-            self.assertEqual(ch(floor=2, hold_mode=mode), "running", mode)
+    def test_a_crit_floor_beats_every_strategy_row(self):
+        rows = strategy(chain={"run_floor": 90, "default": "paused"})
+        self.assertEqual(chain.decide(live(floor=50, crit=True, strategy=rows))[0], "running")
+        self.assertIsNone(chain.decide(live(floor=50, crit=True, exact=False, strategy=rows))[0])
+        self.assertIsNone(chain.decide(live(floor=50, crit=True, paused=True, strategy=rows))[0])
 
     def test_always_running_row(self):
         state, why = chain.decide(live(floor=20, strategy=strategy(chain={"always_running": True,
@@ -189,113 +175,20 @@ class RightToggleTest(unittest.TestCase):
         self.assertEqual(drones.right_toggle(live(floor=20, applied="plenty",
                                                   strategy=self.rows()))[0], "paused")
 
-    def test_the_inverted_hold_lifts_the_transmuter_row_only(self):
-        """PR #11 (docs/INVERTED_HOLD.md 6): while the inverted hold presses
-        (hold_mode "inverted", floors.hold_fact) the hand bomb clears, so the
-        Transmuter row no longer forces the drones on; the floor rows decide
-        as everywhere: paused below pause_below_floor, running from it, and
-        running with the setting 0. Other hold kinds keep the Transmuter row."""
-        rows = self.rows()                         # pause below 55
-        def right(**k):
-            return drones.right_toggle(live(applied="transmuter", **k))[0]
-        self.assertEqual(right(floor=2, hold_mode="inverted", strategy=rows), "paused")
-        self.assertEqual(right(floor=65, hold_mode="inverted", strategy=rows), "running")
-        self.assertEqual(right(floor=2, hold_mode="inverted", strategy=self.rows(below=0)), "running")
-        self.assertEqual(right(floor=2, hold_mode="inverted", away=True, strategy=rows), "running")
-        self.assertIsNone(right(floor=2, exact=False, hold_mode="inverted", strategy=rows))
-        for mode in ("off", "pulse"):
-            self.assertEqual(right(floor=2, hold_mode=mode, strategy=rows), "running", mode)
-
     def test_a_bad_row_reads_as_off(self):
         rows = strategy(drones={"pause_below_floor": "deep"})
         self.assertEqual(drones.right_toggle(live(floor=1, strategy=rows))[0], "running")
 
 
-class SuitTableTest(unittest.TestCase):
-    def test_a_golden_clear_has_no_row_of_its_own(self):
-        """The golden-clear row went with `chain_clear` (PR 1 of
-        docs/COMBO_ROWS_PLAN.md): the suits answer from the rows below it and
-        nothing is urgent."""
-        want, urgent, why = drones.suit(live(applied="plenty", plenty_firing=True))
-        self.assertEqual((want, urgent), (("chain", "midas", "elixir"), False))
-        self.assertIn("plenty_in_use", why)
-        self.assertNotIn("golden", why)
+class SuitRowsTest(unittest.TestCase):
+    """The drone table decides no suits; the strategy keeps the one switch
+    that stops every suit change."""
 
-    def test_plenty_in_use_wears_the_chain_bomber_and_midas(self):
-        want, urgent, why = drones.suit(live(applied="plenty"))
-        self.assertEqual((want, urgent), (("chain", "midas", "elixir"), False))
-        self.assertIn("plenty_in_use", why)
-
-    def test_veinmorph_in_use_wears_elixir_and_void(self):
-        """Owner 2026-12-16: Midas only with Plenty; owner 2026-12-20:
-        Starburst only on a star park, so the Veinmorpher off a park wears
-        Elixir + Void like every bomb that is not Plenty."""
-        want, urgent, why = drones.suit(live(applied="veinmorph"))
-        self.assertEqual((want, urgent), (("elixir", "void", "veinseeker"), False))
-        self.assertIn("always", why)
-
-    def test_other_bombs_wear_elixir_and_void(self):
-        for applied in ("exp", "transmuter", "mega", "infinity", "off"):
-            self.assertEqual(drones.suit(live(applied=applied))[:2], (("elixir", "void", "veinseeker"), False),
-                             applied)
-        self.assertEqual(drones.suit(live(applied=None))[:2], (None, False))   # unknown slot: leave
-        unsure = dataclasses.replace(live(applied="exp"), applied_exact=False)
-        self.assertEqual(drones.suit(unsure)[:2], (None, False))              # remembered, unsure: leave
-
-    def test_starburst_only_on_a_star_park(self):
-        """Owner 2026-12-20: "Starburst should never be used when not on a
-        star parked": star_park / star_follow on the star floor wears Elixir +
-        Starburst (Plenty keeps its pair), any other activity does not."""
-        for protocol in ("stars_gold", "stars_bars"):
-            rows = strategy(drones={"protocol": protocol})
-            for activity in ("star_park", "star_follow"):
-                f = dataclasses.replace(live(applied="veinmorph", strategy=rows),
-                                        activity=activity, parked=True)
-                want, _urgent, why = drones.suit(f)
-                self.assertEqual(want, ("elixir", "starburst", "void"), (protocol, activity))
-                self.assertIn("star_parked", why)
-                # not yet on the star floor: no Starburst
-                off_floor = dataclasses.replace(f, parked=False)
-                self.assertEqual(drones.suit(off_floor)[0], ("elixir", "void", "veinseeker"), (protocol, activity))
-            for activity in ("climb", "target_farm", "vein_spend", "delve"):
-                f = dataclasses.replace(live(applied="exp", strategy=rows), activity=activity, parked=True)
-                self.assertNotIn("starburst", drones.suit(f)[0], (protocol, activity))
-
-    def test_vein_farm_wears_veinseeker_and_void(self):
-        """Owner 2026-12-19: locked on a floor to harvest veins -> Veinseeker +
-        Void, over every bomb row, in both swapping protocols."""
-        for protocol in ("stars_gold", "stars_bars"):
-            rows = strategy(drones={"protocol": protocol})
-            for applied in ("veinmorph", "plenty", "transmuter", None):
-                f = dataclasses.replace(live(applied=applied, strategy=rows), target_veins=True)
-                want, urgent, why = drones.suit(f)
-                self.assertEqual((want, urgent), (("veinseeker", "void", "elixir"), False), (protocol, applied))
-                self.assertIn("vein_farm", why)
-            # not farming veins: the bomb rows decide as before
-            self.assertNotEqual(drones.suit(live(applied="veinmorph", strategy=rows))[0], ("veinseeker", "void", "elixir"))
-        # a guessed floor or the owner's pause still leave the suits alone
-        guessed = dataclasses.replace(live(exact=False, applied="veinmorph"), target_veins=True)
-        self.assertIsNone(drones.suit(guessed)[0])
-        paused = dataclasses.replace(live(paused=True, applied="veinmorph"), target_veins=True)
-        self.assertIsNone(drones.suit(paused)[0])
-
-    def test_frogger_replaces_veinseeker_below_the_minable_veins(self):
-        """Owner 2026-12-22. Unknown depth or floor keeps the Veinseeker."""
-        vein, frog = ("elixir", "void", "veinseeker"), ("elixir", "void", "frogger")
-        for protocol in ("stars_gold", "stars_bars"):
-            rows = strategy(drones={"protocol": protocol})
-            for floor, last, want in ((78, 78, vein), (79, 78, frog), (89, 78, frog), (89, None, vein),
-                                      (47, 78, vein), (None, 78, vein)):
-                f = live(floor=floor, exact=floor is not None, applied="exp", strategy=rows,
-                         cfg={"veins_last_floor": last})
-                self.assertEqual(drones.suit(f)[0], want, (protocol, floor, last))
-            deep = live(floor=89, applied="exp", strategy=rows, cfg={"veins_last_floor": 78})
-            self.assertIn("frogger", drones.suit(deep)[2])
-            plenty = live(floor=89, applied="plenty", strategy=rows, cfg={"veins_last_floor": 78})
-            self.assertNotIn("frogger", drones.suit(plenty)[0])
-            # a vein farm in a zone the export does not know yet keeps it
-            farm = dataclasses.replace(deep, target_veins=True)
-            self.assertEqual(drones.suit(farm)[0], ("veinseeker", "void", "elixir"))
+    def test_the_drone_table_has_no_suit_decision(self):
+        self.assertFalse(hasattr(drones, "suit"))
+        self.assertEqual({name for name in ("pause_mode", "fixed_toggles", "right_toggle")
+                          if callable(getattr(drones, name, None))},
+                         {"pause_mode", "fixed_toggles", "right_toggle"})
 
     def test_veins_last_floor_from_the_export_else_the_setting(self):
         from features import beliefs, game_data
@@ -309,57 +202,15 @@ class SuitTableTest(unittest.TestCase):
             self.assertEqual(beliefs.veins_last_floor(66), 66)
             self.assertIsNone(beliefs.veins_last_floor(None))
 
-    def test_protocol_off_has_no_rows(self):
-        rows = strategy(drones={"protocol": "off"})
-        self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))
-        self.assertIn("no suit changes", drones.suit(live(strategy=rows))[2])
-
-    def test_switching_off_leaves_every_suit(self):
-        """Owner 2026-12-13: the Suit switching toggle off means no suit
-        changes at all; the protocol is kept."""
-        rows = strategy(drones={"switching": False})
-        for f in (live(applied="plenty", strategy=rows), live(applied="veinmorph", strategy=rows)):
-            want, urgent, why = drones.suit(f)
-            self.assertEqual((want, urgent), (None, False))
-            self.assertIn("suit switching off", why)
-
     def test_switching_off_reaches_the_record(self):
         from features.policy import strategy as strategy_store
         off = strategy_store._record({"active": "deep",
                                       "overrides": {"deep": {"drones.switching": False}}})
         self.assertIs(off.drones.switching, False)
-        self.assertEqual(off.drones.protocol, "stars_gold")
         on = strategy_store._record({"active": "deep", "overrides": {}})
         self.assertIs(on.drones.switching, True)
         self.assertEqual(strategies.check_field("drones.switching", False), False)
-
-    def test_transmuter_and_always_rows(self):
-        custom = {"label": "custom",
-                  "rows": (("transmuter_in_use", ("elixir", "frogger")),
-                           ("always", ("bombbear", "chain")))}
-        with mock.patch.dict(strategies.SUIT_PROTOCOLS, {"custom": custom}):
-            rows = strategy(drones={"protocol": "custom"})
-            self.assertEqual(drones.suit(live(applied="transmuter", strategy=rows))[0],
-                             ("elixir", "frogger"))
-            self.assertEqual(drones.suit(live(applied="exp", strategy=rows))[0],
-                             ("bombbear", "chain"))
-            self.assertEqual(drones.suit(live(applied="transmuter", paused=True, strategy=rows))[:2],
-                             (None, False))
-
-    def test_an_unknown_protocol_has_no_rows(self):
-        rows = strategy(drones={"protocol": "nope"})
-        self.assertEqual(drones.suit(live(applied="plenty", strategy=rows))[:2], (None, False))
-        self.assertIn("no suit changes", drones.suit(live(strategy=rows))[2])
-
-    def test_guard_1_guessed_floor_only_keeps(self):
-        self.assertEqual(drones.suit(live(floor=30, exact=False, applied="plenty"))[:2], (None, False))
-        self.assertIn("guessed floor", drones.suit(live(floor=30, exact=False))[2])
-        # An unknown floor is not a guess (the workflow step knows the bomb).
-        self.assertEqual(drones.suit(live(floor=None, exact=False, applied="plenty"))[0],
-                         ("chain", "midas", "elixir"))
-
-    def test_guard_6_paused(self):
-        self.assertEqual(drones.suit(live(paused=True))[:2], (None, False))
+        self.assertEqual(set(on.as_dict()["drones"]), {"switching", "pause_below_floor"})
 
 
 class MineHoldDecisionTest(unittest.TestCase):
@@ -373,13 +224,23 @@ class MineHoldDecisionTest(unittest.TestCase):
         self.assertFalse(mine_holds.allowed(live(floor=70, exact=False)))
         self.assertFalse(mine_holds.allowed(live(floor=None, exact=False)))
 
-    def test_below_the_destruct_floor_never_holds(self):
-        self.assertFalse(mine_holds.allowed(live(floor=54)))
+    def test_below_the_min_floor_never_holds(self):
+        self.assertFalse(mine_holds.allowed(live(floor=59)))
         self.assertTrue(mine_holds.allowed(live(floor=60)))
-
-    def test_min_floor_replaces_the_destruct_floor(self):
         self.assertTrue(mine_holds.allowed(live(floor=55, cfg={"mine_holds_min_floor": 55})))
         self.assertFalse(mine_holds.allowed(live(floor=54, cfg={"mine_holds_min_floor": 55})))
+
+    def test_the_min_floor_is_the_whole_floor_rule(self):
+        """No other floor stands in for it: a 0, a missing or an unreadable
+        value reads as floor 1, whatever else the configuration carries."""
+        for cfg in ({"mine_holds_min_floor": 0}, {"mine_holds_min_floor": None},
+                    {"mine_holds_min_floor": "deep"},
+                    {"mine_holds_min_floor": 0, "destruct_floor": 90, "destruct_min": 50}):
+            with self.subTest(cfg=cfg):
+                self.assertTrue(mine_holds.allowed(live(floor=1, cfg=cfg)))
+        f = live(floor=1)
+        del f.cfg["mine_holds_min_floor"]
+        self.assertTrue(mine_holds.allowed(f))
 
     def test_a_deep_floor_holds(self):
         self.assertTrue(mine_holds.allowed(live(floor=70)))
@@ -391,19 +252,19 @@ class MineHoldDecisionTest(unittest.TestCase):
         self.assertTrue(mine_holds.allowed(live(floor=20, cfg=rows)))
 
 
-class ProtocolActuatorTest(unittest.TestCase):
-    def setUp(self):
-        drone_suits.reset_protocol()
-        self.addCleanup(drone_suits.reset_protocol)
-        p = mock.patch.object(s, "SUIT_PROTOCOL_ACTUATE", True, create=True)
-        p.start()
-        self.addCleanup(p.stop)
+class SuitActuatorTest(unittest.TestCase):
+    """`drone_suits.settle` with the visit itself replaced: when it visits,
+    waits and backs off."""
 
-    def call(self, want, now=1000.0, urgent=False, ok=True, blocked=""):
+    def setUp(self):
+        drone_suits.reset()
+        self.addCleanup(drone_suits.reset)
+
+    def call(self, want, now=1000.0, ok=True, blocked=""):
         log = []
         with mock.patch.object(drone_suits, "_apply_pair", return_value=(ok, "" if ok else "no")) as apply:
             rec = drone_suits.settle(None, None, None, log.append, want, now=now,
-                                     urgent=urgent, blocked=blocked)
+                                     blocked=blocked)
         return rec, apply, log
 
     def test_a_new_pair_is_applied_at_once(self):
@@ -421,12 +282,6 @@ class ProtocolActuatorTest(unittest.TestCase):
     def test_a_second_change_right_after_a_swap_is_applied_at_once(self):
         self.call(("chain", "midas"), now=1000)
         rec, apply, _ = self.call(("elixir", "starburst"), now=1001)
-        self.assertEqual(rec["status"], "switched")
-        apply.assert_called_once()
-
-    def test_urgent_ignores_the_failure_wait(self):
-        self.call(("chain", "midas"), now=1000, ok=False)
-        rec, apply, _ = self.call(("chain", "midas"), now=1001, urgent=True)
         self.assertEqual(rec["status"], "switched")
         apply.assert_called_once()
 
@@ -458,9 +313,6 @@ class ProtocolActuatorTest(unittest.TestCase):
         self.assertEqual(rec["status"], "leave")
         apply.assert_not_called()
 
-    def test_off_means_shadow(self):
-        with mock.patch.object(s, "SUIT_PROTOCOL_ACTUATE", False, create=True):
-            rec, apply, log = self.call(("chain", "midas"), now=1075)
-        self.assertEqual(rec["status"], "shadow")
-        apply.assert_not_called()
-        self.assertTrue(any("SUIT_PROTOCOL_ACTUATE off" in m for m in log), log)
+
+if __name__ == "__main__":
+    unittest.main()

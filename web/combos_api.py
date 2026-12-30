@@ -9,10 +9,9 @@
   PUT    /api/combos/saved/<name>          {"value"}; save or replace a named combo
   DELETE /api/combos/saved/<name>          delete a named combo
 
-Answers to a change are the full GET payload. A row change is refused with 409
-while COMBO_ROWS_ACTUATE is off: the card is read-only then, and the old rules
-decide. Rows are stored beside the preset overrides and never touch a prestige
-field; all writes go through features.policy.strategy._commit.
+Answers to a change are the full GET payload. Rows are stored beside the
+preset overrides and never touch a prestige field; all writes go through
+features.policy.strategy._commit.
 """
 from flask import Blueprint, jsonify, request
 
@@ -22,12 +21,6 @@ from pathlib import Path
 GAME_ICONS = Path(__file__).resolve().parent / "static" / "images" / "game"
 
 combos_bp = Blueprint("combos_api", __name__)
-
-
-def _actuate():
-    """Read at call time: COMBO_ROWS_ACTUATE is a live key."""
-    from config import settings as s
-    return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
 
 
 def _suit_icon(suit):
@@ -49,8 +42,6 @@ def _log(text):
 def _queue_floor_manager():
     """Queue a floor check after a row change so the new row acts at once.
     A queue failure is logged and never fails the save."""
-    if not _actuate():
-        return False
     try:
         from features import workflows
         queued = workflows.queue_run("floor_manager", priority="urgent",
@@ -148,14 +139,8 @@ def _payload():
     except (TypeError, ValueError):
         pause_below = 0
     rows = strategy.payload_rows(preset)
-    if not strategy.rows_stored():
-        # Carried over from the old settings: no stored row has changed
-        # from what the bot would do today.
-        for row in rows:
-            row["changed"] = False
     return {
         "ok": True,
-        "actuate": _actuate(),
         "preset": preset,
         "bombs": bombs,
         "suits": suits,
@@ -194,13 +179,6 @@ def _preset_from(body):
     return preset
 
 
-def _readonly_error():
-    if _actuate():
-        return None
-    return jsonify({"ok": False,
-                    "error": "the Bombs & drones card is read-only: COMBO_ROWS_ACTUATE is off"}), 409
-
-
 def _error(exc):
     from features.policy import strategy
     if isinstance(exc, strategy.StalePreset):
@@ -234,9 +212,6 @@ def combo_defaults_put():
     """The card's own settings, whole. Registered before `/<row>`, which also
     refuses the name "defaults" as an unknown row."""
     from features.policy import strategy
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         body = _json_body()
         strategy.set_combo_defaults(body.get("value"), preset=_preset_from(body))
@@ -249,9 +224,6 @@ def combo_defaults_put():
 @combos_bp.route("/api/combos/defaults", methods=["DELETE"])
 def combo_defaults_delete():
     from features.policy import strategy
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         body = _json_body()
         strategy.reset_combo_defaults(preset=_preset_from(body))
@@ -266,9 +238,6 @@ def combo_row_put(row):
     from features.policy import combos, strategy
     if row not in combos.ROWS:
         return jsonify({"ok": False, "error": f"{row}: unknown combo row"}), 404
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         body = _json_body()
         strategy.set_row(row, body.get("value"), preset=_preset_from(body))
@@ -283,9 +252,6 @@ def combo_row_delete(row):
     from features.policy import combos, strategy
     if row not in combos.ROWS:
         return jsonify({"ok": False, "error": f"{row}: unknown combo row"}), 404
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         body = _json_body()
         strategy.reset_row(row, preset=_preset_from(body))
@@ -298,9 +264,6 @@ def combo_row_delete(row):
 @combos_bp.route("/api/combos", methods=["DELETE"])
 def combos_reset_all():
     from features.policy import strategy
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         body = _json_body()
         strategy.reset_rows(preset=_preset_from(body))
@@ -313,9 +276,6 @@ def combos_reset_all():
 @combos_bp.route("/api/combos/saved/<path:name>", methods=["PUT"])
 def combo_saved_put(name):
     from features.policy import strategy
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         body = _json_body()
         strategy.save_combo(name, body.get("value"))
@@ -327,9 +287,6 @@ def combo_saved_put(name):
 @combos_bp.route("/api/combos/saved/<path:name>", methods=["DELETE"])
 def combo_saved_delete(name):
     from features.policy import strategy
-    readonly = _readonly_error()
-    if readonly is not None:
-        return readonly
     try:
         _json_body(required=False)
         strategy.delete_combo(name)

@@ -33,7 +33,6 @@ Scheduling rules:
       (takes the action lock at its start and runs whatever the Auto toggle
       says). Only an unknown slug rejects it (toast).
 """
-import contextlib
 import math
 import os
 import random
@@ -1960,71 +1959,32 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Auto-fire slot (features/floors.py): the bomb is the strategy table's
-    pick (features/policy/autofire.py, phase 3c). `tiers`, `resource_bombs`
-    and `resource_min` are the step's parameters for that table; `bomb`
+    """Auto-fire slot (features/floors.py): the bomb is the combo row's
+    (features/policy/combos.py, the Home card "Bombs & drones"). `bomb`
     (exp / plenty / transmuter / veinmorph) forces one bomb; "before_prestige"
-    forces the strategy's prestige bomb (buy.prestige_bomb). Never fails."""
+    forces the strategy's prestige bomb (buy.prestige_bomb). The step's old
+    parameters `exp_floor_tiers`, `resource_bombs` and `resource_min` fed the
+    bomb table that is gone: a saved workflow may still carry them, and they
+    are ignored. Never fails."""
     from features import floors
     from features.policy import strategy
     screen, tap_, sleep = _game_io()
-    tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
-    if strategy.current().bombs.exp.rule == "tiers_happybot":
-        tiers = floors.happybot_tiers()   # owner 2026-12-11: the Exp Bomb from a World 1 floor
-    resource_bombs = step.get("resource_bombs", True) is not False
-    rmin = step.get("resource_min")
-    resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
     try:  # features/arbiter.py: the beliefs the check started from, so the
         from features import beliefs   # journal can tell a stale memory from a screen read
-        params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
-        pre = beliefs.snapshot(step=params)
+        pre = beliefs.snapshot()
     except Exception:
         pre = None
     force = str(step.get("bomb") or "").strip() or None   # e.g. the prestige's Transmuter
     if force == "before_prestige":   # the strategy's prestige bomb (buy.prestige_bomb, owner 2026-12-14)
         force = (strategy.current().buy.before_prestige or (None,))[0]
-    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
-                                    resource_bombs=resource_bombs, resource_min=resource_min, force=force)
+    # The suits are this check's too: `manage_autofire` settles the decision's
+    # suits once, after its bomb (features/floors._settle_suits).
+    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
-    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH), and
-        # nothing else - see the block below for why the protocol is settled
-        # exactly once, by `manage_autofire`.
-        # The step runs under the workflow's action lock (this module's header):
-        # no re-acquire here, threading.Lock is not reentrant, and the interim's
-        # queued floor_manager run waits its turn like any other run.
-        from features import drone_suits
-        log = lambda m: _log_step(m, wf)
-        blocked = ("paused" if getattr(state, "automation_paused", False)
-                   else "prestige" if force or floors.prestige_runs() else "")
-        # Phase 4d suits: the protocol's ONE decision per step is
-        # `manage_autofire`'s, called just above. It holds the floor and the
-        # hold fact, so its guard 1 (a guessed floor keeps the suits) cannot be
-        # bypassed by a second `settle` with fewer facts - the audit B2 defect:
-        # that second call passed no floor, so once SUIT_PROTOCOL_ACTUATE was
-        # on it would answer and act on a guessed floor (and two calls could
-        # restart the pair's hold clock with different wants).
-        if not drone_suits.protocol_actuate_enabled():
-            # The interim is the live actuator here: it runs first and the
-            # protocol's shadow is journalled by the floor check above, in its
-            # own try, so a surprise in the strategy must never skip the live
-            # switch for this step (Sonnet on PR #13).
-            suits = "off"
-            if drone_suits.switch_enabled():
-                suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
-                if suits in ("switched", "failed"):
-                    _log_step(f"[WF] suits: interim {suits}", wf)
-                if suits.startswith(("next try", "failed")):
-                    delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
-                                                                          source="suit pair due"))
-                    if delay is not None:
-                        _log_step(f"[WF] suits: interim {suits}; floor manager queued in {delay:.0f} s", wf)
-            _log_step(f"[WF] suits: interim {suits}", wf)
-    except Exception as exc:
-        _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
-        try:  # the step never fails because of the shadow check
+        try:  # the step never fails because of the journal
             from features import arbiter
-            arbiter.shadow_check(pre, params, result, lambda m: _log_step(m, wf))
+            arbiter.shadow_check(pre, result, lambda m: _log_step(m, wf))
         except Exception:
             pass
     if str(result).startswith("switched"):
@@ -2141,10 +2101,10 @@ def _claim_floor(claim):
 
 def _star_following_now(floors) -> bool:
     """The star step's `following` test before it reads the panel: `always`
-    for stars/platinize, `after_world1` only after the climb floor, and the
-    resolved veinmorph/delve_stars modes through `active_priority`. A mode
-    that never follows stars (leveling, contracts without an excess
-    Veinmorpher) must not open the panel on a free floor."""
+    for stars/platinize (veinmorph and delve_stars resolve to stars in
+    `active_priority`) and `after_world1` only after the climb floor. A mode
+    that never follows stars (leveling, contracts) must not open the panel on
+    a free floor."""
     try:
         mode = floors.active_priority()
     except Exception:
@@ -2176,9 +2136,9 @@ def _star_signs_due(decision, now) -> bool:
     claim_activity = _claim_activity(claim)
     star_claim = claim_activity in ("star_park", "star_follow")
     free_claim = claim is None or claim_activity == "climb" or _claim_floor(claim) == FREE
-    if not star_claim and not free_claim and claim_activity in ("vein_spend", "target_farm"):
-        # A star buff outranks these two (activities table order): a claim that
-        # is only there because no star floor is known yet may read the signs.
+    if not star_claim and not free_claim and claim_activity == "target_farm":
+        # A star buff outranks it (activities table order): a claim that is
+        # only there because no star floor is known yet may read the signs.
         try:
             free_claim = _star_following_now(floors) and bool(floors.star_buff_active())
         except Exception:
@@ -3118,24 +3078,14 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     # hides at its cap, which is why one scan per run is not optional.
     econ.note_row_scan()
     if isinstance(rows.get("w2_exp_gain"), int):
-        # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
-        # exp_gain step no longer runs, so the scan's reading is the source
+        # with Buy All every pass the exp_gain step no longer runs, so the
+        # scan's reading is the source of this run's Exp Gain level
         econ.note_exp_gain(rows["w2_exp_gain"])
     elif complete and not isinstance(rows.get("w2_exp_gain"), int):
         # review P3 (PR #79): a whole World 2 list without the row (or with it
-        # unreadable) counts as a miss, so EXP_GAIN_GIVE_UP such scans release the gate (a row hidden
-        # at its cap, an icon the library does not know) instead of holding
-        # the Exp Bomb all run
+        # unreadable) counts as a miss, so EXP_GAIN_GIVE_UP such scans release the buying gate (a row
+        # hidden at its cap, an icon the library does not know)
         econ.note_exp_gain(None)
-    try:
-        from features.policy import strategy as _policy
-        gate = int(_policy.current().bombs.exp.after_exp_gain or 0)
-    except Exception:
-        gate = 0
-    if gate > 0:
-        _log_step(f"[UPGRADES] Exp Bomb gate: Exp Gain {econ.exp_gain_level()}/{gate} -> "
-                  f"{'open' if econ.exp_gain_at_least(gate) else 'held'}"
-                  f"{' (released after misses)' if econ.released() else ''}", wf)
     try:
         deepest = econ.deepest_floor()
     except Exception:
@@ -3537,9 +3487,11 @@ def _cond_exp_gain_pending(cond, kind, ctx):
 
 @condition("exp_bomb_gate_unmet")
 def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
-    # Owner 2026-12-26: the Exp Bomb waits for the strategy's Exp Gain level.
-    from features import econ
-    return econ.exp_bomb_gate_unmet(), False
+    # Retired (PR 5 of docs/COMBO_ROWS_PLAN.md): the Exp Bomb waited for an Exp
+    # Gain level only under the old bomb table. The kind stays registered and
+    # always answers no, so a saved workflow that still names it validates and
+    # simply skips its branch.
+    return False, False
 
 
 @condition("w2_rows_unread")
@@ -4050,10 +4002,8 @@ _lazy = threading.local()   # .run: the lock-free run of this thread (dict) or N
 
 def _lock_at_input(sent: bool = True):
     """core.tapper lock hook: a no-op except in the thread of a lock-free
-    workflow run that has not taken the lock yet. Takes it (named for the
-    run's workflow, so the floors acquire hook tells floor_manager apart)
-    or raises _LockAtInput. Runs before the floors input hook, so a restore
-    the acquire hook marks due still goes out before this first input.
+    workflow run that has not taken the lock yet. Takes it or raises
+    _LockAtInput.
     `sent` is false when take_lock() called this before knowing whether a
     tap follows."""
     run = getattr(_lazy, "run", None)
@@ -4061,10 +4011,7 @@ def _lock_at_input(sent: bool = True):
         if getattr(state, "automation_paused", False):
             raise _LockAtInput("paused")
         lock = run["lock"]
-        acquiring = getattr(state, "acquiring_for", None)
-        with (acquiring(run["slug"]) if acquiring else contextlib.nullcontext()):
-            taken = lock.acquire(blocking=False)
-        if not taken:
+        if not lock.acquire(blocking=False):
             raise _LockAtInput("busy")
         run["held"] = True
         state.workflow_lock_holder = run["slug"]
@@ -4158,10 +4105,8 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     if ignore_lock:
         _log(f"[WF:{slug}] override: ignoring action lock", wf)
     elif lock is not None and not _call_stack:
-        acquiring = getattr(state, "acquiring_for", None)
-        with (acquiring(slug) if acquiring else contextlib.nullcontext()):   # the lock hook tells floor_manager apart (PR #11)
-            taken = (((manual and not triggered) or lock.locked())
-                     and lock.acquire(blocking=False))
+        taken = (((manual and not triggered) or lock.locked())
+                 and lock.acquire(blocking=False))
         if taken:
             owns_lock = True
             state.workflow_lock_holder = slug

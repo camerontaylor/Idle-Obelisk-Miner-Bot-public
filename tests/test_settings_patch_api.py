@@ -84,20 +84,38 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertIn("restart the bot to apply", self.logs[-1])
 
     def test_an_old_key_name_applies_live_as_its_new_name(self):
-        """A stale tab or script still posting `floors.MINE_HOLDS_BOMB_MIN`
-        must apply the live setting and be reported under the new name, not
+        """A stale tab or script still posting `floors.MINE_HOLDS_MS` must
+        apply the live setting and be reported under the new name, not
         silently save it with apply: none."""
-        with patch.object(s, "MINE_HOLDS_BOMB_MIN", 300, create=True):
-            body = self.post({"floors": {"MINE_HOLDS_BOMB_MIN": 4321}}).get_json()
+        with patch.object(s, "MINE_HOLDS_MS", 500, create=True):
+            body = self.post({"floors": {"MINE_HOLDS_MS": 432}}).get_json()
             self.assertEqual(body["apply"], "live")
             self.assertEqual(body["live"],
-                             [{"key": "MINE_HOLDS_BOMB_MIN", "old": 300, "new": 4321}])
+                             [{"key": "MINE_HOLDS_MS", "old": 500, "new": 432}])
             self.assertEqual(body["restart"], [])
-            self.assertEqual(s.MINE_HOLDS_BOMB_MIN, 4321)
+            self.assertEqual(s.MINE_HOLDS_MS, 432)
         saved = self.saved()
         self.assertNotIn("floors", saved)
-        self.assertEqual(saved["mine_holds"]["MINE_HOLDS_BOMB_MIN"], 4321)
-        self.assertIn("[CONFIG] MINE_HOLDS_BOMB_MIN 300 -> 4321 (live, saved)", self.logs)
+        self.assertEqual(saved["mine_holds"]["MINE_HOLDS_MS"], 432)
+        self.assertIn("[CONFIG] MINE_HOLDS_MS 500 -> 432 (live, saved)", self.logs)
+
+    def test_a_patch_of_a_removed_setting_saves_and_applies_nothing(self):
+        """A stale tab may still post a setting that was removed with the old
+        bomb rules and hold modes. It is neither saved nor set on the settings
+        module, under its last name or its old `floors` name."""
+        before = self.saved()
+        for patch_body in ({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": "60:pulse"}},
+                           {"bombs": {"BOMB_DESTRUCT_FLOOR": 75, "PLENTY_FIRST": "on"}},
+                           {"floors": {"TRANSMUTE_HOLD": "pulse", "SUIT_SWITCH": "on"}}):
+            r = self.post(patch_body)
+            self.assertEqual(r.status_code, 200, patch_body)
+            body = r.get_json()
+            self.assertEqual((body["apply"], body["live"], body["restart"]), ("none", [], []), patch_body)
+        self.assertEqual(self.saved(), before)
+        for name in ("TRANSMUTE_HOLD_BANDS", "BOMB_DESTRUCT_FLOOR", "PLENTY_FIRST",
+                     "TRANSMUTE_HOLD", "SUIT_SWITCH"):
+            self.assertFalse(hasattr(s, name), name)
+        self.assertEqual(self.logs, [])
 
     def test_an_old_key_patch_overwrites_a_saved_new_key(self):
         """The saved document already has `account.veins_unlocked_to` (48).
@@ -123,7 +141,7 @@ class SettingsPatchApiTest(unittest.TestCase):
 
     def test_invalid_patch_changes_neither_the_file_nor_the_module(self):
         before = self.path.read_text(encoding="utf-8")
-        for bad in ({"account": {"veins_unlocked_to": -1}}, {"bombs": {"EXP_MIN_FLOOR": "x"}},
+        for bad in ({"account": {"veins_unlocked_to": -1}}, {"bombs": {"BOMB_DESTRUCT_MIN": "x"}},
                     {"stars": {"NOPE": 1}}, {"nope": {"X": 1}}, {"stars": 3}, [1, 2], None):
             r = self.post(bad)
             self.assertEqual(r.status_code, 400, bad)
@@ -131,49 +149,30 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual((s.STAR_SIGN, s.STAR_MAX_FLOOR), ("scorpio", 48))
 
-    def test_transmute_hold_bands_patch_is_validated_and_applied_live(self):
-        """docs/INVERTED_HOLD.md 4: the bands are a live text field; a malformed
-        band list is refused and changes nothing."""
-        for name, value in (("TRANSMUTE_HOLD_BANDS", ""), ("TRANSMUTE_HOLD", "pulse"),
-                            ("TRANSMUTE_HOLD_HAND_BOMB", "plenty"), ("TRANSMUTE_HOLD_HAND_EVERY_MS", 750),
-                            ("TRANSMUTE_HOLD_HAND_PRESS_MS", 100), ("TRANSMUTE_HOLD_HAND_TIMING", "mark"),
-                            ("TRANSMUTE_HOLD_PHASE_OFFSET_MS", 60), ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 300),
-                            ("GAME_SPEED", 2.08)):
+    def test_a_transmute_hold_patch_is_validated_and_applied_live(self):
+        """The pulse timing settings are live fields; a value out of range is
+        refused and changes nothing."""
+        for name, value in (("TRANSMUTE_HOLD_HAND_PRESS_MS", 100),
+                            ("TRANSMUTE_HOLD_PHASE_LATENCY_MS", 300), ("GAME_SPEED", 2.08)):
             patcher = patch.object(s, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
         before = self.path.read_text(encoding="utf-8")
-        for bad in ("60:pulse,1:off", "0:inverted", "1000:pulse", "60:pulse,60:inverted", "60", "x:long",
-                    "1:sideways", 60):
-            r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": bad}})
-            self.assertEqual(r.status_code, 400, bad)
-        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_HAND_BOMB": "mega"}})
-        self.assertEqual(r.status_code, 400)
-        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_HAND_TIMING": "sometimes"}})
-        self.assertEqual(r.status_code, 400)
-        for bad in ({"TRANSMUTE_HOLD_PHASE_OFFSET_MS": -1}, {"TRANSMUTE_HOLD_PHASE_OFFSET_MS": 1501},
-                    {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": 2001}, {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": "soon"},
+        for bad in ({"TRANSMUTE_HOLD_PHASE_LATENCY_MS": 2001}, {"TRANSMUTE_HOLD_PHASE_LATENCY_MS": "soon"},
                     {"GAME_SPEED": 0.9}, {"GAME_SPEED": 10.5}, {"GAME_SPEED": "fast"}):
             r = self.post({"transmute_hold": bad})
             self.assertEqual(r.status_code, 400, bad)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual(s.TRANSMUTE_HOLD_BANDS, "")
-        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": "60:pulse,1:inverted", "TRANSMUTE_HOLD": "inverted",
-                                  "TRANSMUTE_HOLD_HAND_BOMB": "auto", "TRANSMUTE_HOLD_HAND_EVERY_MS": 1250,
-                                  "TRANSMUTE_HOLD_HAND_PRESS_MS": 100, "TRANSMUTE_HOLD_HAND_TIMING": "phase",
-                                  "TRANSMUTE_HOLD_PHASE_OFFSET_MS": 90, "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 450,
-                                  "GAME_SPEED": 2.12}})
+        self.assertEqual((s.TRANSMUTE_HOLD_PHASE_LATENCY_MS, s.GAME_SPEED), (300, 2.08))
+        r = self.post({"transmute_hold": {"TRANSMUTE_HOLD_HAND_PRESS_MS": 100,
+                                          "TRANSMUTE_HOLD_PHASE_LATENCY_MS": 450, "GAME_SPEED": 2.12}})
         self.assertEqual(r.status_code, 200)
         body = r.get_json()
         self.assertEqual(body["apply"], "live")
         self.assertEqual(body["restart"], [])
-        self.assertEqual((s.TRANSMUTE_HOLD_BANDS, s.TRANSMUTE_HOLD, s.TRANSMUTE_HOLD_HAND_BOMB,
-                          s.TRANSMUTE_HOLD_HAND_EVERY_MS),
-                         # the old name "inverted" is accepted and saved as transmute+pulse (owner 2026-12-13)
-                         ("60:pulse,1:transmute+pulse", "transmute+pulse", "auto", 1250))
-        self.assertEqual((s.TRANSMUTE_HOLD_HAND_TIMING, s.TRANSMUTE_HOLD_PHASE_OFFSET_MS,
-                          s.TRANSMUTE_HOLD_PHASE_LATENCY_MS, s.GAME_SPEED), ("phase", 90, 450, 2.12))
-        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_BANDS"], "60:pulse,1:transmute+pulse")
+        self.assertEqual((s.TRANSMUTE_HOLD_HAND_PRESS_MS, s.TRANSMUTE_HOLD_PHASE_LATENCY_MS, s.GAME_SPEED),
+                         (100, 450, 2.12))
+        self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_PHASE_LATENCY_MS"], 450)
 
     def test_a_settings_save_keeps_the_strategy_store(self):
         self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},
@@ -442,10 +441,9 @@ class LiveKeysTest(unittest.TestCase):
 
 
 class RetiredTuningKeyTest(unittest.TestCase):
-    """CodeRabbit F2 on PR #13: `tuning.SUIT_ACTUATE` (phase 4c's key) is
-    dropped on load and on save, not migrated: `SUIT_PROTOCOL_ACTUATE` gates a
-    different actuator. Left unknown, one old key would fail validation and
-    silently drop every other owner override."""
+    """`tuning.SUIT_ACTUATE` (the key of the first single-suit actuator) is
+    dropped on load, not migrated. Left unknown, one old key would fail
+    validation and silently drop every other owner override."""
 
     def setUp(self):
         from config.user_overrides import normalize_user_settings
@@ -455,18 +453,21 @@ class RetiredTuningKeyTest(unittest.TestCase):
         import warnings
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            out = self.normalize({"tuning": {"SUIT_ACTUATE": True, "SUIT_PROTOCOL_ACTUATE": True},
+            out = self.normalize({"tuning": {"SUIT_ACTUATE": True, "OVERLAY_GUARD": "on"},
                                   "stocks": {"stocks.excess": 1050}})
-        self.assertEqual(out["tuning"], {"SUIT_PROTOCOL_ACTUATE": True})
+        self.assertEqual(out["tuning"], {"OVERLAY_GUARD": "on"})
         self.assertEqual(out["stocks"], {"stocks.excess": 1050})
-        self.assertTrue(any("SUIT_ACTUATE: retired in phase 4d" in str(w.message) for w in caught),
+        self.assertTrue(any("SUIT_ACTUATE: retired" in str(w.message) for w in caught),
                         [str(w.message) for w in caught])
 
-    def test_the_live_interim_switch_is_preserved(self):
+    def test_the_later_suit_switches_are_dropped_with_it(self):
         out = self.normalize({"floors": {"SUIT_SWITCH": "on"},
-                              "tuning": {"SUIT_ACTUATE": True}})
-        self.assertEqual(out["tuning"]["SUIT_SWITCH"], "on")
-        self.assertEqual(set(out["tuning"]), {"SUIT_SWITCH"})
+                              "tuning": {"SUIT_ACTUATE": True, "SUIT_PROTOCOL_ACTUATE": True,
+                                         "COMBO_ROWS_ACTUATE": True},
+                              "stocks": {"stocks.excess": 1050}})
+        self.assertFalse(out.get("tuning"))
+        self.assertNotIn("floors", out)
+        self.assertEqual(out["stocks"], {"stocks.excess": 1050})
 
 
 class PauseCommandTest(unittest.TestCase):

@@ -6,7 +6,6 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("OBELISK_NO_DEVICE", "1")
@@ -800,9 +799,9 @@ class StepTest(unittest.TestCase):
         self.assertTrue(rec["complete"])
         self.assertEqual(rec["w2_total"], 102)
 
-    def test_the_scan_feeds_the_exp_gain_level_to_the_exp_bomb_gate(self):
-        # owner 2026-12-15: with Buy All every pass the exp_gain step does not
-        # run, so the scan's Exp Gain reading opens the Exp Bomb's gate
+    def test_the_scan_notes_the_exp_gain_level(self):
+        # With Buy All every pass the exp_gain step does not run, so the scan's
+        # reading is the source of this run's Exp Gain level.
         from features import workflows, metrics, econ
         frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
         with tempfile.TemporaryDirectory() as tmp, \
@@ -815,22 +814,15 @@ class StepTest(unittest.TestCase):
                 mock.patch.object(metrics, "latest", return_value=None), \
                 mock.patch.object(metrics, "record"), \
                 mock.patch.object(econ, "deepest_floor", return_value=None), \
-                mock.patch.object(econ, "note_exp_gain") as note, \
-                mock.patch.object(econ, "exp_gain_level", return_value=10), \
-                mock.patch.object(econ, "exp_gain_at_least", return_value=False), \
-                mock.patch("features.policy.strategy.current",
-                           return_value=SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=24)))):
-            log = workflows._log_step
+                mock.patch.object(econ, "note_exp_gain") as note:
             workflows._step_read_upgrade_rows({}, {"name": "t", "steps": []})
             rec = json.loads((Path(tmp) / ur.LOG_NAME).read_text())
+        self.assertIsInstance(rec["rows"]["w2_exp_gain"], int)
         note.assert_called_once_with(rec["rows"]["w2_exp_gain"])
-        # review P3: the scan says why the Exp Bomb waits
-        self.assertIn("[UPGRADES] Exp Bomb gate: Exp Gain 10/24 -> held",
-                      [c.args[0] for c in log.call_args_list])
 
     def _miss(self, unreadable):
         # review P3 (PR #79): a complete scan that never names w2_exp_gain
-        # counts toward releasing the Exp Bomb's gate
+        # counts as a miss toward releasing the Exp Gain buying gate
         from features import workflows, metrics, econ
         frames = [cv2.imread(str(f)) for f in (FRAME_TOP, FRAME_LOCKED, FRAME_TOP, FRAME_MID, FRAME_BOTTOM)]
         real_merge = ur.merge
@@ -944,7 +936,7 @@ class StepTest(unittest.TestCase):
             cv2.imwrite(f"{named}/w2_exp_gain.png", crop)
             self.assertEqual(ur.Library(named_dir=named, learned_dir=learned).name(crop), "w2_exp_gain")
 
-    def test_step_is_in_the_buy_cycle_and_the_prestige_pre_buy(self):
+    def test_step_is_in_the_prestige_pre_buy_and_not_in_the_buy_cycle(self):
         from config import config_workflows as cw
 
         def walk(steps):
@@ -953,57 +945,10 @@ class StepTest(unittest.TestCase):
                 for br in st.get("branches", []) or []:
                     yield from walk(br.get("steps", []))
                 yield from walk(st.get("else_steps", []) or [])
-        for slug, labels in (("craft_and_buy", ["craft_and_buy"]), ("prestige", ["before_prestige"])):
+        # The buy cycle scrolls nothing: the stats export carries the row levels.
+        for slug, labels in (("craft_and_buy", []), ("prestige", ["before_prestige"])):
             found = [st for st in walk(cw._DEFAULT_WORKFLOWS[slug]["steps"]) if st.get("type") == "read_upgrade_rows"]
             self.assertEqual([st.get("label") for st in found], labels, slug)
-        # owner 2026-12-26: in the buy cycle while the Exp Bomb's gate is unmet,
-        # and nothing else. The once-a-run data-collection route went the same
-        # evening: "remove the scrolls from the buy entirely ... the upgrades are
-        # in the stats export so data collection was supposed to be removed."
-        gated = [br for st in walk(cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"])
-                 for br in st.get("branches", []) or []
-                 if br["condition"] == {"kind": "exp_bomb_gate_unmet"}]
-        self.assertEqual([[st["type"] for st in br["steps"]] for br in gated], [["read_upgrade_rows"]])
-
-    def test_the_gate_is_the_only_route_and_a_zero_gate_needs_no_reading(self):
-        """Owner 2026-12-26, later the same evening: "remove the scrolls from the
-        buy entirely. When buy all is used they are redundant. And I think the
-        upgrades are in the stats export so data collection was supposed to be
-        removed." So `exp_bomb_gate_unmet` is deliberately the ONLY route again.
-
-        That is safe, where the earlier gate-only arrangement was not, because
-        `econ.exp_gain_at_least` returns True for a gate of 0 without needing a
-        reading: with the live `after_exp_gain=0` nothing scans, and a non-zero
-        gate brings the scan back by itself. The earlier regression was a gate
-        that waited for a reading nobody took, which fails SHUT.
-
-        The cost, accepted: without a mid-run scan the bot's own World 2 total
-        undercounts rows the game hides at their cap (~106 levels on
-        2026-12-26). `stats.regular_upgrades_array` in the stats export is the
-        replacement source and needs no scrolling.
-        """
-        import config.config_workflows as cw
-        from config import strategies
-
-        def conditions(steps):
-            for st in steps or []:
-                for br in st.get("branches", []) or []:
-                    yield br, st
-                    yield from conditions(br.get("steps", []))
-                yield from conditions(st.get("else_steps", []))
-
-        routes = [br for br, _ in conditions(cw._DEFAULT_WORKFLOWS["craft_and_buy"]["steps"])
-                  if any(st.get("type") == "read_upgrade_rows" for st in br.get("steps", []) or [])]
-        self.assertTrue(routes, "no branch reaches read_upgrade_rows at all")
-        leaves = {c["kind"] for br in routes
-                  for c in (br["condition"].get("conditions") or [br["condition"]])}
-        self.assertEqual(leaves, {"exp_bomb_gate_unmet"})
-        # the live preset has the gate off, so no scan runs ...
-        self.assertEqual(strategies.preset("pets")["bombs.exp"]["after_exp_gain"], 0)
-        # ... and a zero gate is satisfied without any reading, so the route is
-        # dormant rather than stuck shut.
-        from features import econ
-        self.assertTrue(econ.exp_gain_at_least(0))
 
 
 if __name__ == "__main__":

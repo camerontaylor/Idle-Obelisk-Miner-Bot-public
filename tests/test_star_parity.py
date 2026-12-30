@@ -175,9 +175,9 @@ class StarSignsDueGateTest(unittest.TestCase):
                 mock.patch.object(floors, "climb_done", return_value=True):
             self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
-    def test_a_star_buff_reads_the_signs_in_pets_even_under_a_vein_spend_claim(self):
+    def test_a_star_buff_reads_the_signs_in_pets_even_under_a_target_claim(self):
         # owner 2026-12-15: pets chases stars while a star buff runs
-        for activity in ("vein_spend", "target_farm", "climb"):
+        for activity in ("target_farm", "climb"):
             decision = mock.Mock(claim={"activity": activity, "floor": 45})
             with self.subTest(activity=activity, buff=True), \
                     mock.patch.object(floors, "active_priority", return_value="progression"), \
@@ -402,7 +402,7 @@ class StarStepRefreshTest(unittest.TestCase):
 
     @staticmethod
     def _strategy():
-        return deep({"target_farm", "star_park", "star_follow", "vein_spend"},
+        return deep({"target_farm", "star_park", "star_follow"},
                     floor_mode="stars", prestige="never")
 
     def _beliefs(self, star_floors):
@@ -466,9 +466,9 @@ class StarStepRefreshTest(unittest.TestCase):
 
 class StrategySwitchClaimTest(unittest.TestCase):
     """The claims read the strategy's activities, not the old floor-mode
-    string: turning `star_follow` or `vein_spend` off, or leaving `contracts`
-    without an excess Veinmorpher, must remove the claim through the real
-    `_step_star_floor`."""
+    string: turning `star_follow` off, or being in `contracts`, must remove
+    the star claim through the real `_step_star_floor`; a Veinmorpher stock
+    claims nothing."""
 
     def setUp(self):
         self._saved_floors = (floors._sign_floors, floors._sign_floors_ts,
@@ -515,26 +515,22 @@ class StrategySwitchClaimTest(unittest.TestCase):
         self.assertEqual(self._run(off)["activity"], "climb")
         self.assertEqual(self._run(on)["activity"], "star_follow")
 
-    def test_vein_spend_off_removes_the_pre_empting_claim(self):
-        kwargs = dict(floor=62, veinmorph=1200,
-                      cfg={"vein_excess": True, "star_max_floor": 60},
-                      delve_live=True)
-        off = deep({"delve", "star_follow"}, floor_mode="contracts")
-        on = deep({"delve", "star_follow", "vein_spend"}, floor_mode="contracts")
-        self.assertEqual(self._run(off, **kwargs)["activity"], "climb")
-        self.assertEqual(self._run(on, **kwargs)["activity"], "vein_spend")
+    def test_a_veinmorpher_stock_does_not_take_the_floor_from_delve(self):
+        strategy = deep({"delve", "star_follow"}, floor_mode="contracts")
+        claim = self._run(strategy, floor=62, veinmorph=1200,
+                          cfg={"star_max_floor": 60}, delve_live=True)
+        self.assertEqual(claim["activity"], "delve")
 
-    def test_contracts_without_an_excess_veinmorpher_makes_no_star_move(self):
-        strategy = deep({"star_park", "star_follow", "vein_spend"},
-                        floor_mode="contracts")
-        claim = self._run(strategy, cfg={"vein_excess": False})
-        self.assertEqual(claim["activity"], "climb")
-        self.assertNotIn(claim["activity"], ("star_park", "star_follow", "vein_spend"))
+    def test_contracts_makes_no_star_move(self):
+        strategy = deep({"star_park", "star_follow"}, floor_mode="contracts")
+        for veinmorph in (0, 1200):
+            claim = self._run(strategy, veinmorph=veinmorph)
+            self.assertEqual(claim["activity"], "climb")
 
 
 class DelveLatchTest(unittest.TestCase):
-    """Live 2026-12-28: with the combo rows on nothing advanced the Deep Delve
-    latch before the claim that needs it, so `delve` never got the floor."""
+    """Live 2026-12-28: nothing advanced the Deep Delve latch before the claim
+    that needs it, so `delve` never got the floor."""
 
     def _claim(self, plenty):
         """The claim of one real floor step after a restart, real snapshot."""
@@ -547,7 +543,6 @@ class DelveLatchTest(unittest.TestCase):
                 mock.patch.object(floors.policy, "current", return_value=strategy), \
                 mock.patch.object(floors.policy, "current_snapshot_context",
                                   return_value=(strategy, section, genuine)), \
-                mock.patch.object(floors.policy, "combo_rows_actuate", return_value=True), \
                 mock.patch.object(floors, "excess", return_value=(10000, 300)), \
                 mock.patch.object(floors, "_last_early", {"plenty": plenty, "transmuter": 5}), \
                 mock.patch.object(floors, "_delve_live", False), \
@@ -567,7 +562,7 @@ class DelveLatchTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         return seen[0]["activity"]
 
-    def test_excess_stocks_give_delve_the_floor_with_combo_rows_on(self):
+    def test_excess_stocks_give_delve_the_floor(self):
         self.assertEqual(self._claim(34103), "delve")
 
     def test_stocks_below_the_excess_leave_the_floor_free(self):
@@ -882,13 +877,6 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
 
 
 class StarLabelTest(unittest.TestCase):
-    def test_the_replay_maps_both_star_activities_to_the_old_owner(self):
-        """The pre-4b owner names now live in tools/strategy_replay.py, the
-        only reader of old journals (audit 2026-12-13, D6)."""
-        from tools.strategy_replay import _owner_from_guard
-        self.assertEqual(_owner_from_guard("holding the floor for star_park"), "star")
-        self.assertEqual(_owner_from_guard("holding the floor for star_follow"), "star")
-
     def test_a_stars_priority_claim_is_not_a_buff_park(self):
         b = make(floor=46, star_floors=(46, 55), max_floor=60,
                  strategy=deep({"star_park", "star_follow"}, floor_mode="stars"))

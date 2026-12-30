@@ -348,8 +348,8 @@ class RowForTest(unittest.TestCase):
                          "star")
 
     def test_target_farm_picks_the_vein_or_ore_row(self):
-        ore = make_facts(target_veins=False, target_ore=True)
-        veins = make_facts(target_veins=True, target_ore=False)
+        ore = make_facts(target_veins=False)
+        veins = make_facts(target_veins=True)
         self.assertEqual(combos.row_for({"activity": "target_farm", "floor": 24}, ore),
                          "target_ore")
         self.assertEqual(combos.row_for({"activity": "target_farm", "floor": 24}, veins),
