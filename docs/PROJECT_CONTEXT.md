@@ -708,8 +708,12 @@ rationale is not documented:
   the stored value. A failed read or comparison fails the step (with
   `optional`: `last_step_failed` is true). Used for the drone point counter.
 - Items (`features/items.py`, Settings section `items`, `ITEMS_ENABLED` default
-  off; 2026-11-25). Every `ITEMS_CHECK_INTERVAL_S` (60 s) the worker takes the
-  action lock only when something is due. Its Level Capped check reads the
+  off; 2026-11-25). The workflow `items` ("Items", `every_s` 60, step
+  `items_cycle` -> `items.tick`; a thread of its own with the setting
+  `ITEMS_CHECK_INTERVAL_S` until 2026-12-31) checks every minute and opens
+  the bag only when something is due; a cycle that stopped leaves the bag
+  alone for 5 minutes. `ITEMS_ENABLED` stays the master switch for it and
+  for every `use_items` step; the workflow's own Auto switch is on by default. Its Level Capped check reads the
   newest frame-loop frame within 120 s and treats no frame as capped (no
   screenshot capture). It opens the item bag (backpack
   button; open = open-button template AND the Use button, because the dimmed
@@ -739,7 +743,7 @@ rationale is not documented:
   `state.emulator_restarting` makes `is_game_running()` return False without
   a capture. One retry; a second failure switches the feature off until the
   next start. Pause after current postpones it. Windows only.
-- Skill Bits and Skill Tree (items worker, same lock): with
+- Skill Bits and Skill Tree (the `items` workflow, same run): with
   `ITEMS_COMBINE_SKILL_BITS` (default on) the bag pass uses Skill Bit (combine
   10 into a Skill Point) while 10 or more are held, checked at most every
   10 min. With `ITEMS_SKILL_TREE` (default off) `features/skill_tree.py`

@@ -783,6 +783,20 @@ WORKFLOWS = {
         'order': 17,
         'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800}],
     },
+    # The item bag rules (features/items.py). A thread of its own until
+    # 2026-12-31 (SIMPLIFY_PLAN S6); the step does nothing while the master
+    # switch ITEMS_ENABLED is off, which also gates every `use_items` step.
+    'items': {
+        'description': 'Item bag rules (Settings -> Items, master switch ITEMS_ENABLED): keeps Bread, Drone Juice, Banana Coffee and Eye of Newt running, Strawberries while not Level Capped, Blue Cow at once; opens item and relic chests, combines Skill Bits and visits the Skill Tree when each is due. The minute timer only checks; the bag is opened when something is due',
+        'enabled_default': True,
+        'triggers': [{'every_s': 60}],
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Items',
+        'order': 18,
+        'steps': [{'type': 'items_cycle'}],
+    },
     # Owner 2026-12-25: enact an Archaeology plan (config/arch_plan.json,
     # docs/ARCH_PLAN.md). Two ways in: the dashboard's Run button or
     # wf_run:arch_apply enacts the plan at once, and the half-hourly tick
@@ -1341,7 +1355,8 @@ WORKER_AUTO_SEEDS = {
 #
 # Two reasons to be in here, because 30 of the 35 shipped workflows are
 # deliberately NOT:
-#   1. The bot's own plumbing. `agent_jobs`, `star_levels` and `arch_apply` are
+#   1. The bot's own plumbing. `agent_jobs`, `star_levels`, `items` (a worker
+#      thread until 2026-12-31; without it ITEMS_ENABLED does nothing) and `arch_apply` are
 #      machinery that other code and other agents submit work to, so an install
 #      missing them has a broken mechanism rather than a changed strategy.
 #   2. Shipped after a collection was last saved. `arch_crosshairs` (and its
@@ -1358,7 +1373,7 @@ WORKER_AUTO_SEEDS = {
 # the shipped defaults: the fault was latent there, and would have appeared the
 # first time anyone saved a workflow collection from the dashboard.
 RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs", "arch_crosshairs_fast",
-                                                 "agent_jobs", "star_levels")
+                                                 "agent_jobs", "star_levels", "items")
 
 
 def max_if_depth():

@@ -33,9 +33,9 @@ Policy (user, 2026-11-25), all switchable in the WebUI:
   the Skill Tree is visited and Skill Points are spent (features/skill_tree.py;
   ITEMS_SKILL_TREE_DRY_RUN only selects and logs nodes).
 
-Every action holds state.ingame_action_lock; new work waits while
-state.automation_paused is set. The workflow step runs inside the workflow's
-own lock.
+The bag rules run in the `items` workflow (every 60 s, step `items_cycle`,
+`tick`) and the `use_items` step in whichever workflow has it: always inside
+that workflow's action lock, so the engine's pause and queue rules apply.
 """
 import os
 import threading
@@ -50,7 +50,6 @@ import config.settings as s
 from config.json_store import atomic_write_json, read_json
 from core import frames
 from core.file_logger import bot_log
-from core.game_state import is_game_running
 from core.image_io import read_image
 from core.screen_cache import get_screen
 from core import stuck_guard
@@ -133,8 +132,7 @@ _next_tree_ts = 0.0
 _SKILL_BITS_PER_POINT = 10
 _SKILL_BIT_RECHECK_S = 600.0
 _record_lock = threading.Lock()
-_thread = None
-_stop_evt = threading.Event()
+_armed = False
 
 
 class _Abort(Exception):
@@ -769,47 +767,39 @@ def _close_menu_if_open():
         pass
 
 
-def _try_run_with_lock() -> str:
-    if not is_game_running():
-        return "no_game"
-    if getattr(state, "automation_paused", False):
-        return "paused"
-    lock = state.ingame_action_lock
-    if not lock.acquire(blocking=False):
-        return "busy"
+ERROR_RETRY_S = 300.0      # after a cycle that stopped or raised: leave the bag alone this long
+_retry_at = 0.0
+
+
+def tick(now=None) -> str:
+    """One check of the bag rules, for the `items` workflow's step (the
+    workflow holds the action lock; the engine already skips a paused bot and
+    a game that is not running). Returns off | waiting | nothing | ok | error.
+    Until 2026-12-31 a thread of this module did this every
+    ITEMS_CHECK_INTERVAL_S with its own lock attempt."""
+    global _retry_at
+    if not getattr(s, "ITEMS_ENABLED", False):
+        return "off"
+    now = time.time() if now is None else float(now)
+    if now < _retry_at:
+        return "waiting"
     try:
-        if getattr(state, "automation_paused", False):
-            return "paused"
-        return run_cycle()
-    finally:
-        lock.release()
-
-
-def _worker():
-    _log("[ITEMS] worker thread started")
-    _stop_evt.wait(20.0)
-    while not _stop_evt.is_set():
-        interval = float(getattr(s, "ITEMS_CHECK_INTERVAL_S", 60.0))
-        try:
-            if getattr(s, "ITEMS_ENABLED", False):
-                result = _try_run_with_lock()
-                if result == "busy":
-                    interval = min(interval, 10.0)
-                elif result == "error":
-                    interval = max(interval, 300.0)
-        except Exception as exc:
-            _log(f"[ITEMS] worker error: {type(exc).__name__}: {exc}", "FULL")
-            interval = max(interval, 300.0)
-        _stop_evt.wait(interval)
+        result = run_cycle()
+    except Exception as exc:
+        _log(f"[ITEMS] cycle error: {type(exc).__name__}: {exc}", "FULL")
+        result = "error"
+    if result == "error":
+        _retry_at = now + ERROR_RETRY_S
+    return result
 
 
 def start():
-    """Load templates and start the worker (idempotent)."""
-    global _thread
-    if _thread is not None:
+    """Load the templates once (idempotent). The checks run in the `items`
+    workflow (config/config_workflows.py), not in a thread of their own."""
+    global _armed
+    if _armed:
         return
+    _armed = True
     items, digits = load_templates()
     _log(f"[ITEMS] armed ({items} item templates, {digits} count digits; "
          f"enabled={getattr(s, 'ITEMS_ENABLED', False)})")
-    _thread = threading.Thread(target=_worker, daemon=True, name="items-worker")
-    _thread.start()

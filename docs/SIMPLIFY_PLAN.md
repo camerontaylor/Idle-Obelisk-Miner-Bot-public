@@ -365,7 +365,7 @@ difference disappears with the second path.
 | --- | --- |
 | Smart Craft retired | built 2026-12-30 (PR #302) |
 | `star_levels` and the resource panel | built 2026-12-31 as a hint, not a balance: the panel's totals are rounded to three digits, so a fresh total that covers a cost makes the exact Currencies read due now (no earlier than `min_read_s` after the last read) and the exact read still decides |
-| `items` as a workflow | not built |
+| `items` as a workflow | built 2026-12-31: workflow `items` (`every_s` 60, step `items_cycle`); the thread and `ITEMS_CHECK_INTERVAL_S` are gone. `ITEMS_ENABLED` stays the master switch because it also gates every `use_items` step |
 | `mine_holds` and `transmute_hold` on `core.frames` | not built |
 | One shared gRPC stream | not built |
 | Recorder watchers (auto-fire slot, bomb counts, Chain, drone toggles) | not built |

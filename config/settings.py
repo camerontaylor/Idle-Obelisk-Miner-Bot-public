@@ -188,8 +188,7 @@ _registry.install_defaults(globals(), "lootbug_rewards")
 _registry.install_defaults(globals(), "selling")
 
 # --- Items (features/items.py; also the use_items workflow step) -------------------
-ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps
-ITEMS_CHECK_INTERVAL_S = 60.0          # how often the bag rules are checked (the bag opens only when an item may need it)
+ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening (workflow `items`) and use_items steps
 ITEMS_KEEP_RUNNING = "bread,drone_juice,banana_coffee,eye_of_newt"  # used whenever their buff is not running
 ITEMS_RESERVE = 2                      # keep-running items (and Strawberries) are used only while more are held
 ITEMS_STRAWBERRIES_WHEN_UNCAPPED = True  # Strawberries (EXP 3x) while the HUD is not 'Level Capped'
