@@ -412,6 +412,61 @@ class Client:
                                             identifier), CALL_DEADLINE_S)
 
 
+# How many screenshot streams are open at once (docs/SIMPLIFY_PLAN.md S6,
+# "one shared gRPC stream with subscribers"). Every user opens a stream and a
+# connection of its own (the Transmuter pulse, the transmute statistics, the
+# fast crosshairs), each carrying every frame. Whether sharing one is worth
+# building depends on how often two are open together: this counts it.
+_streams_lock = threading.Lock()
+_streams = {"open": 0, "opened": 0, "max_open": 0, "overlap_s": 0.0, "overlaps": 0, "since": None}
+
+
+def _stream_log(msg):
+    try:
+        from core.file_logger import bot_log
+        bot_log(msg, "TXT")
+    except Exception:
+        pass
+
+
+def _stream_opened(now=None):
+    now = time.time() if now is None else now
+    with _streams_lock:
+        _streams["open"] += 1
+        _streams["opened"] += 1
+        _streams["max_open"] = max(_streams["max_open"], _streams["open"])
+        started = _streams["open"] == 2
+        if started:
+            _streams["since"] = now
+            _streams["overlaps"] += 1
+    if started:
+        _stream_log("[GRPC] a second screenshot stream is open beside the first")
+
+
+def _stream_closed(now=None):
+    now = time.time() if now is None else now
+    lasted = None
+    with _streams_lock:
+        _streams["open"] = max(0, _streams["open"] - 1)
+        if _streams["open"] == 1 and _streams["since"] is not None:
+            lasted = max(0.0, now - _streams["since"])
+            _streams["overlap_s"] += lasted
+            _streams["since"] = None
+    if lasted is not None:
+        _stream_log(f"[GRPC] two screenshot streams were open together for {lasted:.1f} s")
+
+
+def stream_stats(now=None):
+    """{"open", "opened", "max_open", "overlaps", "overlap_s"}: `overlap_s`
+    is the time at least two streams were open, a running overlap included."""
+    now = time.time() if now is None else now
+    with _streams_lock:
+        out = {k: _streams[k] for k in ("open", "opened", "max_open", "overlaps")}
+        running = now - _streams["since"] if _streams["since"] is not None else 0.0
+        out["overlap_s"] = round(_streams["overlap_s"] + max(0.0, running), 2)
+    return out
+
+
 class ScreenshotStream:
     """The emulator's `streamScreenshot` subscription: it pushes a frame each
     time the guest draws one (60 fps, 3.7 ms after the frame; saturn
@@ -438,6 +493,7 @@ class ScreenshotStream:
         self._newest = None         # (count, encoded Image, receive time)
         self._channel = self._call = self._thread = None
         self._closing = False
+        self._counted = False
         self.error = None           # why the stream ended by itself
 
     def __enter__(self):
@@ -453,6 +509,8 @@ class ScreenshotStream:
                 encode_image_format_rgb888(), metadata=client._metadata)
             self._thread = threading.Thread(target=self._read, daemon=True, name="screenshot-stream")
             self._thread.start()
+            self._counted = True
+            _stream_opened()
         except BaseException:
             self.close()
             raise
@@ -504,6 +562,9 @@ class ScreenshotStream:
 
     def close(self):
         self._closing = True
+        if self._counted:
+            self._counted = False
+            _stream_closed()
         if self._call is not None:
             self._call.cancel()
         if self._thread is not None:
