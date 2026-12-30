@@ -275,24 +275,19 @@ not equivalent, and the difference is not about effort.
 `config/user_workflows.json`, and with no such file it falls back to the
 already-imported Python module, so a reload re-reads the same objects.
 
-**The dashboard editor route, and why it is not yet the simple one.** The
-workflow editor already has an `every_s` field per trigger, and `POST
-/api/config/workflows/full` plus *Reload* applies it without a restart. But that
-endpoint writes the **entire** collection to `config/user_workflows.json`, and
-from then on `load_workflow_definitions()` prefers the saved body for every slug
-it contains (`config/config_workflows.py:2388`). Only slugs absent from the file
-are refilled from `RESTORED_WORKFLOWS`. So one edit to one number freezes all
-~40 workflows against every future code-side change, silently: shipped step
-fixes, new watchers and retired steps stop arriving on this install. That file
-deliberately does not exist on the live bot, which is why a 120 -> 60 change went
-through a commit instead.
-
-**Open item.** The gap to close is a narrow override -- a per-slug interval map
-applied over the shipped definitions, writable from the UI and from
-`/api/config`, carrying no other workflow content -- so that a timer tweak is
-reloadable without adopting the whole collection. Until that exists, the
-`runtime` commit is the route, and it is still a small one: one line, one
-commit, one restart, no ritual.
+**The dashboard editor route.** The workflow editor has an `every_s` field per
+trigger, and `POST /api/config/workflows/full` plus *Reload* applies it without
+a restart. Since 2026-12-31 (docs/SIMPLIFY_PLAN.md S7) that endpoint writes only
+the workflows that differ from the shipped ones to `config/user_workflows.json`
+(`config_workflows.saved_form`: `{"format": 2, "workflows": {...}, "removed":
+[...]}`), and `load_workflow_definitions()` lays them over the shipped
+definitions (`full_collection`). So one edit to one number saves that one
+workflow: it alone stops following code-side changes, and every other workflow
+keeps receiving shipped step fixes, new watchers and retired steps. A file saved
+before that date has no `format`; it is the whole collection and loads as it
+did (every workflow in it is frozen, a shipped workflow it lacks stays
+deleted) until the next Save rewrites it. The live bot has no such file; the
+`runtime` commit stays the route for a change that should last in the repo.
 
 ## Stuck Guard (experiment, branch `exp/stuck-guard`)
 
@@ -321,7 +316,7 @@ each step failure and each completed run.
 
 Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
 the star catcher's passive taps, event collection holds and paths
-(`event_collect`), `hold_and_wiggle`, taps 2..n of a step's own `count`/`clicks`
+(`event_collect`), taps 2..n of a step's own `count`/`clicks`
 (`step_repeat`, e.g. craft_and_buy's `tap_xy` count=20) and the guard's own
 recovery taps.
 

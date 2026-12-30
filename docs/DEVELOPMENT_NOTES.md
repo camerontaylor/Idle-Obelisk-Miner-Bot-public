@@ -1895,7 +1895,9 @@ are also a different colour now."
 
 ## Local Workflow Setup (not versioned)
 
-`config/user_workflows.json` is git-ignored (all `*.json` are) and fully
+`config/user_workflows.json` is git-ignored (all `*.json` are). Since 2026-12-31
+it holds only the workflows that differ from the shipped ones (`format` 2,
+docs/RELIABILITY.md "Changing a workflow timer"); a file without `format` fully
 replaces the default workflows, except that a missing `founders`, `lootbug`,
 `freebies` or `notices` definition is added back at load. The reference setup uses:
 
