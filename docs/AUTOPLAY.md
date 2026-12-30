@@ -393,7 +393,7 @@ the Transmuter landed on an empty field and marked almost nothing.
    Many taps on an empty field less than 100 ms before the refill mean the
    timing is off: re-check the speed, then `TRANSMUTE_HOLD_PULSE_OFFSET_MS`
    (-40 live). The next set comes ~433 ms after the last rock died.
-4. Record the change in docs/CHANGELOG.md (settings table).
+4. Record the change in a new file in docs/changelog.d/ (its README has the format).
 
 ### Intended next (not built yet)
 

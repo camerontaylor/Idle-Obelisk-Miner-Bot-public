@@ -38,7 +38,7 @@ These instructions apply to the entire project and our ongoing collaboration.
   - [docs/SIMPLIFY_PLAN.md](docs/SIMPLIFY_PLAN.md): the simplification plan (owner 2026-12-30; phases S0-S7, S0 built): delete the old bomb rules, one prestige mechanism, one switch per feature with the activity names and where each is shown, the Settings Advanced fold, one claim and one decision, watcher fold-ins, the `floors.py` split. Read it before any clean-up, dashboard switch or settings work.
   - [docs/STANDING_RULES.md](docs/STANDING_RULES.md): the rules that outlived the plans they were written in and bind every change: prestige safety (the interlock layers, the numbered cases of `tests/test_prestige_safety.py`, the PR checklist: no case removed, missing means never, `OBELISK_NO_DEVICE`), shadow before control, the cold-start review, tests that pin behaviour, and the table "Where new things go". Read it before any change that can alter what the bot taps, and before adding a mode, a mode check or an activity.
   - [docs/archive/README.md](docs/archive/README.md): finished and superseded plans and reviews (the 2026-12-11 architecture proposal, its implementation plan, audit and remaining plan, the decision inventory, the phase difference reviews, the inverted hold, the 2026-12-05 night briefing). History only: for why something is the way it is, not for what the code does.
-  - [docs/CHANGELOG.md](docs/CHANGELOG.md): dated change notes for the fork branch, including local configuration changes that git does not track.
+  - [docs/changelog.d/](docs/changelog.d/README.md): dated change notes, one file per change (since 2026-12-31), including local configuration changes that git does not track. [docs/CHANGELOG.md](docs/CHANGELOG.md) is the history before that and gets no new entries.
 - Keep relevant documentation current when behavior or architecture changes. This file contains working instructions; technical details belong in `docs/`.
 
 ## Approach and Change Scope
@@ -77,7 +77,7 @@ These instructions apply to the entire project and our ongoing collaboration.
 
 - Every Python test command sets `OBELISK_NO_DEVICE=1` (`tools/run_tests.sh` exports it): `core/adb_helper.adb()` then raises before a subprocess starts, so a test that reaches a real ADB call fails instead of tapping a device.
 
-- Select checks according to the change scope. For documentation-only changes, content, link, and change review are sufficient. The Windows test configuration is in `.github/workflows/tests.yml`.
+- Select checks according to the change scope. For documentation-only changes, content, link, and change review are sufficient. CI is `.github/workflows/tests.yml`: Ubuntu in four shards (`tools/ci_shard.py`) plus the dashboard tests for PRs and pushes to `main` and `runtime`, Windows nightly and on request (`gh workflow run tests.yml --ref BRANCH -f windows=true`). A change that only touches `docs/` or Markdown files starts no run.
 - Workflow edits in `config/user_workflows.json`: back up first, validate with `config.config_workflows.load_workflow_definitions()` and dry-run them through the workflow engine with mocked screens (method in `docs/DEVELOPMENT_NOTES.md`) before `reload_cfg`.
 - Live checks while the bot runs: logs and read-only screenshots (`/api/screenshot`) only; never send own taps or swipes. To see a game screen, submit an agent job (`python3 tools/agent_job.py look PAGE --why "..."`, [docs/AGENT_JOBS.md](docs/AGENT_JOBS.md)): it navigates and captures inside the bot's own queue and action lock, so the bot keeps playing and nothing has to be paused. `pages` lists what is reachable and which readers already save the data. Pausing the bot is for what a job cannot do, not for looking.
 - Dashboard changes: check them in `tools/dashboard_preview.py` (the web app with a replayed state, no bot, no ADB) and at phone size with `tools/dashboard_shots.mjs`; do not click controls on the live dashboard to test.
@@ -85,11 +85,22 @@ These instructions apply to the entire project and our ongoing collaboration.
 - `TEST-ENVIRONMENT.bat` writes temporary files; `INSTALL-ENVIRONMENT.bat` installs packages; `tools/sync_workflows.py` modifies source code. Use these tools only when their effects belong to the task.
 - At completion, report what changed, which checks actually ran, and any remaining limitations or open points. Simulated tests do not confirm behavior in the real game.
 
+## Merging (owner 2026-12-31)
+
+This project is low stakes: the live bot runs `runtime` and is deployed by hand, so a red `main` stops nobody. This section is the repo's own merge bar and replaces the fleet one.
+
+- Merge a PR when CI was green once on its code and the findings of the review bots (Codex, CodeRabbit) are fixed or answered. No independent reviewer, no crq run and no review of the exact head is required; ask for a review when you want one.
+- A green run stays valid when `main` moves. After a green run, merging `main` into the branch, resolving a conflict in documentation, or adding a commit that only touches `docs/` or Markdown needs no new run: merge without waiting. A new commit that changes code or tests needs its own green run.
+- Do not hold a merge for another session's PR, and do not update a branch only because `main` moved. Update it when GitHub reports a conflict.
+- The push run on `main` is the integration check. When it is red, whoever sees it first fixes it forward with a small PR; do not revert and do not stop other merges for it.
+- Deploy to `runtime` only from a `main` commit whose push run is green (`gh run list --branch main --event push --limit 3`).
+- Run the named test files your change touches before each push (`tools/run_tests.sh tests.test_x`). A push to a PR cancels the run of the push before it.
+
 ## Documentation Handoff for Future Sessions
 
 After every completed task, before reporting back, keep the agent documentation current so the next session can continue without the conversation:
 
-- [docs/CHANGELOG.md](docs/CHANGELOG.md): add a dated entry (problem, change, commit, how it was verified, what is still unverified). Record local `config/user_*.json` changes in its table, because git ignores them. With several sessions merging in one day every PR conflicts here, so the last step before `git add` is `grep -nE '^(<{7}|={7}|>{7}|\|{7})' docs/CHANGELOG.md` with zero hits (the older pattern anchored `^=======$`; a recursive merge with two merge bases writes nine-character markers for conflicts inside its virtual ancestor, and while `^<<<<<<<`, `^>>>>>>>` and `^|||||||` match those unanchored, `=========` is the one line that escapes. It reached a resolved CHANGELOG on 2026-12-27 and was caught only by the widened pattern), and a block sliced out of a conflicted copy has its marker lines stripped before it is inserted: slicing heading-to-heading swallows the `>>>>>>> <sha>` line that sits before the next heading, which is how four of them reached `main` on 2026-12-25 (automator, #158 and #160). A pure-insertion diff and a heading count both pass with a marker in place; only the grep catches it.
+- Change notes: add one new file `docs/changelog.d/YYYY-MM-DD-short-slug.md` per change (problem, change, commit, how it was verified, what is still unverified; format in [docs/changelog.d/README.md](docs/changelog.d/README.md)). Record local `config/user_*.json` changes in the same file, because git ignores them. Do not add entries to `docs/CHANGELOG.md`: every PR edited its top lines, so every merge made every other open PR conflict there. A file of your own cannot conflict.
 - [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md): add game facts learned in game, pitfalls, the local workflow table, and open items; remove items that are resolved.
 - Wiki and research: add every wiki page or external source used to the wiki table in the development notes, with what it was used for and the date read. Mark user observations and unverified inferences as such.
 - Update [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md), [README.md](README.md) and this file when behavior, settings, or working rules change.

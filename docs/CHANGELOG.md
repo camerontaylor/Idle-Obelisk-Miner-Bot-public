@@ -7,6 +7,10 @@ changed for the user, and how it was verified. Game facts and research behind
 the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
+**Closed on 2026-12-31.** New entries are files in
+[changelog.d/](changelog.d/README.md), one per change, so that two open PRs
+never edit the same lines. Do not add entries here.
+
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 

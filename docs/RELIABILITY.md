@@ -429,9 +429,16 @@ In addition to the existing tests, `test_action_results.py`,
 atomic file operations and failures, concurrent readers/writers, nested
 workflows, cancellation, reload and LAN-device access. JavaScript tests cover
 connection handling and editor serialization. `.github/workflows/tests.yml`
-runs the checks on Windows with Python 3.13 and Node 22
+runs the checks on Ubuntu with Python 3.13 and Node 22: the Python suite in
+four parallel shards (`tools/ci_shard.py`, split by test count; `--list` prints
+a shard's files) and all `tests/*.cjs` in a job of their own
 (`all_pythons` on a manual run adds 3.10 and 3.14). It runs for PRs and pushes
-to `main` and `runtime`; other branches need a manual run. A local test
+to `main` and `runtime`; other branches need a manual run. A change that only
+touches `docs/` or Markdown files starts no run, and a new push to a PR cancels
+the run before it. Windows, the installers' platform, runs the whole suite
+nightly and on request (`gh workflow run tests.yml --ref BRANCH -f
+windows=true`); it took about 13 minutes per run there, which is why it left
+the PR path on 2026-12-31. When a PR may merge is in `AGENTS.md`, "Merging". A local test
 run does not confirm that the workflow has already run on GitHub.
 
 After an intentional restart, check manually:
