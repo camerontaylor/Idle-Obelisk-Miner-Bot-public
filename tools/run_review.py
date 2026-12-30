@@ -24,7 +24,9 @@ from collections import defaultdict
 from datetime import datetime
 
 NEW_RUN = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] \[RUN\] new run")
-MODE = re.compile(r"prestige_check: \w+ .*?\((\w+_PRESTIGE_LEVEL), floor mode (\w+)\)")
+# The prestige check names where its level came from: "(strategy pets)" since store
+# version 9, "(PETS_PRESTIGE_LEVEL, floor mode pets)" in older logs. Group 2 is the name.
+MODE = re.compile(r"prestige_check: \w+ .*?\((\w+_PRESTIGE_LEVEL, floor mode|strategy) (\w+)\)")
 KEYS = {"level", "floor", "bombs.exp", "autofire_bomb", "gold_spent_prestige_buy",
         "gold_spent_buy_all", "contracts_completed"}
 EVENTS = (
@@ -86,7 +88,8 @@ def _ts(text):
 
 
 def run_starts(log_path, tail_bytes=20_000_000):
-    """[(start_ts, floor_mode)]: the run starts and the mode the prestige check named."""
+    """[(start_ts, name)]: the run starts and the strategy (in older logs: the
+    floor mode) the prestige check named."""
     starts, mode = [], None
     with open(log_path, "rb") as f:
         f.seek(max(0, os.path.getsize(log_path) - tail_bytes))

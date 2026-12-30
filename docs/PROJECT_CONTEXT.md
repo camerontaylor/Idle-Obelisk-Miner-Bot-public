@@ -1123,15 +1123,25 @@ cannot combine two presets.
   jump and no Exp row. `FIELDS` declares every stored field
   (dotted key, group, kind, limits) and which are editable; the dashboard
   form is generated from it. `challenge` is not built (open).
-- **Floor modes**: `config/strategies.FLOOR_MODE_CHOICES` is the one list
-  (`setting`, `progression`, `stars`, `contracts`, `leveling`, `veinmorph`,
-  `pets`, `happybot`, `delve_stars`, `platinize`); `features/policy/strategy` derives its
-  own from it without the `setting` sentinel, and
-  `tests/test_strategy_store.FloorModeChoicesTest` compares both with
-  `features/floors.FLOOR_PRIORITY_MODES` and the registry's retired
-  `FLOOR_PRIORITY` choices. A mode missing from the stored list reads as
-  `contracts`, so a new mode must be added here in the same commit (the
-  live `delve_stars` mode, 2026-12-12, was added by follow-up 6).
+- **No floor modes** (store version 9, 2026-12-31, docs/SIMPLIFY_PLAN.md
+  S3b): the old `floor_mode` (setting `FLOOR_PRIORITY`) is dissolved into
+  stored parameters, and nothing at runtime reads a mode.
+  `activities.star_follow.after_climb` ("Climb first, then stars"),
+  `activities.star_park.follow` ("Keep moving during a buff"; off is a kept
+  park on floor 19 or deeper), `stars.lowest_stone`, `activities.hold.floor`
+  (the old setting `DEEP_HOLD_FLOOR`) and `buy.every_pass` (Buy All on every
+  pass, the old pets rule) are fields of each preset; star following and Deep
+  Delve are plain switches (the modes' vetoes are written into them). The
+  record carries them as `Strategy.star_after_climb`, `star_park_follow`,
+  `lowest_stone`, `hold_floor`; `floors.climbs_first()` and
+  `floors.park_follows()` are the floor code's two readers. A store older
+  than version 9 is translated on the read by
+  `config.strategies.dissolve_floor_mode` (the `LEGACY_*` tables beside it
+  are its only data) and written at version 9 by `strategy.ensure_store`,
+  which also copies a saved `DEEP_HOLD_FLOOR` into every preset's hold floor.
+  `tests/test_floor_mode_parity.py` compares the floor owner over 3,432
+  store cells times 96 belief cells with golden answers written by the
+  mode-based code.
 - **Store**: the `strategy` section of `config/user_settings.json`:
   `{"active": "<preset>", "overrides": {"<preset>": {"<dotted.field>":
   value}}}`. Overrides stay with their preset, so tuning one does not touch
@@ -1537,9 +1547,8 @@ never raised. Phase 4b applies the winning claim through
   delve, contract, prestige, hold) never refreshes; `climb` is the free-floor
   fallback, not an owner, so a cold start with no signs reads on the first
   pass and claims `star_follow` in `stars` mode, but only while the resolved
-  mode follows stars (`floors.active_priority()` stars/platinize, or
-  progression/pets/happybot after the climb floor; leveling and plain
-  contracts never visit). This restores live `stars` following to the deepest
+  strategy follows stars (`floors.park_follows()`, or `floors.climbs_first()`
+  after the climb floor or on a buff; otherwise never). This restores live `stars` following to the deepest
   usable star floor on each re-check, buff or not, without tapping over
   another activity.
 - **`star_park` is also a label**: in `stars`/`platinize` the claim carries
@@ -1608,9 +1617,9 @@ never raised. Phase 4b applies the winning claim through
   or the elapsed contract hold allows it. A refusal logs its reason once
   (`[WF] delve_active: no contract jump (...)`); the Run button does not
   bypass it.
-- **Presets**: `config/strategies.py` gains `activities` per preset, derived
-  from the transitional `floor_mode`; a saved `floor_mode` override becomes
-  matching activity overrides in the store migration.
+- **Presets**: `config/strategies.py` gains `activities` per preset (until
+  store version 9 derived from the transitional `floor_mode`, since then
+  plain switches of the preset).
 - **Tests**: `tests/test_policy_activities.py` (one per activity, the owner
   priorities, the fixed order, the live picker parity, purity and claim
   memory), `tests/test_floor_actuator.py` (plan, Auto on/off, move, delve
