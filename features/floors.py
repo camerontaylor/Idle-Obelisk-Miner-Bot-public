@@ -1234,6 +1234,21 @@ CONTROLS = (("Chain", "chain", "chain"), ("drone pause mode", "drone_table", "dr
             ("fixed toggles", "toggles", "toggles"), ("right toggle", "right", "right_toggle"))
 
 
+def _decision_controls():
+    """(chain, pause mode, its reason, fixed toggles, right toggle) of this
+    check's own Decision, or None: the setting is off, the check made no
+    Decision, or the Decision's tables failed (its answers are fallbacks)."""
+    if not getattr(s, "FLOOR_CHECK_USES_DECISION", False):
+        return None
+    if last_decision is None or _decision_published != _decision_check:
+        return None
+    decision = last_decision[0]
+    if str(getattr(decision, "chain_because", "") or "").startswith("table error"):
+        return None
+    return (decision.chain, decision.drone_mode, decision.drone_because,
+            dict(decision.toggles or {}), decision.right_toggle)
+
+
 def decision_vs_live(decision, trace, mine_holds_allowed):
     """Where the decision's Chain, pause mode, toggles, right toggle and
     mine-hold field differ from what this check decided itself and actuated
@@ -1390,14 +1405,9 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
                           drone_table=pause_want, drone_because=pause_why,
                           toggles=fixed, toggles_because=fixed_why,
                           right=right_want, right_because=right_why)
-        want = {"chain": chain_want, **fixed, "right": right_want}
-        if getattr(state, "automation_paused", False):
-            want["cherry"] = None      # guard 6: no toggle is tapped while paused
-        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=want)
-        fresh = screen()
-        _note_drones(fresh)
-        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, log,
-                           want=pause_want, why=pause_why)
+        # The reads below are all of this check's first frame; the toggles and
+        # the pause mode are actuated after the decision (S5b), in the same
+        # order of taps as before: toggles, pause mode, then the bomb.
         for name in DESTRUCT_BOMBS:
             n = _bomb_count(img, name)
             if n is not None:
@@ -1459,6 +1469,26 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
                                    getattr(state, "mine_holds_allowed", None))
         if differs:
             last_trace["decision_vs_live"] = differs
+    if panel:
+        # S5b of docs/SIMPLIFY_PLAN.md: with FLOOR_CHECK_USES_DECISION the
+        # Chain, the fixed toggles, the right toggle, the pause mode and the
+        # mine-hold permission are the Decision's, made once above. The
+        # check's own table answers (still computed, still compared and
+        # journaled as decision_vs_live) are used with the setting off, when
+        # this check has no Decision, or when the Decision's tables failed.
+        used = _decision_controls()
+        if used is not None:
+            chain_want, pause_want, pause_why, fixed, right_want = used
+            state.mine_holds_allowed = last_decision[0].mine_holds
+        last_trace["controls_from"] = "decision" if used is not None else "tables"
+        toggle_want = {"chain": chain_want, **fixed, "right": right_want}
+        if getattr(state, "automation_paused", False):
+            toggle_want["cherry"] = None      # guard 6: no toggle is tapped while paused
+        drone_pause.fix_toggles(screen, tap, sleep, img, log, want=toggle_want)
+        fresh = screen()
+        _note_drones(fresh)
+        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, log,
+                           want=pause_want, why=pause_why)
     if want is None:
         return _settled("no bomb decision (slot kept)")
     _log_decide(last_decision[0] if last_decision else None, want, log)

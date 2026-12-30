@@ -1451,6 +1451,11 @@ protocols of phase 4d); they are the combo row's `drones` now.
   live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
   loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
   the five-minute summary says how often the shared frame was fresh and agreed.
+- **One evaluation per floor check** (S5b, 2026-12-31, trial): with the live
+  setting `FLOOR_CHECK_USES_DECISION` (default off) `_manage_autofire`
+  switches the Chain, the toggles and the pause mode from its Decision
+  (`floors._decision_controls`) instead of its own `facts.live` answers,
+  which stay as the fallback and as the journaled comparison.
 - **`features/hud_record.py`** (2026-12-31, shadow): the watcher `hud_record`
   keeps a passive record of the auto-fire slot, five bomb counts and the
   drone toggles from the frame loop's frame (every 2 s, at most 6 s old).
