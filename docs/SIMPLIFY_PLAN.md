@@ -324,6 +324,27 @@ Old R2 to R5, on what is left after S1 (Chain, drone pause, mine holds):
 
 Shadow first where a tap could change, as the old plan says.
 
+**Status.**
+
+| PR | What | State |
+| --- | --- | --- |
+| S5a | The claim before the tables; the star step journals the decision it acted on (no second `decide`); `auto_floor` is a belief, so `facts.build` and `facts.live` answer alike; table, claim and row errors counted in `state.policy_errors` and shown on the Why? card; the floor check compares its own Chain, pause mode, toggles, right toggle and mine-hold answers with the Decision and journals differences as `decision_vs_live` | built 2026-12-30, **comparing only** |
+| S5b | `_manage_autofire` actuates the Decision for those controls; its own `facts.live` call goes | not built: needs a deployed day of `decision_vs_live` in `temp/decisions.jsonl` first |
+| S5c | The legacy flags as views of `state.floor_claim`; `_sync_legacy` goes | not built |
+| S5d | The Floor Auto guard requests an urgent `floor_manager` run instead of tapping (shadow `would_request` first) | not built |
+
+Why S5a only compares: a parity grid (`tests/test_one_decision.py`, about 4,000
+combinations of floor, slot, strategy, mine-hold setting, pause and floor
+claim) shows the two paths give the same answers from the same inputs. The
+inputs are not always the same on the live bot: the floor check's tables see
+the slot from memory (`floors._applied` as the last check left it) and the
+Decision sees the slot read on this check's frame. They differ on the first
+check after a restart and after a slot change the bot did not make, and then
+the right toggle's "Transmuter on auto" row can answer differently. That is a
+tap that could change, so it is journaled first. Expected after the cut-over:
+the Decision's answer is the better one (the screen is the truth), and the
+difference disappears with the second path.
+
 ### S6. Watcher fold-ins
 
 - `items` becomes a workflow with an `every_s` trigger.

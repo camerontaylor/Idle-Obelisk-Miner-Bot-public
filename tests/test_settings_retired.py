@@ -40,8 +40,7 @@ class RetiredKeysTest(unittest.TestCase):
         self.assertEqual(levels, [
             "DETECT_FLOOR_LOG_LEVEL", "DETECT_LEVEL_LOG_LEVEL", "FOUNDERS_LOG_LEVEL",
             "FREEBIES_LOG_LEVEL", "LOOTBUG_LOG_LEVEL", "NOTICES_LOG_LEVEL", "RUNNING_LOG_LEVEL",
-            "SCREENSHOT_LOG_LEVEL", "SCROLL_LOG_LEVEL", "SMART_CRAFT_LOG_LEVEL",
-            "WORKFLOWS_LOG_LEVEL"])
+            "SCREENSHOT_LOG_LEVEL", "SCROLL_LOG_LEVEL", "WORKFLOWS_LOG_LEVEL"])
 
     def test_a_saved_file_with_retired_keys_loads_and_keeps_every_other_value(self):
         saved = {

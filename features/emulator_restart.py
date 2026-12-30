@@ -12,7 +12,7 @@ Every EMULATOR_RESTART_CHECK_S, without the action lock:
 
 A restart is due when the uptime exceeds EMULATOR_RESTART_INTERVAL_H or the
 private memory exceeds EMULATOR_RESTART_MEMORY_GB. The worker then waits for
-the action lock (listed in state.workflows_waiting, so Smart Craft yields),
+the action lock (listed in state.workflows_waiting, so a yielding feature pauses),
 holds it for the whole restart and:
     1. adb disconnect, taskkill /PID <pid> /F, wait until the process is gone,
     2. start HD-Player.exe --instance <name> --cmd launchApp --package <pkg>,
@@ -277,7 +277,7 @@ def _device():
 # ---------- worker ----------
 
 def _take_lock(lock) -> bool:
-    """Wait for the action lock (listed as waiting so Smart Craft yields).
+    """Wait for the action lock (listed as waiting so a yielding feature pauses).
     False when paused, stopped or still busy after _LOCK_WAIT_MAX_S."""
     waiting = getattr(state, "workflows_waiting", None)
     since = getattr(state, "workflows_waiting_since", None)

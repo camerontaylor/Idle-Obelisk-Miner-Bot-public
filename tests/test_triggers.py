@@ -172,7 +172,7 @@ class TriggerQueueTests(unittest.TestCase):
         with self.w.state.ingame_action_lock:
             self.w._scheduler_tick()
         self.assertGreater(self.w._triggers["t"]["retry_at"], time.time())
-        self.w.retry_waiting_now()                    # Smart Craft paused for it
+        self.w.retry_waiting_now()                    # a long lock holder paused for it
         self.assertLessEqual(self.w._triggers["t"]["retry_at"], time.time())
 
     def test_trigger_step_fails_only_for_an_unknown_target(self):

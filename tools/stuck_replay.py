@@ -30,7 +30,7 @@ CLICK = re.compile(r"^\[WF\] click_(?:template|rotating) '([^']+)' hit.*?clicks=
 TAP_XY = re.compile(r"^\[WF\] tap_xy \((\d+),(\d+)\).*?(?:count=(\d+) interval=([\d.]+)s)?$")
 TAP_ROI = re.compile(r"^\[WF\] tap_roi roi=\((\d+),(\d+),(\d+),(\d+)\)")
 BUY_ROWS = re.compile(r"^\[WF\] buy_rows: '([^']+)'.* -> tap")
-FEATURE = re.compile(r"^\[(LOOTBUG|FOUNDERS|FREEBIES|ITEMS|SMART_CRAFT|SKILL_TREE)\] tap (.+?) at \(")
+FEATURE = re.compile(r"^\[(LOOTBUG|FOUNDERS|FREEBIES|ITEMS|SKILL_TREE)\] tap (.+?) at \(")
 FLOOR_AUTO = re.compile(r"^\[FLOOR_AUTO\] .*switching it (on|off) at")
 STARS = re.compile(r"^\[CATCH\] stars: (\d+) tap")
 GRAINBOW = re.compile(r"^\[GRAINBOW\] .*?(\d+) hold\(s\)")

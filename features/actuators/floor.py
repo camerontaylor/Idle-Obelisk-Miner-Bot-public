@@ -250,12 +250,7 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
         # at once and the next step decides on the read floor.
         return "pause resume: floor not read yet, no floor action"
     if action.kind == MOVE:
-        if getattr(state, "smart_craft_trip", None):
-            # Review follow-up 1 (Muse B4): never move while Smart Craft is
-            # using the screen. Hold the floor instead of tapping through it.
-            action = Action(HOLD_KIND, HOLD,
-                            f"Smart Craft trip: holding instead of moving to {action.floor}")
-        elif not _exact_floor(beliefs):
+        if not _exact_floor(beliefs):
             # Guard 1: an uncertain current floor cannot justify a move. The
             # panel would check the current button, but the claim itself may
             # have been chosen from a guessed floor, so hold until it is read.
@@ -307,7 +302,7 @@ def reconcile(claim, beliefs, screen, tap, sleep, log, now=None):
     if action.kind == HOLD_KIND:
         result = _auto(False, screen, tap, sleep, log)
         _sync_legacy(claim, action, beliefs)
-        if action.why.startswith(("Smart Craft trip", "guessed floor")):
+        if action.why.startswith("guessed floor"):
             return action.why
         return result
     exact = _exact_floor(beliefs)

@@ -154,16 +154,26 @@ def hold_running(now=None):
         return False
 
 
+def claim_auto_floor():
+    """Owner 2026-12-20: the floor claim the actuator last published delves, or
+    puts floor Auto on (the climb): the drones run on any floor then. False
+    until a claim was published since the start."""
+    if not _get("floor_claim_published", False):
+        return False
+    activity = str(_get("floor_claim_activity", "") or "")
+    return activity == "delve" or (bool(_get("floor_claim", None))
+                                   and not _get("floor_claim_hold", True))
+
+
 def flag_beliefs(r):
     out = {}
     for name in ("star_floor_active", "target_hold", "target_floor", "target_veins", "target_saves_gems", "target_ore",
-                 "smart_craft_trip", "automation_paused"):
+                 "automation_paused"):
         value = _get(name)
-        if name == "smart_craft_trip":
-            value = bool(value)
         out[name] = r.memory(name, value, f"state.{name}")
     until = float(_get("floor_hold_until", 0.0) or 0.0)
     out["floor_hold_until"] = Belief(until, "state.floor_hold_until", until or None)
+    out["auto_floor"] = Belief(claim_auto_floor(), "state.floor_claim (published)", None, True)
     out["exp_buff"] = exp_buff_belief(r.now)
     out["star_buff"] = star_buff_belief(r.now)
     # Phase 4a: the prestige sequence owns the miner only while its workflow

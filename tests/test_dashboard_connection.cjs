@@ -272,7 +272,7 @@ test('a switch tapped while the bot state is unknown is refused, not guessed', (
   const d = ready(dashboard());
   d.handlers.bot_state({started: false});               // the bot could not build its state
   d.down();
-  for (const command of ['wf_auto:auto_prestige', 'star_catcher_toggle', 'smart_craft_toggle']) {
+  for (const command of ['wf_auto:auto_prestige', 'star_catcher_toggle']) {
     assert.equal(d.context.cmd(command), false);
   }
   assert.equal(d.context.cmd('wf_run:lootbugs'), true); // an explicit command is still allowed

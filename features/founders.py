@@ -107,7 +107,7 @@ def check(frame):
 # Cherry charges ("next bomb is free"). Owner 2026-12-14: run the whole bomb
 # rotation at once (Battery, Gem, Cherry, Battery, D20, then Chain/Infinity
 # above their excess) so none of the free charges are wasted; it was a
-# Battery-only Fire All (bomb_spend_cherry). Queued urgent: Smart Craft yields.
+# Battery-only Fire All (bomb_spend_cherry). Queued urgent: a yielding feature pauses.
 FOLLOWUP_WORKFLOW = "bomb_basic_rotation_all"
 FOLLOWUP_PRIORITY = "urgent"
 

@@ -96,7 +96,7 @@ def _frame_age():
 
 
 def _hit_fields(entry, today):
-    """Shared hit-record fields for a non-workflow row (Stars, Smart Craft)."""
+    """Shared hit-record fields for a non-workflow row (Stars)."""
     entry = entry if isinstance(entry, dict) else {}
     return {
         "last_hit_ts": float(entry.get("last_hit_ts", 0.0) or 0.0),
@@ -240,17 +240,6 @@ def build_state_dict():
                 "interval_s": float(PERIOD_S),
                 "watchers": list(getattr(state, "watcher_status", None) or []),
                 **_hit_fields(watch_hits.get("@stars"), today),
-            },
-            "smart_craft": {
-                "enabled": state.smart_craft_enabled,
-                "crafted": state.smart_craft_bars_crafted,
-                "bought": state.smart_craft_upgrades_bought,
-                "next_check_ts": state.smart_craft_next_check_ts,
-                "next_check_remaining": max(0, int(state.smart_craft_next_check_ts - now)),
-                "status": state.smart_craft_last_status,
-                "trip": state.smart_craft_trip,
-                "interval_s": float(getattr(s, "SMART_CRAFT_INTERVAL_S", 600.0)),
-                **_hit_fields(watch_hits.get("@smart_craft"), today),
             },
             "items": {
                 "status": getattr(state, "items_last_status", ""),

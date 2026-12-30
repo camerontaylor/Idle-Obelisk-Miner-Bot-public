@@ -333,7 +333,7 @@ const STEP_FIELDS = {
   ],
   'trigger_workflow': [
     {k:'target',              label:'Target Workflow',                type:'wf', hint:'Queue this workflow on the trigger queue instead of running it inline (Call Workflow). It runs after the current workflow and before any further due one, retried while the action lock is busy or the game is not running. A trigger for a target that is already queued is dropped; one for a running target queues one further run. No data is passed: the target must check the screen itself. Trigger cycles are rejected on save.'},
-    {k:'priority',            label:'Priority',                       type:'select', options:['normal','urgent'], hint:'normal: runs after the workflow in progress. urgent: in addition Smart Craft pauses for it at once, like for the workflows in SMART_CRAFT_YIELD_PRIORITY.'},
+    {k:'priority',            label:'Priority',                       type:'select', options:['normal','urgent'], hint:'normal: runs after the workflow in progress. urgent: in addition a yielding feature (items, freebies) pauses for it at once.'},
     {k:'expires_s',           label:'Expires After (s)',              type:'num', step:10, hint:'Drop the run when it could not start within this many seconds (blank = 600). Time in "Pause after current" does not count.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
@@ -354,7 +354,7 @@ const WF_META_FIELDS = [
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
-  {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (for example Smart Craft or Floor Auto) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
+  {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (for example Items or Floor Auto) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
   {k:'yield_urgent',          label:'Yield to urgent',       type:'bool', hint:'End the run before its next step while an urgent trigger (e.g. the lootbug run) is queued. Only for workflows whose steps may be skipped or repeated: a queued feature or manual run starts again from step 1 after the urgent one, at most twice (a timer or watcher run\'s next run does the rest; the bomb rotation). Do not set it on a workflow with a step that must not be repeated.'},
 ];
 

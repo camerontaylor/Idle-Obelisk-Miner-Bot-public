@@ -648,8 +648,8 @@ behaviour stays INCOMPLETE (missing data): no prestige is induced.
    running as a reverse shadow (`legacy_floor_owner` in the journal); the
    prestige-only decision inputs (prestige claim, climb floor before a
    prestige, Transmuter forcing) are not deleted until one prestige run is
-   compared. The actuator refuses moves on a guessed floor and during a
-   Smart Craft trip, taps nothing during the owner's pause, and binds the
+   compared. The actuator refuses moves on a guessed floor, taps nothing
+   during the owner's pause, and binds the
    Deep Delve hold token to the run its claim queued. 4b is not deployed
    before the coordinator has reviewed 4a's live shadow journal.
 
@@ -733,7 +733,7 @@ records no false disagreement when the live check held on the XP bar or a
 buff.
 
 **Tests.** `test_prestige_safety`, `test_prestige_hold`, `test_econ`,
-`test_smart_craft`, `test_lootbug`, `test_targets`, `test_workflow_engine`.
+`test_lootbug`, `test_targets`, `test_workflow_engine`.
 
 ---
 

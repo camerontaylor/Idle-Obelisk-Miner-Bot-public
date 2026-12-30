@@ -290,6 +290,14 @@ SETTINGS = (
             hint='on: the floor manager opens Floor Select every 1-2 min (until World 1 is cleared or the '
                  'progression climb floor is reached) to read the deepest floor. Off (default): the deepest '
                  'floor follows the exact floors seen passively (floor banners, floor taps)'),
+    # The floor Auto guard (features/floor_auto.py). Both lived in the retired
+    # crafting worker's settings section (2026-12-30) and moved here.
+    Setting("FLOOR_AUTO_GUARD", "operation", True, "bool",
+            hint='keep auto-descend on: when the floor Auto toggle (below the floor button) shows dark red, '
+                 'take the game, confirm on a fresh screenshot and tap it back to green; never while paused'),
+    Setting("FLOOR_AUTO_CHECK_INTERVAL_S", "operation", 5.0, "float",
+            hint='seconds between floor Auto checks; a check only reads the latest screenshot unless Auto is off',
+            unit="s", min=5, max=3600),
     Setting("STAR_CHASE_FROM_FLOOR", "stars", 48, "int",
             hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
                  'was 42, the end of World 1)',

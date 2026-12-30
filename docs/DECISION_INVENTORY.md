@@ -51,7 +51,7 @@ notes.
 
 | Decision | Who decides today (actuates) | Shadow / helper | Mode inputs |
 |---|---|---|---|
-| Floor (where the miner is) | game floor Auto + `floor_auto` guard; `floors.manage_star_floor` (workflow `floor_manager`); `contracts_delve` and `contracts_buy` floor buttons; `targets.tick` (`target_upgrade`); Smart Craft trips (off) | `arbiter.decide` floor owner (journal only) | FLOOR_PRIORITY, auto_prestige toggle, contracts_delve toggle, CONTRACT_FLOOR_FOLLOW, target_upgrade toggle |
+| Floor (where the miner is) | game floor Auto + `floor_auto` guard; `floors.manage_star_floor` (workflow `floor_manager`); `contracts_delve` and `contracts_buy` floor buttons; `targets.tick` (`target_upgrade`) | `arbiter.decide` floor owner (journal only) | FLOOR_PRIORITY, auto_prestige toggle, contracts_delve toggle, CONTRACT_FLOOR_FOLLOW, target_upgrade toggle |
 | Auto-fire bomb (one slot) | `floors.manage_autofire`. Callers: `floor_manager` every 30 s, `contracts_delve` after a jump, `prestige` forced Transmuter | `arbiter.decide` picks the bomb when ARBITER_AUTOFIRE is on, then 6 legacy overrides run | almost every mode (section 2) |
 | Fire All bombs | workflow `bomb_basic_rotation_all` (600 s), `bomb_basic_rotation_all` also as the Founders trigger (urgent, since 2026-12-14; `bomb_spend_cherry` before), `grainbow_fire` (`floors.grainbow_mark`), `buff_totem` (Chaos Totem) | - | BOMB_EXCESS, BOMB_EXCESS_CLEAR, grainbow toggle |
 | Chain pause, drone pause mode, right / cherry toggles | `manage_autofire` -> `drone_pause.fix_toggles`, `_manage_drone_mode` | arbiter (journal) | grainbow toggle, CRAFT_BUY_UPGRADES, CHAIN_RUN_FLOOR |
@@ -71,7 +71,7 @@ There is no single owner. Each mover checks some of the others' flags.
 
 | Mover | Code | Trigger | Moves when | Blocked by |
 |---|---|---|---|---|
-| Game floor Auto (descends) | game; kept on by `features/floor_auto.py` `check_once` (:111) | own thread, `FLOOR_AUTO_CHECK_INTERVAL_S` 30 s; `wake()` (:39) after a buff park ends | the toggle reads off | `_blocked()` (:64): Smart Craft trip, `automation_paused`, `star_floor_active`, `floor_hold_until` (contract hold), `target_floor` |
+| Game floor Auto (descends) | game; kept on by `features/floor_auto.py` `check_once` (:111) | own thread, `FLOOR_AUTO_CHECK_INTERVAL_S` 5 s; `wake()` (:39) after a buff park ends | the toggle reads off | `_blocked()` (:64): `automation_paused`, `star_floor_active`, `floor_hold_until` (contract hold), `target_floor` |
 | Star floor park / follow / climb-floor hold | `floors.manage_star_floor` (:1864), step `star_floor` mode `setting` (`workflows._step_star_floor` :1406, mode from `FLOOR_PRIORITY_MODES[active_priority()]` :1415) | `floor_manager` every 30 s; urgent triggers from watchers `star_buff_start` (`buff_zone.py:334`) and `star_buff_end` (`star_catcher.py:162`) | see the mode table below | `target_hold` (:1891), a drone-paused rainbow floor (`workflows.py:1427`) |
 | Deep Delve contract jump | workflow `contracts_delve` (`config_workflows.py:394`), `click_template` with `hold_floor_s` 45 (:424), which sets `state.floor_hold_until` (`workflows.py:477`) | 30 s, while toggled on | condition `delve_active` (`workflows.py:2273`): `active_priority() == "contracts"` and `floors.delve_on()` (larger of Plenty / Transmuter >= BOMB_EXCESS, hysteresis) and `not _floor_held()` | star park or target farm (`_floor_held` :2175) |
 | Contract floor jump while buying | `contracts_buy` last `if` (`config_workflows.py:385`) | 600 s | `floor_free` and `CONTRACT_FLOOR_FOLLOW` | star park, target farm. **Not FLOOR_PRIORITY** [V] |
@@ -102,7 +102,7 @@ Leaving a park:
   shows no telescope twice, except while `_parked_final`.
 - `reset_after_prestige` (:311) clears it.
 
-The arbiter's floor priority (`arbiter.priority()` :56): Smart Craft trip >
+The arbiter's floor priority (`arbiter.priority()` :56):
 target > grainbow > star > contract > floor Auto
 (`CONTRACT_HOLD_BEATS_STAR` False, owner 2026-12-05). It is computed and
 journaled but **not actuated** [V]: ARBITER_AUTOFIRE switches only the bomb
@@ -247,7 +247,6 @@ only; it does not act.
 | Drone points | `prestige` | Max + Exchange before every prestige | - |
 | Workshop / Construct / statue gild / challenge targets | `target_upgrade` (:684) -> `targets.tick` (`targets.py:542`) | steps in order; one armed at a time; arms at `min_charges` Plenty + Transmuter; holds prestige; farms the bar floor; taps a lit Buy; gild statue costs include gems | toggle; per-step `purchases` in `temp/targets.json` |
 | Gems | Lootbug "Buy Checked" (gem speed-up) by the `lootbug` workflow; statue gild targets | lootbug bank skipped while a gem-cost target is armed (`lootbug.py:292`); everything else is "deliberately not automated" (AUTOPLAY) | `target_saves_gems` |
-| Smart Craft buys | `features/smart_craft.py` | off live (startup SMART_CRAFT_ENABLED false) | - |
 
 ### 1.6 Selling and crafting
 
@@ -256,7 +255,6 @@ only; it does not act.
 | Craft All | `craft_and_buy` every pass; `prestige` in pets mode | always |
 | Surplus sale | `craft_and_buy` -> `sell_surplus` step (`workflows.py:1841`) | SELL_SURPLUS: lock all, unlock the World 2 ores the previous pass reached (`econ.surplus_for_pass` :253, keeps Sandcasium until Exp Gain), Sell All |
 | Sell All before prestige | `prestige` | always; Unlock All first with SELL_SURPLUS |
-| Smart Craft surplus sale | `SMART_CRAFT_SELL_SURPLUS_ORE` (`settings.py:253`) | feature off; a second "sell surplus" concept |
 
 ### 1.7 Drones, suits, Chain pause
 
@@ -445,7 +443,7 @@ does otherwise.
 
 | Date | Intent (quote or summary) | Implementation | Status |
 |---|---|---|---|
-| 12-02/03 | Simple Craft All + Buy All, not Smart Craft; menus closed after each action | `craft_and_buy`; close steps | live |
+| 12-02/03 | Simple Craft All + Buy All; menus closed after each action | `craft_and_buy`; close steps | live |
 | 12-03 | Contracts every run: Exp Gain > PPG > Base Game Speed > vein rows | `contracts_buy` else branch | live as CONTRACT_PLAN prestige; locally `deep`, and `contracts_buy` off |
 | 12-03 | Floor Auto on right after a prestige | `prestige` floor_auto step; guard | live |
 | 12-03 15:30 | Star parks during the climb only from floor 19 | `MIN_SIGN_FLOOR` constant (:129) | live; not a setting (owner surprised 12-11 14:18) |
@@ -686,7 +684,6 @@ read.
 - `AUTOCATCH` template (:61).
 - `FREEBIES_CHECK_INTERVAL_S_SLOW` (PROJECT_CONTEXT).
 - Upstream legacy workflows (section 3).
-- `SMART_CRAFT_SELL_SURPLUS_ORE` next to `SELL_SURPLUS`.
 - `catch_stars` next to the `stars` watcher (removed 2026-12-23).
 
 ### 5.15 Settings with no clear owner [V]
