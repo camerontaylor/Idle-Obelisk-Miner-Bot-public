@@ -8,8 +8,8 @@ in the background:
 
   - only where the arbiter's one `mine_holds` decision field says allowed
     (design 7.5, features/policy/mine_holds.py: the MINE_HOLDS setting, the
-    exact floor, MINE_HOLDS_MIN_FLOOR or the destruct floor). The worker
-    reads no floor or range itself;
+    exact floor and MINE_HOLDS_MIN_FLOOR). The worker reads no floor or range
+    itself;
   - never while the action lock is held or a workflow waits for it, while
     "Pause after current" is set, or while any frame shows a rainbow floor
     (a tap would end a drone pause);
@@ -18,9 +18,9 @@ in the background:
     never takes the action lock. A feature that wants the game takes the
     lock at once and its first tap waits at most one hold (MINE_HOLDS_MS).
 
-The bomb side is in features/bomb_policy.deep_early(): with MINE_HOLDS on,
-a resource bomb replaces Mega / Infinity on those floors while the stock is
-at least MINE_HOLDS_BOMB_MIN. The holds go on when the stock is low.
+The holds no longer choose a bomb. The rule that put a resource bomb in
+place of Mega / Infinity on those floors (MINE_HOLDS_BOMB_MIN) went with the
+old bomb table; the bomb is the combo row's (docs/COMBO_ROWS_PLAN.md).
 """
 import threading
 import time

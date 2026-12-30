@@ -137,9 +137,9 @@ def run():
                     + f" - requested by {source}")
             if not state.automation_paused:
                 from features import drone_suits
-                # Owner pause -> running: the protocol forgets the pair it wore and
-                # restarts its hold (a manual suit change during the pause is re-read).
-                drone_suits.resume_protocol()
+                # Owner pause -> running: the suit actuator forgets the suits it wore
+                # (a manual suit change during the pause is re-read).
+                drone_suits.resume()
                 from features import detect_floor
                 detect_floor.recheck_after_pause()   # the floor may have changed by hand
                 workflows_feature.wake()

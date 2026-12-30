@@ -121,40 +121,19 @@ def normalize_user_settings(overrides: dict) -> dict:
         result["startup_defaults"] = startup
     if has_strategy:
         result["strategy"] = _strategy_section(strategy_value)
-    if "transmute_hold" in result:
-        # Owner 2026-12-13: the "inverted" hold mode is now called
-        # "transmute+pulse"; owner 2026-12-26: the "long" mode is retired and
-        # reads as "pulse". Either saved old name is rewritten here (validation
-        # knows only the current names) instead of being dropped to "off",
-        # which would silently turn the hold off until the owner reselects it.
-        # Keyed on canon() resolving to a mode the registry still accepts, not
-        # on the old name being a LABELS key - "long" canons to "pulse", which
-        # is not labelled, and that is exactly the case that used to be missed.
-        from features.policy import hold_bands
-        hold = dict(result["transmute_hold"])
-        if isinstance(hold.get("TRANSMUTE_HOLD"), str):
-            mode = hold_bands.canon(hold["TRANSMUTE_HOLD"])
-            if mode in hold_bands.MODES or mode == hold_bands.OFF:
-                hold["TRANSMUTE_HOLD"] = hold_bands.label(mode)
-        if isinstance(hold.get("TRANSMUTE_HOLD_BANDS"), str):
-            hold["TRANSMUTE_HOLD_BANDS"] = hold_bands.rename_text(hold["TRANSMUTE_HOLD_BANDS"])
-        result["transmute_hold"] = hold
     if "stars" in result and result["stars"].get("STAR_PREFER_ZONE") == "stone_2_6":
         # Owner 2026-12-13: the strict 2-6 Stone target became the plain 2-7
         # one; the saved old name is rewritten instead of dropped to "auto".
         result["stars"] = {**result["stars"], "STAR_PREFER_ZONE": "stone_2_7"}
     if "tuning" in result:
-        # Phase 4d (CodeRabbit F2): `tuning.SUIT_ACTUATE` was phase 4c's key for
-        # the single-suit actuator. It is DROPPED, deliberately not migrated:
-        # `SUIT_PROTOCOL_ACTUATE` gates a different actuator (the pair protocol),
-        # and the live interim switch is `floors.SUIT_SWITCH`, whose own value is
-        # preserved here. Left unknown, one old key would fail the whole file's
-        # validation and silently drop every other owner override.
+        # `tuning.SUIT_ACTUATE` was phase 4c's key for the single-suit actuator.
+        # It is dropped, not migrated: the combo rows name the suits now. Left
+        # unknown, one old key would fail the whole file's validation and
+        # silently drop every other owner override.
         tuning = dict(result["tuning"])
         if tuning.pop("SUIT_ACTUATE", None) is not None:
-            warnings.warn("settings.tuning.SUIT_ACTUATE: retired in phase 4d; dropped (not migrated: "
-                          "tuning.SUIT_PROTOCOL_ACTUATE is a different switch, floors.SUIT_SWITCH is "
-                          "the live one)", RuntimeWarning)
+            warnings.warn("settings.tuning.SUIT_ACTUATE: retired; dropped (the Bombs & drones rows "
+                          "name the suits)", RuntimeWarning)
         result["tuning"] = tuning
     return validate_settings(result)
 

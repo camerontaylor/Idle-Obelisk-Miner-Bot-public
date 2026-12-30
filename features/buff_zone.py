@@ -28,11 +28,10 @@ mine HUD tells us two things the bot used to learn late or never.
 
 4. The Elixir 3x Experience buff (owner 2026-12-11). `exp_buff_detect`
    feeds `floors.note_buffs` on every frame (state.exp_buff_seen_ts,
-   state.star_buff_seen_ts, state.buff_frame_ts: the auto-fire rule
-   bomb_policy.exp_buff_fire and the prestige hold read them) and queues the
-   floor manager on the rising edge (mode act, EXP_BUFF_AUTOFIRE on, the Exp
-   Bomb not on auto-fire already), so the switch to the Exp Bomb does not wait
-   for the next 30 s check.
+   state.star_buff_seen_ts, state.buff_frame_ts: the prestige hold reads
+   them) and logs the buff's start and end. It queues nothing: the rule that
+   put the Exp Bomb on auto-fire for the buff went with the old bomb table
+   (PR 5 of docs/COMBO_ROWS_PLAN.md); the combo rows choose the bomb.
 
 5. The panel itself (owner 2026-12-14 ~21:00). The buff rows sit in a
    collapsible stats panel (bar chart icon and an arrow, about (0-100, 526);
@@ -324,10 +323,11 @@ def star_buff_over_detect(frame):
 # ---------- 3x Experience ----------
 
 def exp_buff_detect(frame):
-    """Watcher detect: keep the buff column state fresh (floors.note_buffs) and
-    hit on the rising edge of the 3x Experience buff when the floor manager
-    should put the Exp Bomb on auto-fire (mode act, EXP_BUFF_AUTOFIRE on, not
-    on auto-fire already). Logs the start and the end with its length."""
+    """Watcher detect: keep the buff column state fresh (floors.note_buffs),
+    which the prestige hold reads, and log the 3x Experience buff's start and
+    its end with its length. It never hits: the rule that put the Exp Bomb on
+    auto-fire for the buff (EXP_BUFF_AUTOFIRE) went with the old bomb table
+    (PR 5 of docs/COMBO_ROWS_PLAN.md), so no floor manager run is queued."""
     img, now = frame.img, frame.ts
     m = mode()
     if m == "off":
@@ -340,11 +340,8 @@ def exp_buff_detect(frame):
     edge = _exp.update(exp, now)
     if edge == "rise":
         _zone["exp_rise_ts"] = now
-        want = m == "act" and floors.exp_buff_autofire() and floors._applied != "exp"
-        _log("3x Experience buff started" + (" (observe only)" if m == "observe" else
-                                             " -> floor manager (Exp Bomb)" if want else ""))
+        _log("3x Experience buff started" + (" (observe only)" if m == "observe" else ""))
         _publish(exp_start_ts=now)
-        return "3x Experience buff started" if want else None
     if edge == "fall":
         gap = _exp.gap_fall_s
         start, _zone["exp_rise_ts"] = _zone["exp_rise_ts"], 0.0

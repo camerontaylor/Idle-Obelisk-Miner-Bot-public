@@ -1,8 +1,9 @@
 # features/policy/activities.py - who owns the miner (design section 6)
-"""The eight activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
+"""The activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
 Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
-it to `features/actuators/floor.py`, and `arbiter.decide` journals it.
+it to `features/actuators/floor.py`, and `arbiter.decide` journals it and
+chooses the combo row from it.
 
 The priority is fixed for every strategy (the owner accepted one order); a
 strategy chooses which activities exist and their parameters, not their rank:
@@ -10,28 +11,20 @@ strategy chooses which activities exist and their parameters, not their rank:
     1 prestige      the prestige sequence runs              hold
     2 star_park     a star buff shows                       deepest star floor
     3 target_farm   a target is armed and its floor is known the farm floor
-    4 vein_spend    the Veinmorpher is in excess and this floor has no veins
-                                                            a floor with veins
-    5 star_follow   a star floor exists, no buff needed     deepest star floor
-    6 delve         resource bombs in excess, Veinmorpher not
-                                                            the contract floor
-    7 hold          the climb / deep hold floor             that floor
-    8 climb         always                                  free
+    4 star_follow   a star floor exists, no buff needed     deepest star floor
+    5 delve         resource bombs in excess                the contract floor
+    6 hold          the climb / deep hold floor             that floor
+    7 climb         always                                  free
 
 Owner decisions encoded here:
 
-- 2026-12-11 (design 6): `vein_spend` moves the miner only when the
-  Veinmorpher cannot be spent where it already is (no detour), and an excess
-  Veinmorpher pre-empts the next contract hold (c). In `delve_stars` a
-  targeted upgrade yields its farm floor to the excess Veinmorpher
-  (features/targets.py `target_yield`), so the target claim is absent and the
-  spend claim fires.
-- 2026-12-12 (owner): the pre-emption is not a `delve_stars` rule. Whenever
-  the Veinmorpher is in excess (latched until below the hysteresis floor) and
-  the preset has both activities, `vein_spend` comes before `delve`: no
-  contract hold starts, in every floor mode. `delve` therefore refuses on
-  `vein_excess` even when no spend floor is known. Live code differs in
-  `contracts` mode (see the phase 4a shadow differences).
+- `vein_spend` (2026-12-11: move to a vein floor while the Veinmorpher is in
+  excess) is gone (PR 5 of docs/COMBO_ROWS_PLAN.md, section 7): excess is no
+  longer a reason to pick a bomb, so it is none to move the miner either.
+  With it went the rule that an excess Veinmorpher pre-empts a contract hold,
+  so Deep Delve starts whenever it is switched on and its stocks are in
+  excess. The floor modes `veinmorph` and `delve_stars`, which asked that
+  excess whether to follow stars, simply follow stars.
 - 2026-12-12 (owner, live 09:17): in every floor mode a star buff outranks
   target farming. The target yields its farm floor while the buff runs
   (`floors.target_yield`) and re-arms afterwards; the claim table puts
@@ -46,15 +39,9 @@ Owner decisions encoded here:
   known target must not keep Auto off for a stale park.
 - 2026-12-12 (owner, C1): contract holds are short (45 s), so an active
   `delve` hold runs out before a waiting higher claim; it is not cut. While a
-  `target_farm`, `star_park` or `vein_spend` claim waits, `delve` does not
-  start the NEXT hold. `claims` promotes only the active hold (below
-  `prestige`); the normal order returns when it expires.
-- 2026-12-12 (`delve_stars`, commits df09028 and 305fa2a): while the
-  Veinmorpher is in excess the miner follows star floors; otherwise Deep
-  Delve owns the floor while the resource bombs are in excess; otherwise
-  star chasing. `star_follow` is quiet while `delve` is live, and
-  `vein_spend` is quiet when the current or held floor already lets the
-  Veinmorpher fire.
+  `target_farm` or `star_park` claim waits, `delve` does not start the NEXT
+  hold. `claims` promotes only the active hold (below `prestige`); the normal
+  order returns when it expires.
 - DEEP_HOLD_FLOOR is 0 (off) again (owner, 2026-12-12); `hold` claims the
   climb floor only in a prestiging run. A nonzero deep hold floor claims in
   a never-prestige run (the plan's phase 4 note).
@@ -68,7 +55,6 @@ after a claim was actually applied (the floor actuator is the only writer);
 from dataclasses import dataclass, field
 
 import config.app_state as state
-from features import bomb_policy as bp
 from features.policy import facts
 
 HOLD = "hold"          # Claim.floor: stay where the miner is
@@ -123,20 +109,11 @@ class Params:
     # floors.star_prefer(...)[0]: None, one floor range, or several (the live
     # STAR_PREFER_ZONE may name a zone, several ("valley+stone"), or deepest).
     star_zone: object = None
-    # floors.vein_prefer(): where the Veinmorpher fires below its excess
-    # (the star zone, or every floor in happybot mode).
-    vein_prefer: object = None
     star_floors: tuple = ()            # the last star floors read on the panel
-    veinmorph_min_floor: int = 0
-    excess: int = 1050
-    excess_range: int = 100
-    vein_excess: object = None         # None: derive from the stock
-    vein_yield: bool = False
     delve_live: bool = False
     delve_hold_s: float = DEFAULT_DELVE_HOLD_S
     star_chase_maxed: bool = False     # settings STAR_CHASE_MAXED
     memory: dict = field(default_factory=dict)
-    plenty_ranked: bool = False        # the strategy's bomb order has a Plenty entry (PLENTY_FIRST)
 
 
 def _v(beliefs, key, default=None):
@@ -197,28 +174,12 @@ def _delve_live(beliefs):
     return bool(_v(beliefs, "delve_live", False))
 
 
-def _stock_excess(beliefs, cfg):
-    count = _fresh(beliefs, "bombs.veinmorph")
-    if count is None:
-        return None
-    stocks = facts.Stocks.from_cfg(cfg)
-    return facts.stock_level(count, _v(beliefs, "applied") == "veinmorph", stocks,
-                             "veinmorph") == facts.EXCESS
-
-
 def params_from(strategy, beliefs, now=0.0, memory=None):
     """Build Params from the strategy record (dict or Strategy) and beliefs."""
     record = facts.strategy_view(strategy)
     cfg = dict(_v(beliefs, "cfg", {}) or {})
     prestige = record.get("prestige") or {}
     floor_mode = str(record.get("floor_mode") or "contracts")
-    vein_excess = cfg.get("vein_excess")
-    if vein_excess is None:
-        vein_excess = _stock_excess(beliefs, cfg)
-    if facts.combo_actuate_on(beliefs) and floor_mode in ("veinmorph", "delve_stars"):
-        # PR 3 of docs/COMBO_ROWS_PLAN.md: with the switch on these two floor
-        # modes follow stars regardless of the Veinmorpher's stock.
-        vein_excess = True
     star_floors = _v(beliefs, "star_floors", ()) or cfg.get("star_floors") or ()
     try:
         star_floors = tuple(sorted({_int(f, 0) for f in star_floors if _int(f, 0) > 0}))
@@ -239,17 +200,10 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         star_max_floor=cfg.get("star_max_floor"),
         star_zone=cfg.get("star_zone"),
         star_chase_maxed=bool(cfg.get("star_chase_maxed", False)),
-        vein_prefer=cfg.get("star_prefer"),
         star_floors=star_floors,
-        veinmorph_min_floor=_int(cfg.get("veinmorph_min_floor"), 0),
-        excess=_int(cfg.get("excess"), 1050),
-        excess_range=_int(cfg.get("excess_range"), 100),
-        vein_excess=vein_excess,
-        vein_yield=bool(cfg.get("vein_yield", False)),
         delve_live=_delve_live(beliefs),
         delve_hold_s=delve_hold_s,
         memory=dict(memory or {}),
-        plenty_ranked=facts.plenty_ranked((record.get("bombs") or {}).get("order")),
     )
 
 
@@ -264,11 +218,10 @@ def _maxed_follow(beliefs, p):
     return p.star_chase_maxed and _int(_v(beliefs, "max_floor"), 0) >= last
 
 
-def _pick_star(p, min_floor, prefer=None, maxed_ok=False):
+def _pick_star(p, min_floor, maxed_ok=False):
     """The floor the live code would pick: `floors.pick_sign` over the star
-    floors recorded from the last panel look, bounded by veins_unlocked_to.
-    `prefer` defaults to floors.star_prefer(...)[0] (the star zone); the
-    Veinmorpher spend passes floors.vein_prefer() instead. None when no star
+    floors recorded from the last panel look, bounded by veins_unlocked_to,
+    preferring the star zone (floors.star_prefer(...)[0]). None when no star
     floor is known. No zone parsing here."""
     usable = [f for f in p.star_floors
               if f >= max(1, _int(min_floor, 1))
@@ -276,19 +229,13 @@ def _pick_star(p, min_floor, prefer=None, maxed_ok=False):
     if not usable:
         return None
     from features.floors import pick_sign   # the live chooser, pure
-    return pick_sign(usable, p.star_zone if prefer is None else prefer, maxed_ok)
+    return pick_sign(usable, p.star_zone, maxed_ok)
 
 
 def _buff_only(p):
     """The floor mode parks on a star floor only while the buff runs (min sign
     floor 19), as opposed to following star floors from floor 1."""
-    if p.floor_mode in ("progression", "pets", "happybot", "contracts"):
-        return True
-    if p.floor_mode == "veinmorph":
-        return not p.vein_excess
-    if p.floor_mode == "delve_stars":
-        return not p.vein_excess and p.delve_live
-    return False
+    return p.floor_mode in ("progression", "pets", "happybot", "contracts")
 
 
 def _climb_done(beliefs, p):
@@ -374,9 +321,8 @@ def star_park(beliefs, p):
 
 def target_farm(beliefs, p):
     """An armed target farms its floor; a star buff makes it yield first
-    (features/floors.target_yield). Owner 2026-12-16: an excess Veinmorpher
-    no longer does (`vein_yield` is always False now). Owner 2026-12-27: the
-    buff counts only while a star activity can use it."""
+    (features/floors.target_yield). Owner 2026-12-27: the buff counts only
+    while a star activity can use it."""
     if "target_farm" not in p.activities:
         return None
     if not _v(beliefs, "target_hold", ""):
@@ -384,58 +330,10 @@ def target_farm(beliefs, p):
     floor = _int(_v(beliefs, "target_floor"), 0)
     if floor <= 0:
         return None
-    if p.vein_yield:
-        return None
     if _v(beliefs, "star_buff", False) and (star_park(beliefs, p) or star_follow(beliefs, p)):
         return None
     return Claim("target_farm", floor, None,
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
-
-
-def _plenty_first(beliefs, p):
-    """Owner 2026-12-13 (PLENTY_FIRST, deep runs): the Bomb of Plenty is at
-    least available and the strategy's order ranks it, so it goes before the
-    Veinmorpher and the excess Veinmorpher has no reason to move the miner."""
-    cfg = dict(_v(beliefs, "cfg", {}) or {})
-    if not cfg.get("plenty_first") or facts.is_prestige(p.prestige_rule) or not p.plenty_ranked:
-        return False
-    # the stock level and the floor the miner is on (excess fires anywhere,
-    # available only below the destruct floor); autofire._plenty_first
-    # checks the full pick
-    level = facts.stock_level(_fresh(beliefs, "bombs.plenty"), _v(beliefs, "applied") == "plenty",
-                              facts.Stocks.from_cfg(cfg), "plenty")
-    return facts.plenty_fires_here(level, _exact_floor(beliefs), cfg, _fresh(beliefs, "bombs.plenty"),
-                                   str(_v(beliefs, "saving", "") or ""))
-
-
-def vein_spend(beliefs, p):
-    """The excess Veinmorpher moves only where it cannot already be spent
-    (owner 2026-12-11, decision i)."""
-    if "vein_spend" not in p.activities or p.vein_excess is not True:
-        return None
-    if facts.combo_actuate_on(beliefs):
-        return None
-    if _plenty_first(beliefs, p):
-        return None                       # Plenty fires first: no move for the veins
-    count = _fresh(beliefs, "bombs.veinmorph")
-    applied = _v(beliefs, "applied")
-    anchor = _exact_floor(beliefs)
-    if anchor is None and _star_active(beliefs):
-        anchor = _parked_floor(beliefs)
-    anchors = [f for f in (anchor, _hold_floor(p)) if isinstance(f, int) and f > 0]
-    for floor in anchors:
-        if bp.veinmorph(floor, count, applied, p.star_max_floor, p.vein_prefer,
-                        p.excess, p.excess_range, p.veinmorph_min_floor):
-            return None
-    target = _pick_star(p, max(1, p.veinmorph_min_floor), prefer=p.vein_prefer)
-    if target is None:
-        return None
-    if anchor == target and _star_active(beliefs):
-        return Claim("vein_spend", HOLD, None,
-                     f"Veinmorpher in excess: already on star floor {target}")
-    return Claim("vein_spend", target, None,
-                 f"Veinmorpher in excess ({count} charges) and no veins where the miner is held: "
-                 f"star floor {target}")
 
 
 def star_follow(beliefs, p):
@@ -448,13 +346,6 @@ def star_follow(beliefs, p):
     # Progression modes follow only after the climb floor (live
     # `following = mode == "after_world1" and climb_done()`).
     if p.floor_mode in ("progression", "pets", "happybot") and not _climb_done(beliefs, p):
-        return None
-    # Live `active_priority`: an excess Veinmorpher is star tracking even
-    # while Deep Delve is otherwise live (owner 2026-12-12, 305fa2a).
-    if p.floor_mode == "delve_stars" and _v(beliefs, "delve_live", False) \
-            and p.vein_excess is not True:
-        return None
-    if p.floor_mode == "veinmorph" and p.vein_excess is not True:
         return None
     if p.floor_mode in ("progression", "pets", "happybot"):
         if p.prestige_rule != "never":
@@ -507,7 +398,7 @@ STAR_ACTIVITIES = frozenset({"star_park", "star_follow"})   # those that use a s
 
 def _higher_claim_waiting(beliefs, p):
     """The live `floors.floor_waiter()` waiters, in the same order: an armed
-    target (also while it climbs), the star buff, the Veinmorpher in excess.
+    target (also while it climbs) and the star buff.
     This is deliberately not "a claim exists": the live gate blocks the next
     jump before the waiting activity can claim a floor. But an activity that
     is switched off never claims one, so nothing waits for it (2026-12-28: a
@@ -516,14 +407,11 @@ def _higher_claim_waiting(beliefs, p):
     if "target_farm" in p.activities \
             and (_v(beliefs, "target_hold", "") or _v(beliefs, "target_armed", "")):
         return True
-    if STAR_ACTIVITIES & p.activities and _v(beliefs, "star_buff", False):
-        return True
-    return p.vein_excess is True and not facts.combo_actuate_on(beliefs)
+    return bool(STAR_ACTIVITIES & p.activities and _v(beliefs, "star_buff", False))
 
 
 def delve(beliefs, p):
-    """Deep Delve owns the floor while the resource bombs overflow (and an
-    excess Veinmorpher does not).
+    """Deep Delve owns the floor while the resource bombs overflow.
 
     Owner 2026-12-12 (C1): a contract hold runs out before a waiting higher
     claim takes the floor, but it does not start a new hold while one waits."""
@@ -538,11 +426,6 @@ def delve(beliefs, p):
                          f"contract hold remembered, {expiry - p.now:.0f}s left")
         return Claim("delve", floor, expiry,
                      f"contract floor hold, {expiry - p.now:.0f}s left")
-    if p.vein_excess is True and not facts.combo_actuate_on(beliefs):
-        # Owner 2026-12-12: the pre-emption is in every preset with both
-        # activities, latched, not a delve_stars rule. Even with no known
-        # spend floor, the next contract hold must not start.
-        return None                          # vein_spend pre-empts it (owner c)
     if _higher_claim_waiting(beliefs, p):
         # Owner 2026-12-12 (C1): a 45 s hold is not worth cutting; the waiting
         # claim gets the NEXT hold instead. The current one already ran out.
@@ -587,7 +470,7 @@ def climb(beliefs, p):
 # The proposal's order (section 6) with the owner's 2026-12-12 star-buff
 # change: star_park moved above target_farm. The rainbow activity (Grainbow
 # hunting) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
-ACTIVITIES = (prestige, star_park, target_farm, vein_spend,
+ACTIVITIES = (prestige, star_park, target_farm,
               star_follow, delve, hold, climb)
 ACTIVITY_ORDER = tuple(activity.__name__ for activity in ACTIVITIES)
 
