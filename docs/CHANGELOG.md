@@ -10,7 +10,190 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-31
+### Mine holds can take the frame loop's frame; a capture of their own stays the default (branch `feat/simplify-s6-mine-holds-frames`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`mine_holds` and
+  `transmute_hold` take frames from `core.frames`"), the `mine_holds` half,
+  shadow first.
+- **Problem.** While the holds run, every round forces a screenshot of its
+  own to see whether the mine is up and no rainbow floor shows, about once a
+  second, beside the frame loop that publishes a frame every 0.43 s anyway.
+- **Change.** New live setting `MINE_HOLDS_FRAMES` (Settings -> Mine holds):
+  `own` (default) is the old behaviour; `shared` judges
+  `core.frames.latest(max_age=1 s)` and captures nothing, and without a
+  fresh frame the round holds nothing. In `own` mode each round notes whether
+  a fresh shared frame was there and whether its `on_mine` agreed; the
+  five-minute summary line reports "shared frame fresh in N of M round(s),
+  same answer in K".
+- **Behaviour change.** None with the default. With `shared` the holds
+  follow each other without the capture between them (a tighter cadence),
+  which is why it is a setting and not the default yet.
+- **Verified.** `tests/test_mine_holds.py` (6 new): the default captures and
+  aims from its own frame; the shadow counts a missing and a disagreeing
+  shared frame and the summary reports and resets it; `shared` takes no
+  capture and aims from the shared frame's `before`; no fresh frame, no
+  hold; an unknown value reads as `own`.
+- **Unverified.** Not deployed; no hold with `shared` in the game.
+
+### The items worker is the workflow `items` (branch `feat/simplify-s6-items-workflow`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`items` becomes a
+  workflow with an `every_s` trigger").
+- **Problem.** `features/items.py` ran a thread that tried the action lock
+  every `ITEMS_CHECK_INTERVAL_S` on its own, beside the workflow queue: its
+  own pause check, its own busy retry, invisible on the dashboard's workflow
+  list.
+- **Change.** New shipped workflow `items` ("Items", `every_s` 60, Auto on by
+  default, restored into a saved collection that lacks it) with the one step
+  `items_cycle`, which calls `items.tick()`: off while `ITEMS_ENABLED` is
+  off, otherwise the same `run_cycle` as before; a cycle that stopped or
+  raised leaves the bag alone for 5 minutes (the worker's back-off). The
+  thread, its lock attempt and `items.start()`'s thread start are deleted
+  (`start()` only loads the templates). `ITEMS_CHECK_INTERVAL_S` is retired
+  (`settings_migration.RETIRED`, dropped from a saved file); the cadence is
+  the workflow's trigger. `ITEMS_ENABLED` stays, on purpose: it is also the
+  master switch of every `use_items` step, so it could not become the
+  workflow's Auto switch.
+- **Behaviour change.** With `ITEMS_ENABLED` off (the default) nothing: the
+  step returns at once. With it on, the bag rules run in the workflow queue,
+  so they wait their turn instead of taking a free lock between two
+  workflows, and they show on the workflow list with their last run. A saved
+  `ITEMS_CHECK_INTERVAL_S` other than 60 no longer applies; change the
+  workflow's trigger instead. The worker's 10 s retry on a busy lock is the
+  queue's job now.
+- **Verified.** `tests/test_items.py`: tick off / result passed on / the
+  5-minute wait after an error or an exception / no thread; the shipped
+  definition, the step's registration, a hit only when something was done,
+  the retired setting. Full Python suite and JavaScript tests locally.
+- **Unverified.** Not deployed; the Items feature has never run on the live
+  bot with `ITEMS_ENABLED` on as far as the docs say.
+### Star levels: a resource panel total brings the balance read forward (branch `feat/simplify-s6-star-levels-passive`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`star_levels` uses
+  `resource_panel.latest()` when it is fresh").
+- **Problem.** The star balances are read from the Currencies panel at a
+  time estimated from the last two reads, 5 to 30 minutes apart. The mine's
+  resource panel already shows a star's total after every pickup, and its
+  watcher reads it without the lock, but nothing used it.
+- **Change.** `star_levels.passive_due`: a star row of
+  `resource_panel.latest(30 s)` whose total covers the next level's cost is a
+  hint. On a hint the exact Currencies read happens now instead of at the
+  estimate, at the earliest `min_read_s` (300 s) after the last read or the
+  last hint, and only from the mine. The total itself is never taken as a
+  balance: the panel rounds to three digits ("10.4e3" for a cost of 10,408),
+  and a level that looks affordable but is not is left for an hour. Without
+  `RESOURCE_PANEL_LOG` there are no rows and nothing changes.
+- **Behaviour change.** A Currencies read (about 1 s) can come earlier than
+  before, never more often than `min_read_s`; a level is then bought within
+  about 5 minutes of being affordable instead of at the estimate.
+- **Verified.** `tests/test_star_levels.py`: which rows count (sign icons
+  only, known icon, read total, not blocked), the read brought forward and
+  the minimum kept, a rounded total below the cost ignored, a failed hinted
+  read not repeated every check, no read away from the mine.
+- **Unverified.** Not deployed; no run in the game.
+### The floor Auto guard records what a request would do; requesting is a trial setting (branch `refactor/simplify-s5d-guard-request`)
+
+- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5d, shadow first. With
+  the default settings nothing the bot taps changes.
+- **Problem.** The guard (`features/floor_auto.py`) is a thread of its own
+  that takes the action lock and taps the floor Auto toggle on its own
+  judgement, beside the floor actuator that owns the same toggle. The plan is
+  that it only detects and asks for an urgent `floor_manager` run, whose
+  free-floor action switches Auto on anyway. How much slower that is than the
+  tap is not known.
+- **Change.** One "Auto is off" episode runs from the first read "off" to the
+  next read "on". At its start the guard journals whether a request was
+  possible (`floor_manager`'s Auto switch on): stage `floor_auto`, event
+  `off`, `would_request`, `mode`. At its end: event `on`, `after_s`, `by`
+  (tap / request / other). Counters `state.floor_auto_would_request` and
+  `floor_auto_requested`. New live setting `FLOOR_AUTO_GUARD_REQUEST`
+  (Settings -> Operation, default off): the guard queues the run (urgent,
+  origin `watcher` so the workflow's Auto switch is respected, expires after
+  20 s) and takes no lock and no capture; it taps as before when
+  `floor_manager` is off, the queue refuses, or Auto is still off 20 s after
+  the request. A hold or pause ends the episode, so a later "off" asks again
+  and never inherits an expired grace.
+- **Verified.** `tests/test_floor_auto.py`: the default path still confirms,
+  taps and verifies, with one `off` and one `on` record; one record per
+  episode, not per check; no request and a tap when `floor_manager` is off or
+  the queue refuses; request mode queues once and uses no lock, capture or
+  tap; the tap after the grace and after `floor_manager` is switched off; the
+  hold; the trigger's arguments.
+- **Unverified.** Not deployed. No number yet for how long a requested run
+  takes in the game; that needs the setting to be tried on the live bot.
+
 ## 2026-12-30
+### Simplification plan S2: one prestige mechanism, with time and floor limits (branch `feat/simplify-s2-prestige`)
+
+- Problem (owner decision 4, 2026-12-30: "I am not sure on the status of the prestigeing
+  mechanism or the past shadow we had. Just keep the most current mechanism with some
+  settings that allow flexibility in practice (time, level, floor)."): the live check ran
+  beside a shadow table that was never cut over, and a preset had two levels, of which
+  only one decided ("the field that does not bind", 2026-12-26).
+- Kept: the `prestige_check` step, `features/prestige_gate.py` and
+  `features/prestige_hold.py`. Deleted: `features/policy/prestige.py`, the shadow call in
+  `features/workflows.py` (`_prestige_shadow`, the `[PRESTIGE] shadow: ...` line, journal
+  stage `prestige`), the hold helpers only the shadow used (`would_hold`, `last_reasons`,
+  the `capture=False` path) and `tests/test_policy_prestige.py`.
+- New strategy fields, on the Strategy card's Prestige group, saved per preset:
+  `prestige.after_minutes` ("Prestige after minutes", 0 to 10080) and `prestige.at_floor`
+  ("Prestige at floor", 0 to 999). Both are 0, off, in every preset, so nothing changes
+  until one is set. `prestige_gate.limits_due` reads them; the check step applies them
+  after the target hold and before the buff hold, only while the rule is `level` or `xp`.
+  A missing fact is never due: both need a level reading no older than 30 s that can
+  belong to the run the tracker is timing; the time limit then needs the run age, the
+  floor limit the run's deepest floor, an exact current floor and a run at least
+  `min_run_s` old. The card's summary line names a set limit
+  ("prestiges at level 160, or after 240 min").
+- `prestige.mode_level` merged into `prestige.at_level` (store version 8). The check
+  always prestiged at `at_level`, so every saved `at_level` stays as it is and the second
+  number is dropped when the store is read; the first start rewrites the store without
+  it, quietly, like the other retired store keys. On the live store that is pets (180, beside 163), happybot (137)
+  and prestige (192): no prestige level moves.
+- **Behaviour change:** the `prestige_level` watcher (it only asks for an earlier
+  `auto_prestige` check) read `mode_level` and was therefore silent outside the pets and
+  Happy-Bot floor modes. It now reads `prestige_gate.early_check_level`: the level rule's
+  `at_level`, or `latest_level` when that is higher, in every preset. In the `prestige`
+  preset the check at the "at the latest" level can come up to 60 s sooner; nothing else
+  about when a prestige is due changes while both limits are 0.
+- Safety: `tests/test_prestige_safety.py` keeps every case. Case 18 asked the deleted
+  table; it asks the live path the same question on the same grid, also with both limits
+  set. New cases 19 to 24: both limits default to never in every preset; each fires only
+  when set, with the rule allowing a prestige and its fact fresh; the real check step
+  takes a limit behind the target hold and in front of the buff hold.
+- Review of PR #300 (CodeRabbit and Codex, both taken). (1) After a prestige by hand
+  the tracker keeps the old run until three low level readings confirm the drop, while
+  the level reading is fresh at once, so a time or floor limit the old run had passed
+  could have ended the new run in its first seconds. Both limits now need a level
+  reading that can belong to the tracker's run (`run_tracker.level_in_run`, the
+  tracker's own 5-level drop margin); safety case 23a drives it through the real
+  tracker. (2) The limit check read the strategy record a second time; it now gets the
+  record the level/XP check decided on (case 23b). (3) The same window also reached the
+  level rule itself, more easily now that the watcher is active in every preset: an old
+  run at its level, a prestige by hand, and the next check could have prestiged the new
+  run on the old best level. `prestige_check` now answers "not due - level N read, far
+  below this run's best M: a new run is not confirmed yet" and the `prestige_level`
+  watcher stays silent while a fresh level reading is more than 5 levels below the
+  tracked run's best (`run_tracker.drop_pending`). This only ever postpones, for the two
+  or three readings the tracker needs; an unreadable level changes nothing (case 23c).
+  (4) A level read before a prestige the bot did not see stays "current" for 120 s. For
+  the two new limits that reading must now be at most 30 s old
+  (`prestige_gate.LIMIT_LEVEL_MAX_AGE_S`). Not closed, and not closable from the HUD: a
+  check in the seconds between an unseen prestige and the first level scan of the new
+  run still sees the old run. The level rule has always had that exposure (it needs the
+  old run to be due and held or paused at that moment); it is left as it is.
+- Verified: `tools/run_tests.sh` on `test_prestige_safety` (43 tests), `test_strategy_store`,
+  `test_strategy_adapter`, `test_settings_migration`, `test_prestige_hold`,
+  `test_strategy_api`, `test_autoplay`, `test_workflow_engine`, `test_policy_journal`,
+  `test_settings_patch_api`, `test_combos_store`, `test_combos_api`,
+  `test_policy_activities`, `test_watchers`; `node --test tests/*.cjs` (193); the card in
+  `tools/dashboard_preview.py` at 390 px (both rows save and reset, no sideways scroll).
+  CI on the PR is the authority for the full suite.
+- Not verified in the game: neither limit has fired on the live bot, and the store
+  upgrade to version 8 has not run on the live file (it runs at the next start after a
+  deploy; this PR was not deployed). The deploy changes what the bot does, so the
+  automator is told first.
 ### Leftovers of PRs #279, #290 and #291 (branch `fix/leftovers-290-291-statues`)
 
 - Problem: PR #298 brought `runtime` into `main`, but three older PRs held more than

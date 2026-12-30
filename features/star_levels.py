@@ -17,6 +17,13 @@ itself is read from the Currencies panel (about 1 s) when the last two reads
 say the next level could be paid for, at the earliest `min_read_s` and at the
 latest `max_read_s` after the last one, and never while every star is capped.
 
+The mine's own resource panel (features/resource_panel.py, read passively by
+its watcher while RESOURCE_PANEL_LOG is on) shows a star's total for a while
+after a pickup. It is rounded to three digits, so it never counts as a
+balance; but a fresh total that covers a cost makes the exact read due now
+instead of at the estimate, still no earlier than `min_read_s` after the last
+read (SIMPLIFY_PLAN S6).
+
 On the page the row itself decides, not the calculation. Measured 2026-12-25
 (tests/data/star_levels/): only stars below their cap have a row; a purchase
 takes the cost, keeps the rest, raises "Lvl N/M" at once and flashes the row
@@ -46,6 +53,7 @@ MIN_READ_S = 300.0                # step defaults: earliest / latest next balanc
 MAX_READ_S = 1800.0
 FIRST_READ_S = 900.0              # no second read yet, so no rate
 RETRY_S = 300.0                   # a read or a page visit that failed
+PASSIVE_MAX_AGE_S = 30.0          # a resource panel row older than this says nothing about now
 BLOCK_S = 3600.0                  # affordable by the numbers, but the page did not sell it
 MAX_BUYS = 12                     # per visit; the rest is due again at the next check
 MAX_SCROLLS = 6
@@ -77,15 +85,16 @@ _balance = {}                     # {sign: (stars, read at)}
 _rate = {}                        # {sign: stars per second between the last two reads}
 _blocked = {}                     # {sign: not before}
 _next_read = 0.0
+_hint_ts = 0.0                    # the last read a resource panel total brought forward
 _last_text = ""
 
 
 def reset():
     """Forget the readings (tests)."""
-    global _next_read, _last_text
+    global _next_read, _last_text, _hint_ts
     for store in (_balance, _rate, _blocked):
         store.clear()
-    _next_read, _last_text = 0.0, ""
+    _next_read, _last_text, _hint_ts = 0.0, "", 0.0
 
 
 # --- the calculation ---------------------------------------------------------
@@ -130,6 +139,30 @@ def due(stars, now):
     """The signs whose balance covers the next level, in panel order."""
     return [sign for sign, cost in stars.items()
             if _balance.get(sign, (0.0, 0.0))[0] >= cost and now >= _blocked.get(sign, 0.0)]
+
+
+def _panel_sign(icon):
+    """"star_cancer_2" -> "cancer"; None for anything that is not a sign."""
+    name = re.sub(r"_\d+$", "", str(icon or ""))
+    sign = name[5:] if name.startswith("star_") else ""
+    return sign if sign in zodiac.SIGNS else None
+
+
+def passive_due(stars, now):
+    """The signs whose total on the mine's resource panel covers the next
+    level. A hint only: the total is rounded, the exact read decides."""
+    try:
+        from features import resource_panel
+        rows = resource_panel.latest(PASSIVE_MAX_AGE_S)
+    except Exception:
+        return []
+    out = []
+    for row in rows:
+        sign = _panel_sign(row.icon) if row.kind == "star" and row.known_icon else None
+        if sign in stars and row.total is not None and row.total >= stars[sign] \
+                and now >= _blocked.get(sign, 0.0) and sign not in out:
+            out.append(sign)
+    return out
 
 
 def read_wait(stars, min_s, max_s, now):
@@ -346,7 +379,7 @@ def _say(text, log):
 def tick(screen, tap, sleep, log, min_read_s=MIN_READ_S, max_read_s=MAX_READ_S, cancelled=None):
     """One check. Returns the levels bought ([] for none). No input and no
     screenshot unless a balance read or a purchase is due."""
-    global _next_read
+    global _next_read, _hint_ts
     now = time.time()
     if getattr(state, "automation_paused", False):
         return []
@@ -360,7 +393,15 @@ def tick(screen, tap, sleep, log, min_read_s=MIN_READ_S, max_read_s=MAX_READ_S, 
     _take_panel()
     ready = due(stars, now)
     if not ready and now < _next_read:
-        return []
+        hint = passive_due(stars, now)
+        # Counted from the last read or the last hint, so a read that fails
+        # (tab_ts stays) is not tried again every minute.
+        if not hint or now - max(game_data.tab_ts(TAB) or 0.0, _hint_ts) < float(min_read_s):
+            return []
+        if ui_nav.where(screen()) != "mine":
+            return []
+        _hint_ts = now
+        log(f"[STARS] the resource panel shows enough for {', '.join(hint)}: reading the balances now")
     if ui_nav.where(screen()) != "mine":
         return []                            # busy elsewhere: the next check is soon
     if not ready:

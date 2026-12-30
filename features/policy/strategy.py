@@ -52,7 +52,9 @@ never (an unknown name drops deep's own marker), and the conservative
 card run on until a store can be read (section 2.2 item 4).
 
 Field names follow the design where they exist. Fields added beyond its
-sketch: `Prestige.source`, `Prestige.mode_level`, `Exp.rule`,
+sketch: `Prestige.source`, `Prestige.after_minutes`, `Prestige.at_floor`
+(simplification plan S2: the two limits `features/prestige_gate` reads; the
+earlier `Prestige.mode_level` merged into `at_level`), `Exp.rule`,
 `Exp.floor_estimate_ok`, `Exp.first`, `Chain.always_running`,
 `Chain.run_floor`, `Chain.default`, the `Drones` rows (phase 4c),
 `Buy.buy_all_unlimited`, `Buy.craft_buy_before_prestige` and the phase 2
@@ -106,7 +108,8 @@ class Prestige:
     at_level: int = 0            # the rule's target: the preset's level
     latest_level: int = 0        # the latest-level buffer (0: none)
     source: str = "never"        # where the level came from, for the log line
-    mode_level: int = 0          # only the floor mode's own level (detect_level reads it)
+    after_minutes: int = 0       # limit: prestige once the run is this old (0: off)
+    at_floor: int = 0            # limit: prestige once the deepest floor is this one (0: off)
 
 
 @dataclass(frozen=True)
@@ -241,9 +244,10 @@ def floor_mode(raw=None):
 
 
 def _prestige_fields(workflows, mode, raw=None):
-    """(rule, at_level, latest_level, source, mode_level). The level fields
-    follow the logic of workflows._prestige_check_xp and
-    floors.mode_prestige_level and are independent of `rule`."""
+    """(rule, at_level, latest_level, source). The level fields follow the
+    logic of workflows._prestige_check_xp and are independent of `rule`: a
+    floor mode's own level (pets, Happy-Bot) is the level when it is set, else
+    the generic target."""
     target, bad_target = _level_setting("PRESTIGE_TARGET_LEVEL", raw)
     latest, bad_latest = _level_setting("PRESTIGE_MAX_LEVEL", raw)
     mode_level, bad_mode = 0, None
@@ -260,12 +264,12 @@ def _prestige_fields(workflows, mode, raw=None):
         at, source = target, "PRESTIGE_TARGET_LEVEL"
     bad = bad_target or bad_latest or bad_mode
     if bad:
-        return "never", at, latest, f"invalid {bad}", mode_level
+        return "never", at, latest, f"invalid {bad}"
     if not _workflow_enabled(workflows, "auto_prestige"):
-        return "never", at, latest, source, mode_level
+        return "never", at, latest, source
     if at:
-        return "level", at, latest, source, mode_level
-    return "xp", 0, latest, source, mode_level
+        return "level", at, latest, source
+    return "xp", 0, latest, source
 
 
 def _buy_fields(workflows, mode, raw=None):
@@ -381,7 +385,7 @@ def _build(workflows=None, raw=None):
         workflows = getattr(state, "workflows", None) or {}
     floors = _raw_floors(_raw_settings() if raw is None else raw)
     mode = floor_mode(raw)
-    rule, at_level, latest_level, source, mode_level = _prestige_fields(workflows, mode, raw)
+    rule, at_level, latest_level, source = _prestige_fields(workflows, mode, raw)
     activities = set()
     if _workflow_enabled(workflows, "target_upgrade"):
         activities.add(ACTIVITY_TARGET_FARM)
@@ -394,8 +398,7 @@ def _build(workflows=None, raw=None):
     name = _name(mode, rule, workflows)
     return Strategy(
         name=name,
-        prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level, source=source,
-                          mode_level=mode_level),
+        prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level, source=source),
         floor_mode=mode,
         activities=frozenset(activities),
         chain=_chain_fields(floors),
@@ -487,8 +490,9 @@ def _flat_for(record):
     return {
         "prestige.rule": record.prestige.rule,
         "prestige.at_level": record.prestige.at_level,
-        "prestige.mode_level": record.prestige.mode_level,
         "prestige.latest_level": record.prestige.latest_level,
+        "prestige.after_minutes": record.prestige.after_minutes,
+        "prestige.at_floor": record.prestige.at_floor,
         "floor_mode": record.floor_mode,
         "activities.target_farm": ACTIVITY_TARGET_FARM in record.activities,
         "activities.delve": ACTIVITY_DELVE in record.activities,
@@ -570,12 +574,14 @@ def _floor_mode_from(value):
     return value if value in FLOOR_MODE_CHOICES else DEFAULT_FLOOR_MODE
 
 
-def _prestige_source(floor, mode_level):
-    """Where the effective level came from: the floor mode's own level when it
-    supplied one, else the generic prestige level (phase 1's rule)."""
-    if floor == "happybot" and mode_level != 0:
+def _prestige_source(floor, at_level):
+    """Where the effective level came from, for the log line: the floor
+    mode's level in pets and Happy-Bot (the names are the old settings keys,
+    which tools/run_review.py still reads from the log), else the generic
+    prestige level."""
+    if floor == "happybot" and at_level > 0:
         return "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
-    if floor == "pets" and mode_level != 0:
+    if floor == "pets" and at_level > 0:
         return "PETS_PRESTIGE_LEVEL, floor mode pets"
     return "PRESTIGE_TARGET_LEVEL"
 
@@ -621,12 +627,10 @@ def _record(section):
     if rule == "level" and at_level <= 0:
         rule = "xp"      # the phase 1 adapter's answer for a 0 level; never a prestige at 0
     latest_level = _safe_int(flat.get("prestige.latest_level"), 0)
-    # The floor mode's own level: the watcher (detect_level) reads only this.
-    # A generic target level never becomes a pets/Happy-Bot watcher threshold
-    # (review follow-up 4, CR F2).
-    mode_level = _safe_int(flat.get("prestige.mode_level"), 0)
-    if floor not in ("pets", "happybot"):
-        mode_level = 0
+    # The two limits (plan S2). Anything that is not a positive whole number
+    # reads as 0, off: an unreadable limit never prestiges.
+    after_minutes = max(0, _safe_int(flat.get("prestige.after_minutes"), 0))
+    at_floor = max(0, _safe_int(flat.get("prestige.at_floor"), 0))
     activities = {
         activity for key, activity in (("activities.target_farm", ACTIVITY_TARGET_FARM),
                                        ("activities.delve", ACTIVITY_DELVE))
@@ -658,8 +662,8 @@ def _record(section):
     return Strategy(
         name=name,
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level,
-                          source=_prestige_source(floor, mode_level),
-                          mode_level=mode_level),
+                          source=_prestige_source(floor, at_level),
+                          after_minutes=after_minutes, at_floor=at_floor),
         floor_mode=floor,
         activities=activities,
         chain=Chain(
@@ -803,12 +807,10 @@ def _seeded_overrides():
     (review follow-up 4, CR F15): it becomes an explicit override instead of
     reading as absent. An unreadable value seeds nothing.
 
-    The floor modes keep phase 1's two levels apart (CR F2): the mode's own
-    level is `prestige.mode_level` (0 when the old key was 0), and
-    `prestige.at_level` is that level when it is positive, else the generic
-    target. So `PETS_PRESTIGE_LEVEL` 0 with `PRESTIGE_TARGET_LEVEL` 160 gives
-    at_level 160 with mode_level 0: the level rule fires from the target, the
-    watcher stays silent."""
+    A floor mode's `prestige.at_level` is its own level when that is positive,
+    else the generic target: `PETS_PRESTIGE_LEVEL` 0 with
+    `PRESTIGE_TARGET_LEVEL` 160 gives at_level 160. (Until store version 8 the
+    mode's own level was also kept apart as `prestige.mode_level`.)"""
     target, bad_target = _legacy_level("PRESTIGE_TARGET_LEVEL")
     top, bad_top = _legacy_level("PRESTIGE_MAX_LEVEL")
     out = {}
@@ -828,8 +830,6 @@ def _seeded_overrides():
         latest = 0 if level else (0 if bad_top else top)
         base = strategies.preset(name)
         entry = {}
-        if level != base["prestige.mode_level"]:
-            entry["prestige.mode_level"] = level
         if at_level != base["prestige.at_level"]:
             entry["prestige.at_level"] = at_level
         if latest != base["prestige.latest_level"]:
@@ -956,7 +956,6 @@ def migration_section(workflows, raw=None):
     derived = {
         "prestige.rule": legacy.prestige.rule,
         "prestige.at_level": level("prestige.at_level", legacy.prestige.at_level),
-        "prestige.mode_level": level("prestige.mode_level", legacy.prestige.mode_level),
         "prestige.latest_level": level("prestige.latest_level", legacy.prestige.latest_level),
         "floor_mode": legacy.floor_mode,
         "activities.target_farm": ACTIVITY_TARGET_FARM in legacy.activities,
@@ -1621,7 +1620,9 @@ def payload(section=None):
         "active": name,
         "presets": presets,
         "prestige": {"rule": record.prestige.rule, "at_level": record.prestige.at_level,
-                     "latest_level": record.prestige.latest_level, "source": record.prestige.source},
+                     "latest_level": record.prestige.latest_level, "source": record.prestige.source,
+                     "after_minutes": record.prestige.after_minutes,
+                     "at_floor": record.prestige.at_floor},
         "floor_mode": record.floor_mode,
         # Derived from the floor mode; shown beside buy.buy_all_passes so the
         # stored limit and the pets/happybot "every pass" are not confused.

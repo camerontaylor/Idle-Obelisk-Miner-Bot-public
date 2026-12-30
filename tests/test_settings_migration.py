@@ -42,6 +42,7 @@ EXPECTED_MOVED = {
     ('smart_craft', 'FLOOR_AUTO_GUARD'): ('operation', 'FLOOR_AUTO_GUARD'),
 }
 EXPECTED_RETIRED = {
+    ('items', 'ITEMS_CHECK_INTERVAL_S'),
     ('floors', 'BUY_ALL_PASSES'),
     ('floors', 'CHAIN_RUN_FLOOR'),
     ('floors', 'CONTRACT_PLAN'),
@@ -281,7 +282,7 @@ def _legacy_document():
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
         self.assertEqual(len(EXPECTED_MOVED), 21)
-        self.assertEqual(len(EXPECTED_RETIRED), 157)
+        self.assertEqual(len(EXPECTED_RETIRED), 158)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -823,7 +824,6 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         self.assertEqual(record.name, "deep")       # auto-prestige is off in this file
         self.assertEqual(record.floor_mode, "pets")
         self.assertEqual(record.prestige.at_level, 140)
-        self.assertEqual(record.prestige.mode_level, 140)
         self.assertFalse(record.buy.upgrades)
         self.assertEqual(record.buy.contracts, "deep")
         self.assertEqual(record.buy.buy_all_passes, 2)

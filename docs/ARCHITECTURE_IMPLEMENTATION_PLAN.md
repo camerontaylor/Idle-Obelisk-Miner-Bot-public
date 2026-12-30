@@ -195,7 +195,16 @@ function mocked, then asserts the prestige taps were **not** sent.
 | 15 | 2 review | `reset_all` that would arm prestige | asks first; nothing changes without confirm |
 | 16 | 2 review | a store removed after `ensure_store` | deep, never (not the legacy adapter) |
 | 17 | 5 | `prestige_level` watcher detect and fire | detect queues nothing; fire queues `auto_prestige` only, never `prestige` |
-| 18 | 5 | `prestige.decide` for every never preset, over a grid of level, run time, XP stall, Exp stock and target hold | `never`, never `due` |
+| 18 | 5 | `prestige.decide` for every never preset, over a grid of level, run time, XP stall, Exp stock and target hold | `never`, never `due`. Since 2026-12-30 (table deleted, docs/SIMPLIFY_PLAN.md S2) the same grid on the live path, also with both limits set: the interlock refuses, the watcher is silent, no limit is due, the real `auto_prestige` steps tap nothing |
+| 19 | S2 | every preset and the conservative record; unset or non-numeric limits on every fact | both limits 0; never due |
+| 20 | S2 | `prestige.after_minutes` set | due only with a known run age at or past the limit and a level reading of this run no older than 30 s |
+| 21 | S2 | `prestige.at_floor` set | due only with a deepest floor at or past the limit, an exact current floor, a run at least `min_run_s` old and the same level reading |
+| 22 | S2 | both limits set with rule never or unknown; missing record; unreadable facts | never due |
+| 23 | S2 | `prestige_gate.limit_facts` on the real modules | a level reading older than 30 s, a stale or missing floor and an unread deepest floor are unknown; one failing part leaves the others |
+| 23a | S2 review | a manual prestige the tracker has not confirmed yet (real run tracker, old run past both limits) | neither limit due on the old run's age or deepest floor; due again only on the new run's own numbers |
+| 23b | S2 review | a preset switch between the check's read and the limit check | the limit check gets the record the decision read |
+| 23c | S2 review | an old run at its "at the latest" level, then a manual prestige: low fresh readings before the tracker confirms the drop | the watcher returns nothing and the check step is not due until the new run has started |
+| 24 | S2 | the real `prestige_check` step, level and XP rule and the stall path | due by a limit only when set and fresh; the target hold comes first, the buff hold still postpones, a failing limit reader is not a prestige |
 
 **Live-config fixture** `tests/data/strategy/live_2026-12-11.json`: only
 these values, copied by the coordinator from saturn into the phase 1
@@ -697,6 +706,13 @@ replay checks for 4a, the existing `test_floor_auto`, `test_veinmorph`,
    `docs/DEVELOPMENT_NOTES.md` (what is automated, what never is; lootbug
    bank not blocked, owner e).
 5. Prestige safety cases 17 and 18.
+
+**Status (2026-12-30).** The prestige half of this phase is closed without
+5b (owner decision 4 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), built as its
+S2): `features/policy/prestige.py`, the `[PRESTIGE] shadow` log line and the
+journal stage `prestige` are deleted, the `prestige_check` step stays the one
+decision and `prestige_allowed()` keeps reading the strategy rule. The 5a
+status below is history.
 
 **Status (2026-12-13).** 5a built in `arch/p5-prestige-buy`: the prestige
 table runs in shadow (`[PRESTIGE] shadow: ...`, journal stage `prestige`),

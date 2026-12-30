@@ -39,7 +39,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/poll.py` | Read-only waits on fresh frames (`poll_frames(screen, predicate, timeout_s, step_s, sleep, now)`): a failed capture is skipped, the poll count and the wall clock are bounded by the timeout, so a timeout costs the old fixed sleep. Used by the workflow `settle` field and the menu, floor, auto-fire and purchase waits. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). |
 | `features/rock_frame.py`, `pulse_react.py`, `pulse_record.py` | The reactive Transmuter pulse (`TRANSMUTE_HOLD_PULSE_TIMING` react, from floor `TRANSMUTE_REACT_FROM`, gRPC only): a detector on every pushed frame, a pure decision with a thin loop called from `transmute_hold._pulse_react`, and the record `temp/pulse_react.jsonl`. Falls back to `phase` for 60 s. See TRANSMUTE_REACT_PLAN.md. |
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
-| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
+| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); the phase 5 prestige shadow table `prestige.py` was deleted on 2026-12-30 (docs/SIMPLIFY_PLAN.md S2: the `prestige_check` step, `features/prestige_gate.py` and `features/prestige_hold.py` are the one prestige mechanism), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
 | `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
@@ -167,7 +167,9 @@ conditions read these values.
   back to the mine: a screen left on the Digsite cannot hold the bot for
   good. A bot workflow that visits the Digsite holds the lock, so it does not
   start the mode. Not checked in game yet.
-- **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
+- **Star levels** (2026-12-25; since 2026-12-31 a fresh star total on the mine's
+  resource panel that covers a cost brings the exact balance read forward,
+  `passive_due`): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
   Currencies panel's stars tab (balance, read every 5 to 30 min depending on
@@ -210,7 +212,10 @@ conditions read these values.
   `state.current_level` and `run_tracker.note_level` once per reading; a
   failed read keeps the last good level, which becomes unknown after 120 s.
   The 60 s XP metrics sample is unchanged. `prestige_level` runs after it on
-  the same Frame and never parses digits. There is no level worker or
+  the same Frame and never parses digits: it compares the run's best level
+  with `prestige_gate.early_check_level` (the level rule's `prestige.at_level`,
+  or `prestige.latest_level` when that is higher) and only queues the
+  `auto_prestige` check. There is no level worker or
   screenshot cache; display and manual scan still work.
 - **Floor tracking** (`features/detect_floor.py`, 2026-12-03): publishes
   `state.current_floor` (plus `_source`, `_stale`, `_ts`) without opening
@@ -703,8 +708,12 @@ rationale is not documented:
   the stored value. A failed read or comparison fails the step (with
   `optional`: `last_step_failed` is true). Used for the drone point counter.
 - Items (`features/items.py`, Settings section `items`, `ITEMS_ENABLED` default
-  off; 2026-11-25). Every `ITEMS_CHECK_INTERVAL_S` (60 s) the worker takes the
-  action lock only when something is due. Its Level Capped check reads the
+  off; 2026-11-25). The workflow `items` ("Items", `every_s` 60, step
+  `items_cycle` -> `items.tick`; a thread of its own with the setting
+  `ITEMS_CHECK_INTERVAL_S` until 2026-12-31) checks every minute and opens
+  the bag only when something is due; a cycle that stopped leaves the bag
+  alone for 5 minutes. `ITEMS_ENABLED` stays the master switch for it and
+  for every `use_items` step; the workflow's own Auto switch is on by default. Its Level Capped check reads the
   newest frame-loop frame within 120 s and treats no frame as capped (no
   screenshot capture). It opens the item bag (backpack
   button; open = open-button template AND the Use button, because the dimmed
@@ -734,7 +743,7 @@ rationale is not documented:
   `state.emulator_restarting` makes `is_game_running()` return False without
   a capture. One retry; a second failure switches the feature off until the
   next start. Pause after current postpones it. Windows only.
-- Skill Bits and Skill Tree (items worker, same lock): with
+- Skill Bits and Skill Tree (the `items` workflow, same run): with
   `ITEMS_COMBINE_SKILL_BITS` (default on) the bag pass uses Skill Bit (combine
   10 into a Skill Point) while 10 or more are held, checked at most every
   10 min. With `ITEMS_SKILL_TREE` (default off) `features/skill_tree.py`
@@ -850,7 +859,17 @@ rationale is not documented:
   every `FLOOR_AUTO_CHECK_INTERVAL_S` = 5 s): reads the toggle on the newest
   `core.frames.Frame` within the interval (no lock, no fallback capture); only
   if it is dark red (off) it takes the action
-  lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
+  lock, confirms on a fresh frame, taps it and verifies green. Shadow of
+  SIMPLIFY_PLAN S5d (2026-12-31): once per "Auto is off" episode it journals
+  whether an urgent `floor_manager` run could have been requested instead
+  (stage `floor_auto`, event `off` with `would_request`, then event `on` with
+  `after_s` and `by` tap / request / other, in `temp/decisions.jsonl`;
+  counters `state.floor_auto_would_request` / `floor_auto_requested`). With
+  the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off, a trial) it
+  queues that run (`queue_run`, urgent, origin `watcher`, expires after 20 s)
+  and takes no lock and no capture; it still taps when `floor_manager`'s Auto
+  is off, the queue refuses, or Auto is not on 20 s after the request
+  (`REQUEST_GRACE_S`). A hold or pause ends the episode. After `wake()`
   it waits for a frame captured after the wake so an old floor cannot trigger
   it. Skipped while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
@@ -891,6 +910,10 @@ rationale is not documented:
     median-filters three readings, starts a new run on `mark_prestige` or a
     confirmed level drop, and persists to `temp/run_tracker.json`. A reading
     older than 120 s blocks the decision.
+    While a fresh level reading is more than 5 levels below the tracked run's
+    best (`run_tracker.drop_pending`: a prestige by hand that the tracker
+    has not confirmed yet), the step answers not due before any rule and the
+    `prestige_level` watcher stays silent.
     A due prestige is then offered to `features/prestige_hold.py` (owner
     2026-12-11): held while the Elixir 3x Experience buff or a star buff
     shows (latest frame loop frame under 10 s old, else one fresh
@@ -899,6 +922,20 @@ rationale is not documented:
     XP, `run_tracker.level_fraction`), at most `PRESTIGE_HOLD_MAX_MIN` per run
     (clock keyed on `run_tracker.run_start_ts`); never at
     `PRESTIGE_MAX_LEVEL`.
+    Two limits can make the check due besides the level (2026-12-30, Strategy
+    card, group Prestige; `features/prestige_gate.limits_due`):
+    `prestige.after_minutes` (the run is this old) and `prestige.at_floor`
+    (the deepest floor reached in this run is this floor). Both are 0 (off)
+    in every preset. They apply only while the rule is `level` or `xp`, after
+    the target hold and before the buff hold, and a missing fact is never
+    due: both need a level reading no older than 30 s that can belong to
+    the tracker's run (`run_tracker.level_in_run`; a manual prestige the
+    tracker has not confirmed yet reads as a level far below the run's
+    best), the time limit then needs the run age, the floor limit
+    `econ.deepest_floor()`, an exact current floor and a run at least
+    `min_run_s` old. The log line names every set
+    limit: `prestige_check: DUE - ...; limit after 240 min: run 241.3 min,
+    reached`.
   - `mark_prestige`: starts a new run in the tracker (the prestige workflow
     calls it right after Confirm, so the next check does not see the old
     run's stall).
@@ -1195,9 +1232,11 @@ cannot combine two presets.
   preset's own arming marker dropped (an unknown name is not a permission).
   The normalized section keeps `prestige.rule: never` for the fallback so a
   later save cannot rediscover the preset's default. A present but invalid
-  `prestige.at_level` or `prestige.mode_level` does the same for that preset:
-  the unreadable threshold means never, not the preset's own level (an absent
-  threshold still inherits). If the file cannot be
+  `prestige.at_level`, `prestige.after_minutes` or `prestige.at_floor` does
+  the same for that preset: the unreadable threshold means never, not the
+  preset's own value (an absent threshold still inherits). A
+  `prestige.mode_level` left in a store from before version 8 is dropped on
+  the read whatever its value (it merged into `prestige.at_level`). If the file cannot be
   read at all, `ensure_store()` runs on the conservative record
   (`Strategy()`: prestige never, no activities, contracts off, upgrades on),
   logs it, and mirrors the switches in memory only: `temp/workflow_auto.json`
@@ -1387,6 +1426,10 @@ protocols of phase 4d); they are the combo row's `drones` now.
   `features/mine_holds.py` reads only that plus its operational guards
   (lock, waiting workflow, pause, game, rainbow) and denies a hold when
   `state.current_floor` differs from the judged floor.
+  Its picture of the mine is a capture of its own per round, or with the
+  live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
+  loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
+  the five-minute summary says how often the shared frame was fresh and agreed.
 - **`features/drone_suits.py`**: `settle(want, blocked)` wears the decision's
   suits at once (owner 2026-12-16: no hold, no interval); only a
   failed visit waits 120 s, repeated failures double to a 30 min cap, suits
