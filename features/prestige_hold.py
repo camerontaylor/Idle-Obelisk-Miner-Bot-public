@@ -7,14 +7,14 @@ a reason below holds, the check reports "not due" and the workflow runs again
 at its next interval (or the prestige_level watcher's next hit).
 
 Reasons, in this order:
-- the Elixir "3x Experience" buff shows (floors.exp_buff_active);
-- a star buff shows: telescope 2x or 3x Super Star (floors.star_buff_active);
+- the Elixir "3x Experience" buff shows (floor_buffs.exp_buff_active);
+- a star buff shows: telescope 2x or 3x Super Star (floor_buffs.star_buff_active);
 - the XP bar is past PRESTIGE_HOLD_XP_FRACTION (0.5) of the current level
   (run_tracker.latest_xp, at most XP_FRESH_S old, the same level the HUD shows
   now; unknown or stale: no hold from this rule).
 
 The buffs come from the latest star stream frame when it is fresh
-(floors.buff_frame_fresh), else from one new screenshot in the workflow slot;
+(floor_buffs.buff_frame_fresh), else from one new screenshot in the workflow slot;
 a failed capture (or a frame off the mine) is "unknown" and never falls back
 to an older image: the buff rules then do not hold.
 
@@ -94,7 +94,8 @@ def buff_reasons(now, screen=None):
     fresh colour frame or None (tests inject it); by default one capture in
     the workflow slot, taken only when no fresh star stream frame exists."""
     from features import floors
-    if not floors.buff_frame_fresh(now):
+    from features import floor_buffs
+    if not floor_buffs.buff_frame_fresh(now):
         if screen is None:
             from core.screen_cache import get_screen
 
@@ -109,14 +110,14 @@ def buff_reasons(now, screen=None):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
         if not floors.on_mine(gray):
             return [], "screenshot off the mine: buffs unknown"
-        floors.note_buffs(gray, now)
+        floor_buffs.note_buffs(gray, now)
         source = "screenshot"
     else:
         source = "star stream frame"
     out = []
-    if floors.exp_buff_active(now):
+    if floor_buffs.exp_buff_active(now):
         out.append("3x Experience buff")
-    if floors.star_buff_active(now):
+    if floor_buffs.star_buff_active(now):
         out.append("star buff")
     return out, source
 

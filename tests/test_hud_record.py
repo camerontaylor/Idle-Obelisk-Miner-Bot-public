@@ -8,6 +8,7 @@ import numpy as np
 
 import config.app_state as state
 from features import drone_pause, floors, hud_record
+from features import floor_slot
 
 
 def frame(ts=100.0):
@@ -30,8 +31,8 @@ class Base(unittest.TestCase):
         def found(gray, tpl, roi, thr):
             return {"found": panel if tpl == floors.EXP_BOMB else auto, "score": 1.0}
         stack = [mock.patch.object(floors, "_found", side_effect=found),
-                 mock.patch.object(floors, "slot_bomb", return_value=slot),
-                 mock.patch.object(floors, "_bomb_count", side_effect=lambda img, name: counts.get(name)),
+                 mock.patch.object(floor_slot, "slot_bomb", return_value=slot),
+                 mock.patch.object(floor_slot, "_bomb_count", side_effect=lambda img, name: counts.get(name)),
                  mock.patch.object(drone_pause, "toggle_state",
                                    side_effect=lambda name, img: (toggles or {}).get(name))]
         for p in stack:

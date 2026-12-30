@@ -112,11 +112,11 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(logs, ["[WF:items] skipped without the action lock: nothing to do (ITEMS_ENABLED is off)"])
 
     def test_the_leave_hook_reports_whether_it_switched_the_drones_on(self):
-        from features import floors
+        from features import floor_drones
         for resumed in (True, False):
-            with mock.patch.object(floors, "resume_drones_for_leaving", return_value=resumed), \
+            with mock.patch.object(floor_drones, "resume_drones_for_leaving", return_value=resumed), \
                     mock.patch.object(ls, "note_leave") as note:
-                floors._leave_mine_hook(10, 20)
+                floor_drones._leave_mine_hook(10, 20)
             note.assert_called_once_with(resumed)
 
 

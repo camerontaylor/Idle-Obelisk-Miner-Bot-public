@@ -43,7 +43,7 @@ from features import bomb_select, hold_phase, resource_panel, transmute_marks
 FIRE_ROI = (605, 1385, 715, 1450)     # the bomb panel's Fire button
 FIRE_IDLE_R, FIRE_DOWN_R = 157, 115   # its mean red, up and pressed (a press shows ~160 ms)
 FIRE_TOL = 15
-TRANSMUTER_SLOT = (681, 1231)         # floors.AF_BOMBS
+TRANSMUTER_SLOT = (681, 1231)         # floor_slot.AF_BOMBS
 
 DARK_ROI = (125, 240, 705, 1000)      # rock field below the Modifiers box, left of the resource panel
 DARK_STEP = 3                         # every third pixel each way

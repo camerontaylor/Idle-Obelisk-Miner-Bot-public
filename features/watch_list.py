@@ -26,6 +26,7 @@ def _build():
     from features import (arch_crosshairs_fast, buff_zone, catcher, challenges, detect_floor, detect_level,
                           drone_pause, floors, founders, freebies, hud_record, lootbug, notices,
                           resource_panel, stars)
+    from features import floor_buffs
     W = host.Watcher
     return [
         W("game_running", game_state.check, every_s=1.5, needs_mine=False,
@@ -46,7 +47,7 @@ def _build():
           says="star buff started"),
         W("star_buff_over", buff_zone.star_buff_over_detect, every_s=0,
           says="star buff ended, parked or not"),
-        W("star_buff_end", floors.star_buff_end_detect, every_s=0,
+        W("star_buff_end", floor_buffs.star_buff_end_detect, every_s=0,
           says="star buff ended"),
         W("exp_buff", buff_zone.exp_buff_detect, every_s=0,
           says="Exp buff started"),

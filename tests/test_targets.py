@@ -9,6 +9,7 @@ import numpy as np
 
 import config.app_state as state
 from features import floor_auto, floors, ore_map, target_queue, targets, workflows
+from features import floor_panel
 from tests.frame_helpers import isolate_temp
 from tests.target_helpers import make_cfg, queue_patch
 
@@ -287,14 +288,14 @@ class TargetPageTest(unittest.TestCase):
         self.assertTrue(floors._found(gray, targets.TILES["workshop"], targets.TILE_ROI, 0.85)["found"])
 
     def test_panel_current_floor(self):
-        self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_29.png")), 29)
-        self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_9.png")), 9)
+        self.assertEqual(floor_panel.panel_current_floor(_img("floor_panel_on_29.png")), 29)
+        self.assertEqual(floor_panel.panel_current_floor(_img("floor_panel_on_9.png")), 9)
 
     def test_panel_world(self):
-        self.assertEqual(floors.panel_world(_img("floor_panel_on_29.png")), 1)
-        self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_current_44.png")), 2)
-        self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_locked.png")), 2)
-        self.assertIsNone(floors.panel_world(_img("main_menu.png")))
+        self.assertEqual(floor_panel.panel_world(_img("floor_panel_on_29.png")), 1)
+        self.assertEqual(floor_panel.panel_world(_floor_img("floor_panel_world2_current_44.png")), 2)
+        self.assertEqual(floor_panel.panel_world(_floor_img("floor_panel_world2_locked.png")), 2)
+        self.assertIsNone(floor_panel.panel_world(_img("main_menu.png")))
 
 class MoveToWorldTests(unittest.TestCase):
     """move_to waits for the *requested* world tab (review 2026-12-14): on the
@@ -330,18 +331,18 @@ class MoveToWorldTests(unittest.TestCase):
         mine = _floor_img("mine_deepest_floor.png")
         result, taps = self.run_move(73, [world3] * 3 + [mine] * 3)
         self.assertEqual(result, "moved to floor 73 (was None)")
-        self.assertIn(floors.WORLD3_TAB, taps)
-        self.assertIn(floors.floor_button(1), taps)
+        self.assertIn(floor_panel.WORLD3_TAB, taps)
+        self.assertIn(floor_panel.floor_button(1), taps)
 
     def test_world3_panel_reads(self):
         world3 = _floor_img("floor_panel_world3_73_74.png")
         world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
-        self.assertEqual(floors.panel_world(world3), 3)
-        self.assertEqual(floors.panel_max_floor(world3), 74)      # was 86 ("42 per world")
-        self.assertIsNone(floors.panel_current_floor(world3))     # the miner is on 55
-        self.assertEqual((floors.panel_world(world2), floors.panel_current_floor(world2),
-                          floors.panel_max_floor(world2)), (2, 55, 72))
-        self.assertEqual([floors.tab_open(world2, w) for w in (1, 2, 3, 4)], [True, True, True, False])
+        self.assertEqual(floor_panel.panel_world(world3), 3)
+        self.assertEqual(floor_panel.panel_max_floor(world3), 74)      # was 86 ("42 per world")
+        self.assertIsNone(floor_panel.panel_current_floor(world3))     # the miner is on 55
+        self.assertEqual((floor_panel.panel_world(world2), floor_panel.panel_current_floor(world2),
+                          floor_panel.panel_max_floor(world2)), (2, 55, 72))
+        self.assertEqual([floor_panel.tab_open(world2, w) for w in (1, 2, 3, 4)], [True, True, True, False])
 
     def test_the_deepest_floor_read_follows_a_full_tab_to_the_next_world(self):
         world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
@@ -359,7 +360,7 @@ class MoveToWorldTests(unittest.TestCase):
                                                lambda _s: None)
             self.assertEqual(value, 74)
             self.assertEqual(floors.S._max_floor, 74)
-            self.assertIn(floors.WORLD3_TAB, taps)
+            self.assertIn(floor_panel.WORLD3_TAB, taps)
         finally:
             floors.S._max_floor = old
 
@@ -370,7 +371,7 @@ class MoveToWorldTests(unittest.TestCase):
         world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
         taps = []
         self.assertIsNone(floors._show_tab(lambda: world3, lambda *xy: taps.append(xy), lambda _s: None, 1))
-        self.assertEqual(taps, [floors.WORLD1_TAB, floors.WORLD1_TAB])     # one more tap, then give up
+        self.assertEqual(taps, [floor_panel.WORLD1_TAB, floor_panel.WORLD1_TAB])     # one more tap, then give up
         self.assertIs(floors._show_tab(lambda: world2, lambda *xy: None, lambda _s: None, 2), world2)
         old = (floors.S._sign_floors, floors.S._max_floor)
         try:
@@ -390,7 +391,7 @@ class MoveToWorldTests(unittest.TestCase):
         mine = _floor_img("mine_deepest_floor.png")
         result, taps = self.run_move(50, [locked] * 3 + [mine] * 3)
         self.assertEqual(result, "moved to floor 50 (was None)")
-        self.assertIn(floors.floor_button(50 - floors.WORLD1_LAST), taps)
+        self.assertIn(floor_panel.floor_button(50 - floors.WORLD1_LAST), taps)
 
 
 class PickaxeOnlyBuyingTest(unittest.TestCase):

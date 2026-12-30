@@ -311,9 +311,9 @@ class RunTrackerTest(unittest.TestCase):
     def test_exp_slot_read_on_a_yellow_floor(self):
         """2026-12-11: the old Exp slot template scored 0.68 on a yellow floor (its left edge
         holds the background it was cut on); the icon-interior variant reads it."""
-        from features import floors
+        from features import floor_slot
         img = cv2.imread(str(Path(__file__).parent / "data" / "bombs" / "autofire_slot_exp_yellow_floor.png"))
-        self.assertEqual(floors.slot_bomb(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), "exp")
+        self.assertEqual(floor_slot.slot_bomb(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), "exp")
 
     def test_xp_predictor_not_due_while_levels_are_quick(self):
         run_tracker.mark_prestige()
@@ -1797,12 +1797,12 @@ class DigitReaderTest(unittest.TestCase):
         """2026-12-13: a capped Transmuter 3457 (yellow, orange-shaded top-left
         edges) read as None, so the inverted hold never engaged; the white
         Plenty count beside it must still read normally."""
-        from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "targets/bomb_panel_yellow_cap_3457.png"))
         expected = {"plenty": 3420, "transmuter": 3457, "exp": 3457, "mega": 3457, "infinity": 73,
                     "veinmorph": 2297}
         for name, value in expected.items():
-            self.assertEqual(floors._bomb_count(img, name), value, name)
+            self.assertEqual(floor_slot._bomb_count(img, name), value, name)
 
     def test_maxed_yellow_counts(self):
         """Basic and Chain at the cap (yellow, shaded) read as None before 2026-12-04."""
@@ -1817,22 +1817,23 @@ class DigitReaderTest(unittest.TestCase):
 
 class FloorsTest(unittest.TestCase):
     def test_sign_floors_on_the_panel(self):
-        from features import floors
+        from features import floor_panel
         img = cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))
-        self.assertEqual(floors.sign_floors(img), [3, 9, 22])
-        self.assertEqual(floors.floor_button(22), (691, 701))
-        self.assertIsNone(floors.panel_deepest(img))  # World 1 tab; the current floor is on World 2
+        self.assertEqual(floor_panel.sign_floors(img), [3, 9, 22])
+        self.assertEqual(floor_panel.floor_button(22), (691, 701))
+        self.assertIsNone(floor_panel.panel_deepest(img))  # World 1 tab; the current floor is on World 2
         deepest = cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))
-        self.assertTrue(floors.panel_deepest(deepest))  # floor 44 green, last floor of the last open world
+        self.assertTrue(floor_panel.panel_deepest(deepest))  # floor 44 green, last floor of the last open world
 
 
     def test_deepest_floor_from_the_hud_arrows(self):
         from features import floors
+        from features import floor_panel
         deep = cv2.imread(str(DATA / "floors/mine_deepest_floor.png"), cv2.IMREAD_GRAYSCALE)
         upper = cv2.imread(str(DATA / "floors/mine_floor_not_deepest.png"), cv2.IMREAD_GRAYSCALE)
         self.assertTrue(floors.on_mine(deep) and floors.on_mine(upper))
-        self.assertTrue(floors.deepest_floor(deep))
-        self.assertFalse(floors.deepest_floor(upper))
+        self.assertTrue(floor_panel.deepest_floor(deep))
+        self.assertFalse(floor_panel.deepest_floor(upper))
 
 
 class AutofireAndXpTest(unittest.TestCase):
@@ -1913,10 +1914,10 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertIsNone(parse_amount(text), text)
 
     def test_panel_max_floor(self):
-        from features import floors
-        self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_floors_1_17.png"))), 17)
-        self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))), 44)
-        self.assertEqual(floors.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))), 42)
+        from features import floor_panel
+        self.assertEqual(floor_panel.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_floors_1_17.png"))), 17)
+        self.assertEqual(floor_panel.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))), 44)
+        self.assertEqual(floor_panel.panel_max_floor(cv2.imread(str(DATA / "floors/floor_panel_world1_signs_3_9_22.png"))), 42)
 
     def test_delve_keeps_resource_bombs(self):
         """Contracts: Deep Delve on: Plenty/Transmuter while either has charges, before Exp."""
@@ -1942,16 +1943,18 @@ class AutofireAndXpTest(unittest.TestCase):
 
     def test_slot_templates(self):
         from features import floors
+        from features import floor_slot
         for fixture, want in (("autofire_on_plenty", "plenty"), ("autofire_on_exp_spark", "exp"),
                               ("autofire_on_mega", "mega"), ("autofire_on_infinity", "infinity"),
                               ("autofire_on_founders", "founders")):
             gray = cv2.imread(str(DATA / f"floors/{fixture}.png"), cv2.IMREAD_GRAYSCALE)
-            self.assertEqual(floors.slot_bomb(gray), want, fixture)   # Exp scores 0.78 on Mega: best wins
+            self.assertEqual(floor_slot.slot_bomb(gray), want, fixture)   # Exp scores 0.78 on Mega: best wins
             self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
 
     def test_autofire_state_is_read_from_the_screen(self):
         """Auto-fire switched to another bomb by hand: the remembered bomb is dropped and re-applied."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._applied = "mega"
@@ -1971,7 +1974,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch("features.drone_suits.settle", return_value=dict(SETTLED)), \
-                    mock.patch.object(floors, "_bomb_count",
+                    mock.patch.object(floor_slot, "_bomb_count",
                                       side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                     mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -1979,13 +1982,15 @@ class AutofireAndXpTest(unittest.TestCase):
                 floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)), lambda s: None,
                                        logs.append)
             self.assertTrue(any("shows founders, expected mega" in m for m in logs), logs)
-            self.assertIn(floors.AF_BOMBS["mega"], taps)
+            self.assertIn(floor_slot.AF_BOMBS["mega"], taps)
         finally:
             floors.reset_after_prestige()
 
     def test_closed_bomb_panel_is_opened_to_read(self):
         """2026-12-08 12:42: a closed panel after a restart left auto-fire unmanaged for a run."""
         from features import floors
+        from features import floor_slot
+        from features import floor_drones
         img = np.zeros((1600, 900, 3), np.uint8)
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2009,10 +2014,10 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch.object(floors, "current_floor", return_value=40), \
                     mock.patch("features.detect_floor.known_floor", return_value=40), \
                     mock.patch("features.drone_pause.fix_toggles"), \
-                    mock.patch.object(floors, "_manage_drone_mode"), \
-                    mock.patch.object(floors, "vein_count", return_value=None), \
-                    mock.patch.object(floors, "slot_bomb", return_value="off"), \
-                    mock.patch.object(floors, "_bomb_count", return_value=900), \
+                    mock.patch.object(floor_drones, "_manage_drone_mode"), \
+                    mock.patch.object(floor_slot, "vein_count", return_value=None), \
+                    mock.patch.object(floor_slot, "slot_bomb", return_value="off"), \
+                    mock.patch.object(floor_slot, "_bomb_count", return_value=900), \
                     mock.patch("features.metrics.record"), \
                     mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -2026,6 +2031,7 @@ class AutofireAndXpTest(unittest.TestCase):
     def test_guessed_deep_floor_changes_nothing(self):
         """A guessed floor of 60+ (deepest reached; the banner unread) keeps the applied bomb and Chain."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2039,7 +2045,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
-                        mock.patch.object(floors, "_bomb_count",
+                        mock.patch.object(floor_slot, "_bomb_count",
                                           side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                         mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -2052,7 +2058,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     self.assertEqual(taps, [])            # the slot (Founders) stays, no re-apply
                     self.assertEqual(floors.S._applied, "founders")
                 else:
-                    self.assertIn(floors.AF_BOMBS["mega"], taps)
+                    self.assertIn(floor_slot.AF_BOMBS["mega"], taps)
         finally:
             floors.reset_after_prestige()
 
@@ -2062,6 +2068,7 @@ class AutofireAndXpTest(unittest.TestCase):
         same as the check's own tables here, the taps keep their order
         (toggles, then the bomb), and without the setting nothing changed."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2079,7 +2086,7 @@ class AutofireAndXpTest(unittest.TestCase):
                                    side_effect=lambda *a, **k: order.append("toggles")) as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
-                        mock.patch.object(floors, "_bomb_count",
+                        mock.patch.object(floor_slot, "_bomb_count",
                                           side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                         mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -2095,7 +2102,7 @@ class AutofireAndXpTest(unittest.TestCase):
                 self.assertEqual(trace["controls_from"], "decision" if setting else "tables", case)
                 self.assertNotIn("decision_vs_live", trace, case)
                 self.assertEqual(order[0], "toggles", case)
-                self.assertIn(floors.AF_BOMBS["mega"], order[1:], case)
+                self.assertIn(floor_slot.AF_BOMBS["mega"], order[1:], case)
         finally:
             floors.reset_after_prestige()
 
@@ -2105,6 +2112,7 @@ class AutofireAndXpTest(unittest.TestCase):
         floor either way and leaves a guessed floor as the game has it
         (guard 2)."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2119,7 +2127,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch("features.drone_pause.fix_toggles") as toggles, \
                         mock.patch("features.drone_pause.set_mode"), \
                         mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
-                        mock.patch.object(floors, "_bomb_count", return_value=None), \
+                        mock.patch.object(floor_slot, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
                     floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
@@ -2133,6 +2141,7 @@ class AutofireAndXpTest(unittest.TestCase):
         """The drones of the combo row the check decided on go to the suit
         actuator once, and the trace carries them and the actuator's status."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2146,7 +2155,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_suits.settle",
                                return_value={"status": "switched", "want": ("void", "starburst"),
                                              "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
-                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floor_slot, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "automation_paused", False, create=True), \
                     mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -2165,6 +2174,7 @@ class AutofireAndXpTest(unittest.TestCase):
         floor check. The suits settle after the bomb decision, so the
         auto-fire taps come first and the swap is last."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2181,7 +2191,7 @@ class AutofireAndXpTest(unittest.TestCase):
                                                             {"status": "failed", "want": ("void", "starburst"),
                                                              "hold_s": 0.0, "fails": 1,
                                                              "why": "void did not equip; not back on the mine (menu)"})), \
-                    mock.patch.object(floors, "_bomb_count",
+                    mock.patch.object(floor_slot, "_bomb_count",
                                       side_effect=lambda _img, name: {"mega": 1000, "infinity": 100}.get(name)), \
                     mock.patch.object(floors.state, "automation_paused", False, create=True), \
                     mock.patch.object(floors.state, "floor_applied", None, create=True), \
@@ -2189,7 +2199,7 @@ class AutofireAndXpTest(unittest.TestCase):
                 result = floors.manage_autofire(lambda: img, lambda x, y: taps.append((x, y)),
                                                 lambda s: None, lambda m: None)
             self.assertEqual(result, "suit swap left the mine")
-            self.assertIn(floors.AF_BOMBS["mega"], taps)
+            self.assertIn(floor_slot.AF_BOMBS["mega"], taps)
             self.assertEqual(taps_at_settle, [len(taps)])   # the swap came after every auto-fire tap
         finally:
             floors.reset_after_prestige()
@@ -2229,6 +2239,7 @@ class AutofireAndXpTest(unittest.TestCase):
         is never opened for it, also in a strategy that never prestiges. A
         prestiging run hands the actuator the block for a row's drones."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2243,7 +2254,7 @@ class AutofireAndXpTest(unittest.TestCase):
                         mock.patch("features.drone_suits.settle",
                                    return_value={"status": "blocked (prestige)", "want": ("void", "starburst"),
                                                  "hold_s": 0.0, "fails": 0, "why": ""}) as settle, \
-                        mock.patch.object(floors, "_bomb_count", return_value=None), \
+                        mock.patch.object(floor_slot, "_bomb_count", return_value=None), \
                         mock.patch.object(floors.state, "automation_paused", False, create=True), \
                         mock.patch.object(floors.state, "floor_applied", None, create=True), \
                         mock.patch.object(floors.state, "target_floor", None, create=True):
@@ -2261,6 +2272,7 @@ class AutofireAndXpTest(unittest.TestCase):
         """Guessed floor, the slot shows Founders, memory says Exp: no taps, and
         _applied follows the slot (Exp is not re-applied from memory)."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_founders.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2275,7 +2287,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
-                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floor_slot, "_bomb_count", return_value=None), \
                     mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 taps = []
@@ -2295,6 +2307,7 @@ class AutofireAndXpTest(unittest.TestCase):
         tapped, though Infinity has more charges, and the memory takes the
         slot from the screen."""
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "floors/autofire_on_mega.png"))
         floors.reset_after_prestige()
         floors.S._world1_done = True
@@ -2306,7 +2319,7 @@ class AutofireAndXpTest(unittest.TestCase):
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
                     mock.patch("features.drone_suits.settle", return_value={"status": "switched", "want": None, "hold_s": 0.0, "fails": 0, "why": ""}), \
-                    mock.patch.object(floors, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
+                    mock.patch.object(floor_slot, "_bomb_count", side_effect=lambda _i, n: counts.get(n)), \
                     mock.patch.object(floors.state, "floor_applied", None, create=True), \
                     mock.patch.object(floors.state, "target_floor", None, create=True):
                 taps = []
@@ -2342,17 +2355,17 @@ class AutofireAndXpTest(unittest.TestCase):
         """Owner 2026-12-06: World 2 sign floors count (+42). The move itself
         is the floor actuator's (the old star step's mover is deleted)."""
         import os
-        from features import floors
+        from features import floor_panel
         data = os.path.join(os.path.dirname(__file__), "data", "floors")
         w1 = cv2.imread(os.path.join(data, "floor_panel_world1_signs_3_9_22.png"))
         w2 = cv2.imread(os.path.join(data, "floor_panel_world2_current_44.png"))
         # paste floor 3's sign (left column, row 1) onto World 2 row 1 left: floor 45
-        y3 = int(round(floors.FLOOR_ROW0_Y + floors.FLOOR_PITCH))
-        x1, x2 = floors.SIGN_X[0]
+        y3 = int(round(floor_panel.FLOOR_ROW0_Y + floor_panel.FLOOR_PITCH))
+        x1, x2 = floor_panel.SIGN_X[0]
         w2[y3 - 25:y3 + 25, x1:x2] = w1[y3 - 25:y3 + 25, x1:x2]
-        self.assertEqual(floors.sign_floors(w2), [3])
+        self.assertEqual(floor_panel.sign_floors(w2), [3])
         real = cv2.imread(os.path.join(data, "floor_panel_world2_signs_47_54_60.png"))  # live 2026-12-06 08:56
-        self.assertEqual(floors.sign_floors(real), [5, 12, 18])   # + 42 = 47, 54, 60
+        self.assertEqual(floor_panel.sign_floors(real), [5, 12, 18])   # + 42 = 47, 54, 60
 
     def test_star_step_applies_the_activity_claim(self):
         """Phase 4b: the claim (not the step mode or STAR_PRIORITY) owns
@@ -2419,10 +2432,11 @@ class StarBuffParkTest(unittest.TestCase):
 
     def setUp(self):
         from features import floors
+        from features import floor_buffs
         floors.reset_after_prestige()
         self.buff = True
         # `star_buff` asks `_found` for the buff icon: self.buff drives it.
-        self.patches = [mock.patch.object(floors, "_found", side_effect=self.found)]
+        self.patches = [mock.patch.object(floor_buffs, "_found", side_effect=self.found)]
         for p in self.patches:
             p.start()
 
@@ -2434,7 +2448,8 @@ class StarBuffParkTest(unittest.TestCase):
 
     def found(self, gray, tpl, roi, thr):
         from features import floors
-        if tpl == floors.STAR_BUFF:
+        from features import floor_buffs
+        if tpl == floor_buffs.STAR_BUFF:
             return {"found": self.buff}
         return {"found": tpl == floors.PANEL_TITLE}
 
@@ -2462,12 +2477,12 @@ class StarBuffParkTest(unittest.TestCase):
 
     def test_star_buff_template_on_real_frames(self):
         """2026-12-08 frames: the telescope "2x" buff row (0:21 left) and a frame without it."""
-        from features import floors
+        from features import floor_buffs
         self.patches[0].stop()                                    # real _found
         try:
             for name, want in (("star_gen_buff_active.png", True), ("no_star_gen_buff.png", False)):
                 gray = cv2.cvtColor(cv2.imread(str(DATA / "hud" / name)), cv2.COLOR_BGR2GRAY)
-                self.assertEqual(floors.star_buff(gray), want, name)
+                self.assertEqual(floor_buffs.star_buff(gray), want, name)
         finally:
             self.patches[0].start()
 
@@ -2518,22 +2533,22 @@ class StarBuffParkTest(unittest.TestCase):
         manager, two misses). The star_buff_end watcher (stars watcher frames)
         counts misses while parked for the buff, releases the park and queues
         the floor manager, which then leaves at once."""
-        from features import floors
+        from features import floor_buffs
         img = np.zeros((1600, 900, 3), np.uint8)
-        self.assertIsNone(floors.star_buff_end_detect(make_frame(img)))      # not parked: no look
+        self.assertIsNone(floor_buffs.star_buff_end_detect(make_frame(img)))      # not parked: no look
         state.floor_applied = floor_view.record("star_park")
         self.buff = True
-        self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))   # the buff is on
+        self.assertIsNone(floor_buffs.star_buff_end_detect(make_frame(img, ts=100.0)))   # the buff is on
         self.buff = False
         # banner-length gaps are no hit: it takes 4 misses spanning 1.5 s on stream frames
         for k in range(3):
-            self.assertIsNone(floors.star_buff_end_detect(
+            self.assertIsNone(floor_buffs.star_buff_end_detect(
                 make_frame(img, ts=101.0 + 0.4 * k)))
-        self.assertIn("star buff gone", floors.star_buff_end_detect(
+        self.assertIn("star buff gone", floor_buffs.star_buff_end_detect(
             make_frame(img, ts=102.5)))
         self.assertFalse(floor_view.star_active())
-        self.assertFalse(floors.buff_parked())
-        self.assertIsNone(floors.star_buff_end_detect(make_frame(img)))       # left: the watcher is idle again
+        self.assertFalse(floor_buffs.buff_parked())
+        self.assertIsNone(floor_buffs.star_buff_end_detect(make_frame(img)))       # left: the watcher is idle again
         from features import watch_list
         w = watch_list.get("star_buff_end")
         self.assertEqual((w.every_s, w.needs_mine), (0.0, True))
@@ -2544,42 +2559,44 @@ class StarBuffParkTest(unittest.TestCase):
                          ("urgent", 60.0, 30.0))
 
     def test_the_watcher_wakes_the_floor_auto_guard_once(self):
-        from features import floor_auto, floors
+        from features import floor_auto
+        from features import floor_buffs
         img = np.zeros((1600, 900, 3), np.uint8)
         with mock.patch.object(floor_auto, "wake") as wake:
             state.floor_applied = floor_view.record("star_park")
             self.buff = True
-            self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))
+            self.assertIsNone(floor_buffs.star_buff_end_detect(make_frame(img, ts=100.0)))
             self.buff = False
             for k in range(3):
-                self.assertIsNone(floors.star_buff_end_detect(
+                self.assertIsNone(floor_buffs.star_buff_end_detect(
                     make_frame(img, ts=101.0 + 0.4 * k)))
             wake.assert_not_called()
-            self.assertIn("star buff gone", floors.star_buff_end_detect(
+            self.assertIn("star buff gone", floor_buffs.star_buff_end_detect(
                 make_frame(img, ts=102.5)))
             wake.assert_called_once()
             # Released by release_buff_park: the park flag is clear, so the
             # queued floor manager finds nothing left to do.
-            self.assertFalse(floors.buff_parked())
+            self.assertFalse(floor_buffs.buff_parked())
 
     def test_the_released_park_ends_the_star_buff_at_once(self):
         """Owner 2026-12-20 ("drone unpause is happening too slowly"): the
         floor check the buff end queues must not still see the buff through
         the BUFF_SEEN_S grace, or it keeps the park for another 30 s check."""
-        from features import floor_auto, floors
+        from features import floor_auto
+        from features import floor_buffs
         img = np.zeros((1600, 900, 3), np.uint8)
         with mock.patch.object(floor_auto, "wake"):
             state.floor_applied = floor_view.record("star_park")
             self.buff = True
-            self.assertIsNone(floors.star_buff_end_detect(make_frame(img, ts=100.0)))
+            self.assertIsNone(floor_buffs.star_buff_end_detect(make_frame(img, ts=100.0)))
             self.buff = False
             state.star_buff_seen_ts = time.time()          # seen a moment ago
-            self.assertTrue(floors.star_buff_active())
+            self.assertTrue(floor_buffs.star_buff_active())
             for k in range(3):
-                floors.star_buff_end_detect(make_frame(img, ts=101.0 + 0.4 * k))
-            self.assertIn("star buff gone", floors.star_buff_end_detect(
+                floor_buffs.star_buff_end_detect(make_frame(img, ts=101.0 + 0.4 * k))
+            self.assertIn("star buff gone", floor_buffs.star_buff_end_detect(
                 make_frame(img, ts=102.5)))
-            self.assertFalse(floors.star_buff_active())
+            self.assertFalse(floor_buffs.star_buff_active())
 
     def test_a_late_floor_panel_is_closed(self):
         """2026-12-20: Floor Select opened after the 1.2 s wait and stayed open;
@@ -2600,14 +2617,14 @@ class StarBuffParkTest(unittest.TestCase):
 
 class WorldPanelTest(unittest.TestCase):
     def test_world2_locked_until_floor42(self):
-        from features import floors
+        from features import floor_panel
         locked = cv2.imread(str(DATA / "floors/floor_panel_world2_locked.png"))
         open_w2 = cv2.imread(str(DATA / "floors/floor_panel_world2_current_44.png"))
         w1 = cv2.imread(str(DATA / "floors/floor_panel_world1_floors_1_17.png"))
-        self.assertFalse(floors.world_has_floors(locked))
-        self.assertTrue(floors.world_has_floors(open_w2))
-        self.assertTrue(floors.world_has_floors(w1))
-        self.assertEqual(floors.sign_floors(w1), [3, 9])  # only floors reached this run are listed
+        self.assertFalse(floor_panel.world_has_floors(locked))
+        self.assertTrue(floor_panel.world_has_floors(open_w2))
+        self.assertTrue(floor_panel.world_has_floors(w1))
+        self.assertEqual(floor_panel.sign_floors(w1), [3, 9])  # only floors reached this run are listed
 
     def test_floor_auto_follows_the_claim_not_the_old_star_flag(self):
         """Phase 4b: a stale star flag no longer blocks or unblocks the guard;

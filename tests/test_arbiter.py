@@ -260,6 +260,7 @@ class GuessedFloorCheckTest(unittest.TestCase):
     def test_guessed_floor_45_keeps_plenty(self):
         import cv2
         from features import floors
+        from features import floor_slot
         from tests.test_autoplay import DATA
         img = cv2.imread(str(DATA / "floors/autofire_on_plenty.png"))
         floors.reset_after_prestige()
@@ -279,7 +280,7 @@ class GuessedFloorCheckTest(unittest.TestCase):
                     mock.patch.object(state, "target_hold", "", create=True), \
                     mock.patch("features.drone_pause.fix_toggles"), \
                     mock.patch("features.drone_pause.set_mode"), \
-                    mock.patch.object(floors, "_bomb_count", return_value=None), \
+                    mock.patch.object(floor_slot, "_bomb_count", return_value=None), \
                     mock.patch("features.floor_auto._blocked", return_value=""), \
                     tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")):

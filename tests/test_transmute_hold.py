@@ -323,13 +323,13 @@ class CherrySpendTest(unittest.TestCase):
     GREEN = {"cherry": True, "counts": {"transmuter": 900, "plenty": 800, "battery": 234}}
 
     def test_green_counts_read_as_pending_stacks(self):
-        from features import floors
+        from features import floor_slot
         green = cv2.imread(str(DATA / "transmuter_selected_fireall.png"))   # Cherry overlay 365
         white = cv2.imread(str(DATA.parent / "floors" / "drones_running_bomb_panel.png"))
-        self.assertIs(floors.cherry_pending(green), True)
-        self.assertIs(floors.cherry_pending(white), False)
+        self.assertIs(floor_slot.cherry_pending(green), True)
+        self.assertIs(floor_slot.cherry_pending(white), False)
         self.assertEqual(th._read_count(green, th.BATTERY), 234)
-        self.assertIsNone(floors.cherry_pending(np.zeros((1600, 900, 3), np.uint8)))
+        self.assertIsNone(floor_slot.cherry_pending(np.zeros((1600, 900, 3), np.uint8)))
 
     def _step(self, host, view, now, queued=True):
         with _Env(view=view), mock.patch("features.workflows.queue_run", return_value=queued) as q:
@@ -428,8 +428,8 @@ class CherryInlineTest(unittest.TestCase):
                 mock.patch("features.workflows.queue_run", return_value=True) as q, \
                 mock.patch.object(th.cv2, "cvtColor", lambda img, _c: img), \
                 mock.patch.object(th, "fire_mode", return_value="slow"), \
-                mock.patch("features.floors.cherry_pending", lambda img: img["stack"] > 0), \
-                mock.patch("features.floors.cherry_stack", lambda img: img["stack"] or None), \
+                mock.patch("features.floor_slot.cherry_pending", lambda img: img["stack"] > 0), \
+                mock.patch("features.floor_slot.cherry_stack", lambda img: img["stack"] or None), \
                 mock.patch("features.bomb_select.selected_at", lambda img, x, y: (img["sel"] == (x, y), "")):
             wait = th.step(host, io=io, log=logs.append, now=1000.0)
             self.assertFalse(env.lock.locked())
@@ -463,7 +463,7 @@ class CherryInlineTest(unittest.TestCase):
             q.assert_called_once()
 
     def test_the_stack_is_read_over_the_icon(self):
-        from features import floors
+        from features import floor_slot
         for name, stack in (("transmute_hold/transmuter_selected_fireall", 365), ("catcher/magma_floor_16", 1),
                             ("floors/stream_banner_floor_34", 2), ("challenges/main_menu_dot", 3),
                             ("lootbug/bank_counter_7", 4), ("floors/autofire_on_founders", 5),
@@ -471,7 +471,7 @@ class CherryInlineTest(unittest.TestCase):
                             ("catcher/rock_swap_0", 8), ("grainbow/snow_0", 9), ("bombs/panel_veinmorpher_1740", 14),
                             ("floors/drones_running_bomb_panel", None)):
             img = cv2.imread(str(DATA.parent / f"{name}.png"))
-            self.assertEqual(floors.cherry_stack(img), stack, name)
+            self.assertEqual(floor_slot.cherry_stack(img), stack, name)
 
 
 
@@ -566,10 +566,11 @@ class ReadTest(unittest.TestCase):
     def test_plenty_on_auto_fire(self):
         # the slot read belongs to the auto-fire owner (features/floors.py)
         from features import floors
+        from features import floor_slot
         img = cv2.imread(str(DATA / "plenty_auto_chain_selected.png"))
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         self.assertTrue(floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
-        self.assertEqual(floors.slot_bomb(gray), "plenty")
+        self.assertEqual(floor_slot.slot_bomb(gray), "plenty")
         v = th.read(img)
         self.assertFalse(v["selected"])              # the Chain bomb is selected
         self.assertFalse(v["slow"])
@@ -668,17 +669,23 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         import copy
         import types
         from features import floors
-        saved = {k: copy.copy(v) for k, v in vars(floors).items()
-                 if not k.startswith("__") and not isinstance(v, (types.ModuleType, types.FunctionType, type))}
+        # The state lives on floors.S (one object, never replaced): save and
+        # restore what it holds, and the module's other plain values beside it.
+        holders = [(floors, {k: v for k, v in vars(floors).items()
+                             if not k.startswith("__") and v is not floors.S
+                             and not isinstance(v, (types.ModuleType, types.FunctionType, type))}),
+                   (floors.S, {k: v for k, v in vars(floors.S).items() if k != "_defaults"})]
+        saved = [(holder, {k: copy.copy(v) for k, v in values.items()}) for holder, values in holders]
 
         def restore():
-            for k, v in saved.items():
-                cur = getattr(floors, k, None)
-                if isinstance(cur, (dict, list, set)) and type(cur) is type(v):
-                    cur.clear()
-                    (cur.update if not isinstance(cur, list) else cur.extend)(v)
-                else:
-                    setattr(floors, k, v)
+            for holder, values in saved:
+                for k, v in values.items():
+                    cur = getattr(holder, k, None)
+                    if isinstance(cur, (dict, list, set)) and type(cur) is type(v):
+                        cur.clear()
+                        (cur.update if not isinstance(cur, list) else cur.extend)(v)
+                    else:
+                        setattr(holder, k, v)
         self.addCleanup(restore)
 
 
@@ -708,9 +715,10 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
 
     def test_prestige_forced_bomb_still_wins(self):
         from features import floors
+        from features import floor_slot
         _result, taps, _trace = self._run(force="transmuter")
         self.assertEqual(floors.S.last_decision[0].bomb, "transmuter")
-        self.assertIn(floors.AF_BOMBS["transmuter"], taps)
+        self.assertIn(floor_slot.AF_BOMBS["transmuter"], taps)
 
     def test_a_forced_bomb_leaves_the_worker_nothing_to_pulse(self):
         """The decision of a forced check carries no row and no hand, so the

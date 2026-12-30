@@ -12,6 +12,7 @@ import numpy as np
 import config.settings as s
 from config import registry
 from features import floors, game_data, zodiac
+from features import floor_panel
 
 DATA = Path(__file__).parent / "data"
 
@@ -31,8 +32,8 @@ def _mid_animation(img):
     out = img.copy()
     for floor, name in ((51, "sign_clipped_aquarius.png"), (58, "sign_overlaid_leo.png")):
         row, col = (floor - 43) // 2, (floor - 43) % 2
-        y = int(round(floors.FLOOR_ROW0_Y + row * floors.FLOOR_PITCH))
-        x1, x2 = floors.SIGN_X[col]
+        y = int(round(floor_panel.FLOOR_ROW0_Y + row * floor_panel.FLOOR_PITCH))
+        x1, x2 = floor_panel.SIGN_X[col]
         cell = np.s_[y - 25:y + 25, x1:x2]
         ys, xs = np.nonzero(zodiac.teal_mask(out[cell]))
         top, left = y - 25 + ys.min(), x1 + xs.min()
@@ -44,20 +45,20 @@ def _mid_animation(img):
 class SignReadTest(unittest.TestCase):
     def test_world1_signs(self):
         img = frame("floors/floor_panel_world1_signs_3_9_22.png")
-        self.assertEqual(floors.sign_map(img), {3: "taurus", 9: "gemini", 22: "aries"})
+        self.assertEqual(floor_panel.sign_map(img), {3: "taurus", 9: "gemini", 22: "aries"})
 
     def test_world2_signs_with_offset(self):
         img = frame("floors/floor_panel_world2_signs_47_54_60.png")
-        self.assertEqual(floors.sign_map(img, floors.WORLD1_LAST),
+        self.assertEqual(floor_panel.sign_map(img, floors.WORLD1_LAST),
                          {47: "cancer", 54: "capricorn", 60: "gemini"})
         img = frame("floors/floor_panel_world2_sagittarius_59.png")
-        self.assertEqual(floors.sign_map(img, floors.WORLD1_LAST), {59: "sagittarius"})
+        self.assertEqual(floor_panel.sign_map(img, floors.WORLD1_LAST), {59: "sagittarius"})
 
     def test_other_panels_read_the_same_glyphs(self):
         """Signs move between runs; the same glyph reads the same on other frames."""
-        self.assertEqual(floors.sign_map(frame("targets/floor_panel_on_29.png")),
+        self.assertEqual(floor_panel.sign_map(frame("targets/floor_panel_on_29.png")),
                          {2: "capricorn", 9: "taurus", 19: "aries", 29: "gemini"})
-        self.assertEqual(floors.sign_map(frame("targets/floor_panel_on_9.png")),
+        self.assertEqual(floor_panel.sign_map(frame("targets/floor_panel_on_9.png")),
                          {6: "taurus", 8: "aries"})
 
     def test_an_unlabelled_glyph_reads_none_and_is_reported(self):
@@ -65,7 +66,7 @@ class SignReadTest(unittest.TestCase):
         only = {"aries": zodiac.templates()["aries"]}
         unknown = []
         with mock.patch.object(zodiac, "templates", return_value=only):
-            names = floors.sign_map(img, unknown=unknown)
+            names = floor_panel.sign_map(img, unknown=unknown)
         self.assertEqual(names, {3: None, 9: None, 22: "aries"})
         self.assertEqual(unknown, [3, 9])
 
@@ -379,7 +380,7 @@ class MaxedSignTest(unittest.TestCase):
             self.assertEqual(set(known), set(zodiac.SIGNS))
 
     def test_orion_on_the_floor_panel(self):
-        named = floors.sign_map(frame("floors/floor_panel_world2_orion_67.png"), 42)
+        named = floor_panel.sign_map(frame("floors/floor_panel_world2_orion_67.png"), 42)
         self.assertEqual(named, {45: "ophiuchus", 50: "pisces", 51: "aquarius", 58: "leo", 59: "scorpio",
                                  67: "orion"})
         self.assertEqual(zodiac.SIGNS[13], "orion")
@@ -393,7 +394,7 @@ class MaxedSignTest(unittest.TestCase):
 
     def test_hercules_on_the_world3_floor_panel(self):
         panel = frame("floors/floor_panel_world3_hercules_73.png")
-        self.assertEqual(floors.sign_map(panel, 72), {73: "hercules"})
+        self.assertEqual(floor_panel.sign_map(panel, 72), {73: "hercules"})
 
     def test_hercules_differs_from_every_other_sign(self):
         crop = zodiac.templates()["hercules"]
@@ -416,13 +417,13 @@ class MaxedSignTest(unittest.TestCase):
         9 px sliver (aquarius). Both read as "?"."""
         good = frame("floors/floor_panel_world2_orion_67.png")
         mid = _mid_animation(good)
-        self.assertEqual(floors.sign_map(good, 42)[51], "aquarius")
-        self.assertEqual(floors.sign_map(good, 42)[58], "leo")
-        drawing = floors.sign_map(mid, 42)
+        self.assertEqual(floor_panel.sign_map(good, 42)[51], "aquarius")
+        self.assertEqual(floor_panel.sign_map(good, 42)[58], "leo")
+        drawing = floor_panel.sign_map(mid, 42)
         self.assertIsNone(drawing[51])
         self.assertIsNone(drawing.get(58))
-        self.assertFalse(floors.sign_columns_same(good, mid))
-        self.assertTrue(floors.sign_columns_same(good, good.copy()))
+        self.assertFalse(floor_panel.sign_columns_same(good, mid))
+        self.assertTrue(floor_panel.sign_columns_same(good, good.copy()))
 
     def test_the_sign_read_waits_for_the_tab_to_finish_drawing(self):
         good = frame("floors/floor_panel_world2_orion_67.png")
@@ -454,10 +455,10 @@ class MaxedSignTest(unittest.TestCase):
         """Orion also shows on 73 and 75. No frame with it there yet: its icon
         is pasted beside floor 73 of a real World 3 tab."""
         panel = frame("floors/floor_panel_world3_73_91.png")
-        self.assertEqual(floors.sign_map(panel, 72), {})
-        x1, x2 = floors.SIGN_X[0]
-        y = int(round(floors.FLOOR_ROW0_Y + 12 * floors.FLOOR_PITCH))
-        top = int(round(floors.FLOOR_ROW0_Y))
+        self.assertEqual(floor_panel.sign_map(panel, 72), {})
+        x1, x2 = floor_panel.SIGN_X[0]
+        y = int(round(floor_panel.FLOOR_ROW0_Y + 12 * floor_panel.FLOOR_PITCH))
+        top = int(round(floor_panel.FLOOR_ROW0_Y))
         panel[top - 25:top + 25, x1:x2] = frame("floors/floor_panel_world2_orion_67.png")[y - 25:y + 25, x1:x2]
         names = {}
         with mock.patch.object(floors, "_show_tab", return_value=panel), \

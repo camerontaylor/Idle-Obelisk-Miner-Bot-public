@@ -136,7 +136,7 @@ def _on_seen(now, by=""):
 
 
 def wake():
-    """Check now (a star-buff park ended: floors.release_buff_park). While
+    """Check now (a star-buff park ended: floor_buffs.release_buff_park). While
     the action lock is busy the check retries every WAKE_RETRY_S for
     WAKE_WINDOW_S instead of the usual cadence."""
     global _urgent_until, _wake_ts

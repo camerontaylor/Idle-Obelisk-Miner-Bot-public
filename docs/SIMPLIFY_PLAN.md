@@ -430,7 +430,7 @@ difference disappears with the second path.
 | Piece | State |
 | --- | --- |
 | `floors.py` state in one object | built 2026-12-31 (step A): `floors.S`, by `tools/floors_state_rewrite.py`; re-run the tool on any branch from before it |
-| `floors.py` split, one group per PR | not built: buff reads, drone toggles, auto-fire slot actuator, floor and sign panel reads |
+| `floors.py` split | built 2026-12-31 by `tools/floors_split.py`, `floors.py` 2,157 -> 1,472 lines: `features/floor_base.py` (the state object, the template finder, the mine HUD and bomb panel constants, `on_mine`; imported back into `floors.py`), `floor_buffs.py` (buff reads, star-buff park end), `floor_drones.py` (drone pause mode, the leave hook), `floor_panel.py` (the pure Floor Select readers), `floor_slot.py` (the auto-fire slot and charge readers). Callers and test patches name the new module. What stays in `floors.py` on purpose: the floor check `_manage_autofire` with the slot switch inside it (see the S5b clean-up), the panel visits that open Floor Select and keep what was read, and `settled_sign_frame` (it waits and logs). **A branch from before this:** merge main, run `tools/floors_state_rewrite.py`, then `tools/floors_split.py` (both repeatable); a branch's own test that patches a shared helper such as `floors._found` to steer a moved function must be pointed at the new module by hand |
 | Shared helpers: atomic JSON, rotation, frame poll, close-button region | built 2026-12-31 |
 | Shared helpers: menu-open and close-menu in `ui_nav` | not built (after the split) |
 

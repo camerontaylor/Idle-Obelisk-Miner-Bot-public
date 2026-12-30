@@ -35,13 +35,11 @@ World 1 cleared
     prestige). (Until 2026-12-03 15:00 a separate check opened the World 2
     tab every 3 min, which the owner saw as a blank page during the climb.)
 """
-import copy
 import os
 import shutil
 import time
 
 import cv2
-import numpy as np
 
 import config.app_state as state
 import config.settings as s
@@ -49,143 +47,43 @@ from config import registry
 from core import stuck_guard
 from core.file_logger import bot_log
 from core.poll import poll_frames
-from core.vision import IMG_DIR, find_template
 from game.bombs import BOMB_NAMES
 from game.zones import MIN_SIGN_FLOOR, WORLD1_LAST, world_offset
 from features import bomb_policy as bp
 from features import floor_view
 from features.policy import strategy as policy
+from features import floor_slot
+from features import floor_panel
+from features import floor_drones
+from features.floor_base import (  # noqa: F401 (moved; kept importable from here)
+    _State, S, _found, _gray, HUD_UP, HUD_UP_TOP, HUD_ROI, BOMB_CLOSED, BOMB_OPENED,
+    BOMB_TOGGLE_ROI, EXP_BOMB, BOMB_ROI, on_mine,
+)
+from features import floor_buffs
 
-HUD_UP = "workflows/hud/floor_up_arrow_tpl.png"          # visible whenever the mine HUD is
-# On floor 1 the up arrow is greyed (no floor above; 2026-12-06 floor 1
-# challenge: HUD_UP scored 0.836, so the mine read as "not visible" and a
-# rainbow floor waited frozen without Grainbow).
-HUD_UP_TOP = "workflows/hud/floor_up_arrow_top_tpl.png"
-HUD_DOWN = "workflows/hud/floor_down_arrow_tpl.png"      # only while a deeper floor exists
-HUD_ROI = (760, 640, 900, 900)
 TELESCOPE = "workflows/hud/star_floor_telescope_tpl.png"  # HUD box on a zodiac floor
 TELESCOPE_ROI = (0, 480, 140, 620)
 AUTOCATCH = "workflows/hud/autocatch_buff_tpl.png"  # no longer used for parking (2026-12-08)
-# Owner 2026-12-08: star chasing follows the star generation buff (telescope
-# "2x" in the buff column), not Auto-catch; Founder packs give both and
-# Auto-catch lasts longer. Threshold 0.8: buff frames (also dimmed by a menu)
-# score 0.83-1.0, 3700+ frames without it <= 0.6. The ROI starts below the
-# zodiac-floor telescope box (TELESCOPE_ROI).
-STAR_BUFF = "workflows/hud/star_gen_buff_tpl.png"
-STAR_BUFF_ROI = (0, 600, 150, 1000)
-STAR_BUFF_THR = 0.8
-# Owner 2026-12-11: the "3x Super Star" buff (another star buff in the same
-# column) counts as the star buff too: star chasing runs while EITHER icon
-# shows. The template is cut from a real frame; until it exists the super star
-# counts as absent (logged once), see super_star_buff().
-SUPER_STAR_BUFF = "workflows/hud/super_star_buff_tpl.png"
-SUPER_STAR_BUFF_ROI = STAR_BUFF_ROI
-SUPER_STAR_BUFF_THR = 0.8
-# Owner 2026-12-11: the Elixir drone's "3x Experience" buff (29x29 icon cut from a
-# live frame). TM_CCOEFF_NORMED: 1.00 on screenshots, >= 0.81 on star stream
-# frames, <= 0.56 on the 200 other test frames (also with the ROI down to 1000;
-# 1,516 saved frames scored <= 0.57 on 500-900). The ROI runs down to 1000 like
-# STAR_BUFF_ROI so lower buff rows are covered too.
-EXP_BUFF = "workflows/hud/exp_3x_buff_tpl.png"
-EXP_BUFF_ROI = (0, 500, 200, 1000)
-EXP_BUFF_THR = 0.75
-# Owner 2026-12-18: the Starburst drone fuel buff (green-gold spinning top,
-# Drones -> Suits) catches stars by itself, so the bot's own star taps are
-# redundant while it runs (features/buff_zone.starburst_detect). 29x29 icon cut
-# from a live frame (tests/data/hud/starburst_buff_active.png, top row at
-# (14, 620)). Gray TM_CCOEFF_NORMED: 1.00 on live frames (also 45% darker),
-# 0.60 on the Void fuel icon in the next row, <= 0.70 on 178 saved buff column
-# frames without it. x stops at 80: the timer digits score up to 0.72.
-STARBURST_BUFF = "workflows/hud/starburst_buff_tpl.png"
-STARBURST_BUFF_ROI = (0, 500, 80, 1000)
-STARBURST_BUFF_THR = 0.8
-BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
-BUFF_LAST_LOOK_S = 2.0      # the last look "still showed" it: at most this long without the icon before it
-BUFF_HIDDEN_MAX_S = 600.0   # a star buff the last look still showed stays on this long while a menu hides the column
 AUTOCATCH_ROI = (0, 480, 150, 1000)
 PANEL_BUTTON = (840, 660)        # opens Floor Select
 PANEL_TITLE = "workflows/hud/floor_select_title_tpl.png"
 PANEL_TITLE_ROI = (60, 100, 400, 170)
-WORLD1_TAB = (582, 134)
-WORLD2_TAB = (658, 134)
-WORLD3_TAB = (734, 134)            # 2026-12-20 frame: tab "3" at (733, 131)
-WORLD_TABS = (WORLD1_TAB, WORLD2_TAB, WORLD3_TAB)
 PANEL_CLOSE = (450, 1296)
-FLOOR_ROW0_Y, FLOOR_PITCH, FLOOR_ROWS = 186.0, 51.5, 21
-FLOOR_X = (341, 691)             # odd floors left, even floors right
-SIGN_X = ((190, 290), (745, 845))
 
-BOMB_CLOSED = "workflows/bomb_interface/bombinterface_closed_tpl.png"
-BOMB_OPENED = "workflows/bomb_interface/bombinterface_opened_tpl.png"
-BOMB_TOGGLE_ROI = (740, 1206, 893, 1469)
-EXP_BOMB = "workflows/bomb_interface/exp_bomb_tpl.png"
-BOMB_ROI = (100, 1080, 740, 1290)
 AF_STOP = "workflows/bomb_interface/autofire_stop_tpl.png"
 AF_AUTO = "workflows/bomb_interface/autofire_auto_tpl.png"
 AF_ROI = (60, 1040, 200, 1110)
-AF_SLOT = {name: f"workflows/bomb_interface/autofire_slot_{name}_tpl.png"
-           for name in ("exp", "plenty", "transmuter", "mega", "infinity", "founders", "veinmorph")}
                                                           # cut with auto-fire on (icon dimmed when off);
                                                           # veinmorph: from the live slot frame of 2026-12-06
                                                           # 23:56 (1.00; other bombs' templates <= 0.46 on it)
-# 2026-12-11: the Exp template's left edge holds the background it was cut on;
-# on a yellow floor it scored 0.68 (switches "not confirmed" for minutes). The
-# icon interior (live frame temp/autofire_unconfirmed_exp.png, 1.00; <= 0.65 on
-# the other slot templates, Megabomb highest) is a second variant.
-AF_SLOT_VARIANTS = {"exp": ("workflows/bomb_interface/autofire_slot_exp_icon_tpl.png",)}
-AF_BOMBS = {"exp": (412, 1231), "plenty": (320, 1231), "transmuter": (681, 1231),
-            "mega": (501, 1231), "infinity": (591, 1231), "founders": (501, 1131),
-            "veinmorph": (591, 1131)}                     # unlocked 2026-12-06: row 1, right of Founders
 AF_NAMES = BOMB_NAMES
-# The Veinmorpher's panel icon (1.00 on its slot, <= 0.40 on the others): its
-# count is read only when the icon is there.
-VEIN_ICON = "workflows/bomb_interface/veinmorph_bomb_tpl.png"
-VEIN_ICON_ROI = (541, 1081, 641, 1171)
-VEIN_ICON_THR = 0.7       # a recharge timer may cover part of the icon
 EARLY_BOMBS = bp.EARLY                  # Plenty and the Transmuter
 DESTRUCT_BOMBS = bp.DESTRUCT            # Mega and Infinity
-AF_SLOT_ROI = (60, 970, 160, 1050)
-AF_SLOT_THR = 0.7   # the slot's spark animates: the Exp slot scored 0.799 (2026-12-04), others <= 0.52
-
-class _State:
-    """The module's state in one object (docs/SIMPLIFY_PLAN.md S7): what the
-    floor check, the star park and the panel reads remember between calls.
-    Each piece is declared where it always was, with `S.add(name=default)`;
-    `reset()` puts every one back to its default (a dict or list is emptied
-    and refilled in place, so a reference somebody holds stays valid)."""
-
-    def __init__(self):
-        object.__setattr__(self, "_defaults", {})
-
-    def add(self, **defaults):
-        for name, value in defaults.items():
-            self._defaults[name] = copy.deepcopy(value)
-            object.__setattr__(self, name, value)
-
-    def __setattr__(self, name, value):
-        if name not in self._defaults:
-            raise AttributeError(f"floors.S has no state {name!r}; declare it with S.add()")
-        object.__setattr__(self, name, value)
-
-    def reset(self):
-        for name, value in self._defaults.items():
-            now, fresh = getattr(self, name), copy.deepcopy(value)
-            if isinstance(now, dict) and isinstance(fresh, dict):
-                now.clear()
-                now.update(fresh)
-            elif isinstance(now, list) and isinstance(fresh, list):
-                now[:] = fresh
-            else:
-                object.__setattr__(self, name, fresh)
-
-
-S = _State()
 
 S.add(_applied=None)        # bomb this bot put on auto-fire (None = unknown)
 S.add(_max_floor=None)      # deepest floor reached in this run (floor panel)
 S.add(_floor_checked=0.0)
 PANEL_RECHECK_S = 120.0
-S.add(_buff_misses=0)
 S.add(_world1_done=False)   # World 1 cleared in this run
 S.add(_climb_logged=False)  # climb_floor() reached was logged this run
 
@@ -226,7 +124,7 @@ def target_yield():
     acts = policy.current().activities      # unguarded, as elsewhere in this module:
     if "star_park" not in acts and "star_follow" not in acts:   # star_floor_ready() reads it too
         return ""
-    if star_buff_active() and star_floor_ready():
+    if floor_buffs.star_buff_active() and star_floor_ready():
         return "the star buff is on"
     return ""
 
@@ -274,7 +172,7 @@ def star_sign_possible():
     the panel visits that could only find maxed stars: Orion, the last sign
     with levels left, shows on floors 65-75 only (zodiac.SIGHTING_FLOORS).
     With STAR_CHASE_MAXED a maxed star is worth finding during a star buff."""
-    if chase_maxed() and star_buff_active():
+    if chase_maxed() and floor_buffs.star_buff_active():
         return True
     from features import zodiac
     cap = star_max_floor()
@@ -297,7 +195,7 @@ def floor_waiter():
     active = policy.current().activities
     if "target_farm" in active and (getattr(state, "target_hold", "") or targets._armed):
         return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
-    if STAR_ACTIVITIES & active and star_buff_active():
+    if STAR_ACTIVITIES & active and floor_buffs.star_buff_active():
         return "the star buff waits for a star floor"
     return ""
 
@@ -515,14 +413,6 @@ def sign_rotation_check(frame):
     return None
 
 
-def _found(gray, tpl, roi, thr):
-    return find_template(gray, tpl, roi=roi, threshold=thr)
-
-
-def _gray(img):
-    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img is not None else None
-
-
 def _wait_template(screen, sleep, tpl, roi, timeout_s, want=True, thr=0.85):
     """Fresh frames until `tpl` is (want) or is no longer (not want) in `roi`,
     at most `timeout_s` - the old fixed wait, so a slow game is no slower.
@@ -531,75 +421,6 @@ def _wait_template(screen, sleep, tpl, roi, timeout_s, want=True, thr=0.85):
         gray = _gray(img)
         return gray is not None and bool(_found(gray, tpl, roi, thr)["found"]) == bool(want)
     return poll_frames(screen, state, timeout_s, sleep=sleep)
-
-
-def on_mine(gray):
-    return (_found(gray, HUD_UP, HUD_ROI, 0.85)["found"]
-            or _found(gray, HUD_UP_TOP, HUD_ROI, 0.85)["found"])
-
-
-def deepest_floor(gray):
-    return not _found(gray, HUD_DOWN, HUD_ROI, 0.85)["found"]
-
-
-def sign_floors(img_bgr):
-    """Floors with a zodiac icon on the open World 1 floor panel."""
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    teal = (np.abs(b - 128) <= 20) & (np.abs(g - 128) <= 20) & (r <= 40)
-    floors = []
-    for col, (x1, x2) in enumerate(SIGN_X):
-        for row in range(FLOOR_ROWS):
-            y = int(round(FLOOR_ROW0_Y + row * FLOOR_PITCH))
-            if int(teal[y - 25:y + 25, x1:x2].sum()) >= 150:
-                floors.append(2 * row + 1 + col)
-    return sorted(floors)
-
-
-def sign_map(img_bgr, offset=0, unknown=None):
-    """{floor + offset: sign name or None} for the zodiac icons on the open
-    floor panel tab (features/zodiac.py reads the glyph). `unknown` (a list)
-    collects the floors whose glyph has no labelled crop; their crops are kept
-    for labelling."""
-    from features import zodiac
-    mask = zodiac.teal_mask(img_bgr)
-    out = {}
-    for col, (x1, x2) in enumerate(SIGN_X):
-        for row in range(FLOOR_ROWS):
-            y = int(round(FLOOR_ROW0_Y + row * FLOOR_PITCH))
-            crop = zodiac.icon(img_bgr, x1, x2, y, mask)
-            if crop is None:
-                continue
-            floor = 2 * row + 1 + col + offset
-            name, _score = zodiac.classify(crop)
-            out[floor] = name
-            if name is None:
-                zodiac.save_unknown(crop, floor)
-                if unknown is not None:
-                    unknown.append(floor)
-    return out
-
-
-# The floor panel's tab content animates in: the tab button turns green (and
-# `_show_tab` returns) before the list has finished drawing. On such a frame
-# another element overlaps a sign box, a box is clipped to a sliver, or a box
-# is missing altogether. Live 2026-12-25: 10 of 43 sign reads had unread
-# glyphs, the overlaid ones scoring 0.61-0.76 against the right sign where a
-# settled glyph scores >= 0.97, and two of those reads listed 13 star floors
-# instead of 14. The Currencies panel behaves the same way and already waits
-# for a settled frame (features/currency_panel.py settled_frame).
-SIGN_SCAN_Y = (int(FLOOR_ROW0_Y) - 25, int(FLOOR_ROW0_Y + FLOOR_ROWS * FLOOR_PITCH) + 25)
-SIGN_SETTLE_S = 1.0        # at most; then the last frame is read as before
-SIGN_SETTLE_STEP_S = 0.12
-
-
-def sign_columns_same(a, b):
-    """True when two frames draw the sign columns identically (the strips the
-    zodiac boxes live in, not the whole panel: the zone banners next to them
-    hold animated artwork)."""
-    if a is None or b is None or a.shape != b.shape:
-        return False
-    y1, y2 = SIGN_SCAN_Y
-    return all(np.array_equal(a[y1:y2, x1:x2], b[y1:y2, x1:x2]) for x1, x2 in SIGN_X)
 
 
 def settled_sign_frame(screen, sleep, first=None):
@@ -613,120 +434,13 @@ def settled_sign_frame(screen, sleep, first=None):
 
     def same(img):
         before, last[0] = last[0], img
-        return sign_columns_same(before, img)
-    img, settled = poll_frames(screen, same, SIGN_SETTLE_S, step_s=SIGN_SETTLE_STEP_S, sleep=sleep)
+        return floor_panel.sign_columns_same(before, img)
+    img, settled = poll_frames(screen, same, floor_panel.SIGN_SETTLE_S, step_s=floor_panel.SIGN_SETTLE_STEP_S, sleep=sleep)
     if settled:
         return img
     bot_log(f"[FLOORS] the panel's sign columns were still being drawn after "
-            f"{SIGN_SETTLE_S:.1f}s; reading them anyway", "TXT")
+            f"{floor_panel.SIGN_SETTLE_S:.1f}s; reading them anyway", "TXT")
     return last[0] if last[0] is not None else first
-
-
-def _blobs(mask, roi, w=(60, 130), h=(30, 50), area=1500):
-    x1, y1, x2, y2 = roi
-    sub = np.zeros(mask.shape, np.uint8)
-    sub[y1:y2, x1:x2] = mask[y1:y2, x1:x2]
-    count, _l, stats, cents = cv2.connectedComponentsWithStats(sub, 8)
-    return [(int(cents[i][0]), int(cents[i][1])) for i in range(1, count)
-            if w[0] <= stats[i][2] <= w[1] and h[0] <= stats[i][3] <= h[1] and stats[i][4] >= area]
-
-
-def panel_deepest(img_bgr):
-    """On the open floor panel: True when the current floor (green button)
-    is the last floor of the last unlocked world tab, False when not, None
-    when the current floor is not on the shown tab."""
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
-    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
-    dark = ((r < 60) & (g < 40) & (b < 30) & (r > b)).astype(np.uint8)  # locked tabs (11, 8, 42 BGR)
-    tabs_roi = (540, 115, 860, 155)
-    sel = _blobs(green, tabs_roi, w=(25, 70), h=(25, 45), area=500)
-    open_tabs = _blobs(red, tabs_roi, w=(25, 70), h=(25, 45), area=500) + sel
-    if not sel:
-        return None
-    grid = (280, 160, 780, 1270)
-    current = _blobs(green, grid)
-    buttons = _blobs(red, grid) + current
-    if not current:
-        return None
-    last = max(buttons, key=lambda p: (p[1] // 20, p[0]))
-    return sel[0][0] >= max(x for x, _y in open_tabs) and current[0] == last
-
-
-def tab_open(img_bgr, world):
-    """On the open floor panel: the `world` tab is unlocked (a red or green
-    tab button; a locked tab is near-black)."""
-    if world < 1 or world > len(WORLD_TABS):
-        return False
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
-    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
-    tabs_roi = (540, 115, 860, 155)
-    x = WORLD_TABS[world - 1][0]
-    return any(abs(cx - x) <= 20 for cx, _cy in
-               _blobs(red, tabs_roi, w=(25, 70), h=(25, 45), area=500)
-               + _blobs(green, tabs_roi, w=(25, 70), h=(25, 45), area=500))
-
-
-def world_has_floors(img_bgr):
-    """On the open floor panel: the shown world tab has floor buttons (False
-    on a locked world: "Clear Floor 42 To Proceed")."""
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
-    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
-    grid = (280, 160, 780, 1270)
-    return bool(_blobs(red, grid) or _blobs(green, grid))
-
-
-def floor_button(floor):
-    row, col = (floor - 1) // 2, (floor - 1) % 2
-    return FLOOR_X[col], int(round(FLOOR_ROW0_Y + row * FLOOR_PITCH))
-
-
-def panel_max_floor(img_bgr):
-    """On the open floor panel: the deepest floor reached in this run (the
-    panel lists only reached floors), or None when unreadable. A World 2 tab
-    adds 42 (World 1 is floors 1-42), a World 3 tab 72 (2026-12-20: the old
-    "42 per world" put floor 74 at 86)."""
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
-    red = ((r > 130) & (r > g + 70) & (r > b + 70)).astype(np.uint8)
-    sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
-    buttons = _blobs(red, (280, 160, 780, 1270)) + _blobs(green, (280, 160, 780, 1270))
-    if not sel or not buttons:
-        return None
-    floors = [2 * int(round((y - FLOOR_ROW0_Y) / FLOOR_PITCH)) + 1 + (1 if x > 500 else 0) for x, y in buttons]
-    return max(floors) + world_offset(_tab_world(sel[0][0]))
-
-
-def panel_current_floor(img_bgr):
-    """On the open floor panel: the current floor (green button) on the
-    shown world tab, or None when it is on another tab."""
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
-    sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
-    current = _blobs(green, (280, 160, 780, 1270))
-    if not sel or not current:
-        return None
-    x, y = current[0]
-    floor = 2 * int(round((y - FLOOR_ROW0_Y) / FLOOR_PITCH)) + 1 + (1 if x > 500 else 0)
-    return floor + world_offset(_tab_world(sel[0][0]))
-
-
-def panel_world(img_bgr):
-    """On the open floor panel: the world of the shown tab (1, 2 or 3), or None
-    when the tab selection is unreadable. Same formula as panel_max_floor."""
-    b, g, r = (img_bgr[..., i].astype(int) for i in range(3))
-    green = ((g > 150) & (g > r + 60) & (g > b + 60)).astype(np.uint8)
-    sel = _blobs(green, (540, 115, 860, 155), w=(25, 70), h=(25, 45), area=500)
-    if not sel:
-        return None
-    return _tab_world(sel[0][0])
-
-
-def _tab_world(x):
-    """The world of the selected (green) tab at x: the tabs are 76 px apart."""
-    return 1 + int(round((x - WORLD1_TAB[0]) / float(WORLD2_TAB[0] - WORLD1_TAB[0])))
 
 
 def _read_max_floor(screen, tap, sleep, log=lambda m: None):
@@ -735,17 +449,17 @@ def _read_max_floor(screen, tap, sleep, log=lambda m: None):
     if img is None:
         return None
     _note_panel(img)
-    value = panel_max_floor(img)
+    value = floor_panel.panel_max_floor(img)
     # The panel opens on the current floor's world; a full tab with the next
     # world's tab open means the run went deeper (2026-12-20: on floor 55 the
     # World 2 tab read 72 while 74 was reached).
-    world = panel_world(img)
-    while value is not None and world is not None and world < len(WORLD_TABS) \
-            and value >= world_offset(world + 1) and tab_open(img, world + 1):
-        tap(*WORLD_TABS[world])
-        nxt, _ = poll_frames(screen, lambda im, w=world + 1: panel_world(im) == w and world_has_floors(im),
+    world = floor_panel.panel_world(img)
+    while value is not None and world is not None and world < len(floor_panel.WORLD_TABS) \
+            and value >= world_offset(world + 1) and floor_panel.tab_open(img, world + 1):
+        tap(*floor_panel.WORLD_TABS[world])
+        nxt, _ = poll_frames(screen, lambda im, w=world + 1: floor_panel.panel_world(im) == w and floor_panel.world_has_floors(im),
                              0.8, sleep=sleep)
-        deeper = panel_max_floor(nxt) if nxt is not None else None
+        deeper = floor_panel.panel_max_floor(nxt) if nxt is not None else None
         if deeper is None or deeper <= value:
             break
         img, value, world = nxt, deeper, world + 1
@@ -783,97 +497,6 @@ def sync_max_floor(log=lambda m: None):
     return S._max_floor
 
 
-def slot_bomb(gray):
-    """The bomb shown in the auto-fire slot: the best-scoring slot template
-    at AF_SLOT_THR or above, else None (the Exp template also scores 0.78 on
-    the Megabomb, so a single template above the threshold is not proof)."""
-    best, score = None, AF_SLOT_THR
-    for name, tpl in AF_SLOT.items():
-        sc = max(_found(gray, v, AF_SLOT_ROI, 0.0)["score"] for v in (tpl,) + AF_SLOT_VARIANTS.get(name, ()))
-        if sc >= score:
-            best, score = name, sc
-    return best
-
-
-# A game message ("Dino Level 10! Rolled on: ...", top left, a few seconds)
-# covers the slot icon; the Stop button below it stays visible. Its box is
-# the game's dark text-box fill. Live 2026-12-31 04:52 and 07:05: the fill
-# covered 83 % of AF_SLOT_ROI; the mine and the menus reach 23 % at most.
-SLOT_HIDDEN_FILL = (25, 20, 15)          # BGR
-SLOT_HIDDEN_MIN = 0.6
-
-
-def slot_hidden(img):
-    """The auto-fire slot icon is covered by a game message box."""
-    if img is None or getattr(img, "ndim", 0) != 3:
-        return False
-    x1, y1, x2, y2 = AF_SLOT_ROI
-    roi = img[y1:y2, x1:x2].astype(np.int16)
-    if roi.size == 0:
-        return False
-    near = np.abs(roi - np.array(SLOT_HIDDEN_FILL, np.int16)).max(axis=2) <= 10
-    return float(near.mean()) >= SLOT_HIDDEN_MIN
-
-
-def _bomb_count(img, name):
-    from core.digit_reader import read_int
-    cx, cy = AF_BOMBS[name]
-    return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
-
-
-# Bomb counts that turn green while free Cherry stacks are pending (owner
-# 2026-12-19; CHANGELOG 96c4efd "they turn counts green"). Not the Cherry's own
-# count (it stays white; its stack count shows green above the icon), and not
-# the slot the bomb rotation may leave empty.
-CHERRY_TELL_SLOTS = {"gem": (139, 1131), "d20": (411, 1131), "basic": (140, 1231),
-                     "chain": (232, 1231), "exp": (412, 1231), "infinity": (591, 1231),
-                     "transmuter": (681, 1231)}
-CHERRY_TELL_MIN = 3
-
-
-def cherry_pending(img):
-    """On an open bomb panel: True when free Cherry stacks are pending (at
-    least CHERRY_TELL_MIN counts green and none white or yellow beyond them),
-    False when as many are white or yellow, None when the frame cannot tell
-    (panel closed, counts covered)."""
-    from core.digit_reader import count_colour
-    colours = [count_colour(img, (cx - 38, cy + 22, cx + 42, cy + 46))
-               for cx, cy in CHERRY_TELL_SLOTS.values()]
-    green = colours.count("green")
-    plain = colours.count("white") + colours.count("yellow")
-    if green >= CHERRY_TELL_MIN and green > plain:
-        return True
-    if plain >= CHERRY_TELL_MIN and plain > green:
-        return False
-    return None
-
-
-CHERRY_STACK_ROI = (170, 1104, 268, 1132)      # over the Cherry's icon, right-aligned
-
-
-def cherry_stack(img):
-    """How many free charges are pending: the green number over the Cherry's
-    icon, None when there is none or it is unreadable. Only its green pixels
-    are read; the icon's sparks behind it are white and yellow."""
-    from core.digit_reader import read_text
-    x1, y1, x2, y2 = CHERRY_STACK_ROI
-    area = img[y1:y2, x1:x2].copy()
-    b, g, r = (area[..., i].astype(int) for i in range(3))
-    area[~((g >= 110) & (g > r + 60) & (g > b + 60))] = 0
-    # drawn a little thinner than the counts: a "4" scores 0.79
-    text = read_text(area, (0, 0, x2 - x1, y2 - y1), "cnt", min_score=0.75)
-    return int(text) if text and text.isdigit() else None
-
-
-def vein_count(img, gray=None):
-    """Veinmorpher charges on an open bomb panel, None when its icon is not
-    at its slot or the count is unreadable."""
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if gray is None else gray
-    if not _found(gray, VEIN_ICON, VEIN_ICON_ROI, VEIN_ICON_THR)["found"]:
-        return None
-    return _bomb_count(img, "veinmorph")
-
-
 def current_floor():
     """The floor the miner is on (features/detect_floor.py, 2026-12-04: a
     contract jump up left the Exp Bomb firing on a low floor), else the
@@ -906,46 +529,9 @@ AF_BUTTON = (120, 1073)     # auto-fire Auto / Stop (same spot)
 # Names for the stuck guard (core/stuck_guard.py): these helpers tap fixed
 # points positionally through a caller's tap(x, y).
 stuck_guard.register_points({PANEL_BUTTON: "floors:panel_button", PANEL_CLOSE: "floors:panel_close",
-                             WORLD1_TAB: "floors:world1_tab", WORLD2_TAB: "floors:world2_tab",
+                             floor_panel.WORLD1_TAB: "floors:world1_tab", floor_panel.WORLD2_TAB: "floors:world2_tab",
                              AF_BUTTON: "floors:autofire_button",
-                             **{xy: f"floors:select_{name}" for name, xy in AF_BOMBS.items()}})
-
-
-class _Unset:
-    """The "no table answer" sentinel. Copy-safe: a test harness that copies
-    module globals (tests/test_transmute_hold.py restores floors' state with
-    copy.copy) must not create a second sentinel, or `want is _UNSET` would
-    stop matching the function default."""
-
-    def __copy__(self):
-        return self
-
-    def __deepcopy__(self, memo):
-        return self
-
-
-_UNSET = _Unset()
-
-
-def _manage_drone_mode(screen, tap, sleep, img, log, want=_UNSET, why=None):
-    """Keep the pause mode off (owner 2026-12-04: never leave a pause mode on
-    unless the bot handles it; the hunting workflow that did went with PR 1 of
-    docs/COMBO_ROWS_PLAN.md). Phase 4c: `want` is the drone table's answer
-    (features/policy/drones); without one the legacy rule stands, "off",
-    recorded for the shadow."""
-    from features import drone_pause
-    if want is _UNSET:
-        want = "off"
-    S.last_trace.update(drone=want, drone_because=why)
-    if want is None:
-        return   # the floor is a guess: leave the pause mode as it is
-    mode, _dist = drone_pause.classify(img)
-    if mode is None or mode == want:
-        return
-    S.last_trace["drone_set_ts"] = time.time()   # record only: the shadow arbiter lets the switch settle
-    ok = drone_pause.set_mode(screen, tap, sleep, want, log)
-    log(f"[DRONE] drone pause mode {mode} -> {want} ({why or 'kept off'})"
-        + ("" if ok else " NOT confirmed"))
+                             **{xy: f"floors:select_{name}" for name, xy in floor_slot.AF_BOMBS.items()}})
 
 
 def _table_fallback(floor, exact):
@@ -966,123 +552,6 @@ def _table_fallback(floor, exact):
     if run_floor <= 0 or not exact or floor is None:
         return None, "off"
     return ("running" if floor >= run_floor else "paused"), "off"
-
-
-S.add(_drones_paused=False)   # the right drone toggle was last seen paused (DRONE_PAUSE_BELOW_FLOOR)
-
-
-def drones_paused():
-    """True when the right drone toggle was last seen paused (set by the
-    auto-fire step's pause-below-floor row, cleared when the leave-mine hook
-    switches it back on)."""
-    return bool(S._drones_paused)
-
-
-def note_drones_look(look):
-    """Record the right drone toggle's look after an unverified tap
-    (drone_pause TOGGLES "verify": False); the next frame that shows the
-    toggle (`_note_drones`) corrects it if the tap did not land."""
-    S._drones_paused = look == "paused"
-
-
-def _note_drones(img):
-    if img is None:
-        return
-    try:
-        from features import drone_pause
-        look = drone_pause.right_state(img)
-    except Exception:
-        return
-    if look in ("paused", "running"):
-        S._drones_paused = look == "paused"
-
-
-def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep, why="leaving the mine"):
-    """Owner 2026-12-12: "We must turn on drones when any workflow needs to
-    move away from the mine screen. Otherwise it does nothing but waste
-    transmute while away." Runs before a tap that leaves the mine
-    (core.tapper leave hook) while the drones were paused by the
-    pause-below-floor row: on a fresh mine frame, opens the bomb panel if
-    needed, switches the right toggle to running (verified), and closes the
-    panel again if it opened it. Never while the owner's pause is on.
-    The auto-fire check's drone row takes over again on the mine. Returns
-    True when it switched the toggle and verified it (False also when there
-    was nothing to do)."""
-    if not S._drones_paused:
-        return False
-    if getattr(state, "automation_paused", False):
-        return False
-    log = log or bot_log
-    if screen is None:
-        from core.screen_cache import get_screen
-        screen = lambda: get_screen("drones_scr", max_age=0.0, force=True, color=True)[0]  # noqa: E731
-    if tap is None:
-        from core import tapper
-        tap = lambda x, y: tapper.tap(x, y, name="drones on (leaving the mine)")  # noqa: E731
-    from features import drone_pause
-    img = screen()
-    if img is None:
-        return False
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if not on_mine(gray):
-        return False                     # already away (or unknown): no blind taps
-    # The drone table's top row is the authority ("leaving the mine: running",
-    # owner 2026-12-12); this hook is only the mechanism that acts on it.
-    try:
-        from features.policy import drones as drone_policy, facts as policy_facts
-        leave_want, leave_why = drone_policy.right_toggle(policy_facts.live(
-            floor=None, exact=False, away=True, strategy=policy.current(),
-            paused=bool(getattr(state, "automation_paused", False))))
-    except Exception as exc:
-        leave_want, leave_why = "running", f"leaving the mine: row error {type(exc).__name__}"
-    S.last_trace.update(right_leave=leave_want, right_leave_because=leave_why)
-    if leave_want != "running":
-        return False
-    opened = False
-    if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
-        closed = _found(gray, BOMB_CLOSED, BOMB_TOGGLE_ROI, 0.85)
-        if not closed["found"]:
-            return False
-        tap(closed["cx"], closed["cy"])
-        sleep(1.0)
-        img = screen()
-        if img is None:
-            return False
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        if not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
-            log("[FLOORS] leaving the mine: bomb panel did not open -> drones left paused")
-            return False
-        opened = True
-    look = drone_pause.right_state(img)
-    ok = look == "running" or (look == "paused" and drone_pause.fix_toggle(
-        "right", screen, tap, sleep, img, log, want="running"))
-    if ok:
-        S._drones_paused = False
-        log(f"[FLOORS] {why} -> drones on (the pause-below-floor row resumes on the mine)")
-    if opened:
-        img = screen()
-        if img is not None:
-            button = _found(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), BOMB_OPENED, BOMB_TOGGLE_ROI, 0.85)
-            if button["found"]:
-                tap(button["cx"], button["cy"])
-                sleep(0.5)
-    return ok
-
-
-def _leave_mine_hook(_x, _y):
-    resumed = resume_drones_for_leaving()
-    try:
-        from features import leave_stats
-        leave_stats.note_leave(bool(resumed))
-    except Exception:
-        pass
-
-
-try:
-    from core import tapper as _tapper
-    _tapper.set_leave_mine_hook(_leave_mine_hook)
-except Exception:
-    pass
 
 
 def deep_hold_floor():
@@ -1192,7 +661,7 @@ def _decide_bomb(exact, guess, exp_count, force, log, now=None):
         decision = arbiter.decide(snap, now, claim_memory=claims_policy.memory())
         if decision is None or decision.bomb is None:
             raise ValueError((decision.bomb_because if decision is not None else "") or "no bomb decision")
-        if decision.bomb != "off" and decision.bomb not in AF_BOMBS:
+        if decision.bomb != "off" and decision.bomb not in floor_slot.AF_BOMBS:
             raise ValueError(f"bomb {decision.bomb!r} cannot be actuated here")
     except Exception as exc:
         S.last_trace["decision_error"] = f"{type(exc).__name__}: {exc}"
@@ -1347,7 +816,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
         return "skip (mine HUD not visible)"
-    note_buffs(gray)   # this check's own frame feeds the 3x Experience buff state (and the arbiter's belief)
+    floor_buffs.note_buffs(gray)   # this check's own frame feeds the 3x Experience buff state (and the arbiter's belief)
     # The deepest floor gates star parking (floor 19), marks "World 1 cleared"
     # (a floor above 42) and the progression climb (STAR_CHASE_FROM_FLOOR).
     # Owner 2026-12-09 21:50: no Floor Select opening for it (FLOOR_PANEL_READ
@@ -1379,7 +848,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
                 panel = _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]
                 log(f"[FLOORS] bomb panel was closed -> opened to read the counts"
                     + ("" if panel else " (still not visible)"))
-    exp_count = _bomb_count(img, "exp") if panel else None
+    exp_count = floor_slot._bomb_count(img, "exp") if panel else None
     floor = current_floor()
     guess = floor
     try:
@@ -1438,10 +907,10 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         # the pause mode are actuated after the decision (S5b), in the same
         # order of taps as before: toggles, pause mode, then the bomb.
         for name in DESTRUCT_BOMBS:
-            n = _bomb_count(img, name)
+            n = floor_slot._bomb_count(img, name)
             if n is not None:
                 S._last_destruct[name] = n
-        n = vein_count(img, gray)
+        n = floor_slot.vein_count(img, gray)
         if n is not None:
             S._last_vein = n
             # 2026-12-07: kept per check (like bombs.exp) so Veinmorpher
@@ -1450,7 +919,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             metrics.record("bombs.veinmorph", n, log=False)
         S._panel_read_ts = time.time()
         on_now = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
-        seen = slot_bomb(gray) if on_now else "off"
+        seen = floor_slot.slot_bomb(gray) if on_now else "off"
         S.last_trace.update(slot=seen, slot_ts=S._panel_read_ts)
         # Trust the screen, not the memory, before deciding (as the arbiter
         # does): auto-fire switched by hand (2026-12-04 19:06: _applied
@@ -1469,7 +938,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         metrics.record("bombs.exp", exp_count, log=False)
     if panel:
         for name in EARLY_BOMBS:
-            n = _bomb_count(img, name)
+            n = floor_slot._bomb_count(img, name)
             if n is not None:
                 S._last_early[name] = n
                 from features import metrics
@@ -1481,7 +950,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         # check the same slot and counts? Nothing is decided from it.
         try:
             from features import hud_record
-            own_counts = {"exp": exp_count, **{n: _bomb_count(img, n) for n in ("plenty", "transmuter", "mega", "infinity")}}
+            own_counts = {"exp": exp_count, **{n: floor_slot._bomb_count(img, n) for n in ("plenty", "transmuter", "mega", "infinity")}}
             diffs = hud_record.shadow({"slot": S.last_trace.get("slot"), "counts": own_counts}, now=S._panel_read_ts)
             if diffs is not None:
                 S.last_trace["record_vs_read"] = diffs
@@ -1515,8 +984,8 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             toggle_want["cherry"] = None      # guard 6: no toggle is tapped while paused
         drone_pause.fix_toggles(screen, tap, sleep, img, log, want=toggle_want)
         fresh = screen()
-        _note_drones(fresh)
-        _manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, log,
+        floor_drones._note_drones(fresh)
+        floor_drones._manage_drone_mode(screen, tap, sleep, img if fresh is None else fresh, log,
                            want=pause_want, why=pause_why)
     if want is None:
         return _settled("no bomb decision (slot kept)")
@@ -1537,13 +1006,13 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         if gray is None or not _found(gray, EXP_BOMB, BOMB_ROI, 0.85)["found"]:
             return _settled("bomb panel not visible")
         stop = _found(gray, AF_STOP, AF_ROI, 0.85)
-        if stop["found"] and slot_bomb(gray) == want:
+        if stop["found"] and floor_slot.slot_bomb(gray) == want:
             S._applied = want
             return _settled(f"{want} already on auto-fire")
         if stop["found"]:  # turn it off first: the slot only follows the selection while off
             tap(stop["cx"], stop["cy"])
             _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.7)
-        tap(*AF_BOMBS[want])
+        tap(*floor_slot.AF_BOMBS[want])
         img, _ = _wait_template(screen, sleep, AF_AUTO, AF_ROI, 0.6)
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         auto = _found(gray, AF_AUTO, AF_ROI, 0.85)
@@ -1562,10 +1031,10 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
                 return False
             seen["img"] = frame
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            shown = slot_bomb(gray)
+            shown = floor_slot.slot_bomb(gray)
             on = _found(gray, AF_STOP, AF_ROI, 0.85)["found"]
             seen["ok"] = on and (shown == want or (want == "veinmorph" and shown is None))
-            seen["hidden"] = on and shown is None and slot_hidden(frame)
+            seen["hidden"] = on and shown is None and floor_slot.slot_hidden(frame)
             return seen["ok"]
 
         poll_frames(screen, _confirmed, 2.4, step_s=0.15, sleep=sleep)
@@ -1593,7 +1062,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
         if img is not None:   # 2026-12-11: Veinmorpher -> Exp switches went unconfirmed for 2.5 min
             try:
                 g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-                scores = {n: round(_found(g, tpl, AF_SLOT_ROI, 0.0)["score"], 2) for n, tpl in AF_SLOT.items()}
+                scores = {n: round(_found(g, tpl, floor_slot.AF_SLOT_ROI, 0.0)["score"], 2) for n, tpl in floor_slot.AF_SLOT.items()}
                 stop_sc = round(_found(g, AF_STOP, AF_ROI, 0.0)["score"], 2)
                 log(f"[FLOORS] auto-fire switch to {want} not confirmed: Stop {stop_sc}, slot scores {scores}")
                 cv2.imwrite(str(s.TEMP_DIR / f"autofire_unconfirmed_{want}.png"), img)
@@ -1819,8 +1288,8 @@ def _show_tab(screen, tap, sleep, world):
     whatever was shown 0.8 s after the tap, so a slow or dropped tab switch
     read World 3 signs as World 1 (or World 2) floors."""
     for _attempt in range(2):
-        tap(*WORLD_TABS[world - 1])
-        img, ok = poll_frames(screen, lambda im: panel_world(im) == world, 0.8, sleep=sleep)
+        tap(*floor_panel.WORLD_TABS[world - 1])
+        img, ok = poll_frames(screen, lambda im: floor_panel.panel_world(im) == world, 0.8, sleep=sleep)
         if ok:
             return img
     return None
@@ -1837,7 +1306,7 @@ def _world_signs(screen, tap, sleep, world, names=None):
     if img is None:
         return None
     img = settled_sign_frame(screen, sleep, img)
-    if not world_has_floors(img):
+    if not floor_panel.world_has_floors(img):
         return []
     try:   # the latest panel, for checking the sign read by eye
         cv2.imwrite(str(s.TEMP_DIR / f"floor_panel_world{world}_last.png"), img)
@@ -1845,8 +1314,8 @@ def _world_signs(screen, tap, sleep, world, names=None):
         pass
     offset = world_offset(world)
     if names is not None:
-        names.update(sign_map(img, offset))
-    return [f + offset for f in sign_floors(img)]
+        names.update(floor_panel.sign_map(img, offset))
+    return [f + offset for f in floor_panel.sign_floors(img)]
 
 
 def _world3_signs_wanted():
@@ -1899,8 +1368,8 @@ def _read_sign_tabs(screen, tap, sleep):
     if img is None:
         return None
     img = settled_sign_frame(screen, sleep, img)
-    floors = sign_floors(img)
-    names = sign_map(img)
+    floors = floor_panel.sign_floors(img)
+    names = floor_panel.sign_map(img)
     # World 2 too, unless it is known not to be reached (a locked tab reads as
     # no floors; _max_floor is unknown in a run without any floor read).
     tab = 1
@@ -1997,192 +1466,6 @@ def refresh_sign_floors(screen, tap, sleep, log=None):
     if log:
         log(f"[FLOORS] star floor panel refreshed: signs on {floors}{sign_note()}")
     return tuple(floors)
-
-
-S.add(_super_tpl={"ts": 0.0, "exists": False, "warned": False})
-
-
-def super_star_template_exists(now=None):
-    """True when the 3x Super Star icon template is on disk (re-checked once a
-    minute). Logs once while it is missing; the super star then counts as absent."""
-    now = time.time() if now is None else now
-    if not S._super_tpl["ts"] or now - S._super_tpl["ts"] > 60.0:
-        S._super_tpl["ts"] = now
-        S._super_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, SUPER_STAR_BUFF))
-    if not S._super_tpl["exists"] and not S._super_tpl["warned"]:
-        S._super_tpl["warned"] = True
-        bot_log(f"[FLOORS] super star buff template missing ({SUPER_STAR_BUFF}); "
-                "only the telescope buff counts as the star buff until it is cut", "TXT")
-    return bool(S._super_tpl["exists"])
-
-
-def telescope_buff(gray):
-    """The star generation (telescope "2x") buff shows in the HUD buff column."""
-    return _found(gray, STAR_BUFF, STAR_BUFF_ROI, STAR_BUFF_THR)["found"]
-
-
-def super_star_buff(gray):
-    """The 3x Super Star buff shows in the HUD buff column (False without its template)."""
-    if not super_star_template_exists():
-        return False
-    return _found(gray, SUPER_STAR_BUFF, SUPER_STAR_BUFF_ROI, SUPER_STAR_BUFF_THR)["found"]
-
-
-def star_buff(gray):
-    """A star buff is on: the telescope 2x OR the 3x Super Star icon."""
-    return bool(telescope_buff(gray) or super_star_buff(gray))
-
-
-S.add(_exp_tpl={"ts": 0.0, "exists": False, "warned": False})
-
-
-def exp_buff_template_exists(now=None):
-    """True when the 3x Experience icon template is on disk (re-checked once a
-    minute). Logs once while it is missing; the buff then counts as absent."""
-    now = time.time() if now is None else now
-    if not S._exp_tpl["ts"] or now - S._exp_tpl["ts"] > 60.0:
-        S._exp_tpl["ts"] = now
-        S._exp_tpl["exists"] = os.path.exists(os.path.join(IMG_DIR, EXP_BUFF))
-    if not S._exp_tpl["exists"] and not S._exp_tpl["warned"]:
-        S._exp_tpl["warned"] = True
-        bot_log(f"[FLOORS] 3x Experience buff template missing ({EXP_BUFF}); the buff counts as absent", "TXT")
-    return bool(S._exp_tpl["exists"])
-
-
-def exp_buff(gray):
-    """The Elixir "3x Experience" buff shows in the HUD buff column (False without its template)."""
-    if gray is None or not exp_buff_template_exists():
-        return False
-    return _found(gray, EXP_BUFF, EXP_BUFF_ROI, EXP_BUFF_THR)["found"]
-
-
-def starburst_buff(gray):
-    """The Starburst drone fuel buff shows in the HUD buff column."""
-    if gray is None:
-        return False
-    return _found(gray, STARBURST_BUFF, STARBURST_BUFF_ROI, STARBURST_BUFF_THR)["found"]
-
-
-def note_buffs(gray, now=None):
-    """Look at the buff column of one mine frame and keep when the 3x
-    Experience buff and a star buff were last seen (state.exp_buff_seen_ts,
-    state.star_buff_seen_ts, state.buff_frame_ts). Callers: the buff_zone
-    watcher on star stream frames, manage_autofire on its own frame, the
-    prestige hold on a fresh screenshot. Returns (exp, star) for this frame."""
-    now = time.time() if now is None else now
-    exp, star = bool(exp_buff(gray)), bool(star_buff(gray))
-    state.buff_frame_ts = now
-    if exp:
-        state.exp_buff_seen_ts = now
-    if star:
-        state.star_buff_seen_ts = now
-    return exp, star
-
-
-def buff_frame_fresh(now=None, max_age=BUFF_SEEN_S):
-    """A mine frame's buff column was looked at within `max_age` seconds."""
-    now = time.time() if now is None else now
-    ts = float(getattr(state, "buff_frame_ts", 0.0) or 0.0)
-    return bool(ts) and now - ts <= max_age
-
-
-def exp_buff_active(now=None):
-    """The 3x Experience buff was seen within BUFF_SEEN_S (a missed frame or
-    two does not end it; no frame for longer counts as not active)."""
-    now = time.time() if now is None else now
-    ts = float(getattr(state, "exp_buff_seen_ts", 0.0) or 0.0)
-    return bool(ts) and now - ts <= BUFF_SEEN_S
-
-
-def star_buff_seen_recently(now=None):
-    """A star buff (telescope 2x or 3x Super Star) was seen within BUFF_SEEN_S."""
-    now = time.time() if now is None else now
-    ts = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
-    return bool(ts) and now - ts <= BUFF_SEEN_S
-
-
-def star_buff_active(now=None):
-    """A star buff is on: seen within BUFF_SEEN_S, or still there at the last
-    look at the buff column while a menu has hidden it since (at most
-    BUFF_HIDDEN_MAX_S). Not looking is no sign that the buff ended: on
-    2026-12-29 every menu open for over 10 s dropped the star park to `climb`,
-    floor Auto came back on and the miner left the star floor. A move to a
-    star floor needs `star_buff_seen_recently`."""
-    now = time.time() if now is None else now
-    if star_buff_seen_recently(now):
-        return True
-    seen = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
-    looked = float(getattr(state, "buff_frame_ts", 0.0) or 0.0)
-    return bool(seen and looked) and looked - seen <= BUFF_LAST_LOOK_S and now - seen <= BUFF_HIDDEN_MAX_S
-
-
-BUFF_WATCH_EVERY_S = 4.0   # legacy star_buff_end cadence (BUFF_ZONE_MODE off)
-BUFF_WATCH_MISSES = 3      # legacy: misses in a row (>= 8 s) before it queues the floor manager
-BUFF_FAST_MISSES = 4       # BUFF_ZONE_MODE observe/act: stream frames without the icon ...
-BUFF_FAST_MIN_S = 1.5      # ... spanning at least this long (a banner hides it for a frame or two)
-S.add(_buff_miss_since=0.0)
-S.add(_buff_eval_ts=0.0)
-
-
-def buff_parked():
-    """Parked on a star floor only because of the star buff (prestige-run
-    buff park, or the buff_only / immediate modes); not the final follow."""
-    return floor_view.buff_parked()
-
-
-def release_buff_park(log, why="star buff ended"):
-    """Leave a buff park at once (owner 2026-12-11: "immediately leaving the
-    floor when buff is done"): clear the park and wake the floor Auto guard,
-    which switches Auto back on as soon as it gets the action lock (before:
-    its next 30 s check, up to ~45 s after the buff ended). The final follow
-    (`floor_view.parked_final`) is not a buff park and is left alone."""
-    if not floor_view.release_buff_park():
-        return False
-    # Owner 2026-12-20 ("drone unpause is happening too slowly"): the watcher
-    # has seen the icon missing over several frames, so the buff is over now.
-    # Without this the BUFF_SEEN_S grace kept `star_buff` true for the floor
-    # check the end queued, which kept the park, and the climb (floor Auto on,
-    # drones running) waited for the next 30 s check.
-    state.star_buff_seen_ts = 0.0
-    log(f"[FLOORS] {why} -> leaving the star floor (floor Auto guard woken)")
-    try:
-        from features import floor_auto
-        floor_auto.wake()
-    except Exception:
-        pass
-    return True
-
-
-def star_buff_end_detect(frame):
-    """Watcher (owner 2026-12-10: the buff end was noticed 1-2 min late by the
-    30 s floor manager): while parked for the buff, a frame without the buff
-    icon counts as a miss (shared with the floor manager's count, so the
-    triggered run leaves at once). It runs on every star stream frame
-    (Watcher.fast): BUFF_FAST_MISSES misses spanning BUFF_FAST_MIN_S is a hit.
-    BUFF_ZONE_MODE off keeps the old pace: one look per BUFF_WATCH_EVERY_S,
-    BUFF_WATCH_MISSES in a row."""
-    img, gray, now = frame.img, frame.gray, frame.ts
-    if not buff_parked():
-        S._buff_miss_since = 0.0
-        return None
-    fast = str(getattr(s, "BUFF_ZONE_MODE", "act")).strip().lower() != "off"
-    if not fast and now - S._buff_eval_ts < BUFF_WATCH_EVERY_S:
-        return None
-    S._buff_eval_ts = now
-    if gray is None:
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if star_buff(gray):
-        S._buff_misses = 0
-        S._buff_miss_since = 0.0
-        return None
-    if not S._buff_miss_since:
-        S._buff_miss_since = now
-    S._buff_misses += 1
-    need = BUFF_FAST_MISSES if fast else BUFF_WATCH_MISSES
-    if S._buff_misses < need or (fast and now - S._buff_miss_since < BUFF_FAST_MIN_S):
-        return None
-    release_buff_park(bot_log, f"star buff gone ({S._buff_misses} checks)")
-    return f"star buff gone ({S._buff_misses} checks)"
 
 
 def log_line(msg):
