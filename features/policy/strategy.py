@@ -1323,10 +1323,20 @@ def ensure_store(base_dir=None):
     else:
         try:
             from config import settings_migration
-            backup = settings_migration.migrate_file(store_dir())
-            if backup is not None:
-                _warn(f"[STRATEGY] settings migration: moved and retired keys rewritten "
-                      f"(backup: config/{backup.name})")
+            # The old keys leave the file only once the store that was seeded
+            # from them is saved at the current version (S4, old R12). A
+            # fallback store or a failed store upgrade keeps them for the
+            # next start.
+            store_saved = (not in_fallback and _safe_int(section.get("version"), 1)
+                           >= strategies.STORE_VERSION)
+            backup = settings_migration.migrate_file(store_dir(), drop=store_saved)
+            if backup is not None and store_saved:
+                _warn(f"[STRATEGY] settings migration: moved and retired keys removed from "
+                      f"config/user_settings.json (backup: config/{backup.name}; an older "
+                      f"build needs that backup)")
+            elif backup is not None:
+                _warn(f"[STRATEGY] settings migration: new names added, old keys kept until "
+                      f"the strategy store is saved (backup: config/{backup.name})")
         except Exception as exc:
             _warn(f"[STRATEGY] settings migration failed ({type(exc).__name__}: {exc}); "
                   f"the old keys stay in config/user_settings.json")

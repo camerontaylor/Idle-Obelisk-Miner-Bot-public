@@ -77,6 +77,78 @@ Local, unversioned changes (`config/user_workflows.json`,
   deploy; this PR was not deployed). The deploy changes what the bot does, so the
   automator is told first.
 
+### Settings retired and merged, old keys leave the file, full-replace save removed (S4, second PR; branch `feat/simplify-s4-retire`)
+
+- Problem (owner decision 3 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Retire
+  or consolidate if not needed"; old phase R12): the settings held 19 log levels, a switch
+  for a floor jump no shipped workflow makes, moved and retired keys kept in the file "for
+  one release" since 2026-12-13, and a save route that replaced the whole file.
+- Reader search: every settings name (275: `config/settings.py`, the notice defaults, the
+  registry) was searched as a whole word across all Python, JavaScript, JSON, HTML and
+  shell files outside the settings plumbing, with prefix-built reads checked by hand
+  (`LOOTBUG_REWARD_*` is read through `registry.LOOTBUG_REWARD_PREFIX`). One dashboard
+  setting had no reader at all: `LOOTBUG_LOG_LEVEL_BUSY`. `ADB_CANDIDATES` is read only
+  where it is defined and is not a setting. Every other key has at least one reader in
+  `features/`, `core/`, `web/` or `bot_app.py`.
+- **Retired keys (9):** `lootbug.LOOTBUG_LOG_LEVEL_BUSY` (no reader);
+  `lootbug.LOOTBUG_LOG_LEVEL_DETECT`, `lootbug.LOOTBUG_LOG_LEVEL_CLICK`,
+  `lootbug.LOOTBUG_LOG_LEVEL_BONUS` (merged into `LOOTBUG_LOG_LEVEL`);
+  `founders.FOUNDERS_LOG_LEVEL_CLICK` (into `FOUNDERS_LOG_LEVEL`);
+  `freebies.FREEBIES_LOG_LEVEL_CLAIMED` (into `FREEBIES_LOG_LEVEL`);
+  `workflows.WORKFLOWS_LOG_LEVEL_STEP`, `workflows.WORKFLOWS_LOG_LEVEL_BUSY` (into
+  `WORKFLOWS_LOG_LEVEL`); `contracts.CONTRACT_FLOOR_FOLLOW` (and its pre-phase-6 name
+  `floors.CONTRACT_FLOOR_FOLLOW`), with the now empty Contracts section. Eleven log levels
+  are left, one per component. Settings shown: 259 -> 250.
+- Log lines, what changes: nothing on a default configuration. Lootbug, Founders and
+  Freebies run as workflows, and a run already logged every line through the workflow's
+  logger; the per-event levels applied only outside a run. Two lines that bypassed the
+  run logger now use it like their neighbours: the Freebies "claimed N of M" line and the
+  Lootbug "open Buy dialog ignored by the watcher" line. Both still reach bot.log and the
+  dashboard at the default `WORKFLOWS_LOG_LEVEL` `FULL`. A workflow definition keeps its
+  own `log_level`, `log_level_step` and `log_level_busy`; only their common fallback is
+  one setting now. A saved per-event level is dropped, not carried over: several saved
+  levels have no single right answer.
+- `CONTRACT_FLOOR_FOLLOW`: no shipped workflow has used its condition since
+  `contracts_buy` stopped tapping the contract floor button. The condition
+  `contract_follow_on` stays registered in the engine, the validation list and the
+  editor (labelled retired), so a saved workflow that names it loads and runs; it is now
+  **never true**, whatever the setting said. A saved workflow that relied on the default
+  (on) no longer jumps. The live bot has no saved workflows file.
+- Old keys leave the file: `settings_migration.migrate_file` now removes the moved and
+  retired keys from `config/user_settings.json` (before, it added the new names and kept
+  the old keys). One timestamped backup of the exact file is written first, and bot.log
+  says where: `[STRATEGY] settings migration: moved and retired keys removed from
+  config/user_settings.json (backup: ...; an older build needs that backup)`. **A
+  rollback to a build from before this change needs that backup.** The strategy store is
+  seeded from some retired keys, so the removal waits until the store is saved at the
+  current version; a start on which it could not be saved (fallback store, failed store
+  upgrade) adds the new names and keeps the old keys (`migrate_file(drop=False)`).
+- `POST /api/config/settings` (full replace) removed; it answers 405. The dashboard form
+  has used `/api/config/settings/patch` since 2026-12-10. Tests moved to the patch route:
+  `test_stars`, `test_replay`, `test_tapper`, `test_screenshot_consumers`,
+  `test_config_safety` (the plan named four; `test_config_safety` built its URL from a
+  variable) and four cases of `test_settings_patch_api`.
+- Not done here, on purpose: the reader rename of old R12 (`BOMB_EXCESS*`,
+  `STAR_MAX_FLOOR` to the new names). Combo rows PR 5 (#297) deletes or rewrites the
+  files that read them; the rename follows it.
+- Files: `config/settings.py`, `config/validation.py`, `config/user_overrides.py`,
+  `config/registry.py`, `config/settings_migration.py`, `web/config_api.py`,
+  `features/lootbug.py`, `features/founders.py`, `features/freebies.py`,
+  `features/workflows.py`, `features/policy/strategy.py`,
+  `web/static/js/dashboard-settings.js`, `web/static/js/dashboard-workflow-editor-core.js`.
+- Verified: `tools/run_tests.sh` on `test_settings_retired` (new, 13 cases: retired keys
+  gone from module, form and registry; a saved file with all of them loads and keeps
+  every other value; the condition validates and is never true; one logger per
+  component; old keys leave the file only with a saved store), `test_settings_migration`,
+  `test_settings_patch_api`, `test_strategy_store`, `test_config_safety`, `test_stars`,
+  `test_replay`, `test_tapper`, `test_screenshot_consumers`, `test_founders`,
+  `test_lootbug`, `test_freebies`, `test_registry`, `test_workflow_engine`,
+  `test_notices`, `test_econ` (527 pass); `node --test tests/*.cjs` (192 pass).
+- Not verified: a start of the real bot on its saved file (no bot was started). Read-only
+  check of the live file's key names: it holds none of the eight log levels, it holds
+  `contracts.CONTRACT_FLOOR_FOLLOW` and no `floors` section, so the first start on this
+  build writes one backup and removes that one key.
+
 ### Settings tab: Account, Strategy and a short Tuning list; the rest under an Advanced fold (S4, first PR; branch `feat/simplify-s4-settings`)
 
 - Problem (owner decision 3 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30:

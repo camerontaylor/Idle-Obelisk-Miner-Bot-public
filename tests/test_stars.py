@@ -525,9 +525,10 @@ class SettingTest(unittest.TestCase):
                 defaults = client.get("/api/config/settings").json
                 self.assertNotIn("star_catcher", defaults)
                 self.assertTrue(defaults["startup_defaults"]["STAR_CATCHER_ENABLED"])
-                response = client.post("/api/config/settings", json={
+                response = client.post("/api/config/settings/patch", json={
                     "startup_defaults": {"STAR_CATCHER_ENABLED": False}})
                 self.assertEqual(response.status_code, 200, response.json)
+                self.assertEqual(response.json["restart"], ["STAR_CATCHER_ENABLED"])
                 body = client.get("/api/config/settings").json
                 self.assertFalse(body["startup_defaults"]["STAR_CATCHER_ENABLED"])
         runtime = {}

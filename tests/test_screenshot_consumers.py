@@ -145,14 +145,14 @@ class ScreenshotConfigTests(unittest.TestCase):
                                            "SCREENSHOT_LOG_LEVEL": "TXT", "SCREENSHOT_LOG_CACHE_HITS": False,
                                            "SCREENSHOT_CAPTURE_METHOD": "exec_out"})
                 options["SCREENSHOT_CAPTURE_ATTEMPTS"] = 3
-                self.assertEqual(client.post("/api/config/settings", json={"screenshot_capture": options}).status_code, 200)
+                self.assertEqual(client.post("/api/config/settings/patch", json={"screenshot_capture": options}).status_code, 200)
                 original = path.read_bytes()
                 options["SCREENSHOT_CAPTURE_ATTEMPTS"] = 0
-                self.assertEqual(client.post("/api/config/settings", json={"screenshot_capture": options}).status_code, 400)
+                self.assertEqual(client.post("/api/config/settings/patch", json={"screenshot_capture": options}).status_code, 400)
                 self.assertEqual(path.read_bytes(), original)
                 options["SCREENSHOT_CAPTURE_ATTEMPTS"] = 3
                 options["SCREENSHOT_CAPTURE_METHOD"] = "ftp"
-                self.assertEqual(client.post("/api/config/settings", json={"screenshot_capture": options}).status_code, 400)
+                self.assertEqual(client.post("/api/config/settings/patch", json={"screenshot_capture": options}).status_code, 400)
                 self.assertEqual(path.read_bytes(), original)
 
 

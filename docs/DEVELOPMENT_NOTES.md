@@ -2010,8 +2010,10 @@ Pitfalls:
   `SUIT_SWAP_MIN_INTERVAL_S`. `config/settings_migration.py` moves the
   remaining keys and removes these from the registry and the in-memory load;
   `strategy.ensure_store` calls it after the store read, so the raw document
-  still seeds the store. The file rewrite keeps the old keys for one release
-  so the previous commit can start on it. The old reverse-shadow helpers that
+  still seeds the store. The file rewrite removes the old keys once the store
+  is saved at the current version (2026-12-30, S4; before that it kept them
+  for one release) and leaves a `phase6-<time>.bak` backup, which an older
+  build needs. The old reverse-shadow helpers that
   read these attrs (`floors.drones_wanted()`, `floors.chain_wanted()`,
   `floors.chain_floor()`) were deleted 2026-12-13 (audit B6); the strategy's
   `chain.run_floor` (0 keeps the destruct-floor rule) is the only reader now.
@@ -2054,9 +2056,9 @@ Pitfalls:
   than `normalize_user_settings`, and expect the first save to write the file
   without the dropped key. On rollback the file has to be restored: with the
   key gone, the older build reads the setting's default (`off`).
-- Do not add a second writer of the store. The settings endpoints
-  (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
-  `strategy` section in the request and keep the stored one (review
+- Do not add a second writer of the store. The settings endpoint
+  (`/api/config/settings/patch`; the full replace was removed 2026-12-30)
+  drops any `strategy` section in the request and keeps the stored one (review
   follow-up 3): they existed as a way to arm prestige without `_commit`'s
   confirmation. New code that needs to write the store goes through
   `_commit`. `config/validation.py` mirrors the store's own schema, including
@@ -2175,6 +2177,21 @@ because its only use is `getattr(s, KEY)` inside
    `registry.TUNING` (keep it short: it is the list the owner changes in
    practice). `tests/test_settings_layout.py` checks that each entry names a
    setting the form has; the form draws each setting once.
+3c. Retiring a setting (2026-12-30): remove its default, rule, API row and
+   hint, and add `(section, key)` to `RETIRED` in
+   `config/settings_migration.py` (and to the literal table in
+   `tests/test_settings_migration.py`). Without that entry a saved value is an
+   unknown key and is reported as dropped at every start; with it the value is
+   removed silently at load and from the file at the next start, with a
+   backup. A key that moved has both its old and its new section listed.
+   A workflow condition that read the setting stays registered (a saved
+   workflow must keep loading) and gets a fixed answer.
+3d. Log levels (2026-12-30): one `<COMPONENT>_LOG_LEVEL` per component, a
+   destination (`FULL` file and WebUI, `TXT` file, `UI` WebUI), not a
+   severity. Lootbug, Founders and Freebies run as workflows, and a run logs
+   through the workflow's logger (`WORKFLOWS_LOG_LEVEL`, or the workflow's own
+   `log_level*` fields); their component level only applies to a line written
+   outside a run. Do not add a per-event level.
 3a. Live or restart (2026-12-10): a row needs a restart unless its key is in
    `LIVE_KEYS`. Add it there only when every use is `getattr(s, KEY)` inside a
    function (the dashboard then applies it at once through
@@ -2943,8 +2960,8 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - The mine-hold policy is published on every floor check, also while
     `ARBITER_AUTOFIRE` is off; without that publication the worker would
     never hold (it reads `state.mine_holds_allowed`, missing = never).
-  - The old keys are gone from the settings model since phase 6 (the file
-    keeps them for one release for rollback). `floors.chain_floor()` reads
+  - The old keys are gone from the settings model since phase 6, and from
+    the file once the store is saved (2026-12-30). `floors.chain_floor()` reads
     `strategy.current().chain.run_floor` (destruct-floor fallback for 0), not
     `CHAIN_RUN_FLOOR`. A saved store row wins over the old key on an upgrade.
   - Store version 4: a missing store uses the preset defaults (the drones

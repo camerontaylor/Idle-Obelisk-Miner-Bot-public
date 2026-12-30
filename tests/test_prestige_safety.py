@@ -926,10 +926,21 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
         self.assertEqual(record.floor_mode, "veinmorph")
         saved = json.loads(self.path.read_text(encoding="utf-8"))
-        # Phase 6 retires these from the settings model but keeps them in the
-        # file for one release (rollback); the store above is the source now.
-        self.assertEqual(saved["floors"], before)
+        # Phase 6 retired these from the settings model; since S4 of
+        # docs/SIMPLIFY_PLAN.md they leave the file too, once the store that
+        # was seeded from them is saved. The backup keeps the old document.
+        self.assertNotIn("floors", saved)
         self.assertEqual(saved["strategy"]["active"], "deep")
+        backups = list(self.path.parent.glob("user_settings.json.phase6-*.bak"))
+        self.assertEqual(len(backups), 1, backups)
+        self.assertEqual(json.loads(backups[0].read_text(encoding="utf-8"))["floors"], before)
+        # The store alone is the source now: a restart on the cleaned file
+        # reads the same never-prestige record.
+        strategy._invalidate_store()
+        strategy.ensure_store()
+        again = strategy.current()
+        self.assertEqual((again.name, again.prestige.rule, again.floor_mode),
+                         ("deep", "never", "veinmorph"))
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
         # The migration mirrors all six switches, and with persist on (CR F6).
