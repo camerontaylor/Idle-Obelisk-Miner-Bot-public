@@ -55,6 +55,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Deploy: needs a bot restart (workflow table, registry). Entries for the removed
   workflows in `temp/workflow_auto.json` are inert.
 - Not verified: nothing was run against the game.
+### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
+
+- Owner 2026-12-30: "Add a setting to avoid bomb penalty when star chasing, default on. Will
+  ignore stars that are on floors that have a penalty to bomb recharge rate."
+- New live setting `stars.STAR_AVOID_BOMB_PENALTY` (on by default, Home card "Stars avoid
+  bomb penalty"). On: `floors.pick_sign` drops a star floor whose ore slows the bomb
+  recharge before any other rule (`STAR_SIGN`, the zone and band orders, maxed stars), so
+  the live floor manager and the activity table agree. Only such floors known: no star floor.
+- The floors come from the ore table (`ore_map.bomb_recharge_factor`): Infernite 0.40x on
+  67-68, Arcusite 0.30x on 79-82. An ore counts on every floor it is on, whatever its share
+  (the same rule as `ore_map.speed_factor`); the 20% floor 79 is not checked in game.
+- Behavior change with the default: a star on 67-68 (in Orion's range 65-75) or on 79-82
+  (in Hercules' range and in the first band of `roman_or_w2w1`) is no longer chased.
+- Verified: `tests.test_zodiac` (new `test_stars_on_bomb_recharge_penalty_floors_are_ignored`;
+  `test_star_chasing_skips_the_maxed_floors_and_takes_orions` now has Orion on 69),
+  `test_star_parity`, `test_policy_activities`, `test_combos_grid`, `test_settings_patch_api`,
+  `test_autoplay`, `test_veinmorph`, `test_config_safety`. Simulated only.
+### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
+
+- Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the
+  deepest star floor 79 or deeper, then the deepest 66 or shallower, and floors 67-78
+  last (`STAR_FLOOR_TIERS` in `features/floors.py`). Nothing else changes.
+- Verified: `tests.test_zodiac`. Deploy: bot restart. Not verified in game.
 
 ### Readers name the latest resources (branch `feat/resource-readers-latest`)
 
@@ -93,6 +116,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   the match limit of 22.
 
 ## 2026-12-29
+### Star zone choice `roman_or_w2w1` (branch `runtime`)
+
+- Owner 2026-12-29: "Add another star policy that prioritises floor 79 and higher, then 72
+  and lower (and in between last). roman_or_w2w1. Set active. Add directly to release."
+- New `STAR_PREFER_ZONE` choice `roman_or_w2w1`: the deepest star floor 79 or deeper
+  first, then the deepest 72 or shallower, and floors 73-78 (Jurassic) only when nothing
+  else is usable. The bands are the table `STAR_FLOOR_TIERS` in `features/floors.py`;
+  `pick_sign()` applies them after `STAR_SIGN`, and an explicit range (platinize, the
+  Veinmorpher spend) still wins.
+- `star_prefer()` returns no range for it, as for `deepest`, so the Veinmorpher's
+  charge saving below its excess is unchanged.
+- Limits that still apply: `STAR_SIGN` (a usable floor with the wanted sign wins first),
+  `STAR_MAX_FLOOR` / `veins_unlocked_to` (floors above it are not star floors), maxed stars
+  (`STAR_CHASE_MAXED`).
+- Verified: `tests.test_zodiac` (new `test_roman_or_w2w1_orders_the_floors_by_band`),
+  `tests.test_settings_patch_api`, `tests.test_policy_activities`, `tests.test_veinmorph`.
+  Not verified in game: a park chosen by the new order.
+- Deploy: bot restart (new code and a new registry choice), then
+  `stars.STAR_PREFER_ZONE` = `roman_or_w2w1` through `/api/settings/patch`.
+
 ### Drone icons on the Bombs & drones card (branch `ui/drone-suit-icons`)
 
 - Problem: the card named the drones in text only, while the bombs beside them had their

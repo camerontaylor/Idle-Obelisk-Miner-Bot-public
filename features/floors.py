@@ -2529,6 +2529,23 @@ def star_rank_mode():
     return zone if zone in ("most_left", "least_level") else None
 
 
+# STAR_PREFER_ZONE choices that order the star floors by floor band: the
+# deepest usable floor inside the first band that has one, then the deepest
+# outside every band. Owner 2026-12-29, "roman_or_w2w1": floors 79 and deeper
+# (Roman on) first, then 66 and shallower, and 67-78 last (the lower bound was
+# 72 until the owner moved it on 2026-12-30).
+STAR_FLOOR_TIERS = {
+    "roman_or_w2w1": ((79, 10 ** 6), (1, 66)),
+}
+
+
+def star_floor_tiers():
+    """The floor bands of the STAR_PREFER_ZONE choice, in order, or None when
+    the choice is not one of STAR_FLOOR_TIERS."""
+    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
+    return STAR_FLOOR_TIERS.get(zone)
+
+
 def _rank_by_level(usable, mode):
     """The star floor in `usable` whose sign has the most levels left to gain
     ("most_left") or sits at the lowest level ("least_level"); the deepest
@@ -2555,6 +2572,17 @@ def _rank_by_level(usable, mode):
     return best[1] if best else None
 
 
+def bomb_penalty_floor(floor):
+    """settings.STAR_AVOID_BOMB_PENALTY (live; owner 2026-12-30) is on and the
+    floor has an ore with a bomb recharge penalty (ore_map.bomb_recharge_factor
+    below 1: floors 67-68 and 79-82). An unknown floor is not one."""
+    if not getattr(s, "STAR_AVOID_BOMB_PENALTY", True):
+        return False
+    from features import ore_map
+    factor = ore_map.bomb_recharge_factor(int(floor))
+    return factor is not None and factor < 1
+
+
 def pick_sign(usable, prefer=None, maxed_ok=False):
     """The star floor to park on: the deepest one inside `prefer` (owner
     2026-12-04: the Virtual zone 19-24 first, for its veins), else the
@@ -2578,8 +2606,21 @@ def pick_sign(usable, prefer=None, maxed_ok=False):
     and instead of the zone; the deepest floor breaks a tie. A floor whose
     glyph is unread is skipped by the ranking, and only when NO usable floor
     can be ranked do the rules above pick instead. An explicit `prefer`
-    (platinize, stone_lowest) wins over the level order."""
+    (platinize, stone_lowest) wins over the level order.
+
+    Owner 2026-12-29: a STAR_PREFER_ZONE in STAR_FLOOR_TIERS ("roman_or_w2w1")
+    orders the floors by band: the deepest inside the first band that has a
+    usable floor, else the deepest. After STAR_SIGN, and an explicit `prefer`
+    wins over it too.
+
+    Owner 2026-12-30: with STAR_AVOID_BOMB_PENALTY a star on a floor whose ore
+    slows the bomb recharge (bomb_penalty_floor) is not a star floor at all:
+    it is dropped first, before STAR_SIGN and `maxed_ok`. None when only such
+    floors are left."""
     from features import zodiac
+    usable = [f for f in usable if not bomb_penalty_floor(f)]
+    if not usable:
+        return None
     maxed = zodiac.maxed_signs()
     if maxed:
         left = [f for f in usable if not _floor_maxed(int(f), maxed)]
@@ -2603,6 +2644,11 @@ def pick_sign(usable, prefer=None, maxed_ok=False):
         inside = [f for f in usable if bp.in_prefer(prefer, f)]
         if inside:
             return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
+    elif star_floor_tiers():
+        for first, last in star_floor_tiers():
+            inside = [f for f in usable if first <= int(f) <= last]
+            if inside:
+                return inside[-1]
     return usable[-1]
 
 
@@ -2642,6 +2688,10 @@ def star_prefer(default=None):
         # Owner 2026-12-25: rank by the star's own level, not by a zone;
         # pick_sign() does the ranking, so no range is preferred here.
         return None, f" (star level order: STAR_PREFER_ZONE {zone})"
+    if zone in STAR_FLOOR_TIERS:
+        # Owner 2026-12-29: floor bands in order; pick_sign() does the
+        # ordering. No range here, so the Veinmorpher saves as with deepest.
+        return None, f" (floor bands {bp.prefer_text(STAR_FLOOR_TIERS[zone])}, in that order: STAR_PREFER_ZONE {zone})"
     if zone == "stone_lowest":
         # Owner 2026-12-12: Stone's cheap floors, but start at the LOWEST.
         from features import ore_map
