@@ -246,10 +246,23 @@ buy halves of R13, change 2 of R8 and most of R12's readers.
 - Default view: Account, Strategy and a short Tuning list. Everything else
   under an **Advanced** fold, closed, searchable.
 - Retire: keys with no reader; the `*_LOG_LEVEL*` family becomes one level per
-  component; `CONTRACT_FLOOR_FOLLOW`.
+  component; `CONTRACT_FLOOR_FOLLOW`. **Built (2026-12-30, second PR):** nine
+  keys retired. A search of every settings name against the code found one
+  key nothing read (`LOOTBUG_LOG_LEVEL_BUSY`); the other seven per-event log
+  levels were merged into their component's level (`LOOTBUG_LOG_LEVEL_DETECT`,
+  `_CLICK`, `_BONUS`, `FOUNDERS_LOG_LEVEL_CLICK`, `FREEBIES_LOG_LEVEL_CLAIMED`,
+  `WORKFLOWS_LOG_LEVEL_STEP`, `_BUSY`), eleven levels are left, one per
+  component. `CONTRACT_FLOOR_FOLLOW` is gone under both its old sections; the
+  condition `contract_follow_on` still loads and is never true.
 - Old R12: readers use the new names, the migration drops moved and retired
-  keys from the file with a backup.
-- `POST /api/config/settings` removed.
+  keys from the file with a backup. **Built in part:** the file drop, once the
+  strategy store is saved. **Open:** the readers still use the old attribute
+  names (`BOMB_EXCESS`, `BOMB_EXCESS_START`, `BOMB_EXCESS_RANGE`,
+  `BOMB_EXCESS_OVERRIDES`, `STAR_MAX_FLOOR`). S1 deletes most of those readers
+  (`floors.py`, `bomb_policy.py`, `beliefs.py`, `legacy_autofire.py`,
+  `combos_legacy.py`), so the rename follows S1 instead of colliding with it.
+- `POST /api/config/settings` removed. **Built:** the route answers 405; five
+  test files moved to the patch route.
 
 ### S5. One claim, one decision
 

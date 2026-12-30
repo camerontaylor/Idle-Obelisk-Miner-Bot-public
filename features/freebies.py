@@ -431,11 +431,10 @@ def _run_claim_cycle() -> str:
     banked = "?" if banked_at_start is None else banked_at_start
     if claimed:
         outcome = "claimed"
-        claimed_level = getattr(s, "FREEBIES_LOG_LEVEL_CLAIMED", getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
-        bot_log(f"[FREEBIES] claimed {claimed} of {banked} banked in {taps} tap(s) (confirmed); "
-                f"estimated +{claimed * amount} "
-                f"Diamonds (totals: {state.freebies_diamonds_total} estimated gems / "
-                f"{state.freebies_claimed_count}x)", claimed_level)
+        _log(f"[FREEBIES] claimed {claimed} of {banked} banked in {taps} tap(s) (confirmed); "
+             f"estimated +{claimed * amount} "
+             f"Diamonds (totals: {state.freebies_diamonds_total} estimated gems / "
+             f"{state.freebies_claimed_count}x)")
     else:
         outcome = "visited"
         _log(f"[FREEBIES] nothing claimed ({banked} banked)")
