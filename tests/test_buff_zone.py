@@ -193,9 +193,9 @@ class FastBuffEndTests(unittest.TestCase):
                         mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True)]
         [p.start() for p in self.patches]
         self.addCleanup(lambda: [p.stop() for p in self.patches])
-        floors._buff_misses = 0
-        floors._buff_miss_since = 0.0
-        floors._buff_eval_ts = 0.0
+        floors.S._buff_misses = 0
+        floors.S._buff_miss_since = 0.0
+        floors.S._buff_eval_ts = 0.0
         self.gray = np.zeros((10, 10), np.uint8)
 
     def test_fast_hit_after_four_misses_over_1_5_s(self):
@@ -213,7 +213,7 @@ class FastBuffEndTests(unittest.TestCase):
         floors.star_buff_end_detect(make_frame(None, gray=self.gray, ts=100.5))
         self.buff = True
         floors.star_buff_end_detect(make_frame(None, gray=self.gray, ts=101.0))
-        self.assertEqual(floors._buff_misses, 0)
+        self.assertEqual(floors.S._buff_misses, 0)
 
     def test_mode_off_keeps_the_old_pace(self):
         self.buff = False
@@ -222,7 +222,7 @@ class FastBuffEndTests(unittest.TestCase):
                 make_frame(None, gray=self.gray, ts=100.0 + 4.0 * k)) for k in range(3)]
             self.assertEqual(out[:2], [None, None])
             self.assertIn("star buff gone", out[2])
-            floors._buff_misses = 0
+            floors.S._buff_misses = 0
             self.assertIsNone(floors.star_buff_end_detect(
                 make_frame(None, gray=self.gray, ts=112.5)))   # < 4 s after the last look
 
@@ -242,7 +242,7 @@ class SuperStarTemplateTests(unittest.TestCase):
         return img
 
     def setUp(self):
-        floors._super_tpl.update({"ts": 0.0, "exists": False, "warned": False})
+        floors.S._super_tpl.update({"ts": 0.0, "exists": False, "warned": False})
 
     def test_template_exists(self):
         self.assertTrue(floors.super_star_template_exists())
@@ -276,9 +276,9 @@ class SuperStarBuffTests(unittest.TestCase):
                         mock.patch.object(buff_zone, "bot_log")]
         [p.start() for p in self.patches]
         self.addCleanup(lambda: [p.stop() for p in self.patches])
-        floors._buff_misses = 0
-        floors._buff_miss_since = 0.0
-        floors._buff_eval_ts = 0.0
+        floors.S._buff_misses = 0
+        floors.S._buff_miss_since = 0.0
+        floors.S._buff_eval_ts = 0.0
 
     def test_star_buff_is_either_icon(self):
         for tele, sup, want in ((False, False, False), (True, False, True),
@@ -357,8 +357,8 @@ class SuperStarBuffTests(unittest.TestCase):
             self.assertIn("star buff gone", out[3])
 
     def test_missing_template_is_absent_and_logged_once(self):
-        floors._super_tpl.update(ts=0.0, exists=False, warned=False)
-        self.addCleanup(lambda: floors._super_tpl.update(ts=0.0, exists=False, warned=False))
+        floors.S._super_tpl.update(ts=0.0, exists=False, warned=False)
+        self.addCleanup(lambda: floors.S._super_tpl.update(ts=0.0, exists=False, warned=False))
         with mock.patch.object(floors.os.path, "exists", return_value=False), \
                 mock.patch.object(floors, "bot_log") as log, \
                 mock.patch.object(floors, "_found", return_value={"found": True}) as found:
@@ -369,8 +369,8 @@ class SuperStarBuffTests(unittest.TestCase):
             self.assertIn("super star", str(log.call_args.args[0]))
 
     def test_template_present_uses_the_match(self):
-        floors._super_tpl.update(ts=0.0, exists=False, warned=False)
-        self.addCleanup(lambda: floors._super_tpl.update(ts=0.0, exists=False, warned=False))
+        floors.S._super_tpl.update(ts=0.0, exists=False, warned=False)
+        self.addCleanup(lambda: floors.S._super_tpl.update(ts=0.0, exists=False, warned=False))
         with mock.patch.object(floors.os.path, "exists", return_value=True), \
                 mock.patch.object(floors, "_found", return_value={"found": True}) as found:
             self.assertTrue(REAL_SUPER_STAR_BUFF(self.gray))
@@ -563,7 +563,7 @@ class ExpBuffDetectorTests(unittest.TestCase):
                         mock.patch.object(state, "exp_buff_seen_ts", 0.0, create=True),
                         mock.patch.object(state, "star_buff_seen_ts", 0.0, create=True),
                         mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
-                        mock.patch.object(floors, "_applied", None),
+                        mock.patch.object(floors.S, "_applied", None),
                         mock.patch.object(buff_zone, "bot_log")]
         self.log = [p.start() for p in self.patches][-1]
         self.addCleanup(lambda: [p.stop() for p in self.patches])

@@ -39,6 +39,39 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_prestige_safety`, `tests.test_strategy_adapter`, `tests.test_strategy_store`
   and `tests.test_hold_phase` (their docstrings changed).
 
+### `floors.py` keeps its state in one object, `floors.S` (S7 step A; branch `refactor/simplify-s7-floors-state`)
+
+- Phase S7 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), old R11, first step. No
+  behaviour change and no function moved.
+- **Why this first.** The plan asks for `floors.py` to be split. Measured on
+  main: 2,157 lines, 111 functions, 28 names written through `global`, and
+  the tests reach into the module's namespace at 472 places over 74 names
+  (`floors._max_floor = 60`, `mock.patch.object(floors, "_bomb_count")`).
+  A function moved to another module no longer sees a name set on `floors`,
+  so nothing can move until the state is an object both sides share.
+- **Change.** `features/floors.py` has `class _State` and `S = _State()`.
+  Each of the 34 pieces of state is declared where its assignment was,
+  `S.add(_applied=None)`, and read and written as `S._applied`; every
+  `global` statement is gone. `S.reset()` restores all defaults (containers
+  in place); setting a name that was never declared raises. All users were
+  rewritten: `floors._applied` -> `floors.S._applied`,
+  `patch.object(floors, "_applied", ...)` -> `patch.object(floors.S, ...)`,
+  `"features.floors._applied"` -> `"features.floors.S._applied"`. 34 files.
+- **How.** By `tools/floors_state_rewrite.py`, not by hand: an AST pass for
+  `floors.py` (a local or parameter of the same name is left alone) and
+  patterns for everything else. It is idempotent. **A branch written before
+  this change is brought across by merging main and running
+  `uv run python tools/floors_state_rewrite.py`**; `--check` exits 1 when a
+  run would still change something.
+- **Verified.** Full Python suite (4,131) and 218 JavaScript tests; three
+  rehearsals on earlier mains before this run. `tests/test_floors_state.py`
+  (6): every piece declared and no module global left, an undeclared name
+  refused, `reset()`, the tool's patterns, a local of the same name left
+  alone, and "the checkout is already rewritten", which fails with the
+  command to run if an old-style access comes back.
+- **Next.** One group of functions per PR: the buff reads, the drone
+  toggles, the auto-fire slot actuator, the floor and sign panel reads.
+
 ### One home for atomic JSON writing, file rotation, the frame poll and the close-button region (S7; branch `refactor/simplify-s7-shared-helpers`)
 
 - Phase S7 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), the shared helpers that

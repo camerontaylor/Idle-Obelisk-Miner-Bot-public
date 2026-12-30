@@ -372,11 +372,11 @@ class SuitsAndFloorModesTest(unittest.TestCase):
         rec = rec or {"status": "switched", "want": decision.suit, "hold_s": 0.0,
                       "fails": 0, "why": ""}
         p = {"force": None, "decided": True, **(p or {})}
-        floors.last_trace.clear()
-        saved = floors.last_decision
-        floors.last_decision = (decision, {})
-        self.addCleanup(setattr, floors, "last_decision", saved)
-        self.addCleanup(floors.last_trace.clear)
+        floors.S.last_trace.clear()
+        saved = floors.S.last_decision
+        floors.S.last_decision = (decision, {})
+        self.addCleanup(setattr, floors.S, "last_decision", saved)
+        self.addCleanup(floors.S.last_trace.clear)
         with mock.patch.object(state, "automation_paused", paused, create=True), \
                 mock.patch.object(floors, "prestige_runs", return_value=prestige), \
                 mock.patch.object(drone_suits, "settle", return_value=rec) as settle:
@@ -397,11 +397,11 @@ class SuitsAndFloorModesTest(unittest.TestCase):
         settle.assert_called_once()
         self.assertEqual(settle.call_args.args[4], ("elixir", "void"))
         self.assertEqual(settle.call_args.kwargs, {"blocked": ""})
-        self.assertEqual(floors.last_trace["suit_table"], ("elixir", "void"))
-        self.assertEqual(floors.last_trace["suit_status"], "switched")
-        self.assertEqual(floors.last_trace["suit_because"],
+        self.assertEqual(floors.S.last_trace["suit_table"], ("elixir", "void"))
+        self.assertEqual(floors.S.last_trace["suit_status"], "switched")
+        self.assertEqual(floors.S.last_trace["suit_because"],
                          "Everything else: elixir+void (combo row)")
-        self.assertNotIn("suit_interim", floors.last_trace)
+        self.assertNotIn("suit_interim", floors.S.last_trace)
 
     def test_a_prestiging_run_or_a_forced_bomb_blocks_the_drones_menu(self):
         _result, settle = self.settle_suits(self.decision(), prestige=True)
@@ -412,7 +412,7 @@ class SuitsAndFloorModesTest(unittest.TestCase):
     def test_nothing_is_settled_without_a_decision_suits_or_while_paused(self):
         _result, settle = self.settle_suits(self.decision(), p={"decided": False})
         settle.assert_not_called()
-        self.assertIsNone(floors.last_trace["suit_table"])
+        self.assertIsNone(floors.S.last_trace["suit_table"])
         _result, settle = self.settle_suits(self.decision(), paused=True)
         settle.assert_not_called()
         leave = dataclasses.replace(self.decision(), suit=None)
@@ -472,7 +472,7 @@ class SuitsAndFloorModesTest(unittest.TestCase):
         record = types.SimpleNamespace(activities=frozenset({"star_follow", "target_farm"}))
         with mock.patch.object(floors.policy, "current", return_value=record), \
                 mock.patch.object(floors, "star_buff_active", return_value=False), \
-                mock.patch.object(floors, "_last_vein", 5000), \
+                mock.patch.object(floors.S, "_last_vein", 5000), \
                 mock.patch("features.targets._armed", None, create=True), \
                 mock.patch.object(state, "target_hold", "", create=True):
             self.assertEqual(floors.floor_waiter(), "")

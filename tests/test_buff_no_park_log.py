@@ -19,7 +19,8 @@ class _B:
 
 class BuffNoParkLogTest(unittest.TestCase):
     def _run(self, buff, activity, now, floors_ns=None):
-        floors = floors_ns or SimpleNamespace(star_buff_active=lambda *a: buff, _sign_floors=(), _sign_floors_ts=0.0)
+        floors = floors_ns or SimpleNamespace(star_buff_active=lambda *a: buff,
+                                             S=SimpleNamespace(_sign_floors=(), _sign_floors_ts=0.0))
         claim = SimpleNamespace(activity=activity)
         logs = []
         workflows._log_buff_no_park.ts = 0.0

@@ -2110,7 +2110,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     floor = ore_map.best_floor(ores)
     if floor is None:
         return f"armed; no floor known for {ores}"
-    if floors._max_floor is None:
+    if floors.S._max_floor is None:
         # After a restart: the run's deepest floor survives in econ (2026-12-18:
         # the floor 61 challenge waited to "climb" while star following parked
         # the miner on floor 41, so it never got there).
@@ -2118,11 +2118,11 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
             floors.sync_max_floor(log)
         except Exception:
             pass
-    reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
+    reached = max(floors.S._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if reached < floor:
         state.target_floor = None
         clear_claim()          # floor Auto must be free to climb
-        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor {floor} for {ores} not reached)"
+        return f"armed; climbing (deepest floor {floors.S._max_floor}, farm floor {floor} for {ores} not reached)"
     if floor != getattr(state, "target_floor", None):
         _last_check = time.time()
         state.target_floor = floor
@@ -2200,7 +2200,7 @@ def _arm_gate(screen, sleep, log, cfg):
         # re-armed and reopened Construct every ~70 s. Wait for the next check.
         return f"waiting (next look in {left} s)"
     if cfg.get("arm_floor"):
-        deepest = floors._max_floor
+        deepest = floors.S._max_floor
         if deepest is None:
             try:
                 deepest = floors.sync_max_floor(log)
@@ -2276,13 +2276,13 @@ def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
     while it is not reached yet."""
     # The saved farm floor was reached in this run (a prestige clears it);
     # after a restart _max_floor is unknown until the floor panel is read.
-    reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
-    if floor is not None and reached < floor and floors._world1_done \
-            and time.time() - floors._floor_checked >= 60:
+    reached = max(floors.S._max_floor or 0, int(_load().get("_farm_floor") or 0))
+    if floor is not None and reached < floor and floors.S._world1_done \
+            and time.time() - floors.S._floor_checked >= 60:
         # The auto-fire step stops reading the deepest floor after World 1;
         # a World 2 farm floor needs it (the panel opens on the current world).
         floors._read_max_floor(screen, tap, sleep, log)
-        reached = floors._max_floor or 0
+        reached = floors.S._max_floor or 0
     name = cfg["name"]
     if floor is None or reached < floor:
         if cfg.get("skip_unreached"):
@@ -2290,11 +2290,11 @@ def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
             # target farms meanwhile (waiting_nonbar frees the queue).
             release(log, f"{name}: farm floor for {wanted} not open")
             _blocked_until[name] = time.time() + cfg["check_every_s"]
-            return f"skipped: farm floor for {wanted} not open (deepest floor {floors._max_floor})"
+            return f"skipped: farm floor for {wanted} not open (deepest floor {floors.S._max_floor})"
         state.target_floor = None
         state.target_veins = ""
         clear_claim()          # floor Auto must be free to climb
-        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted} not reached)"
+        return f"armed; climbing (deepest floor {floors.S._max_floor}, farm floor for {wanted} not reached)"
     state.target_veins = veins
     if floor != getattr(state, "target_floor", None):
         state.target_floor = floor
