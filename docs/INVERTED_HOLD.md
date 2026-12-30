@@ -307,7 +307,7 @@ Same safety rules as `long` (`features/transmute_hold.py`):
   reads; also `targets` and the `floor_confirm` step), which runs the same
   restore (`floors.restore_for_hold`) before tapping `PANEL_BUTTON`
   (840,660), a tap outside the leave-the-mine boxes. Contract floor jumps
-  and Smart Craft's floor trips run in other workflows, which the acquire
+  run in other workflows, which the acquire
   hook covers. A game-side floor Auto step cannot happen during the hold: a
   press needs floor Auto off on its own frame (`read()["floor_auto"]`,
   unknown refuses). The leave-the-mine hook

@@ -11,6 +11,39 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Smart Craft retired (phase S6 part 1, branch `chore/simplify-s6-smart-craft`)
+
+- Owner 2026-12-30: "Retire smart craft." `docs/SIMPLIFY_PLAN.md` section 6, part 1 of
+  two: the worker is gone, its helpers stay.
+- Gone: `features/smart_craft.py`, its thread, the `smart_craft_toggle` command, the five
+  `state.smart_craft_*` counters and `state.smart_craft_trip` (with the trip guards in
+  `features/actuators/floor.py`, `features/floor_auto.py`, `features/beliefs.py` and
+  `features/workflows.py`), its dashboard row and next-check countdown, its settings
+  section and hints, `images/smart_craft/` and `tests/data/smart_craft/`.
+- Settings: all 32 keys are in `RETIRED` (`config/settings_migration.py`): the 31
+  `SMART_CRAFT_*` of the `smart_craft` section plus `startup_defaults.SMART_CRAFT_ENABLED`.
+  An existing `smart_craft` section is dropped at load and gone after the migration
+  writes the file. `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` are NOT retired:
+  they belong to `features/floor_auto.py` and moved from the `smart_craft` section to the
+  registry's `operation` section (a `MOVED` entry, value unchanged; restart to apply).
+- Kept and moved to `features/screen_readers.py` (`images/screen_readers/`): the pixel-font
+  digit reader (`read_text`, `parse_int`; used by the `read_number` workflow step, the
+  Skill Tree reader and the Freebies banked counter) and the floor Auto toggle reader
+  (`floor_auto_state`; used by `features/floor_auto.py`). Both now use fixed constants
+  (`_GLYPH_MAX_RATIO` 0.75, `_BUTTON_THRESHOLD` 0.8) instead of the retired settings.
+- `_FEATURE_HIT_KEYS` in `features/workflows.py` now maps only `star_catcher` to
+  `@stars`; the dashboard list joins workflows and Stars.
+- Verified: `tools/run_tests.sh` over `test_screen_readers`, `test_settings_migration`,
+  `test_registry`, `test_floor_auto`, `test_floor_actuator`, `test_dashboard_state`,
+  `test_config_safety`, `test_bot_app_startup`, `test_policy_activities`, `test_arbiter`,
+  `test_arbiter_cutover`, `test_triggers`, `test_emulator_restart`, `test_workflow_engine`,
+  `test_star_parity`, `test_settings_patch_api`, `test_workflow_safety`,
+  `test_lock_at_input`, `test_read_text`, `test_workflow_hit_accounting`, `test_ui_nav`,
+  `test_hang_watch`, `test_skill_tree`, `test_freebies`, `test_targets`,
+  `test_strategy_replay`, `test_watch_list`: all green; `node --test tests/*.cjs`: 192
+  pass. `tests.test_watch_display.test_check_steps_report_hits` fails at the branch base
+  `c1303198` as well (KeyError `last_hit`), unrelated. Simulated only, nothing run in game.
+
 ### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
 
 - Owner 2026-12-30: "Add a setting to avoid bomb penalty when star chasing, default on. Will

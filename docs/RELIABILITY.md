@@ -84,7 +84,7 @@ cause of the intermittent `test_gem_statistics`/`test_secret_key` failures.
 **Pause after current** sets `state.automation_paused`. Each feature checks it
 directly before taking the action lock for new work and postpones instead;
 the action that already holds the lock finishes normally, so a pause never
-interrupts a workflow, a Smart Craft cycle or a Lootbug purchase halfway. A
+interrupts a workflow, a feature cycle or a Lootbug purchase halfway. A
 pause therefore never leaves a menu open by itself. The `stars` watcher takes
 no action lock but also stops tapping while paused. Tests:
 `test_workflow_safety.py` (queue kept, running flow finishes, resume continues)
