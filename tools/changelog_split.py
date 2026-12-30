@@ -7,12 +7,15 @@ day sections (`## YYYY-MM-DD`) of the current month and every other section
 to docs/changelog/YYYY-MM.md, newest first, with their relative links
 re-based for the new directory.
 
-    uv run python tools/changelog_split.py            # keep today's month
+    uv run python tools/changelog_split.py            # keep the newest month in the file
     uv run python tools/changelog_split.py --month 2027-01
     uv run python tools/changelog_split.py --check     # exit 1 if a run would change a file
 
-Run it when the first entry of a new month is written, and on fresh `main`
-right before a merge if `docs/CHANGELOG.md` conflicted. It is idempotent: a
+The month that stays is read from the file, not from the clock: the newest
+month that has an entry. So docs/CHANGELOG.md holds entries of one month, and
+the move happens in the change that adds a new month's first entry: run this
+then (tests/test_changelog_split.py fails in CI until it is run), and on
+fresh `main` right before a merge if `docs/CHANGELOG.md` conflicted. It is idempotent: a
 second run changes nothing. It refuses to run on a file with merge conflict
 markers. New entries always go to the top of docs/CHANGELOG.md; nobody
 edits a month file by hand.
@@ -20,7 +23,6 @@ edits a month file by hand.
 from __future__ import annotations
 
 import argparse
-import datetime
 import re
 import sys
 from pathlib import Path
@@ -123,9 +125,10 @@ def plan(changelog_text, month_texts, keep):
                   for month in sorted(months, reverse=True)]
     else:
         index += ["None yet: every entry is below."]
-    index += ["", f"This file holds the entries from {keep} on, newest first, and the local",
-              "configuration table at its end. `tools/changelog_split.py` moves a finished",
-              "month to its own file.", INDEX_END]
+    index += ["", "This file holds the entries of the newest month, newest first, and the",
+              "local configuration table at its end. With the first entry of a new month,",
+              "`uv run python tools/changelog_split.py` moves the finished month to its own file.",
+              INDEX_END]
     # The index is its own section for a reader, but not for the parser: the
     # markers let a later run take it out before it looks for sections.
     lines = preamble + [""] + index + [""]
@@ -147,13 +150,24 @@ def _without_index(text):
     return "\n".join(lines)
 
 
-def run(root, keep, check=False):
+def newest_month(changelog_text):
+    """The newest month with a day section in docs/CHANGELOG.md; with none,
+    a month later than any, so that nothing is there to move either way."""
+    headings = [heading for heading, _body in _sections(_without_index(changelog_text))[1]]
+    months = [match.group(1) for match in map(DAY.match, headings) if match]
+    return max(months) if months else "9999-12"
+
+
+def run(root, keep=None, check=False):
+    """Write (or with `check` only name) the files a split changes. `keep`
+    is the month that stays; None reads it from the file (`newest_month`)."""
     changelog = root / "docs" / "CHANGELOG.md"
     directory = root / "docs" / "changelog"
     month_texts = {path.stem: path.read_text(encoding="utf-8")
                    for path in sorted(directory.glob("*.md")) if MONTH_FILE.match(path.name)} \
         if directory.is_dir() else {}
-    files = plan(changelog.read_text(encoding="utf-8"), month_texts, keep)
+    text = changelog.read_text(encoding="utf-8")
+    files = plan(text, month_texts, keep or newest_month(text))
     changed = []
     for relative, text in files.items():
         path = root / relative
@@ -167,13 +181,14 @@ def run(root, keep, check=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--month", default=datetime.date.today().strftime("%Y-%m"),
-                        help="the month that stays in docs/CHANGELOG.md (default: today's)")
+    parser.add_argument("--month", default=None,
+                        help="the month that stays in docs/CHANGELOG.md "
+                             "(default: the newest month that has an entry in it)")
     parser.add_argument("--check", action="store_true",
                         help="write nothing; exit 1 if a run would change a file")
     parser.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"\d{4}-\d{2}", args.month):
+    if args.month is not None and not re.fullmatch(r"\d{4}-\d{2}", args.month):
         parser.error("--month expects YYYY-MM")
     try:
         changed = run(Path(args.root), args.month, check=args.check)

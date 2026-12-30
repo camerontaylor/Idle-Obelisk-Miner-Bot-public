@@ -144,18 +144,44 @@ class SplitTest(unittest.TestCase):
                 self.assertEqual(split.main(["--root", str(self.root), "--month", "2027-01"]), 2)
                 self.assertFalse((self.root / "docs" / "changelog").exists())
 
-    def test_the_repository_changelog_is_already_split(self):
-        """Fails when an entry of a finished month sits in docs/CHANGELOG.md
-        or a month file was edited by hand: run tools/changelog_split.py."""
-        months = sorted(path.stem for path in (ROOT / "docs" / "changelog").glob("????-??.md"))
-        if not months:
-            self.skipTest("docs/CHANGELOG.md is not split yet")
-        text = (ROOT / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
-        days = [m.group(1) for m in map(split.DAY.match, text.split("\n")) if m]
-        keep = max(days) if days else "9999-12"
-        self.assertEqual(split.run(ROOT, keep, check=True), [],
-                         f"run: uv run python tools/changelog_split.py --month {keep}")
+    def test_the_kept_month_follows_the_file_not_the_clock(self):
+        """Owner of the plan, 2026-12-31: the guard must not turn red at
+        midnight. After the split left the file without entries, a later
+        entry of the old month passes; the first entry of a new month beside
+        it is what asks for the move."""
+        split.run(self.root, "2027-02")                       # every month out: no entry left
+        empty = self.read("CHANGELOG.md")
+        self.assertNotIn("\n## 20", empty)
+        self.assertEqual(split.newest_month(empty), "9999-12")
+        self.assertEqual(split.run(self.root, check=True), [])
+        table = "## Local Configuration Changes"
+        one = empty.replace(table, "## 2026-12-31\n### A later PR of the same day\n- x\n\n" + table)
+        self.log.write_text(one, encoding="utf-8")
+        self.assertEqual(split.newest_month(one), "2026-12")
+        self.assertEqual(split.run(self.root, check=True), [])               # passes, whatever the date
+        two = one.replace("## 2026-12-31\n", "## 2027-01-01\n### First of the year\n- y\n\n## 2026-12-31\n")
+        self.log.write_text(two, encoding="utf-8")
+        self.assertEqual(split.run(self.root, check=True),
+                         ["docs/CHANGELOG.md", "docs/changelog/2026-12.md"])   # two months: fails
+        self.assertEqual(split.main(["--root", str(self.root)]), 0)           # the command of the message
+        log = self.read("CHANGELOG.md")
+        self.assertIn("## 2027-01-01", log)
+        self.assertNotIn("## 2026-12-31", log)
+        december = self.read("changelog/2026-12.md")
+        self.assertLess(december.index("### A later PR of the same day"), december.index("### Second entry"))
+        self.assertEqual(split.run(self.root, check=True), [])
 
+    def test_the_repository_changelog_holds_one_month(self):
+        """Fails when docs/CHANGELOG.md holds entries of two months (the
+        first entry of a new month was added without the move) or a month
+        file was edited by hand. It reads the month from the file, never
+        from the clock."""
+        if not (ROOT / "docs" / "changelog").is_dir():
+            self.skipTest("docs/CHANGELOG.md is not split yet")
+        self.assertEqual(
+            split.run(ROOT, check=True), [],
+            "docs/CHANGELOG.md holds entries of more than one month (or a month file was edited "
+            "by hand): run `uv run python tools/changelog_split.py` and commit what it writes")
 
 if __name__ == "__main__":
     unittest.main()
