@@ -221,28 +221,87 @@ test('the strategy store (nested objects) is not drawn as settings fields', () =
   assert.doesNotMatch(container.innerHTML,/\[object Object\]|cfg-strategy-/);
 });
 
-test('phase 6 settings group under Account, Strategy, Tuning and System; legacy sections read as System', () => {
-  const container = {innerHTML:''};
+const SETTINGS_JS=join(__dirname,'../web/static/js/dashboard-settings.js');
+function settingsContext(container){
   const context = vm.createContext({esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
-  const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
-  vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
+  vm.runInContext(readFileSync(SETTINGS_JS,'utf8').replace(/\nloadSettings\(\);\s*$/, ''),context);
   context.schema={
     account:{label:'Account',tier:'Account',note:'',fields:[{key:'veins_unlocked_to',kind:'int',hint:'',restart_required:false}]},
     stars:{label:'Star chasing',tier:'Strategy',note:'',fields:[{key:'STAR_MAX',kind:'int',hint:'',restart_required:false}]},
-    stocks:{label:'Stock levels',tier:'Tuning',note:'',fields:[{key:'stocks.excess',kind:'int',hint:'',restart_required:false}]},
+    stocks:{label:'Stock levels',tier:'Tuning',note:'',fields:[
+      {key:'stocks.excess',kind:'int',hint:'count',restart_required:false},
+      {key:'stocks.band',kind:'int',hint:'',restart_required:false}]},
     operation:{label:'Operation',tier:'System',note:'',fields:[{key:'FLOOR_PANEL_READ',kind:'bool',hint:'',restart_required:false}]}};
-  vm.runInContext(`settingsSchema=schema;renderSettings({adb:{DEVICE:'x'},account:{veins_unlocked_to:60},
-    stars:{STAR_MAX:60},stocks:{'stocks.excess':1050},operation:{FLOOR_PANEL_READ:true}})`,context);
+  context.values={adb:{DEVICE:'x'},tapping:{TAP_HOLD_MS:40,TAP_JITTER_PX:4},account:{veins_unlocked_to:60},
+    stars:{STAR_MAX:60},stocks:{'stocks.excess':1050,'stocks.band':100},operation:{FLOOR_PANEL_READ:true},
+    strategy:{active:'deep'}};
+  return context;
+}
+const controls=html=>[...html.matchAll(/ id="(cfg-[^"]+)"/g)].map(m=>m[1]);
+
+test('settings default view is Account, Strategy and the Tuning list; the rest is under a closed Advanced fold', () => {
+  const container = {innerHTML:''};
+  const context = settingsContext(container);
+  vm.runInContext(`settingsSchema=schema;
+    settingsLayout={default_tiers:['Account','Strategy'],tuning:[
+      {section:'stocks',key:'stocks.excess',label:'Bomb excess count'},
+      {section:'tapping',key:'TAP_HOLD_MS',label:'Tap press time'},
+      {section:'gone',key:'NOT_THERE',label:'A key this build does not have'}]};
+    renderSettings(values)`,context);
   const html=container.innerHTML;
-  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">Account<\/div>/);
-  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">Strategy<\/div>/);
-  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">Tuning<\/div>/);
-  assert.match(html,/<div class="cfg-tier"><div class="cfg-tier-title">System<\/div>/);
-  assert.ok(html.indexOf('cfg-tier-title">Account')<html.indexOf('cfg-tier-title">Strategy'));
-  assert.ok(html.indexOf('cfg-tier-title">Strategy')<html.indexOf('cfg-tier-title">Tuning'));
-  assert.ok(html.indexOf('cfg-tier-title">Tuning')<html.indexOf('cfg-tier-title">System'));
-  // A legacy hand-written section has no schema tier and lands under System.
-  assert.ok(html.indexOf('>adb<')>html.indexOf('cfg-tier-title">System'));
+  const fold=html.indexOf('<div class="cfg-advanced">');
+  assert.ok(fold>0);
+  const visible=html.slice(0,fold), advanced=html.slice(fold);
+  assert.match(visible,/<div class="cfg-tier"><div class="cfg-tier-title">Account<\/div>/);
+  assert.match(visible,/<div class="cfg-tier"><div class="cfg-tier-title">Strategy<\/div>/);
+  assert.match(visible,/<div class="cfg-tier"><div class="cfg-tier-title">Tuning<\/div><div class="cfg-section cfg-short">/);
+  assert.ok(visible.indexOf('cfg-tier-title">Account')<visible.indexOf('cfg-tier-title">Strategy'));
+  assert.ok(visible.indexOf('cfg-tier-title">Strategy')<visible.indexOf('cfg-tier-title">Tuning'));
+  // The one Account section is open; a Strategy section opens on a tap.
+  assert.match(visible,/cfg-section-title open" onclick="toggleCfgSection\(this\)">Account/);
+  assert.match(visible,/cfg-section-title" onclick="toggleCfgSection\(this\)">Star chasing/);
+  // Tuning rows carry the label, keep the key for the search box, and a registry row keeps its live badge.
+  assert.match(visible,/<div class="cfg-row" data-find="stocks\.excess">.*?title="count">Bomb excess count<\/span><span class="cfg-badge live"/);
+  assert.match(visible,/<div class="cfg-row" data-find="TAP_HOLD_MS">.*?>Tap press time<\/span>/);
+  assert.doesNotMatch(html,/NOT_THERE|A key this build does not have/);
+  assert.deepEqual(controls(visible),['cfg-account-veins_unlocked_to','cfg-stars-STAR_MAX','cfg-stocks-stocks.excess','cfg-tapping-TAP_HOLD_MS']);
+  // The fold is closed, counts its settings and holds the Tuning and System tiers
+  // (a hand-written section has no schema tier and reads as System).
+  assert.match(advanced,/<button type="button" class="cfg-advanced-title" aria-expanded="false" onclick="toggleAdvanced\(\)">Advanced<span class="cfg-count">4 settings<\/span><\/button><div class="cfg-advanced-body" hidden>/);
+  assert.ok(advanced.indexOf('cfg-tier-title">Tuning')<advanced.indexOf('cfg-tier-title">System'));
+  assert.ok(advanced.indexOf('>adb<')>advanced.indexOf('cfg-tier-title">System'));
+  assert.deepEqual(controls(advanced).sort(),['cfg-adb-DEVICE','cfg-operation-FLOOR_PANEL_READ','cfg-stocks-stocks.band','cfg-tapping-TAP_JITTER_PX']);
+});
+
+test('settings fold: every setting keeps exactly one control, with or without a layout', () => {
+  const expected=['cfg-account-veins_unlocked_to','cfg-adb-DEVICE','cfg-operation-FLOOR_PANEL_READ','cfg-stars-STAR_MAX',
+    'cfg-stocks-stocks.band','cfg-stocks-stocks.excess','cfg-tapping-TAP_HOLD_MS','cfg-tapping-TAP_JITTER_PX'];
+  for (const layout of [
+    "{default_tiers:['Account','Strategy'],tuning:[{section:'stocks',key:'stocks.excess',label:'a'},{section:'stocks',key:'stocks.band',label:'b'}]}",
+    "{default_tiers:['Account','Strategy'],tuning:[]}",
+    "{default_tiers:[],tuning:[{section:'tapping',key:'TAP_HOLD_MS',label:'a'}]}",
+  ]) {
+    const container = {innerHTML:''};
+    const context = settingsContext(container);
+    vm.runInContext(`settingsSchema=schema;settingsLayout=${layout};renderSettings(values)`,context);
+    assert.deepEqual(controls(container.innerHTML).sort(),expected,layout);
+    assert.doesNotMatch(container.innerHTML,/cfg-strategy-/);
+  }
+  // A section whose keys are all on the Tuning list is not drawn empty in the fold.
+  const container = {innerHTML:''};
+  const context = settingsContext(container);
+  vm.runInContext(`settingsSchema=schema;settingsLayout={default_tiers:['Account','Strategy'],tuning:[
+    {section:'stocks',key:'stocks.excess',label:'a'},{section:'stocks',key:'stocks.band',label:'b'}]};renderSettings(values)`,context);
+  assert.doesNotMatch(container.innerHTML,/Stock levels/);
+  assert.match(container.innerHTML,/<span class="cfg-count">4 settings<\/span>/);
+});
+
+test('settings fold stays open across a re-render once the owner opened it', () => {
+  const container = {innerHTML:''};
+  const context = settingsContext(container);
+  vm.runInContext('settingsSchema=schema;advancedOpen=true;renderSettings(values)',context);
+  assert.match(container.innerHTML,/<div class="cfg-advanced open"><button type="button" class="cfg-advanced-title" aria-expanded="true"/);
+  assert.match(container.innerHTML,/<div class="cfg-advanced-body"><div class="cfg-note">/);
 });
 
 test('workflow editor offers the build targets step and no longer the old target steps', () => {
@@ -767,13 +826,14 @@ test('edited settings are marked as not saved until they are saved or discarded'
     return {row,dataset:{section:'lootbug_rewards',key},value,closest:()=>row,setAttribute(){}}; };
   const star=input('STAR_SPAWN','uncheck'), ore=input('ORE_INCOME','ignore'), flag=input('FLAG','false');
   const section={classList:classes(),querySelector:()=>[star,ore,flag].find(i=>i.row.classList.set.has('unsaved'))};
+  const fold={classList:classes(),querySelector:section.querySelector};
   const els={'cfg-save':{},'cfg-discard':{},'cfg-save-status':{},'cfg-lootbug_rewards-STAR_SPAWN':star,
     'cfg-lootbug_rewards-ORE_INCOME':ore,'cfg-lootbug_rewards-FLAG':flag};
   const body={classList:classes(),dataset:{}}, on={}, winOn={};
   const context = vm.createContext({esc,showToast(){},
     window:{addEventListener(type,fn){winOn[type]=fn;}},
     document:{body,getElementById:id=>els[id]||null,addEventListener(type,fn){on[type]=fn;},
-      querySelectorAll:q=>q.endsWith('.cfg-section')?[section]:[star,ore,flag]},
+      querySelectorAll:q=>q.endsWith('.cfg-section')?[section]:q.endsWith('.cfg-advanced')?[fold]:[star,ore,flag]},
     fetch:()=>Promise.resolve({json:()=>({ok:true,live:[{key:'STAR_SPAWN'}],restart:[]})})});
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
@@ -785,6 +845,7 @@ test('edited settings are marked as not saved until they are saved or discarded'
   assert.ok(star.row.classList.set.has('unsaved'));
   assert.ok(!ore.row.classList.set.has('unsaved'));
   assert.ok(section.classList.set.has('has-unsaved'));
+  assert.ok(fold.classList.set.has('has-unsaved'));          // a closed Advanced fold still says so
   assert.ok(body.classList.set.has('settings-unsaved'));
   assert.equal(els['cfg-save'].textContent,'Save 1 change');
   assert.match(els['cfg-save-status'].textContent,/Not saved/);
@@ -792,6 +853,7 @@ test('edited settings are marked as not saved until they are saved or discarded'
   assert.ok(leaving());
   edit(star,'uncheck');                     // edited back by hand: nothing to save
   assert.ok(!body.classList.set.has('settings-unsaved'));
+  assert.ok(!fold.classList.set.has('has-unsaved'));
   assert.ok(!leaving());
 
   edit(ore,'check');
