@@ -363,7 +363,10 @@ def patch_settings(patch, source="dashboard"):
         # The target is the Exp Gain rush's switch: mirror the workflow now.
         try:
             from features.policy import strategy
-            strategy.sync_policy_switches()
+            # While the store is unavailable the bot runs on the conservative
+            # fallback record: mirror it into the runtime entries only, never
+            # into the saved switches (as at startup; review of PR #319).
+            strategy.sync_policy_switches(persist=not strategy.store_unavailable())
         except Exception as exc:
             _push_log(f"[CONFIG] could not mirror the Exp Gain rush switch: "
                       f"{type(exc).__name__}: {exc}")

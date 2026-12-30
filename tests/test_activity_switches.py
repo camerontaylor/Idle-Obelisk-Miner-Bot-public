@@ -526,7 +526,7 @@ class ExpGainRushSwitchTest(unittest.TestCase):
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
         self.client = app.test_client()
-        self.mirrored = []
+        self.mirrored, self.persisted = [], []
         for target, name, value in ((api, "BASE_DIR", self.root), (strategy, "BASE_DIR", self.root),
                                     (s, "TEMP_DIR", self.root / "temp"), (s, "EXP_GAIN_TARGET", 0),
                                     (state, "workflows", {})):
@@ -537,7 +537,8 @@ class ExpGainRushSwitchTest(unittest.TestCase):
                         patch.object(core_log, "bot_log", lambda message, *a, **k: None),
                         patch.object(workflows, "apply_policy_switch",
                                      lambda slug, enabled, log=True, persist=True:
-                                     self.mirrored.append((slug, bool(enabled))))):
+                                     (self.mirrored.append((slug, bool(enabled))),
+                                      self.persisted.append(persist)))):
             patcher.start()
             self.addCleanup(patcher.stop)
         strategy._invalidate_store()
@@ -561,6 +562,20 @@ class ExpGainRushSwitchTest(unittest.TestCase):
         self.mirrored.clear()
         self.client.post("/api/config/settings/patch", json={"prestige": {"EXP_GAIN_TARGET": 0}})
         self.assertIn(("exp_gain_rush", False), self.mirrored)
+        self.assertTrue(all(self.persisted), self.persisted)       # a readable store: saved too
+
+    def test_on_the_fallback_store_the_mirror_does_not_rewrite_the_saved_switches(self):
+        """Review of PR #319: with the store unavailable the bot runs on the
+        conservative fallback record. A target change still updates the
+        runtime entries, but must not persist that record's switches over the
+        owner's saved ones (the same rule as at startup)."""
+        with patch.object(strategy, "store_unavailable", return_value=True):
+            r = self.client.post("/api/config/settings/patch",
+                                 json={"prestige": {"EXP_GAIN_TARGET": 24}})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertIn(("exp_gain_rush", True), self.mirrored)
+        self.assertTrue(self.persisted)
+        self.assertFalse(any(self.persisted), self.persisted)
 
     def test_there_is_no_field_and_no_toggle(self):
         self.assertNotIn("buy.exp_gain_rush", strategies.FIELD_BY_KEY)

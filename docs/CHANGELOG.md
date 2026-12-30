@@ -28,7 +28,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   loads quietly and is written no more). The workflow is on exactly while
   `EXP_GAIN_TARGET` is above 0; changing the target mirrors the workflow at once. Its row
   in the Workflows list shows On/Off and leads to the target under Buying; it has no
-  switch. **Behaviour change:** a preset whose rush switch was off (Deep run, Platinize)
+  switch. While the strategy store is unavailable the mirror updates the running
+  entries only and leaves the saved switches alone, as at startup (CodeRabbit on #319).
+  **Behaviour change:** a preset whose rush switch was off (Deep run, Platinize)
   now rushes when a target is set. The rush itself is unchanged: Craft + Buy every 2
   minutes only from the first Sandcasium floor while Exp Gain is below the target.
 - **"Run now" buttons:** nothing to change. The Arch tab's two buttons and the Resources
