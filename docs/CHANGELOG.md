@@ -83,6 +83,48 @@ Local, unversioned changes (`config/user_workflows.json`,
   `contracts.CONTRACT_FLOOR_FOLLOW` and no `floors` section, so the first start on this
   build writes one backup and removes that one key.
 
+### Settings tab: Account, Strategy and a short Tuning list; the rest under an Advanced fold (S4, first PR; branch `feat/simplify-s4-settings`)
+
+- Problem (owner decision 3 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30:
+  "Advanced fold enough. Retire or consolidate if not needed."; dashboard preference:
+  phone first, implementation details do not belong on the UI): the Settings tab listed
+  all 259 settings in 34 sections with equal weight, detection areas, match thresholds,
+  template paths and log levels beside the handful of values that are changed in practice.
+- Default view: the **Account** section (open), the **Strategy** sections (Star chasing,
+  Prestige and experience, Contracts, Selling, Lootbug rewards) and a **Tuning** list of
+  ten settings with plain labels: Game speed, Bomb excess count, Bomb start count, Bomb
+  excess band, Mine holds, Deep hold floor, Tap press time, Gap between taps, Star catch
+  lead, Auto-resume after a pause. The list is `registry.TUNING`, chosen from the
+  local-configuration tables of this changelog and from the names of the keys the live
+  bot has saved (names only; no value was read into the repo). It only names settings
+  that the combo rows PR 5 (#297) keeps.
+- Everything else is under one **Advanced** fold, closed, with its count ("221
+  settings"). Inside it the sections are as before, under Tuning and System.
+- Search covers the whole form: a query opens the fold when a match is inside it, hides
+  it when none is, and clearing the query puts the fold and every section back as they
+  stood (before, a search left sections open or closed as it had set them). A Tuning row
+  is found by its key as well as by its label.
+- No setting lost its control: 259 controls with 259 distinct ids before and after
+  (preview, built-in state). A Tuning key is drawn in the list instead of in its own
+  section, never twice, so Save posts the same `{section: {key: value}}` as before.
+- An edited row inside the closed fold marks the fold "not saved", like a section title.
+- New read-only route `GET /api/config/layout` (`registry.layout()`). With an old server
+  and the new script (a fast-forward without a restart) the route is missing: the form
+  then shows Account, Strategy and the fold, without the Tuning list. A restart adds it.
+- Files: `config/registry.py` (`TUNING`, `DEFAULT_TIERS`, `layout`), `web/config_api.py`,
+  `web/static/js/dashboard-settings.js`, `web/static/css/dashboard.css`.
+- Verified: `node --test tests/*.cjs` (three new tests for the default view, one control
+  per setting under three layouts, and the fold staying open across a re-render; the
+  unsaved-marker test covers the fold); `tools/run_tests.sh tests.test_settings_layout
+  tests.test_registry tests.test_settings_patch_api`; `tools/dashboard_preview.py` on
+  port 6188 with `tools/dashboard_shots.mjs` at 390x844: default view, open fold, search
+  inside the fold, search by key, no match, clear, and an unsaved edit in the closed
+  fold; no horizontal overflow (scroll width 390).
+- Not verified: the live dashboard (not touched; the preview serves the same templates,
+  scripts and routes). Needs a bot restart for the Tuning list (new route).
+- Not in this PR (second S4 PR): retired keys, one log level per component, the settings
+  file drop and the removal of `POST /api/config/settings`.
+
 ### Runtime into main: review fixes for the hand-given cost amounts and the reactive pulse (PR #298)
 
 - Problem (crq review of PR #298, four findings, all taken):

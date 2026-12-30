@@ -243,8 +243,16 @@ buy halves of R13, change 2 of R8 and most of R12's readers.
 
 ### S4. Settings
 
+Status: built 2026-12-30 in two PRs (#299 the default view and the Advanced
+fold, #301 the retirements, the file drop and the route removal), except the
+reader rename of old R12, which follows S1 (see below).
+
 - Default view: Account, Strategy and a short Tuning list. Everything else
-  under an **Advanced** fold, closed, searchable.
+  under an **Advanced** fold, closed, searchable. **Built:** the list is
+  `registry.TUNING` (ten settings, chosen from the local-configuration tables
+  of the changelog and the names of the live bot's saved keys), served by
+  `/api/config/layout`; 38 controls are in the default view and the rest under
+  the fold (221 of 259 at the first PR, 212 of 250 after the retirements).
 - Retire: keys with no reader; the `*_LOG_LEVEL*` family becomes one level per
   component; `CONTRACT_FLOOR_FOLLOW`. **Built (2026-12-30, second PR):** nine
   keys retired. A search of every settings name against the code found one
