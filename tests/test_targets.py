@@ -1118,7 +1118,7 @@ class BuyOnlyTest(unittest.TestCase):
 
     CFG = make_cfg(name="Plat 1", page="construct_platinize", farm=False, check_every_s=900,
                    costs=["Stone veins", "Tin", "Copper", "Mithril", "Adamant", "gems"],
-                   on_done={"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"BOMB_EXCESS_CLEAR": True}})
+                   on_done={"stars": {"STAR_PRIORITY": ["deepest"]}, "bombs": {"BOMB_EXCESS_CLEAR": True}})
     ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
 
     def setUp(self):
@@ -1200,7 +1200,7 @@ class BuyOnlyTest(unittest.TestCase):
 
         def patch_settings(p):
             calls.append(p)
-            return {"live": [{"key": "STAR_PREFER_ZONE", "old": "stone_2_7", "new": "deepest"}], "restart": []}
+            return {"live": [{"key": "STAR_PRIORITY", "old": ["stone"], "new": ["deepest"]}], "restart": []}
 
         with mock.patch("web.config_api.patch_settings", side_effect=patch_settings):
             def buy(*a):
@@ -1211,7 +1211,7 @@ class BuyOnlyTest(unittest.TestCase):
                 r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
             self.assertEqual(r, "done (Plat 1)")
             self.assertEqual(calls, [self.CFG["on_done"]])
-            self.assertIn("on_done applied (STAR_PREFER_ZONE stone_2_7 -> deepest)", self.logs[-1])
+            self.assertIn("on_done applied (STAR_PRIORITY ['stone'] -> ['deepest'])", self.logs[-1])
             self.assertFalse(targets.on_done_pending(self.cfg))
             self.assertEqual(targets.idle_reason(self.cfg), "done (Plat 1)")
             self.assertEqual(targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg), "done (Plat 1)")
@@ -1240,7 +1240,8 @@ class BuyOnlyTest(unittest.TestCase):
     def test_on_done_validation(self):
         from config.validation import check_live_settings
         check_live_settings(self.CFG["on_done"], "p")
-        for bad in ([], {"stars": {"STAR_PREFER_ZONE": "nope"}}, {"bombs": {"STAR_PREFER_ZONE": "deepest"}},
+        for bad in ([], {"stars": {"STAR_PRIORITY": ["nope"]}}, {"bombs": {"STAR_PRIORITY": ["deepest"]}},
+                    {"stars": {"STAR_PRIORITY": "deepest"}}, {"stars": {"STAR_PRIORITY": ["w1", "w1"]}},
                     {"tapping": {"TAP_HOLD_MS": 5}}, {"stars": {}}, {"stars": {"NOPE": 1}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check_live_settings(bad, "p")

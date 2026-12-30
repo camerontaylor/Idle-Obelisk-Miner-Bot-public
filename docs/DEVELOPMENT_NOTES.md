@@ -2166,7 +2166,10 @@ and suits after PR 5 of the combo rows".)
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
-   `choice`). A new section also needs a `Section(name, label, note)` in
+   `choice`, `text`, or `tags`: an ordered list of distinct tags from
+   `groups=((label, (tag, ...)), ...)` with a tuple default, shown as the chip
+   list of `web/static/js/dashboard-tags.js`; `STAR_PRIORITY` is the one such
+   setting). A new section also needs a `Section(name, label, note)` in
    `SECTIONS`. Order in the tuple is the dashboard and API key order.
 2. Nothing else. Generated from that row:
    - the default in `config.settings` (`registry.install_defaults`),

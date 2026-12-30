@@ -14,7 +14,7 @@ from features.policy import activities
 from features.policy import strategy as ps
 
 NOW = 1000.0
-CFG = {"star_max_floor": 60, "star_zone": None, "climb_floor": 48,
+CFG = {"star_max_floor": 60, "star_priority": (), "climb_floor": 48,
        "deep_hold_floor": 0, "delve_hold_s": 45.0}
 
 
@@ -125,14 +125,14 @@ class StarParkOutranksTargetTest(unittest.TestCase):
 class StarPickTest(unittest.TestCase):
     def test_the_star_floor_is_the_one_the_live_picker_would_choose(self):
         from features.floors import pick_sign
-        zone = ((1, 8), (55, 60))          # STAR_PREFER_ZONE valley+stone
+        zone = ("valley", "stone")
         for star_floors in ((5, 20, 58), (5, 20), (20,)):
             with self.subTest(star_floors=star_floors):
                 b = make(floor=40, star_floors=star_floors)
                 b["strategy"] = belief(deep().as_dict())
                 params = activities.params_from(
                     b["strategy"].value,
-                    {**b, "cfg": belief({**CFG, "star_zone": zone})})
+                    {**b, "cfg": belief({**CFG, "star_priority": zone})})
                 self.assertEqual(activities._pick_star(params, 1),
                                  pick_sign(sorted(star_floors), zone))
 
@@ -441,8 +441,6 @@ class OrderAndPurityTest(unittest.TestCase):
                 (True, False, 90, (20, 75), ("star_follow", 75))):
             with self.subTest(on=on, buff=buff, deepest=deepest, signs=signs), \
                     mock.patch.object(floors, "_sign_names", names), \
-                    mock.patch.object(floors, "star_rank_mode", return_value=None), \
-                    mock.patch.object(zodiac, "wanted", return_value=None), \
                     mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
                 b = make(floor=12, star_floors=signs, max_floor=deepest,
                          cfg={"star_chase_maxed": on, "star_max_floor": 78},
@@ -459,8 +457,6 @@ class OrderAndPurityTest(unittest.TestCase):
                                (False, True, ("climb", activities.FREE))):
             with self.subTest(on=on, buff=buff), \
                     mock.patch.object(floors, "_sign_names", {20: "aries", 24: "leo"}), \
-                    mock.patch.object(floors, "star_rank_mode", return_value=None), \
-                    mock.patch.object(zodiac, "wanted", return_value=None), \
                     mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
                 b = make(floor=48, star_floors=(20, 24), max_floor=48,
                          cfg={"star_chase_maxed": on, "star_max_floor": 78, "climb_floor": 42},
@@ -569,59 +565,41 @@ class StonePickerTest(unittest.TestCase):
         from features import floors
         with mock.patch.object(floors.policy, "current",
                                return_value=SimpleNamespace(floor_mode="platinize")):
-            prefer, note = floors.star_prefer()
-        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
-        self.assertIn("lowest Stone", note)
+            tags = floors.star_priority()
+        self.assertEqual(tags, ("stone", "shallowest"))
+        self.assertEqual(floors.pick_sign([2, 5, 7], tags), 2)
+        # no Stone star floor: the zone is skipped and the order still applies
+        self.assertEqual(floors.pick_sign([12, 30], tags), 12)
 
-    def test_setting_stone_lowest_is_a_sibling_of_stone(self):
-        from types import SimpleNamespace
+    def test_shallowest_is_what_stone_lowest_was(self):
+        from config import settings_migration
         from features import floors
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="stars")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_lowest", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=None):
-            prefer, _ = floors.star_prefer()
-        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="stars")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=None):
-            prefer, _ = floors.star_prefer()
-        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 7)
+        self.assertEqual(settings_migration.star_priority_from_legacy("stone_lowest", "any"),
+                         ["stone", "shallowest"])
+        self.assertEqual(floors.pick_sign([2, 5, 7], ("stone", "shallowest")), 2)
+        self.assertEqual(floors.pick_sign([2, 5, 7], ("stone",)), 7)
 
 
-class StoneTwoToSevenTest(unittest.TestCase):
-    """Owner 2026-12-13: "change the 2-6 stone target to 2-7. Remove the
-    'strict'. Outside of 2-7 just fall back as usual." """
+class StoneZoneTest(unittest.TestCase):
+    """The Stone zone as a tag (the stone_2_7 choice of 2026-12-13 is gone;
+    a saved one becomes `stone`)."""
 
-    def _prefer(self):
-        from types import SimpleNamespace
+    def test_the_deepest_stone_floor_else_the_deepest(self):
         from features import floors
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="deep")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_2_7", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=(19, 24)):
-            return floors.star_prefer()
+        self.assertEqual(floors.pick_sign([1, 3, 7, 9], ("stone",)), 7)
+        self.assertEqual(floors.pick_sign([9, 30], ("stone",)), 30)
 
-    def test_the_deepest_floor_in_2_to_7_else_the_deepest(self):
-        from features import floors
-        prefer, note = self._prefer()
-        self.assertEqual(tuple(prefer), (2, 7))
-        self.assertIn("2-7", note)
-        self.assertEqual(floors.pick_sign([1, 3, 7, 9], prefer), 7)
-        self.assertEqual(floors.pick_sign([1, 8, 30], prefer), 30)
-
-    def test_star_follow_falls_back_outside_the_range(self):
-        prefer, _ = self._prefer()
-        b = make(floor=30, star_floors=(3, 8, 12), cfg={"star_zone": prefer})
+    def test_star_follow_falls_back_outside_the_zone(self):
+        b = make(floor=30, star_floors=(3, 9, 12), cfg={"star_priority": ("stone",)})
         self.assertEqual(called("star_follow", b).floor, 3)
-        b = make(floor=30, star_floors=(8, 12), cfg={"star_zone": prefer})
+        b = make(floor=30, star_floors=(9, 12), cfg={"star_priority": ("stone",)})
         self.assertEqual(called("star_follow", b).floor, 12)
 
-    def test_a_saved_stone_2_6_becomes_stone_2_7(self):
+    def test_a_saved_stone_choice_becomes_the_stone_tag(self):
         from config import user_overrides
-        out = user_overrides.normalize_user_settings({"stars": {"STAR_PREFER_ZONE": "stone_2_6"}})
-        self.assertEqual(out["stars"]["STAR_PREFER_ZONE"], "stone_2_7")
+        for old in ("stone_2_6", "stone_2_7"):
+            out = user_overrides.normalize_user_settings({"stars": {"STAR_PREFER_ZONE": old}})
+            self.assertEqual(out["stars"], {"STAR_PRIORITY": ["stone"]})
 
 
 class PlatinizeStarParkTest(unittest.TestCase):
@@ -629,9 +607,9 @@ class PlatinizeStarParkTest(unittest.TestCase):
         from features import floors
         with mock.patch.object(floors.policy, "current",
                                return_value=mock.Mock(floor_mode="platinize")):
-            zone = floors.star_prefer()[0]
+            zone = floors.star_priority()
         b = make(floor=7, star_floors=(2, 5, 7),
-                 cfg={"star_zone": zone, "star_max_floor": 66},
+                 cfg={"star_priority": zone, "star_max_floor": 66},
                  strategy=deep(floor_mode="platinize"))
         b["star_buff"] = belief(True)
         c = called("star_park", b)
