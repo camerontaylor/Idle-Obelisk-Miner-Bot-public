@@ -82,6 +82,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   check of the live file's key names: it holds none of the eight log levels, it holds
   `contracts.CONTRACT_FLOOR_FOLLOW` and no `floors` section, so the first start on this
   build writes one backup and removes that one key.
+
 ### Runtime into main: review fixes for the hand-given cost amounts and the reactive pulse (PR #298)
 
 - Problem (crq review of PR #298, four findings, all taken):
