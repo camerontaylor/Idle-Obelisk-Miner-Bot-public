@@ -11,6 +11,21 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Live star priority set to `cheapest` (local config)
+
+- Owner 2026-12-30: a "cheapest star" selection mode; #306 (9fce426f) added
+  `stars.STAR_PRIORITY` as an ordered tag list, default `target_veins`.
+- After the 01:44 deploy the live value was set through
+  `/api/config/settings/patch` (applied live, no restart). Log:
+  `[SETTINGS] STAR_PRIORITY: ['neon', 'warfront', 'industrial', 'roman', 'jungle',
+  'valley', 'beach', 'deepsea', 'w1'] -> ['cheapest'] (dashboard)`. The pick then
+  moved `star_park` to floor 65 (orion), the cheapest rankable star.
+- Stored in `config/user_settings.json` under `stars`:
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `stars.STAR_PRIORITY` | `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1` | `cheapest` |
+
 ### Activities card and sections: one switch per feature, shown on Home and beside its settings (S3a; branch `feat/simplify-s3-switches`)
 
 - Problem (owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Name
