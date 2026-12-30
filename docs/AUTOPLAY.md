@@ -467,7 +467,7 @@ the reasons change), `[PRESTIGE] prestige hold over after N min`,
 
 ### Limits: after minutes, at floor (2026-12-30)
 
-Two more ways to end a run, on the Strategy card (group Prestige), saved per
+Two more ways to end a run, in the Prestige section on Home, saved per
 preset like the level. Both are 0, off, until set:
 
 | Field | Prestige when | Needs, or it does not fire |

@@ -465,7 +465,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
-  Views: **Home** (status tiles and runtime line, Strategy, Run settings,
+  Views: **Home** (status tiles and runtime line, Activities and its sections, Run settings,
   Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
   **Arch** (the stat build buttons, the last Archaeology read, the crosshair
   workflows and the optimizer, [ARCH_PLAN.md](ARCH_PLAN.md)),
@@ -523,7 +523,28 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   change, steppers 0.7 s after the last tap, through
   `POST /api/config/settings/patch`; a failed save restores the control. The
   card refreshes every 30 s unless a number is being edited.
-- **Strategy** (`dashboard-strategy.js`, `GET /api/strategy`, phase 2 of the
+- **Activities and sections** (`dashboard-strategy.js`, `GET /api/strategy`;
+  docs/SIMPLIFY_PLAN.md section 3, 2026-12-31): one stored value per switch,
+  drawn wherever a mount names it. A mount is an element with an id and
+  `data-strat-section="Stars"` (the rows of that section of
+  `config/strategies.LAYOUT`) or `data-strat-rows="key, key"`. Home has the
+  Activities card (preset selector and the main switches) and the sections
+  Stars, Contracts, Prestige, Buying, Chain and drones (closed, with a
+  summary in the header); the Targets tab repeats Build targets. Every copy
+  of a row is re-drawn from the response of each save, so two copies cannot
+  disagree. Three rows are controls over stored fields
+  (`strategies.CONTROL_KEYS`, in the payload's `controls`): `prestige.on`
+  (`strategy.set_prestige`), `sell.mode` (off / surplus / targets over
+  `buy.sell_surplus` and the setting `SELL_MODE`) and `chain.mode` (running /
+  paused / running from a floor over the three `chain.*` fields,
+  `strategy.set_chain`); all post to `POST /api/strategy/field`. A workflow
+  row whose switch is an activity (`STRAT_WORKFLOW_ROWS`: Build Targets,
+  Deep Delve, Contracts, Auto-Prestige) shows On/Off and leads to the
+  control; it has no switch. The live settings of a section
+  (`registry.QUICK_PLACE`) are drawn in it by `dashboard-run.js`
+  (`data-run-place`). The Stars switch is saved in
+  `temp/workflow_auto.json` under `stars` (`stars.startup_enabled`).
+- **Strategy store actions** (phase 2 of the
   redesign): the preset selector and the active preset's fields generated
   from `config/strategies.FIELDS`. Each field changed from the preset shows a
   `not preset` mark, its preset value and a reset; the header shows the

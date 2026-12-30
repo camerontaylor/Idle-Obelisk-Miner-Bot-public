@@ -269,12 +269,28 @@ As built:
 
 ### S3. One switch per feature
 
+Status: S3a is built (2026-12-31, first PR). S3b (`floor_mode` dissolved, the
+climb switch, the hold floor, the star zone split) and S3c (Archaeology
+controls, Chaos Totem, Exp Gain rush, the "Run now" buttons) are not.
+
 - Section 3's table, built: the Activities card, the sections, and the
-  switches repeated on their pages through one shared control.
+  switches repeated on their pages through one shared control. **Built in
+  S3a:** `config/strategies.LAYOUT` says where each row is shown; the page
+  has one mount per section and `dashboard-strategy.js` draws every copy of
+  a row from one payload. The names and descriptions are the table's. Three
+  rows are controls over stored fields: Prestige on/off (the confirm step is
+  the store's own, bound to the candidate shown), Sell off / surplus /
+  targets, Chain running / paused / running from floor N. The four workflow
+  rows that are activities show their state and lead to the control. Not yet,
+  because they belong to S3b: "Climb first, then stars", the floor number of
+  "Hold a floor", the star zone split and the removal of `floor_mode`, which
+  is still a row of the Activities card. The contract plan `fight` is kept
+  (no owner word to remove it).
 - `floor_mode` dissolved as old R6 describes (parity grid over every preset,
   saved mode and belief; store migration; `FLOOR_PRIORITY_MODES`,
   `floor_priority()` and `active_priority()` deleted).
-- The Stars switch is saved like a workflow switch.
+- The Stars switch is saved like a workflow switch. **Built in S3a**
+  (`temp/workflow_auto.json`, key `stars`).
 - Archaeology plan `enabled` and `dry_run` get controls on the Arch tab.
 - The Chaos Totem needs one switch: workflow `buff_totem` on means act.
 - Exp Gain rush: the switch goes; a target above 0 is the switch.
