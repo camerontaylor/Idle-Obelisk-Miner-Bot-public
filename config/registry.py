@@ -537,6 +537,8 @@ QUICK = (
     ("STAR_PRIORITY", "Star priority"),   # owner 2026-12-30: zones, worlds, stars and orders in one list
     ("STAR_CHASE_MAXED", "Chase maxed stars"),   # owner 2026-12-27: for super stars
     ("STAR_AVOID_BOMB_PENALTY", "Stars avoid bomb penalty"),   # owner 2026-12-30
+    ("STAR_CHASE_FROM_FLOOR", "Chase stars from floor"),
+    ("PRESTIGE_HOLD_MAX_MIN", "Wait for buffs, at most"),
     ("EXP_GAIN_TARGET", "Exp Gain target"),
     ("veins_unlocked_to", "Veins unlocked to"),
     ("stocks.excess", "Bomb excess count"),
@@ -546,6 +548,15 @@ QUICK = (
     # the Home card "Bombs & drones" has a row per situation instead.
 )
 QUICK_KEYS = tuple(key for key, _label in QUICK)
+# Where a quick field is drawn on Home (docs/SIMPLIFY_PLAN.md section 3): beside
+# the switches of its own section. A key not named here is on the "Run settings" card.
+QUICK_PLACE = {
+    "STAR_PRIORITY": "stars", "STAR_CHASE_MAXED": "stars",
+    "STAR_AVOID_BOMB_PENALTY": "stars", "STAR_CHASE_FROM_FLOOR": "stars",
+    "PRESTIGE_HOLD_MAX_MIN": "prestige",
+    "EXP_GAIN_TARGET": "buying",
+}
+QUICK_PLACES = ("run", "stars", "prestige", "buying")
 
 SETTINGS = tuple(replace(_s, restart_required=_s.key not in LIVE_KEYS, quick=_s.key in QUICK_KEYS)
                  for _s in SETTINGS)
@@ -564,6 +575,8 @@ def check_unique(settings=SETTINGS):
     unknown = (LIVE_KEYS | set(QUICK_KEYS)) - seen
     if unknown:
         raise ValueError(f"LIVE_KEYS / QUICK_KEYS name unknown settings: {sorted(unknown)}")
+    if set(QUICK_PLACE) - set(QUICK_KEYS) or set(QUICK_PLACE.values()) - set(QUICK_PLACES):
+        raise ValueError("QUICK_PLACE names an unknown quick key or place")
     if set(QUICK_KEYS) - LIVE_KEYS:
         raise ValueError(f"QUICK_KEYS must be live: {sorted(set(QUICK_KEYS) - LIVE_KEYS)}")
 
@@ -635,6 +648,7 @@ def quick(settings_module):
     for key, label in QUICK:
         s = by_key(key)
         rows.append({**field(s), "label": label, "section": s.section,
+                     "place": QUICK_PLACE.get(key, "run"),
                      "value": getattr(settings_module, s.name)})
     return rows
 

@@ -454,7 +454,30 @@ def on_gap():
         _reset(host, "stream error")
 
 
+# The Stars switch is saved like a workflow's Auto switch, in the same file
+# (temp/workflow_auto.json), so a restart keeps the owner's choice
+# (docs/SIMPLIFY_PLAN.md S3; before, every restart went back to the startup default).
+AUTO_KEY = "stars"
+
+
+def startup_enabled(default: bool) -> bool:
+    """The saved Stars switch, or `default` (the startup setting) when it was
+    never switched on the dashboard or the file cannot be read."""
+    try:
+        from features import workflows
+        saved = workflows.saved_auto_raw().get(AUTO_KEY)
+    except Exception:
+        saved = None
+    return bool(default) if saved is None else bool(saved)
+
+
 def toggle() -> bool:
     state.star_catcher_enabled = not getattr(state, "star_catcher_enabled", False)
     _log(f"[STARS] star catcher {'ON' if state.star_catcher_enabled else 'OFF'}")
+    try:
+        from features import workflows
+        workflows._save_auto(AUTO_KEY, state.star_catcher_enabled)
+    except Exception as exc:
+        # The switch itself worked; only the next restart would not know it.
+        _log(f"[STARS] could not save the switch: {type(exc).__name__}: {exc}")
     return state.star_catcher_enabled

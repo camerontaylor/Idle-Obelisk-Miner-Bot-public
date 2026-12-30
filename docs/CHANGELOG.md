@@ -11,6 +11,70 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Activities card and sections: one switch per feature, shown on Home and beside its settings (S3a; branch `feat/simplify-s3-switches`)
+
+- Problem (owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Name
+  them intuitively ... have the main overall activities all in one place ... Also put
+  these toggles where the individual settings are located."): the Strategy card listed
+  23 fields under their store keys, four of them also had a second switch in the
+  Workflows list, the star settings sat on another card, and the Stars switch went back
+  to its default at every restart.
+- Home now has an **Activities** card: the preset selector and one switch per activity
+  with the plan's name and one line saying what it does (Build targets, Park on star
+  buffs, Follow star floors, Contract farming, Contract buys, Hold a floor, Prestige,
+  Buy upgrades, Sell surplus ore). Under it, closed, with a summary in each header:
+  **Stars** (the two star switches, zone, sign, chase maxed, avoid bomb penalty, chase
+  from floor), **Contracts** (farming, buys, plan), **Prestige** (the switch, At level
+  with "by XP" beside a 0, At the latest level, After minutes, At floor, the bomb before
+  prestige, Wait for buffs), **Buying** (upgrades, Buy All passes, Sell, Exp Gain rush and
+  target) and **Chain and drones**. Build targets is repeated at the top of the Targets
+  tab. Store keys are no longer printed.
+- One stored value per switch: every copy of a row is drawn from the same payload and
+  re-drawn from the answer of each save. The four workflow rows that are activities
+  (Build Targets, Deep Delve, Contracts, Auto-Prestige) show On/Off and lead to the one
+  control; they have no switch of their own. Their run buttons stay.
+- Three controls over stored fields, each one row:
+  - **Prestige** on/off. On is the preset's rule, or the owner's arming of a preset that
+    never prestiges; off is never. Switching it on is refused by the store until the
+    owner confirmed the candidate shown (the same 409 as a preset switch, now also for
+    the switch itself: before, only the browser asked). Switching it off asks nothing.
+    `prestige.rule` is still not a field anyone can post.
+  - **Sell surplus ore**: off / surplus / targets, over `buy.sell_surplus` and the
+    setting `SELL_MODE` (off keeps the mode for next time).
+  - **Chain**: running / paused / running from floor N, over `chain.default`,
+    `chain.run_floor` and `chain.always_running`. It reads the three fields as the Chain
+    table does; choosing "running" clears a floor row and an always-running row that
+    the choice makes redundant. No behaviour change for any stored combination.
+- Drone swapping is on the Bombs & drones card only (its duplicate row is gone).
+- The **Stars** switch is saved with the workflow switches (`temp/workflow_auto.json`,
+  key `stars`); `STAR_CATCHER_ENABLED` is only the default for an account that never
+  used the switch. **Behaviour change:** a Stars switch turned off now stays off across
+  a restart.
+- No store change: every field keeps its key, so a saved strategy loads as before. Still
+  on the Activities card until S3b: Floor mode. Left for S3c: Exp Gain rush.
+- New: `strategies.LAYOUT`, `CONTROL_KEYS`, `chain_mode`, `chain_fields`;
+  `strategy.set_prestige`, `set_chain`, `set_sell`; the payload's `layout` and
+  `controls`; `registry.QUICK_PLACE` (`place` in `/api/config/live`) with two more quick
+  settings, `STAR_CHASE_FROM_FLOOR` and `PRESTIGE_HOLD_MAX_MIN`.
+- Files: `config/strategies.py`, `config/registry.py`, `features/policy/strategy.py`,
+  `features/stars.py`, `bot_app.py`, `web/config_api.py`, `web/templates/index.html`,
+  `web/static/js/dashboard-strategy.js`, `dashboard-run.js`, `dashboard-status.js`,
+  `web/static/css/dashboard.css`.
+- Verified: `tools/run_tests.sh` on `test_activity_switches` (new, 24 cases: layout,
+  names, the controls over the API, the confirm step, the saved Stars switch),
+  `test_strategy_store`, `test_strategy_api`, `test_strategy_adapter`,
+  `test_prestige_safety` (no case removed), `test_prestige_hold`, `test_registry`,
+  `test_settings_patch_api`, `test_stars`, `test_floor_priority_api`, the `test_policy_*`
+  files, `test_dashboard_state`, `test_settings_layout`, `test_settings_migration`,
+  `test_autoplay`; `node --test tests/*.cjs` (206; twelve new in
+  `test_dashboard_strategy.cjs`). `tools/dashboard_preview.py` with
+  `tools/dashboard_shots.mjs` at 390x844: a switch flipped on Home changes its copy on
+  the Targets tab and back; Prestige on asks, declining leaves it off, confirming turns
+  both copies on, off asks nothing; Chain and Sell store the expected fields; scroll
+  width 390.
+- Not verified: the live dashboard and the real bot (not touched). Needs a bot restart
+  (the page template changed; a fast-forward alone would serve new scripts to the old
+  page).
 ### A watcher records the bomb panel; the floor check compares its own reads with it (branch `feat/simplify-s6-hud-record`)
 
 - Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("watchers that record

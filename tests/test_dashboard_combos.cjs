@@ -932,7 +932,7 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   assert.match(html, /id="card-combos"[\s\S]*Bombs &amp; drones/);
   assert.match(html, /<script src="\/static\/js\/dashboard-combos\.js\?v=\{\{ v \}\}"><\/script>/);
   assert.ok(html.indexOf('id="card-status"') < html.indexOf('id="card-combos"'));
-  assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-strat"'));
+  assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-act"'));
   assert.match(css, /\.cbo-tile,\.cbo-chip\{[^}]*min-height:44px/);
   assert.match(css, /#card-combos \.switch\{[^}]*height:44px/);
   assert.match(css, /#card-combos \.btn\{min-height:44px\}/);

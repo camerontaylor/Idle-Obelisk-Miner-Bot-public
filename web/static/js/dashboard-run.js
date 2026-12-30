@@ -1,7 +1,9 @@
 /* ============================================================
-   dashboard-run.js — Home card "Run settings"
-   The targets, modes and priorities that change between runs
-   (config/registry.py QUICK). GET /api/config/live lists them with the
+   dashboard-run.js — the live settings on Home
+   The values that change between runs (config/registry.py QUICK). Each has a
+   place: the section that holds its feature's switches (Stars, Prestige,
+   Buying) or the "Run settings" card. A host is an element with
+   data-run-place="stars". GET /api/config/live lists the fields with the
    value in use; a change is posted to /api/config/settings/patch, which
    saves it to user_settings.json and applies it at once (no restart).
    ============================================================ */
@@ -17,7 +19,7 @@ function runField(key){return runFields.find(f=>f.key===key);}
 function runBusy(){
   const active=typeof document!=='undefined'&&document.activeElement;
   /* a number being typed (a select or switch keeps the focus after its change was sent) */
-  return Object.keys(runTimers).length>0 || Object.keys(runSaving).length>0 || !!(active&&active.tagName==='INPUT'&&active.closest&&active.closest('#run-rows'));
+  return Object.keys(runTimers).length>0 || Object.keys(runSaving).length>0 || !!(active&&active.tagName==='INPUT'&&active.closest&&active.closest('[data-run-place]'));
 }
 
 function runControl(field){
@@ -38,15 +40,32 @@ function runControl(field){
     +`<button class="run-step" type="button" aria-label="Increase ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},1)">+</button>`;
 }
 
-function renderRunSettings(fields){
-  runFields=fields;
-  const host=document.getElementById('run-rows');
-  if(!host) return;
-  host.innerHTML=fields.map(field=>`<div class="run-row${field.kind==='tags'?' run-wide':''}" id="run-row-${esc(field.key)}">
-      <div class="run-label" onclick="runHint(${jsArg(field.key)})" title="${esc(field.hint)}"><span class="run-name">${esc(field.label)}</span><span class="run-key">${esc(field.key)}${field.unit?' ('+esc(field.unit)+')':''}</span></div>
+/* In a section the row sits beside its switches and shows only its unit; the
+   Run settings card keeps the setting's key under the name. */
+function runRowHtml(field,inSection){
+  const under=inSection?esc(field.unit||''):esc(field.key)+(field.unit?' ('+esc(field.unit)+')':'');
+  return `<div class="run-row${field.kind==='tags'?' run-wide':''}" id="run-row-${esc(field.key)}">
+      <div class="run-label" onclick="runHint(${jsArg(field.key)})" title="${esc(field.hint)}"><span class="run-name">${esc(field.label)}</span>${under?`<span class="run-key">${under}</span>`:''}</div>
       <div class="run-ctl">${runControl(field)}</div>
       <div class="run-hint" id="run-hint-${esc(field.key)}" hidden>${esc(field.hint)}${field.kind==='int'||field.kind==='float'?` Range ${esc(field.min)} to ${esc(field.max)}.`:''}</div>
-    </div>`).join('') || '<div class="scr-placeholder">No run settings</div>';
+    </div>`;
+}
+
+/* Each field is drawn once, in the host of its place; a field whose host is
+   not on the page falls back to the Run settings card, never out of sight. */
+function renderRunSettings(fields){
+  runFields=fields;
+  const card=document.getElementById('run-rows');
+  const hosts=document.querySelectorAll?Array.from(document.querySelectorAll('[data-run-place]')):[];
+  const places=new Set(hosts.map(host=>host.dataset.runPlace));
+  const placeOf=field=>places.has(field.place)?field.place:'run';
+  for(const host of hosts){
+    if(host===card) continue;
+    host.innerHTML=fields.filter(field=>placeOf(field)===host.dataset.runPlace).map(field=>runRowHtml(field,true)).join('');
+  }
+  if(!card) return;
+  card.innerHTML=fields.filter(field=>placeOf(field)==='run').map(field=>runRowHtml(field,false)).join('')
+    || '<div class="scr-placeholder">No run settings</div>';
 }
 
 function runHint(key){
