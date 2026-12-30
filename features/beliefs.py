@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 import config.app_state as state
 import config.settings as s
+from config import registry
 
 DELVE_WORKFLOW = "contracts_delve"
 WATCHED_WORKFLOWS = (DELVE_WORKFLOW, "auto_prestige", "target_upgrade")
@@ -274,7 +275,7 @@ def config_belief():
     from features import floors
     cfg = {
         # stocks.start: a pulse begins from this many Transmuter charges
-        "stocks_start": int(getattr(s, "BOMB_EXCESS_START", 100) or 0),
+        "stocks_start": int(registry.read(s, "stocks.start") or 0),
         "destruct_min": int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
         "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 90) or 0),

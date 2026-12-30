@@ -299,7 +299,7 @@ class IncompleteSignReadTest(unittest.TestCase):
         for patch in (mock.patch.object(floors_zodiac, "levels", return_value=levels),
                       mock.patch.object(floors_zodiac, "maxed_signs",
                                         return_value=frozenset(floors_zodiac.SIGNS) - {"orion"}),
-                      mock.patch.object(floors.s, "STAR_MAX_FLOOR", 78, create=True),
+                      mock.patch.object(floors.s, "veins_unlocked_to", 78, create=True),
                       mock.patch.object(floors, "active_priority", return_value="stars"),
                       mock.patch.object(floors, "_open_panel", return_value=object()),
                       mock.patch.object(floors, "_note_panel")):

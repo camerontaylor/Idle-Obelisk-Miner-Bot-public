@@ -971,7 +971,7 @@ rationale is not documented:
     floor) resets with the prestige.
   - `exp_autofire` (the old step parameters `exp_floor_tiers`,
     `resource_bombs` and `resource_min` are still accepted from a saved
-    workflow and ignored; settings `BOMB_EXCESS` / `BOMB_EXCESS_RANGE` are the
+    workflow and ignored; settings `stocks.excess` / `stocks.band` are the
     default of `bomb_count_gt` and Deep Delve's threshold), `star_floor` (`mode` immediate / after_world1 /
     buff_only, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
     while a star claim is applied (`features/floor_view.star_active()`) and the HUD shows the zodiac telescope;
@@ -1154,9 +1154,11 @@ cannot combine two presets.
   strategy store is saved at the current version; a build from before that
   change needs the backup (`user_settings.json.phase6-<time>.bak`) to start
   on the old values. While the store could not be saved the new names are
-  added and the old keys stay. `config/settings.py` keeps the old attribute names for one
-  release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
-  `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`). A save from the new WebUI
+  added and the old keys stay. The settings module holds every registered
+  setting under its key since 2026-12-30: the old attribute names
+  (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`, `BOMB_EXCESS_RANGE`)
+  are gone, and a key that is not an identifier (`stocks.excess`) is read with
+  `registry.read(settings, key)`. A save from the new WebUI
   writes the new names only, so a rollback after a settings change restores
   the backup file.
 - **Policy switches**: `auto_prestige`, `contracts_delve`, `target_upgrade`,

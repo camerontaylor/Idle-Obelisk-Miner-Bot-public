@@ -369,7 +369,7 @@ MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean, "hold_floor_s": number(0, 3600),
          "clicks": optional(number(1, 10000, integer=True)), "click_interval_s": optional(N), **TAP}
 def _resource_min(value, path):
-    """exp_autofire resource_min: "excess" (settings BOMB_EXCESS) or a count.
+    """exp_autofire resource_min: "excess" (setting stocks.excess) or a count.
     Retired with the old bomb table: the step ignores it, and it is only
     still accepted so a saved workflow that carries it keeps validating."""
     if value == "excess" or (isinstance(value, str) and value.strip().isdigit()):

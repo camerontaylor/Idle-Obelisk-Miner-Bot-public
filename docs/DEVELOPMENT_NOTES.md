@@ -2215,9 +2215,10 @@ and suits after PR 5 of the combo rows".)
 
 Row options for the next sections: numeric kinds need an explicit `min`
 (0 for non-negative, a negative number to allow negatives; there is no silent
-default); `attr="SETTINGS_NAME"` maps a JSON key to a differently named
-`config.settings` attribute (for example `screenshot_visible` ->
-`SCREENSHOT_VISIBLE_DEFAULT`); `registry.CROSS_CHECKS[section] = fn(values, path)`
+default); the `config.settings` attribute is the key itself (the `attr=`
+alias was removed on 2026-12-30), and a key with a dot such as
+`stocks.excess` is read with `registry.read(s, "stocks.excess")` inside a
+function; `registry.CROSS_CHECKS[section] = fn(values, path)`
 is the per-section cross-field hook, run by `validate_settings` after the
 per-key rules and raising `ValueError`. Keep the owner rationale for each
 setting as a comment next to its registry row, not only in the hint.
