@@ -1426,6 +1426,10 @@ protocols of phase 4d); they are the combo row's `drones` now.
   `features/mine_holds.py` reads only that plus its operational guards
   (lock, waiting workflow, pause, game, rainbow) and denies a hold when
   `state.current_floor` differs from the judged floor.
+  Its picture of the mine is a capture of its own per round, or with the
+  live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
+  loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
+  the five-minute summary says how often the shared frame was fresh and agreed.
 - **`features/drone_suits.py`**: `settle(want, blocked)` wears the decision's
   suits at once (owner 2026-12-16: no hold, no interval); only a
   failed visit waits 120 s, repeated failures double to a 30 min cap, suits
