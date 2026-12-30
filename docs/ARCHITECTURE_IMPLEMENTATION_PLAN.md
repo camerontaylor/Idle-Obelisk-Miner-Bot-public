@@ -197,10 +197,10 @@ function mocked, then asserts the prestige taps were **not** sent.
 | 17 | 5 | `prestige_level` watcher detect and fire | detect queues nothing; fire queues `auto_prestige` only, never `prestige` |
 | 18 | 5 | `prestige.decide` for every never preset, over a grid of level, run time, XP stall, Exp stock and target hold | `never`, never `due`. Since 2026-12-30 (table deleted, docs/SIMPLIFY_PLAN.md S2) the same grid on the live path, also with both limits set: the interlock refuses, the watcher is silent, no limit is due, the real `auto_prestige` steps tap nothing |
 | 19 | S2 | every preset and the conservative record; unset or non-numeric limits on every fact | both limits 0; never due |
-| 20 | S2 | `prestige.after_minutes` set | due only with a known run age at or past the limit and a level reading of this run no older than 120 s |
+| 20 | S2 | `prestige.after_minutes` set | due only with a known run age at or past the limit and a level reading of this run no older than 30 s |
 | 21 | S2 | `prestige.at_floor` set | due only with a deepest floor at or past the limit, an exact current floor, a run at least `min_run_s` old and the same level reading |
 | 22 | S2 | both limits set with rule never or unknown; missing record; unreadable facts | never due |
-| 23 | S2 | `prestige_gate.limit_facts` on the real modules | an old level, a stale or missing floor and an unread deepest floor are unknown; one failing part leaves the others |
+| 23 | S2 | `prestige_gate.limit_facts` on the real modules | a level reading older than 30 s, a stale or missing floor and an unread deepest floor are unknown; one failing part leaves the others |
 | 23a | S2 review | a manual prestige the tracker has not confirmed yet (real run tracker, old run past both limits) | neither limit due on the old run's age or deepest floor; due again only on the new run's own numbers |
 | 23b | S2 review | a preset switch between the check's read and the limit check | the limit check gets the record the decision read |
 | 23c | S2 review | an old run at its "at the latest" level, then a manual prestige: low fresh readings before the tracker confirms the drop | the watcher returns nothing and the check step is not due until the new run has started |

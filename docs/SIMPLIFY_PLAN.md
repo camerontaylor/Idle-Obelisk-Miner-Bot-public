@@ -236,7 +236,7 @@ As built:
   after the target hold and before the buff hold. A limit only ever turns
   "not due" into "due", and only while the rule is `level` or `xp`.
 - What "fresh" means. Both limits first need a level reading no older than
-  120 s that can belong to the tracker's run (`run_tracker.level_in_run`: not
+  30 s that can belong to the tracker's run (`run_tracker.level_in_run`: not
   more than 5 levels below the run's best), because after a prestige the
   tracker has not confirmed yet the old run's age and deepest floor are still
   stored (PR #300 review). Then, after minutes: the run tracker's run age. At

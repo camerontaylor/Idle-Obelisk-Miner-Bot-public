@@ -1051,7 +1051,7 @@ rationale is not documented:
     (the deepest floor reached in this run is this floor). Both are 0 (off)
     in every preset. They apply only while the rule is `level` or `xp`, after
     the target hold and before the buff hold, and a missing fact is never
-    due: both need a level reading no older than 120 s that can belong to
+    due: both need a level reading no older than 30 s that can belong to
     the tracker's run (`run_tracker.level_in_run`; a manual prestige the
     tracker has not confirmed yet reads as a level far below the run's
     best), the time limit then needs the run age, the floor limit

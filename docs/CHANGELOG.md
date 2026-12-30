@@ -28,7 +28,7 @@ Local, unversioned changes (`config/user_workflows.json`,
   ("Prestige at floor", 0 to 999). Both are 0, off, in every preset, so nothing changes
   until one is set. `prestige_gate.limits_due` reads them; the check step applies them
   after the target hold and before the buff hold, only while the rule is `level` or `xp`.
-  A missing fact is never due: both need a level reading no older than 120 s that can
+  A missing fact is never due: both need a level reading no older than 30 s that can
   belong to the run the tracker is timing; the time limit then needs the run age, the
   floor limit the run's deepest floor, an exact current floor and a run at least
   `min_run_s` old. The card's summary line names a set limit
@@ -65,6 +65,12 @@ Local, unversioned changes (`config/user_workflows.json`,
   watcher stays silent while a fresh level reading is more than 5 levels below the
   tracked run's best (`run_tracker.drop_pending`). This only ever postpones, for the two
   or three readings the tracker needs; an unreadable level changes nothing (case 23c).
+  (4) A level read before a prestige the bot did not see stays "current" for 120 s. For
+  the two new limits that reading must now be at most 30 s old
+  (`prestige_gate.LIMIT_LEVEL_MAX_AGE_S`). Not closed, and not closable from the HUD: a
+  check in the seconds between an unseen prestige and the first level scan of the new
+  run still sees the old run. The level rule has always had that exposure (it needs the
+  old run to be due and held or paused at that moment); it is left as it is.
 - Verified: `tools/run_tests.sh` on `test_prestige_safety` (43 tests), `test_strategy_store`,
   `test_strategy_adapter`, `test_settings_migration`, `test_prestige_hold`,
   `test_strategy_api`, `test_autoplay`, `test_workflow_engine`, `test_policy_journal`,

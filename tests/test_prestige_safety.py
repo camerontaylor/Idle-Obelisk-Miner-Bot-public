@@ -602,6 +602,13 @@ class LimitTests(_Engine):
                 mock.patch.object(econ, "deepest_floor", return_value=96):
             self.assertEqual(prestige_gate.limit_facts(now), prestige_gate.LimitFacts(
                 run_s=5000.0, run_followed=True, deepest_floor=96, floor_exact=True))
+            with mock.patch.object(state, "current_level_ts", now - 30.0):
+                self.assertTrue(prestige_gate.limit_facts(now).run_followed)
+            # Older than the limits' own 30 s: a reading from before a prestige
+            # the bot did not see must not vouch for the run (PR #300 review).
+            for old in (31.0, 121.0, -5.0):
+                with mock.patch.object(state, "current_level_ts", now - old):
+                    self.assertFalse(prestige_gate.limit_facts(now).run_followed, old)
             with mock.patch.object(state, "current_level_ts", now - 121.0):
                 self.assertFalse(prestige_gate.limit_facts(now).run_followed)
             with mock.patch.object(state, "current_level", None):

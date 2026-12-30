@@ -31,8 +31,10 @@ so a limit prestige is never earlier than the hold rule allows.
 
 Missing means never. Both limits compare numbers kept per run (the run's
 age, its deepest floor), so both first need proof that the bot is following
-that run right now (`run_followed`): a level reading no older than 120 s
-(`detect_level.current_level`) that can belong to the tracker's run
+that run right now (`run_followed`): a level reading no older than
+`LIMIT_LEVEL_MAX_AGE_S` (30 s; the level watcher reads every 5 s on the mine,
+and the general 120 s rule would let a reading from before an unseen prestige
+vouch for the run for two minutes) that can belong to the tracker's run
 (`run_tracker.level_in_run`: not more than 5 levels below the run's best).
 A prestige the tracker has not seen yet (the owner's own, while the HUD was
 hidden) shows as no reading, or as a low one for the three readings the
@@ -54,6 +56,7 @@ from dataclasses import dataclass
 AUTO_PRESTIGE = "auto_prestige"
 PRESTIGE = "prestige"
 RULES = ("level", "xp")
+LIMIT_LEVEL_MAX_AGE_S = 30.0   # the limits' own freshness for the level reading
 
 
 @dataclass(frozen=True)
@@ -80,9 +83,12 @@ def limit_facts(now=None):
     except Exception:
         run_s = None
     try:
+        import config.app_state as state
         from features import detect_level, run_tracker
         level = detect_level.current_level(now)
-        run_followed = level is not None and run_tracker.level_in_run(level) is True
+        age = now - float(getattr(state, "current_level_ts", 0.0) or 0.0)
+        run_followed = (level is not None and 0.0 <= age <= LIMIT_LEVEL_MAX_AGE_S
+                        and run_tracker.level_in_run(level) is True)
     except Exception:
         run_followed = False
     try:
