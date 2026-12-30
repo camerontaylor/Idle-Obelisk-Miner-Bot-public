@@ -252,6 +252,30 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(check(itertools.chain(itertools.repeat(blank, 11), [None])),
                          ("Buy tapped, no frame to confirm the row is gone", 0))
 
+    def test_a_lit_buy_counts_when_the_panel_asks_for_the_next_amounts(self):
+        """CodeRabbit, PR #279: with resources for two statues Buy stays lit after
+        a build; it went uncounted and the next check built again."""
+        first, second = _img("statues_build_w3_unmet.png"), _img("statues_platinize_1_unmet.png")
+        row = {"cy": 665, "lit": True, "buy": (708, 591)}
+
+        def check(needs_after):
+            bought = mock.Mock(return_value=1)
+            reads = {id(first): [5.0, 7.0, None], id(second): needs_after}
+            with mock.patch.object(targets, "read_row", return_value=row), \
+                    mock.patch.object(targets, "read_needs", side_effect=lambda im, r, pg: reads[id(im)]), \
+                    mock.patch.object(targets, "_open_page", return_value=first), \
+                    mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                    mock.patch.object(targets, "_note_needs"), \
+                    mock.patch.object(targets, "buy_armed", return_value=False), \
+                    mock.patch.object(targets, "_add_bought", bought):
+                r = targets.check_page(lambda: second, lambda *a: None, lambda s: None, lambda m: None,
+                                       make_cfg(page="construct_platinize", name="g", row_template=TPL))
+            return r[0], bought.call_count
+
+        self.assertEqual(check([5.0, 9.0, None]), ("bought", 1))             # the next statue's cost
+        self.assertEqual(check([5.0, 7.0, 3.0]), ("Buy tapped, no visible change", 0))
+        self.assertEqual(check([None, None, 3.0]), ("Buy tapped, no visible change", 0))   # nothing read twice
+
     def test_lit_buy(self):
         pickaxe = cv2.imread(str(DATA / "upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))

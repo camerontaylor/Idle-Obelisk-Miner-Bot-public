@@ -905,6 +905,19 @@ def _two_line_need(img_bgr, box, colour):
     return need
 
 
+def _read_needs_quietly(img, row, page):
+    """read_needs, or [] when it fails: the amounts are extra evidence only."""
+    try:
+        return read_needs(img, row, page)
+    except Exception:
+        return []
+
+
+def _needs_moved(before, after):
+    """True when a cost read on both frames asks for another amount."""
+    return any(a and b and abs(a - b) > 1e-6 * max(a, b) for a, b in zip(before, after))
+
+
 def _note_entry(key, name, entry):
     """Keep a page read (NEEDS_KEY, BAR_READ_KEY) for `name`. An unchanged,
     still valid one is left alone; a read after a prestige renews its time."""
@@ -1492,6 +1505,7 @@ def check_page(screen, tap, sleep, log, cfg):
         if lay["level"]:
             x1, y1, x2, y2 = lay["level"]
             before = _gray(img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
+        needs_before = _read_needs_quietly(img, row, page)
         tap(*row["buy"])
         # 2026-12-14: poll for the purchase showing (button dark, or the two-tap
         # arm); the 1.0 s wait is the timeout. Only a positive read of the new
@@ -1533,6 +1547,14 @@ def check_page(screen, tap, sleep, log, cfg):
             x1, y1, x2, y2 = lay["level"]
             now = _gray(after_img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
             changed = now.shape == before.shape and float(np.abs(now - before).mean()) > 3.0
+        if not changed and before is None and after is not None:
+            # No level box (Statues, Research, Monuments): with resources for the
+            # next one too, Buy stays lit after a purchase and it went uncounted,
+            # so the next check bought again (CodeRabbit, PR #279). The panel
+            # then asks for the next level's amounts: a cost read on both frames
+            # that differs is the purchase. The "have" side is not compared, it
+            # moves while the bot mines.
+            changed = _needs_moved(needs_before, _read_needs_quietly(after_img, after, page))
         if not changed:
             return "Buy tapped, no visible change", row, False
         count = _add_bought(name)

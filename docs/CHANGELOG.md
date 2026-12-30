@@ -11,6 +11,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Leftovers of PRs #279, #290 and #291 (branch `fix/leftovers-290-291-statues`)
+
+- Problem: PR #298 brought `runtime` into `main`, but three older PRs held more than
+  `runtime` did. #290 had a rounding fix (a tie in a target amount rounds as the dashboard
+  does), #291 the results of the 2026-12-29 20:02 trial ("prediction stays off"), and #279
+  an open CodeRabbit finding: on a panel without a level box (Statues, Research,
+  Monuments) a purchase counted only when Buy went dark. With resources for the next one
+  too, Buy stays lit, the build went uncounted and the next check could build again.
+- Change: the two commits are cherry-picked (their entries are under 2026-12-29).
+  `check_page` reads the cost amounts before the tap and after it; on a page without a
+  level box, a cost read on both frames that asks for another amount counts as the
+  purchase (`_needs_moved`). The "have" side is not compared: it moves while the bot mines.
+- Behavior change: such a purchase is now counted at once instead of at the next export
+  or by hand. An unread amount on either frame is no evidence, as before.
+- Verified: `tests.test_targets` (new
+  `test_a_lit_buy_counts_when_the_panel_asks_for_the_next_amounts`),
+  `tests.test_upgrade_targets`, `tests.test_build_targets`, `tests.test_game_data`.
+  Simulated only: no build with Buy still lit was seen in game. Deploy: bot restart.
+
 ### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
 
 - Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5c. Nothing the bot taps
