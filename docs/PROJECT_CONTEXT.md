@@ -167,7 +167,9 @@ conditions read these values.
   back to the mine: a screen left on the Digsite cannot hold the bot for
   good. A bot workflow that visits the Digsite holds the lock, so it does not
   start the mode. Not checked in game yet.
-- **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
+- **Star levels** (2026-12-25; since 2026-12-31 a fresh star total on the mine's
+  resource panel that covers a cost brings the exact balance read forward,
+  `passive_due`): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
   Currencies panel's stars tab (balance, read every 5 to 30 min depending on

@@ -153,6 +153,89 @@ class CalculationTest(Clean):
             sl.tick(*args)                              # still "due": left for an hour, not reopened
             self.assertEqual(page.call_count, 1)
 
+    def rows(self, *rows):
+        from features import resource_panel
+        made = [resource_panel.Row(index=i, y=0, x=0, gain=None, per_min=False, total=total, raw="",
+                                   icon=icon, kind=kind, known_icon=known)
+                for i, (icon, kind, total, known) in enumerate(rows)]
+        return mock.patch.object(resource_panel, "latest", return_value=made)
+
+    def test_the_resource_panel_names_the_signs_it_could_pay_for(self):
+        stars = {"aries": 10408, "cancer": 500, "leo": 900}
+        with self.rows(("star_aries", "star", 10400.0, True),        # rounded: counts when >= cost only
+                       ("star_cancer_2", "star", 500.0, True),       # a second icon of the same sign
+                       ("star_cancer", "star", 510.0, True),         # named once
+                       ("star_leo", "star", None, True),             # unread total
+                       ("star_super", "star", 9e9, True),            # not a sign
+                       ("ore_leo", "ore", 9e9, True),
+                       ("u123", "star", 9e9, False)) as latest:
+            self.assertEqual(sl.passive_due(stars, 1000.0), ["cancer"])
+            latest.assert_called_once_with(sl.PASSIVE_MAX_AGE_S)
+            sl._blocked["cancer"] = 5000.0
+            self.assertEqual(sl.passive_due(stars, 1000.0), [])
+        with mock.patch("features.resource_panel.latest", side_effect=RuntimeError("x")):
+            self.assertEqual(sl.passive_due(stars, 1000.0), [])
+
+    def test_a_fresh_panel_total_brings_the_exact_read_forward_within_the_minimum(self):
+        self.levels(aries=20)
+        have, ts, clock = {"aries": 9000.0}, [0.0], [10000.0]
+
+        def refresh(*_a, **_k):
+            ts[0] = clock[0]
+            return []
+        with mock.patch.object(game_data, "refresh", side_effect=refresh) as read, \
+                mock.patch.object(game_data, "tab_ts", side_effect=lambda _t: ts[0]), \
+                mock.patch.object(game_data, "panel_value", side_effect=lambda _t, s, **_k: have.get(s)), \
+                mock.patch.object(sl.ui_nav, "where", return_value="mine"), \
+                mock.patch.object(sl.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(sl, "collect", return_value=(["aries 20 -> 21"], {"aries"})) as page:
+            args = (mock.Mock(), mock.Mock(), mock.Mock(), self.logs.append)
+            sl.tick(*args)                                  # the first read: 9000, not enough
+            self.assertEqual(read.call_count, 1)
+            self.assertGreaterEqual(sl._next_read, clock[0] + sl.MIN_READ_S)
+            with self.rows(("star_aries", "star", 10400.0, True)):      # below the cost: no hint
+                clock[0] += 400.0
+                sl.tick(*args)
+            self.assertEqual(read.call_count, 1)
+            with self.rows(("star_aries", "star", 10500.0, True)):
+                clock[0] = ts[0] + sl.MIN_READ_S - 1                    # too soon after the last read
+                sl.tick(*args)
+                self.assertEqual(read.call_count, 1)
+                clock[0] = ts[0] + sl.MIN_READ_S
+                sl.tick(*args)                                          # read now; the exact 9000 decides
+                self.assertEqual((read.call_count, page.call_count), (2, 0))
+                have["aries"] = 10450.0
+                clock[0] += sl.MIN_READ_S
+                self.assertEqual(sl.tick(*args), ["aries 20 -> 21"])
+                self.assertEqual((read.call_count, page.call_count), (3, 1))
+        self.assertEqual(sum("resource panel shows enough for aries" in m for m in self.logs), 2)
+
+    def test_a_hinted_read_that_fails_is_not_repeated_every_check(self):
+        self.levels(aries=20)
+        clock = [10000.0]
+        sl._next_read = float("inf")
+        with mock.patch.object(game_data, "refresh", return_value=["stars"]) as read, \
+                mock.patch.object(game_data, "tab_ts", return_value=0.0), \
+                mock.patch.object(sl.ui_nav, "where", return_value="mine"), \
+                mock.patch.object(sl.time, "time", side_effect=lambda: clock[0]), \
+                self.rows(("star_aries", "star", 20000.0, True)):
+            args = (mock.Mock(), mock.Mock(), mock.Mock(), self.logs.append)
+            for _ in range(4):
+                sl.tick(*args)
+                clock[0] += 60.0
+            self.assertEqual(read.call_count, 1)
+
+    def test_a_hint_away_from_the_mine_reads_nothing_and_is_not_used_up(self):
+        self.levels(aries=20)
+        sl._next_read = float("inf")
+        with mock.patch.object(game_data, "refresh") as read, \
+                mock.patch.object(game_data, "tab_ts", return_value=0.0), \
+                mock.patch.object(sl.ui_nav, "where", return_value="menu"), \
+                self.rows(("star_aries", "star", 20000.0, True)):
+            self.assertEqual(sl.tick(mock.Mock(), mock.Mock(), mock.Mock(), self.logs.append), [])
+        read.assert_not_called()
+        self.assertEqual(sl._hint_ts, 0.0)
+
     def test_a_failed_read_waits(self):
         self.levels(aries=20)
         with mock.patch.object(game_data, "refresh", return_value=["stars"]) as read, \
