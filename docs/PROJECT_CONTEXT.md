@@ -1421,10 +1421,15 @@ cannot combine two presets.
 ## Facts and the Decision
 
 `features/arbiter.decide(beliefs, now, claim_memory)` is one decision per
-check: the Chain, the drone pause mode, the fixed toggles, the right toggle
-and the mine-hold field from their tables, the activity claim, and then the
-combo row that claim selects for the bomb, the Transmuter pulse and the
-suits. It is pure, and `floors.manage_autofire` actuates it. The bomb table
+check: first the activity claim, then the Chain, the drone pause mode, the
+fixed toggles, the right toggle and the mine-hold field from their tables,
+and then the combo row that claim selects for the bomb, the Transmuter pulse
+and the suits. It is pure. `floors.manage_autofire` actuates its bomb, hand
+and suits; the Chain, the pause mode, the toggles and the mine-hold field are
+still decided by the floor check's own `facts.live` call and only compared
+with the decision (`decision_vs_live` in the journal) until phase S5b of
+`docs/SIMPLIFY_PLAN.md` cuts over. What a decision could not decide is
+counted in `state.policy_errors` and shown on the Why? card. The bomb table
 of phases 3a to 3c (`features/policy/autofire.py`), its guards
 (`guards.py`) and the legacy chain kept beside it as a reverse shadow
 (`legacy_autofire.py`) were deleted with PR 5 of `docs/COMBO_ROWS_PLAN.md`;

@@ -11,6 +11,32 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### One claim, one decision: the claim first, a shadow comparison, errors counted (branch `refactor/simplify-s5-one-claim`)
+
+- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), first PR (S5a). Nothing the bot taps
+  changes.
+- `arbiter.decide` settles the activity claim before anything else, so the tables, the
+  combo row and the journal are decided for one claim.
+- The star step journals the decision it acted on. It used to hand the journal its
+  beliefs and let it decide a second time, after the move.
+- `auto_floor` (the published floor claim climbs or delves, so the drones run) is a belief
+  now; before, only the floor check's own tables knew it and the Decision's right toggle
+  could not.
+- The floor check still decides the Chain, the pause mode, the toggles, the right toggle
+  and the mine-hold field itself. It now compares them with the Decision's answers and
+  journals a difference as `decision_vs_live` (it shows as `[ARBITER] decision differs`
+  and on the Why? card). The cut-over to the Decision is the next PR, after a deployed
+  day of that record.
+- A decision that could not decide something (a table that raised, the claim, the combo
+  rows) is counted in `state.policy_errors`, logged once per new message
+  (`[ARBITER] decision error (...)`), written to the journal record as `errors` and shown
+  on the Why? card.
+- Verified: `tests/test_one_decision.py` (14 tests; the parity grid covers about 4,000
+  combinations), the 13 modules around the arbiter and the floor check (557 tests),
+  `tests/test_prestige_safety.py` unchanged, `node --test tests/*.cjs` (194).
+- Not verified: nothing in game. Not deployed. After a deploy, read the differences with
+  `tools/arbiter_journal.py temp/decisions.jsonl` before S5b.
+
 ### The old bomb rules, suit protocols and hold modes are deleted (branch `chore/combo-rows-pr5`)
 
 - Problem (owner 2026-12-30: "Complete the implementation please"): PR 5 of

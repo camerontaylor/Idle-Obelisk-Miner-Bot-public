@@ -40,6 +40,12 @@ function renderWhy(data) {
     + (data.age_s !== undefined ? ` · ${esc(_whyAge(data.age_s))} ago` : '');
   const differs = (data.differs || []).length
     ? `<div class="why-differs">shadow differs: ${(data.differs || []).map(esc).join('; ')}</div>` : '';
+  /* Decision errors since the start (a table that raised, the claim, the combo
+     rows): how often, and the last message. */
+  const errs = Object.entries(data.policy_errors || {})
+    .map(([kind, e]) => `${esc(kind)} x${esc(e.count)}: ${esc(e.last)}`);
+  const errors = errs.length
+    ? `<div class="why-differs">decision errors since the start: ${errs.join('; ')}</div>` : '';
   const notes = (data.notes || []).length
     ? `<div class="dim">${(data.notes || []).map(esc).join('; ')}</div>` : '';
   /* The claims on the floor (activities.py): the winning claim with its floor,
@@ -62,7 +68,7 @@ function renderWhy(data) {
   const rows = Object.entries(data.beliefs || {}).map(([k, b]) =>
     `<tr><td>${esc(k)}</td><td class="${b.exact ? '' : 'guess'}">${esc(_whyVal(b.value))}</td>`
     + `<td class="dim">${esc(_whyAge(b.age_s))}</td><td class="dim">${esc(b.source)}</td></tr>`).join('');
-  el.innerHTML = `<div class="why-head">${head}</div>${claimsHtml}<div class="dim">${when}</div>${differs}${notes}`
+  el.innerHTML = `<div class="why-head">${head}</div>${claimsHtml}<div class="dim">${when}</div>${differs}${errors}${notes}`
     + because + `<table class="why-beliefs"><tbody>${rows}</tbody></table>`;
 }
 
