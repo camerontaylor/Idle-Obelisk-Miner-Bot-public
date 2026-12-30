@@ -133,7 +133,8 @@ class WatchDisplayTests(unittest.TestCase):
             self.w.state.workflows = {}
             self.w._load_hits()
             star = self.w.state.watch_hits["@stars"]
-            self.assertEqual((star["hits_today"], star["last_hit"]), (3, "tapped 1 star"))
+            # The third tap was inside the 5 s throttle, so only the first two were saved.
+            self.assertEqual((star["hits_today"], star["last_hit"]), (2, "tapped 2 stars"))
             self.assertGreater(star["last_hit_ts"], 0)
 
     def test_star_hit_throttle_window_ends(self):
