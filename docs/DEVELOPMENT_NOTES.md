@@ -6,7 +6,7 @@ items. Architecture and feature behavior are described in
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md); this file records what was learned
 while building the crafting worker (retired 2026-12-30), the obelisk fight, floor trips, surplus-ore selling,
 auto-prestige and the bomb rotation (2026-11-22 to 2026-11-23). The dated list
-of changes is in [CHANGELOG.md](CHANGELOG.md).
+of changes is in [changelog.d/](changelog.d/README.md) and, before 2026-12-31, [CHANGELOG.md](CHANGELOG.md).
 
 Retired 2026-12-30 (owner decision of that day; docs/SIMPLIFY_PLAN.md
 section 6): the crafting worker, its bar/ore/sell/floor templates and its
