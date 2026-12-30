@@ -302,6 +302,13 @@ def settings_schema():
     return jsonify(registry.schema())
 
 
+@config_bp.route("/api/config/layout", methods=["GET"])
+def settings_layout():
+    """Settings tab layout: the tiers shown by default and the short Tuning list;
+    everything else is under the Advanced fold."""
+    return jsonify(registry.layout())
+
+
 def _log_ignored_strategy():
     """A settings body carried a strategy section: the store is the Strategy
     card's only (review follow-up 3, CR F5). Never raises."""
