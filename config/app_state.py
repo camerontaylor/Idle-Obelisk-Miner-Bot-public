@@ -166,6 +166,7 @@ items_last_status = ""               # features/items.py: last cycle result
 items_used = 0                       # confirmed item uses
 items_chest_batches = 0              # item chest openings
 items_relic_batches = 0              # relic chest openings
+workflow_leaves = {}                 # features/leave_stats.py: per workflow, runs that left the mine / started with paused drones
 hud_record_shadow = None             # features/hud_record.py: {checks, no_record, differing} of the floor check's comparison
 floor_auto_restored = 0               # floor Auto switched back on by features/floor_auto.py
 floor_auto_would_request = 0          # ... times it found Auto off and a floor_manager request was possible (S5d shadow)

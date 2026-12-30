@@ -43,6 +43,34 @@ Local, unversioned changes (`config/user_workflows.json`,
   answers, no Decision of this check, a Decision with failed tables, the
   toggles copied. Full Python suite (4,091) before the last test was added.
 - **Unverified.** Not deployed; the setting has not been on in the game.
+### Counted: which workflow runs leave the mine with paused drones; the idle Items run is quiet (branch `feat/simplify-s6-leave-stats`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), old R9 ("`leaves_mine`
+  on workflows that open menus, the engine resumes drones as a pre-step"),
+  counting only. Nothing the bot taps changes.
+- **Problem.** The pre-step would switch paused drones on at the start of
+  every workflow marked `leaves_mine`, instead of at the first tap that
+  leaves the mine. Nobody has counted which workflows leave the mine, how
+  soon, or how often a marked workflow would then stay on the mine and have
+  ended the pause for nothing.
+- **Change.** `features/leave_stats.py`: `workflows._run_workflow` (now a
+  thin wrapper around `_run_workflow_body`) opens and closes a record per
+  top-level run, and the tapper's leave hook (`floors._leave_mine_hook`)
+  notes the first leaving tap and whether it switched the drones on. Totals
+  per workflow in `state.workflow_leaves` (`runs`, `paused_at_start`,
+  `left`, `left_paused`, `stayed_paused`, `resumed_by_hook`,
+  `leave_after_s`), journaled once an hour as stage `leave_stats`. A leaving
+  tap outside any run is counted under `(no workflow)`.
+- **Also.** Seen on the live bot after the 01:01 deploy: the new `items`
+  workflow logged "starting / completed" every minute with `ITEMS_ENABLED`
+  off. Such a run is now skipped without the lock and logged once
+  ("nothing to do (ITEMS_ENABLED is off)"), like an all-idle target run.
+- **Verified.** `tests/test_leave_stats.py` (9): the four kinds of run, a
+  leave outside a run, the hourly journal entry, a failing journal, the
+  wrapper (nested runs not counted, the record closed when the body raises,
+  a failing counter never breaks a run), the hook's report, the quiet Items
+  skip.
+- **Unverified.** Not deployed.
 
 ### Live star priority set to `cheapest` (local config)
 
