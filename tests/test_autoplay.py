@@ -255,14 +255,16 @@ class RunTrackerTest(unittest.TestCase):
             self.assertFalse(check(150, hb=0))                 # 0: the usual target + buffer
             # outside the patch: the default mode is no pets mode
             from features.policy import strategy as policy
-            self.assertNotIn(policy.current().floor_mode, ("pets", "happybot"))
+            self.assertFalse(policy.current().star_after_climb)
+            self.assertFalse(policy.current().buy.buy_all_unlimited)
 
     def test_happybot_is_a_progression_run(self):
         from features import floors
         from features.policy import strategy as policy
         with patch.object(floors.s, "FLOOR_PRIORITY", "happybot", create=True):
-            self.assertEqual(policy.current().floor_mode, "happybot")
-            self.assertEqual(floors.active_priority(), "progression")
+            # "progression": climb first, the stars and hold after it.
+            self.assertTrue(policy.current().star_after_climb)
+            self.assertEqual((floors.climbs_first(), floors.park_follows()), (True, False))
 
     def test_prestige_level_watcher_hits_at_the_prestige_level(self):
         """Owner 2026-12-11: the passive check on frame-loop frames queues

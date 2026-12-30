@@ -1,5 +1,6 @@
-"""The floor mode is a strategy field (POST /api/strategy/field). The older
-/api/floor_priority route was removed on 2026-12-30 (docs/SIMPLIFY_PLAN.md S0)."""
+"""The strategy card's field route (POST /api/strategy/field). The older
+/api/floor_priority route was removed on 2026-12-30 (docs/SIMPLIFY_PLAN.md S0)
+and the floor mode field went with the dissolved modes (S3b)."""
 import json
 import tempfile
 import unittest
@@ -44,19 +45,24 @@ class FloorPriorityApiTest(unittest.TestCase):
                 client = app.test_client()
                 self.assertEqual(client.get("/api/floor_priority").status_code, 404)
                 self.assertEqual(client.post("/api/floor_priority", json={"mode": "contracts"}).status_code, 404)
-                r = client.post("/api/strategy/field", json={"key": "floor_mode", "value": "contracts"})
+                r = client.post("/api/strategy/field",
+                                json={"key": "activities.star_follow", "value": False})
                 self.assertEqual(r.status_code, 200)
                 self.assertEqual(s.FLOOR_PRIORITY, "stars")     # phase 6: no old-key write
                 saved = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "stars")
                 self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 48)
                 self.assertEqual(saved["bombs"]["BOMB_EXCESS"], 1050)
-                # Phase 2/6: the store is the only home of the floor mode.
-                self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "contracts")
+                # Phase 2/6: the store is the only home of the setting.
+                self.assertIs(saved["strategy"]["overrides"]["deep"]
+                              ["activities.star_follow"], False)
                 before = path.read_text(encoding="utf-8")
-                r = client.post("/api/strategy/field", json={"key": "floor_mode", "value": "nope"})
-                self.assertEqual(r.status_code, 400)
-                self.assertEqual(path.read_text(encoding="utf-8"), before)
+                # The retired floor mode field and an invalid value are 400s.
+                for body in ({"key": "floor_mode", "value": "contracts"},
+                             {"key": "activities.star_follow", "value": "nope"}):
+                    r = client.post("/api/strategy/field", json=body)
+                    self.assertEqual(r.status_code, 400, body)
+                    self.assertEqual(path.read_text(encoding="utf-8"), before)
 
     def test_a_stale_field_edit_answers_409_and_changes_nothing(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as folder:
@@ -71,7 +77,8 @@ class FloorPriorityApiTest(unittest.TestCase):
                     patch.object(policy, "BASE_DIR", root):
                 client = app.test_client()
                 r = client.post("/api/strategy/field",
-                                json={"key": "floor_mode", "value": "stars", "preset": "deep"})
+                                json={"key": "activities.delve", "value": True,
+                                      "preset": "deep"})
                 self.assertEqual(r.status_code, 409)                     # reload, do not land
                 self.assertTrue(r.get_json()["stale"])
                 self.assertFalse(r.get_json()["ok"])

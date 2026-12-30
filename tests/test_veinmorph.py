@@ -43,33 +43,34 @@ class PanelTest(unittest.TestCase):
 
 
 class FloorPriorityTest(unittest.TestCase):
-    """`floors.active_priority`: `veinmorph` and `delve_stars` are plain star
-    following, whatever the Veinmorpher stock or Deep Delve say; `pets` and
-    `happybot` are progression; every other mode is itself."""
+    """`floors.climbs_first` and `floors.park_follows` replace the old
+    active_priority (S3b): `veinmorph` and `delve_stars` are plain star
+    following (the park follows a buff), whatever the Veinmorpher stock or
+    Deep Delve say; `pets` and `happybot` climb first; every other mode is
+    itself."""
 
-    def mode(self, setting, count=None, delve=False):
-        from types import SimpleNamespace
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode=setting)), \
+    def flags(self, setting, count=None, delve=False):
+        record = legacy_modes.record(setting)
+        with mock.patch.object(floors.policy, "current", return_value=record), \
                 mock.patch.object(floors, "_last_vein", count), \
                 mock.patch.object(floors, "delve_on", return_value=delve), \
                 mock.patch.object(floors, "_delve_live", delve):
-            return floors.active_priority(log=lambda m: None)
+            return floors.climbs_first(), floors.park_follows()
 
     def test_veinmorph_and_delve_stars_follow_stars(self):
         for setting in ("veinmorph", "delve_stars"):
             for count in (None, 0, 947, 1050, 5000):
                 for delve in (False, True):
-                    self.assertEqual(self.mode(setting, count, delve), "stars",
+                    self.assertEqual(self.flags(setting, count, delve), (False, True),
                                      (setting, count, delve))
 
     def test_the_other_modes(self):
-        for setting, want in (("pets", "progression"), ("happybot", "progression"),
-                              ("progression", "progression"), ("stars", "stars"),
-                              ("contracts", "contracts"), ("leveling", "leveling"),
-                              ("platinize", "platinize")):
+        for setting, want in (("pets", (True, False)), ("happybot", (True, False)),
+                              ("progression", (True, False)), ("stars", (False, True)),
+                              ("contracts", (False, False)), ("leveling", (False, False)),
+                              ("platinize", (False, True))):
             for count in (10, 5000):
-                self.assertEqual(self.mode(setting, count), want, (setting, count))
+                self.assertEqual(self.flags(setting, count), want, (setting, count))
 
 
 class TargetYieldTest(unittest.TestCase):
