@@ -11,6 +11,25 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Counted: screenshot streams open at the same time (branch `feat/simplify-s6-stream-count`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("one shared gRPC stream
+  with subscribers"), counting only. Nothing the bot does changes.
+- **Why count first.** The pulse, the transmute statistics and the fast
+  crosshairs each open a `streamScreenshot` subscription on a connection of
+  their own, each carrying every frame (about 260 MB/s of pixels). One
+  shared stream with subscribers would save that only while two are open
+  together, and it would put a dispatcher into the pulse's frame-to-press
+  path. Whether two are ever open together on the live bot is not known.
+- **Change.** `core/emu_grpc.py` counts a stream when its reader thread
+  started and when it closes: `stream_stats()` returns `open`, `opened`,
+  `max_open`, `overlaps` and `overlap_s`. The log gets
+  `[GRPC] a second screenshot stream is open beside the first` and, when the
+  overlap ends, `[GRPC] two screenshot streams were open together for N s`.
+- **Verified.** `tests/test_stream_count.py` (3) and the gRPC, crosshair and
+  pulse test modules.
+- **Unverified.** Not deployed.
+
 ### Counted: which workflow runs leave the mine with paused drones; the idle Items run is quiet (branch `feat/simplify-s6-leave-stats`)
 
 - Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), old R9 ("`leaves_mine`
