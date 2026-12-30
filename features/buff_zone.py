@@ -404,19 +404,23 @@ def starburst_detect(frame):
 
 def recharge_detect(frame):
     """Watcher detect: a hit on the rising edge of a Bomb Recharge buff
-    (inert while the template is missing, in observe mode only logs)."""
+    (inert while the template is missing).
+
+    The Chaos Totem has one switch (docs/SIMPLIFY_PLAN.md S3c): the workflow
+    `buff_totem`, which triggers on this hit. BUFF_ZONE_MODE does not gate it
+    any more: before, the totem needed that setting on `act` as well as the
+    workflow switched on. A hit with the workflow off queues nothing."""
     img, now = frame.img, frame.ts
-    m = mode()
-    if m == "off" or not recharge_template_exists(now):
+    if not recharge_template_exists(now):
         return None
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
     edge = _recharge.update(recharge_visible(gray), now)
     if edge == "rise":
-        _log("Bomb Recharge buff appeared" + (" (observe only)" if m == "observe" else " -> Chaos Totem"))
+        _log("Bomb Recharge buff appeared")
         _publish(recharge_ts=now)
-        return "bomb recharge buff" if m == "act" else None
+        return "bomb recharge buff"
     if edge == "fall":
         _log("Bomb Recharge buff gone")
         _publish()

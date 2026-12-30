@@ -543,7 +543,9 @@ class PlatinizePresetTest(unittest.TestCase):
         for row_id, row in rows.items():
             bombs = [row["auto"]] + [step.get("auto") for step in row["steps"]]
             self.assertNotIn("exp", bombs, row_id)
-        self.assertFalse(strategies.preset("platinize")["buy.exp_gain_rush"])
+        # The Exp Gain rush has no switch any more (S3c): it follows the Exp
+        # Gain target, so no preset carries a field for it.
+        self.assertNotIn("buy.exp_gain_rush", strategies.preset("platinize"))
 
     def test_the_record_never_prestiges_and_stores_no_hold_mode(self):
         from features.policy import strategy

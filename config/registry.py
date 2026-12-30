@@ -135,10 +135,11 @@ _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on
 
 _BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): watchers on the frame loop / '
                    'star stream frames that read the left buff column. "act": the star buff start queues the floor '
-                   'manager at once, the star buff end is noticed faster, and a Bomb Recharge buff (Elixir, lootbug) '
-                   'queues one Chaos Totem use (works with Items off; needs <code>images/workflows/hud/'
-                   'bomb_recharge_buff_tpl.png</code>, inert until it exists). "observe": detect, log and save '
-                   'fixtures under <code>temp/buffzone/</code>, react to nothing. Saved changes apply at once.')
+                   'manager at once and the star buff end is noticed faster. "observe": detect, log and save '
+                   'fixtures under <code>temp/buffzone/</code>, react to nothing. The Chaos Totem on a Bomb '
+                   'Recharge buff is not set here: its one switch is the workflow <b>Buff zone: Chaos Totem on '
+                   'Bomb Recharge</b> (needs <code>images/workflows/hud/bomb_recharge_buff_tpl.png</code>, inert '
+                   'until it exists). Saved changes apply at once.')
 
 _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): reads the collected-resources panel '
                         '(top right of the mine: gain, stock and icon per row) on the star stream frames and appends '
