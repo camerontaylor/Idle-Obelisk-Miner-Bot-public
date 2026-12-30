@@ -525,7 +525,7 @@ class ConfigApiSafetyTests(unittest.TestCase):
             with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
                 client = app.test_client()
                 for endpoint, filename, good, bad in (
-                    ("settings", "user_settings.json", {"adb": {"ADB_AUTO_CONNECT": False}},
+                    ("settings/patch", "user_settings.json", {"adb": {"ADB_AUTO_CONNECT": False}},
                      {"adb": {"ADB_AUTO_CONNECT": "false"}}),
                     ("workflows/full", "user_workflows.json", {"a": {"steps": []}},
                      {"a": {"steps": [{"type": "call_workflow", "target": "absent"}]}})):

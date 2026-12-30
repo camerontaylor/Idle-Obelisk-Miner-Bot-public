@@ -197,8 +197,11 @@ The response lists `live` (key, old, new) and `restart` (keys saved but not in
 use). Because only posted keys are touched, a form loaded earlier cannot write
 stale values over a change made elsewhere (the Home card, a second browser, a
 hand edit). `GET /api/config/pending` compares the file with the settings
-module and lists what a restart would change. `POST /api/config/settings`
-(whole document, nothing applied) is unchanged for scripts.
+module and lists what a restart would change. The patch route is the only way
+to save: `POST /api/config/settings` (whole document) was removed on 2026-12-30
+(S4 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md)) and answers 405. Its body became
+the entire file, so a partial body wiped every other saved setting
+(2026-12-10).
 
 The live Tuning switch `COMBO_ROWS_ACTUATE` (default off) is read at call time
 by the arbiter and `/api/combos`: turning it on or off changes which

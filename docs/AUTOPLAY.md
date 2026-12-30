@@ -203,8 +203,8 @@ The World 2 upgrade **Experience Gain** multiplies all XP by (1 + 0.15 L)
 go for it first and sell the ore they do not need
 (`features/econ.py`; research in DEVELOPMENT_NOTES "Gold economy and Exp
 Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
-162, `EXP_GAIN_TARGET` 24, `SELL_SURPLUS` on, `CONTRACT_FLOOR_FOLLOW` off,
-`PRESTIGE_TRANSMUTER` on, `BUY_ALL_PASSES` 2.
+162, `EXP_GAIN_TARGET` 24, `SELL_SURPLUS` on, `CONTRACT_FLOOR_FOLLOW` off
+(retired 2026-12-30), `PRESTIGE_TRANSMUTER` on, `BUY_ALL_PASSES` 2.
 
 - **Exp Gain first** (`EXP_GAIN_TARGET`, 0 = off): once the run has reached
   floor 43, `craft_and_buy` buys only the Upgrade Pickaxe (20 taps at the
@@ -246,7 +246,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   templates exist only for Lapis through Frostbite, so Icebloom, Pinguinus and
   the Jungle/Volcano ores (Macawrock onward) are logged as "not found" and not
   sold yet.
-- **Contracts**: `CONTRACT_FLOOR_FOLLOW` off skips the contract floor jump;
+- **Contracts**: no contract floor jump (the setting `CONTRACT_FLOOR_FOLLOW`
+  that switched it was retired on 2026-12-30; `contracts_buy` never jumps);
   Ore Sell Price (+15 % per level) is bought to level 7 every run
   (`buy_rows` entry `ore_sell_price_tpl@7`) with `CONTRACT_PLAN` prestige;
   `deep` and `fight` keep it at its gate level ([CONTRACTS.md](CONTRACTS.md)).

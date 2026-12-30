@@ -17,21 +17,22 @@ from core.tapper import tap
 from features.menu_guard import menu_open as _menu_open
 
 
-def _log(msg: str, level_attr: str = "FOUNDERS_LOG_LEVEL", log=None):
+def _log(msg: str, log=None):
+    """One line: through the workflow's logger during a run, else at the
+    component's level (FOUNDERS_LOG_LEVEL)."""
     if log is not None:
         log(msg)
     else:
-        bot_log(msg, getattr(s, level_attr, "FULL"))
+        bot_log(msg, getattr(s, "FOUNDERS_LOG_LEVEL", "FULL"))
 
 
 def _click(cx: int, cy: int, what: str, log=None):
     j = int(getattr(s, "FOUNDERS_TAP_JITTER_PX", 4))
-    _log(f"[FOUNDERS] tap {what} at ({cx},{cy}) jitter=+/-{j}px",
-         "FOUNDERS_LOG_LEVEL_CLICK", log)
+    _log(f"[FOUNDERS] tap {what} at ({cx},{cy}) jitter=+/-{j}px", log=log)
     stuck_guard.name_next(f"founders:{what}")
     ok = tap(cx, cy, jitter=j)
     if not ok:
-        _log(f"[FOUNDERS] tap failed: {what} at ({cx},{cy})", "FOUNDERS_LOG_LEVEL_CLICK", log)
+        _log(f"[FOUNDERS] tap failed: {what} at ({cx},{cy})", log=log)
     return ok
 
 
