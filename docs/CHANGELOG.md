@@ -11,6 +11,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### A game message over the auto-fire slot no longer makes every check switch again (branch `fix/autofire-slot-hidden-toast`)
+
+- **Seen live.** 2026-12-31 04:52:34, 07:05:21 and 07:05:28:
+  `[FLOORS] auto-fire switch to plenty not confirmed: Stop 1.0, slot scores`
+  all between 0.2 and 0.4. The frame the check saved
+  (`temp/autofire_unconfirmed_plenty.png`) shows why: a game message box
+  ("Dino Level 10! Rolled on: 207.9e6/117.0e6", top left, a few seconds)
+  lies over the slot icon. The Bomb of Plenty was selected and auto-fire was
+  on. Because the icon could not be read, `_applied` stayed on the old bomb
+  and the next check switched auto-fire off and on again, for as long as the
+  message was up; the pulse worker stopped meanwhile ("auto-fire shows
+  nothing").
+- **Not a regression.** The same "auto-fire shows nothing" stops are in the
+  log of 2026-12-30 22:13 and 22:17, before any of the S5 changes; the three
+  unconfirmed switches came with the short target-hold stretches after a
+  star buff ended, which is when the bomb changes at all.
+- **Change.** `floors.slot_hidden(img)`: at least 60 % of the slot region
+  has the game's dark text-box fill (83 % on the live frame; at most 23 % on
+  every other frame in `tests/data/floors`). When a switch ends with Stop
+  visible, no readable icon and a hidden slot, the check takes the bomb as
+  switched and says so in the log; the next check that can read the icon
+  follows the screen, as it always does. An unreadable icon without a
+  message box stays "switch not confirmed".
+- **Verified.** `tests/test_autofire_slot_hidden.py` (5): the live corner of
+  the frame pasted into a real panel frame is hidden with Stop visible; no
+  other frame reads as hidden; a hidden switch is taken once and not
+  repeated; a later readable frame that shows another bomb is switched
+  again; an unreadable icon without a message stays unconfirmed. The floor
+  check, arbiter and pulse test modules pass.
+- **Unverified.** Not deployed. The pulse worker still waits while the
+  message hides the icon (it must see the bomb it fires).
+
 ### `floor_mode` dissolved into switches; strategy store version 9 (S3b; branch `feat/simplify-s3b-floor-mode`)
 
 - Problem (old phase R6; owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md)): the
