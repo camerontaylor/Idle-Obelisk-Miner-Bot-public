@@ -11,6 +11,41 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### One home for atomic JSON writing, file rotation, the frame poll and the close-button region (S7; branch `refactor/simplify-s7-shared-helpers`)
+
+- Phase S7 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), the shared helpers that
+  do not touch `floors.py`. A refactor: every file is written with the same
+  bytes and every wait has the same timing, with the two exceptions named
+  below. Written by a DeepSeek subagent, reviewed and corrected by the S5
+  session.
+- **Atomic JSON.** `config/json_store.atomic_write_json` takes `indent`,
+  `sort_keys`, `ensure_ascii`, `trailing_newline` and `allow_nan` (defaults:
+  its old output). `targets._save`, `arch_search._write_state`,
+  `detect_floor._write_json` and `metrics.record` call it instead of their
+  own "write `.tmp`, then replace". Side effect: those four writes are now
+  flushed to disk and retried when the target is briefly locked, as the
+  helper always did.
+- **Rotation.** New `core/rotate.rotate(path, max_bytes, keep)`; the
+  numbered-suffix rotations of `arbiter`, `resource_panel` and
+  `transmute_stats` call it.
+- **Polling.** `stats_export._poll` and `archaeology._poll` call
+  `core.poll.poll_frames(check_first=True)`. One edge differs: a run that is
+  already cancelled returns without a capture, where the old loop captured
+  once first.
+- **Close-button region.** `items` and `targets` take it from
+  `config/screens.CLOSE_ROI` instead of a copy of the tuple.
+- **Left alone on purpose.** `items._wait_until` and `drone_suits._poll`
+  (a fixed number of sleeps; expressing that through `poll_frames` needed a
+  counting fake clock and read worse than the loop), the binary and
+  multi-file writers (`screen_cache`, `flight_recorder`, `notice_archive`,
+  `upgrade_rows`, `agent_jobs`), `web/secret_key.py` (must not replace an
+  existing key), `core/file_logger` (its own rotation scheme), the loops
+  that tap or need two equal frames (`event_collect`, `currency_panel`,
+  `freebies`, `arch_actions`), and everything in `floors.py`, `ui_nav.py`
+  and `workflows.py` (menu open and close move after the `floors.py` split).
+- **Verified.** Full Python suite (4,114) and 215 JavaScript tests on the
+  branch merged with main at `497982d2`. Not deployed.
+
 ### `floor_mode` dissolved into switches; strategy store version 9 (S3b; branch `feat/simplify-s3b-floor-mode`)
 
 - Problem (old phase R6; owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md)): the
