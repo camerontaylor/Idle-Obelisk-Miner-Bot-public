@@ -778,12 +778,12 @@ def _step_defer(step: dict, wf: dict) -> bool:
 
 
 def _read_number_in(img_gray, roi):
-    """Digits in roi via the Smart Craft glyph reader (same pixel font), or None."""
-    from features import smart_craft  # lazy: heavy module, glyphs loaded at its start()
-    if not smart_craft._glyphs:
-        smart_craft.load_templates()
-    text = smart_craft.read_text(img_gray, roi)
-    return smart_craft.parse_int(text) if text else None
+    """Digits in roi via the pixel-font glyph reader, or None."""
+    from features import screen_readers
+    if not screen_readers._glyphs:
+        screen_readers.load_templates()
+    text = screen_readers.read_text(img_gray, roi)
+    return screen_readers.parse_int(text) if text else None
 
 
 def _step_read_number(step: dict, wf: dict) -> bool:

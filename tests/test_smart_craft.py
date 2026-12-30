@@ -14,27 +14,6 @@ from config.user_overrides import apply_overrides_to_settings, normalize_user_se
 from test_founders import ROOT, load_module
 
 
-GLYPH_GAP = 5
-
-
-def render(text, height=40):
-    """Compose a grayscale text line from the shipped glyph variants."""
-    import cv2
-    glyphs = {}
-    for path in sorted((ROOT / "images/smart_craft/digits").glob("*.png")):
-        char = path.stem.split("_")[0]
-        glyphs.setdefault("/" if char == "slash" else char, cv2.imread(str(path), 0))
-    width = sum(glyphs[c].shape[1] + GLYPH_GAP for c in text) + 20
-    img = np.full((height, width), 16, np.uint8)
-    x = 10
-    for char in text:
-        g = glyphs[char]
-        y = (height - g.shape[0]) // 2
-        img[y:y + g.shape[0], x:x + g.shape[1]][g > 0] = 230
-        x += g.shape[1] + GLYPH_GAP
-    return img
-
-
 class SmartCraftBase(unittest.TestCase):
     def setUp(self):
         self.state = types.ModuleType("config.app_state")
@@ -69,6 +48,8 @@ class SmartCraftBase(unittest.TestCase):
         self.feature.s = self.settings
         self.feature.state = self.state
         self.feature.time = types.SimpleNamespace(sleep=Mock(), time=lambda: 100.0)
+        from features import screen_readers
+        self.readers = screen_readers
         bars, glyphs = self.feature.load_templates()
         self.assertEqual(glyphs, 11)
         self.assertGreaterEqual(set(self.feature._bars),
@@ -77,25 +58,10 @@ class SmartCraftBase(unittest.TestCase):
 
 
 class ReadingTests(SmartCraftBase):
-    def test_reads_every_digit_and_cost_text(self):
-        for text in ("0123456789", "10341", "0/35", "1049/8", "7"):
-            with self.subTest(text=text):
-                img = render(text)
-                self.assertEqual(self.feature.read_text(img, (0, 0, img.shape[1], img.shape[0])), text)
-
-    def test_stray_blob_or_empty_roi_is_unreadable(self):
-        img = render("12")
-        img[24:28, img.shape[1] - 8:img.shape[1] - 4] = 230   # '.'-sized blob
-        self.assertIsNone(self.feature.read_text(img, (0, 0, img.shape[1], img.shape[0])))
-        blank = np.full((40, 80), 16, np.uint8)
-        self.assertIsNone(self.feature.read_text(blank, (0, 0, 80, 40)))
-
     def test_parsing(self):
         self.assertEqual(self.feature.parse_cost("12/35"), (12, 35))
         for bad in (None, "", "35", "1/2/3", "/5", "5/0"):
             self.assertIsNone(self.feature.parse_cost(bad))
-        self.assertEqual(self.feature.parse_int("0"), 0)
-        self.assertIsNone(self.feature.parse_int("1/2"))
 
     def test_shortfall_sums_needs_and_ignores_covered_bars(self):
         rows = [("adamant", 0, 35, 397), ("adamant", 0, 8, 1300), ("runite", 0, 10, 1650),
@@ -188,22 +154,6 @@ class FreeRowTests(SmartCraftBase):
         f._confirm_purchase = Mock(return_value=(True, None, None, "level 0 -> 1"))
         self.assertEqual(f.buy_upgrades(f._run_generation), 2)
         self.assertEqual([c.args[:2] for c in f.tap.call_args_list], [(752, 401), (752, 848)])
-
-
-class RealCropTests(SmartCraftBase):
-    """Crops from a live Workshop frame (2026-11-24) that were unreadable before
-    the third '4' variant (digits/4_3.png): the third cost column renders the
-    '4' one sub-pixel shifted."""
-    def test_third_column_workshop_costs_are_read(self):
-        import cv2
-        for name, expected in (("workshop_have_14", 14), ("workshop_have_74", 74),
-                               ("workshop_have_263", 263), ("workshop_have_39", 39)):   # '3' variant: digits/3_4.png
-            crop = cv2.imread(str(ROOT / f"tests/data/smart_craft/{name}.png"), cv2.IMREAD_GRAYSCALE)
-            self.assertIsNotNone(crop, name)
-            h, w = crop.shape
-            text = self.feature.read_text(crop, (0, 0, w, h))
-            # As in read_workshop_rows: the '/' may touch the crop edge and be dropped.
-            self.assertEqual(self.feature.parse_int((text or "").rstrip("/")), expected, (name, text))
 
 
 class DebugDumpTests(SmartCraftBase):
@@ -826,7 +776,7 @@ class LockTests(SmartCraftBase):
             self.assertEqual(self.feature._try_run_with_lock(), "busy")
         self.feature.is_game_running.return_value = False
         self.assertEqual(self.feature._try_run_with_lock(), "no_game")
-        self.feature._glyphs = []
+        self.readers._glyphs = []
         self.assertEqual(self.feature._try_run_with_lock(), "error")
         self.feature.run_cycle.assert_not_called()
 
@@ -1009,17 +959,6 @@ class FloorTripTests(SmartCraftBase):
             f._floor_step({"runite": 400})
         f._open_floor_panel.assert_not_called()
         f.change_floor.assert_not_called()
-
-    def test_auto_toggle_colours(self):
-        img = np.full((100, 100, 3), 60, np.uint8)
-        img[:50] = (66, 178, 16)       # on: green (BGR)
-        img[50:] = (8, 4, 41)          # off: dark maroon, seen in game 2026-11-24
-        self.assertIs(self.feature._auto_kind(img, 50, 20), True)
-        self.assertIs(self.feature._auto_kind(img, 50, 80), False)
-        img[50:] = (40, 40, 170)       # brighter red counts as off too
-        self.assertIs(self.feature._auto_kind(img, 50, 80), False)
-        img[50:] = (8, 8, 8)           # menu overlay / black: unknown
-        self.assertIsNone(self.feature._auto_kind(img, 50, 80))
 
     def test_disabled_setting_or_no_shortage_never_moves(self):
         f = self.feature

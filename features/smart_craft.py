@@ -19,13 +19,7 @@ Recognition (900x1600 portrait, English UI):
     - Bar icons: images/smart_craft/bars/<name>.png. The icons share one sprite
       in different colours, so a shape match finds an icon and the mean colour
       decides which bar it is. Adding a PNG adds a bar type.
-    - Numbers: the game draws text at half resolution and upscales it, so
-      glyph pixels shift by one between positions. Glyphs are segmented as
-      connected components and classified by coarse 3x5 ink zones against the
-      reference variants images/smart_craft/digits/<0-9|slash>_<n>.png. A
-      glyph is accepted only if its nearest reference is clearly closer than
-      any other character; any unknown glyph or stray blob (e.g. "1.2k")
-      rejects the whole number instead of guessing.
+    - Numbers: features/screen_readers.py (images/screen_readers/digits/).
     - Cross-checks: the bar count read on Upgrades must match the Craft row,
       and each craft batch must change the bar count plausibly.
 
@@ -51,7 +45,11 @@ from core.screen_cache import get_screen
 from core.scroll import scroll
 from core import stuck_guard
 from core.tapper import tap
-from core.vision import find_template
+
+from features import screen_readers
+from features.screen_readers import (
+    FLOOR_BUTTON_ROI as _FLOOR_BUTTON_ROI, find_button as _button, floor_auto_state,
+    parse_int, patch_kind as _patch_kind, read_text)
 
 
 _SLOT = "smart_craft_scr"
@@ -76,9 +74,6 @@ _CRAFT_BAR_TEXT = (-360, 46, -228, 78)
 _CRAFT_RATIO_TEXT = (-190, 46, -116, 78)
 _CRAFT_BUTTON = (120, -20, 290, 90)
 
-_GLYPH_MIN_H, _GLYPH_MAX_H, _GLYPH_MAX_W = 12, 28, 18
-_GLYPH_CORE_FRACTION = 0.45  # brightness share above background that counts as ink
-_GLYPH_MAX_DIST = 0.7        # correct glyphs measured <= 0.56; misreads ~1.0+
 _MAX_BARS_PER_PRESS = 50   # 5x mode times craft-chance multipliers stays below this
 _MAX_COLOR_DIST = 20.0     # real icons are within ~1 of their template; bar types >= 46 apart
 _AFFORDABLE_MIN_RED = 125  # mean red of the Buy button: affordable ~165, not affordable ~80
@@ -96,7 +91,6 @@ _YIELD_MAX_WAIT_S = 300.0   # stop waiting for workflows after this long
 _RELOCK_MAX_WAIT_S = 600.0  # give up the cycle if the lock cannot be taken back
 
 _bars = {}     # name -> (bgr template, mean foreground colour)
-_glyphs = []   # [(char, zone feature vector)] - several variants per char
 _ores = {}     # name -> bgr template of the small ore icon on the Sell page
 
 
@@ -120,117 +114,27 @@ def _icon_color(img_bgr):
 
 def load_templates(img_dir=None) -> tuple[int, int]:
     """Load bar icons and digit glyphs. Returns (bar_count, glyph_count)."""
-    global _bars, _glyphs
+    global _bars
     base = os.path.join(str(img_dir or s.IMG_DIR), _TPL_DIR)
-    bars, glyphs = {}, []
+    bars = {}
     for path in sorted(glob.glob(os.path.join(base, "bars", "*.png"))):
         img = read_image(path, cv2.IMREAD_COLOR)
         if img is not None:
             bars[os.path.splitext(os.path.basename(path))[0]] = (img, _icon_color(img))
-    for path in sorted(glob.glob(os.path.join(base, "digits", "*.png"))):
-        name = os.path.splitext(os.path.basename(path))[0].split("_")[0]
-        img = read_image(path, cv2.IMREAD_GRAYSCALE)
-        if img is not None and (name.isdigit() and len(name) == 1 or name == "slash"):
-            glyphs.append(("/" if name == "slash" else name, glyph_features(img > 0)))
+    glyphs = screen_readers.load_templates(img_dir)
     ores = {}
     for path in sorted(glob.glob(os.path.join(base, "ores", "*.png"))):
         img = read_image(path, cv2.IMREAD_COLOR)
         if img is not None:
             ores[os.path.splitext(os.path.basename(path))[0]] = img
-    _bars, _glyphs = bars, glyphs
+    _bars = bars
     _ores.clear()
     _ores.update(ores)
-    return len(bars), len({char for char, _v in glyphs})
+    return len(bars), glyphs
 
 
 def _tpl(name: str) -> str:
     return f"{_TPL_DIR}/{name}"
-
-
-# ============================================================
-#  Number reading
-# ============================================================
-
-def segment_glyphs(gray_roi):
-    """Return glyph masks left to right, or None if the ROI holds a blob that
-    is not glyph-sized (e.g. '.' or a suffix). Components touching the ROI
-    edge (box borders, icons) are ignored."""
-    if gray_roi is None or gray_roi.size == 0:
-        return []
-    low, high = float(np.percentile(gray_roi, 5)), float(gray_roi.max())
-    if high - low < 40:
-        return []
-    # Relative threshold keeps only the glyph core; the grey drop shadow is
-    # excluded consistently (Otsu included it depending on the ROI content).
-    binary = gray_roi > low + _GLYPH_CORE_FRACTION * (high - low)
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary.astype(np.uint8), 8)
-    h_roi, w_roi = binary.shape
-    parts = []
-    for i in range(1, count):
-        x, y, w, h, area = stats[i]
-        if x == 0 or y == 0 or x + w >= w_roi or y + h >= h_roi:
-            continue
-        if not (_GLYPH_MIN_H <= h <= _GLYPH_MAX_H) or w > _GLYPH_MAX_W:
-            if area >= 4:
-                return None
-            continue
-        parts.append([x, y, x + w, y + h, [i]])
-    parts.sort(key=lambda p: p[0])
-    merged = []
-    for part in parts:  # glyphs made of several components overlap in x
-        if merged and part[0] < merged[-1][2]:
-            last = merged[-1]
-            last[:4] = [min(last[0], part[0]), min(last[1], part[1]),
-                        max(last[2], part[2]), max(last[3], part[3])]
-            last[4] += part[4]
-        else:
-            merged.append(part)
-    masks = []
-    for x1, y1, x2, y2, ids in merged:
-        masks.append(np.isin(labels[y1:y2, x1:x2], ids))
-    return masks
-
-
-def glyph_features(mask):
-    """Ink share in a 3x5 grid plus aspect ratio; tolerant of 1 px shifts."""
-    h, w = mask.shape
-    ink = mask.astype(float)
-    zones = [ink[round(r * h / 5):round((r + 1) * h / 5), round(c * w / 3):round((c + 1) * w / 3)].mean()
-             for r in range(5) for c in range(3)]
-    return np.array(zones + [w / h])
-
-
-def classify_glyph(mask):
-    """Return the character, or None unless the nearest reference is clearly
-    closer than the nearest reference of any other character."""
-    if not _glyphs:
-        return None
-    vec = glyph_features(mask)
-    best = {}
-    for char, ref in _glyphs:
-        dist = float(np.linalg.norm(vec - ref))
-        best[char] = min(dist, best.get(char, dist))
-    ranked = sorted(best.items(), key=lambda item: item[1])
-    if len(ranked) == 1:
-        return ranked[0][0]
-    (char, dist), (_other, other_dist) = ranked[0], ranked[1]
-    max_ratio = float(getattr(s, "SMART_CRAFT_GLYPH_MAX_RATIO", 0.75))
-    return char if dist <= _GLYPH_MAX_DIST and dist <= max_ratio * other_dist else None
-
-
-def read_text(gray, roi):
-    """Read digits and '/' inside roi. Returns the string, or None if any
-    glyph is unknown or nothing was found."""
-    x1, y1, x2, y2 = (max(0, int(v)) for v in roi)
-    masks = segment_glyphs(gray[y1:y2, x1:x2])
-    if not masks:
-        return None
-    chars = [classify_glyph(mask) for mask in masks]
-    return None if None in chars else "".join(chars)
-
-
-def parse_int(text):
-    return int(text) if text and text.isdigit() else None
 
 
 def parse_cost(text):
@@ -358,11 +262,6 @@ def _fresh():
     if img is None:
         raise _Abort("screenshot failed")
     return img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-
-
-def _button(gray, template, roi):
-    return find_template(gray, template, roi=roi,
-                         threshold=float(getattr(s, "SMART_CRAFT_BUTTON_THRESHOLD", 0.8)))
 
 
 def _tap(x, y, what):
@@ -1344,13 +1243,11 @@ for _first, (_old, _new) in _FLOOR_PAIRS.items():
 FLOOR_ORE_SHARES[19] = {"vr_tin": 0.5, "vr_amethyst": 0.5}
 
 # Floor Select panel (World 1 fits without scrolling: 21 rows x 2 floors).
-_FLOOR_BUTTON_ROI = (760, 600, 900, 720)   # right-side HUD button that opens the panel
 _FLOOR_TITLE_ROI = (60, 90, 400, 180)
 _FLOOR_CLOSE_ROI = (330, 1200, 570, 1380)
 _FLOOR_WORLD1 = (583, 131)                  # World "1" tab, green when selected
 _FLOOR_COLUMNS = (342, 692)                 # odd floors left, even floors right
 _FLOOR_ROW0_Y, _FLOOR_ROW_PITCH, _FLOOR_ROWS = 184.0, 51.65, 21
-_AUTO_OFFSET_Y = 209                        # floor Auto toggle below the panel button
 
 _trip = None   # {"origin", "floor", "until", "auto_was_on"} while on a lower floor
 _ore_missing = {}   # bar -> ore still needed, from the last craft round
@@ -1395,19 +1292,6 @@ def best_floor(missing_ore, current_floor):
     return max(scores, key=lambda f: (scores[f], -f)) if scores else None
 
 
-def _patch_kind(img, cx, cy, half_w=30, half_h=8):
-    """'green' / 'red' / None for the button colour around (cx, cy)."""
-    patch = img[max(0, cy - half_h):cy + half_h, max(0, cx - half_w):cx + half_w].reshape(-1, 3).astype(int)
-    if not len(patch):
-        return None
-    b, g, r = patch[:, 0], patch[:, 1], patch[:, 2]
-    if ((g > 140) & (r < 120) & (b < 120)).mean() > 0.5:
-        return "green"
-    if ((r > 130) & (g < 70) & (b < 80)).mean() > 0.5:
-        return "red"
-    return None
-
-
 def read_floor_panel(img):
     """{floor: 'green'|'red'} for the World 1 floor buttons shown in the panel."""
     if _patch_kind(img, *_FLOOR_WORLD1, half_w=15, half_h=10) != "green":
@@ -1435,7 +1319,7 @@ def _open_floor_panel():
     """Open Floor Select; returns (img, floors) or raises _Abort."""
     img, gray = _fresh()
     if not _panel_open(gray):
-        button = _button(gray, _tpl("floors/floor_button.png"), _FLOOR_BUTTON_ROI)
+        button = _button(gray, screen_readers.FLOOR_BUTTON_TEMPLATE, _FLOOR_BUTTON_ROI)
         if not button["found"]:
             raise _Abort(f"floor button not found (score={button['score']:.3f})")
         _tap(button["cx"], button["cy"], "floor select")
@@ -1487,31 +1371,9 @@ def change_floor(target):
     return origin
 
 
-def _auto_kind(img, cx, cy, half_w=26, half_h=15):
-    """True (green, on) / False (dark red, off) / None for the floor Auto toggle.
-    Off is a dark maroon (median BGR about (8, 4, 41), seen 2026-11-24), far
-    darker than the red floor buttons, so it gets its own check."""
-    kind = _patch_kind(img, cx, cy, half_w=half_w, half_h=half_h)
-    if kind == "green":
-        return True
-    patch = img[max(0, cy - half_h):cy + half_h, max(0, cx - half_w):cx + half_w].reshape(-1, 3).astype(int)
-    if kind == "red" or (len(patch) and ((patch[:, 2] >= 25) & (patch[:, 2] > patch[:, 1] + 15)
-                                         & (patch[:, 2] > patch[:, 0] + 15)).mean() > 0.5):
-        return False
-    return None
-
-
-def _auto_state(img, gray):
-    button = _button(gray, _tpl("floors/floor_button.png"), _FLOOR_BUTTON_ROI)
-    if not button["found"]:
-        return None, None
-    pos = (button["cx"], button["cy"] + _AUTO_OFFSET_Y)
-    return _auto_kind(img, *pos), pos  # whole button; text covers the centre
-
-
 def floor_auto_on():
     """Current floor Auto state from a fresh main-screen frame, or _Abort."""
-    on, _pos = _auto_state(*_fresh())
+    on, _pos = floor_auto_state(*_fresh())
     if on is None:
         raise _Abort("floor Auto toggle not recognised")
     return on
@@ -1520,13 +1382,13 @@ def floor_auto_on():
 def set_floor_auto(on):
     """Set the floor Auto toggle (green = on). Returns the previous state."""
     img, gray = _fresh()
-    before, pos = _auto_state(img, gray)
+    before, pos = floor_auto_state(img, gray)
     if before is None:
         raise _Abort("floor Auto toggle not recognised")
     if before != on:
         _tap(*pos, f"floor Auto {'on' if on else 'off'}")
         _delay()
-        after, _pos = _auto_state(*_fresh())
+        after, _pos = floor_auto_state(*_fresh())
         if after != on:
             raise _Abort(f"floor Auto not switched {'on' if on else 'off'}")
     return before
@@ -1882,7 +1744,7 @@ def run_cycle(generation=None) -> str:
 
 def _try_run_with_lock() -> str:
     """Returns: ok | nothing_needed | busy | paused | no_game | error | cancelled."""
-    if not _bars or not _glyphs:
+    if not _bars or not screen_readers._glyphs:
         return "error"
     if not is_game_running():
         _log("[SMART_CRAFT] game not running -> skipping tick")

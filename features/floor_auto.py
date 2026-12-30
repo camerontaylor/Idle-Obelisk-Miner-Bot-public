@@ -64,15 +64,15 @@ def _log(msg: str, level: str = "TXT"):
 
 
 def _reader():
-    from features import smart_craft  # owns the toggle reader and floor templates
-    return smart_craft
+    from features import screen_readers  # owns the toggle reader and template
+    return screen_readers
 
 
 def _read(img):
     """(on: True/False/None, tap position) for a color frame."""
     if img is None:
         return None, None
-    return _reader()._auto_state(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+    return _reader().floor_auto_state(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
 
 
 def restore_target_once() -> bool:

@@ -305,20 +305,15 @@ class FreebiesStoreFrameTests(unittest.TestCase):
     def setUp(self):
         import cv2
         import core.vision as vision
-        import test_smart_craft
         consumers.ConsumerSlotTests.setUp(self)
         self.feature = self.freebies
         self.feature.find_template = vision.find_template
-        fixture = test_smart_craft.SmartCraftBase()
-        fixture.setUp()
-        self.sc = fixture.feature
+        from features import screen_readers
+        screen_readers.load_templates()                 # the digit reader, no ADB imports
         self.img = cv2.imread(str(ROOT / "tests/data/freebies/store_freebie_pack.png"))
 
     def read(self, img):
-        import features
-        with patch.dict(sys.modules, {"features.smart_craft": self.sc}), \
-             patch.object(features, "smart_craft", self.sc, create=True):
-            return self.feature.read_pack(img)
+        return self.feature.read_pack(img)
 
     def test_reads_banked_count_and_dark_claim(self):
         self.assertEqual(self.read(self.img), {"banked": 0, "lit": False, "claim": (747, 1020)})
