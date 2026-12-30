@@ -32,6 +32,7 @@ import time
 import numpy as np
 
 from config import strategies
+from core.poll import poll_frames
 from features import floors, pins, ui_nav
 
 SUITS = strategies.SUITS   # grid order (five per row); shared with the combo rows
@@ -196,13 +197,15 @@ def _poll(screen, sleep, pred, timeout_s, step_s=0.3):
     """Fresh frames every step_s until pred(img) holds or timeout_s passes.
     Returns (img, matched). Fixed waits missed a slow page (2026-12-06:
     14 of 128 swaps, "Drones tile not found" after 0.8 s)."""
-    img = None
-    for _ in range(max(1, int(round(timeout_s / step_s)))):
-        sleep(step_s)
-        img = screen()
-        if img is not None and pred(img):
-            return img, True
-    return img, False
+    rounds = max(1, int(round(timeout_s / step_s)))
+    elapsed = [0.0]
+
+    def stepped_sleep(seconds):
+        sleep(seconds)
+        elapsed[0] += seconds
+
+    return poll_frames(screen, pred, rounds * step_s, step_s=step_s,
+                       sleep=stepped_sleep, now=lambda: elapsed[0])
 
 
 def _drones_page(img):

@@ -51,6 +51,7 @@ from config.json_store import atomic_write_json, read_json
 from core import frames
 from core.file_logger import bot_log
 from core.image_io import read_image
+from core.poll import poll_frames
 from core.screen_cache import get_screen
 from core import stuck_guard
 from core.tapper import tap
@@ -269,13 +270,17 @@ def _tap(x, y, what):
 
 
 def _wait_until(ready, timeout=2.5, step=0.25):
-    img = gray = None
-    for _ in range(max(1, int(timeout / step))):
-        time.sleep(step)
-        img, gray = _fresh()
-        if ready(img, gray):
-            return img, gray, True
-    return img, gray, False
+    rounds = max(1, int(timeout / step))
+    elapsed = [0.0]
+
+    def sleep(seconds):
+        time.sleep(seconds)
+        elapsed[0] += seconds
+
+    pair, ok = poll_frames(lambda: _fresh(), lambda frame: ready(frame[0], frame[1]),
+                           rounds * step, step_s=step, sleep=sleep, now=lambda: elapsed[0])
+    img, gray = pair if pair is not None else (None, None)
+    return img, gray, ok
 
 
 def _mean_bgr(img, box):
