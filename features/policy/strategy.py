@@ -1316,6 +1316,32 @@ def sync_policy_switches(record=None, persist=True):
 _ACTIVITY_KEYS = {key: activity for key, activity in strategies.ACTIVITY_FIELDS}
 
 
+def _prestige_switched(section, on):
+    """`section` with the active preset's prestige switched on or off.
+
+    On: drop a stored "never" and, on a preset that never prestiges, record
+    the owner's intent with the marker (a file cannot carry a rule). Off: a
+    stored "never" on a prestiging preset, nothing on a never preset."""
+    name = section["active"]
+    overrides = {p: dict(f) for p, f in (section.get("overrides") or {}).items()}
+    fields = overrides.setdefault(name, {})
+    if on:
+        fields.pop("prestige.rule", None)
+        if strategies.preset(name)["prestige.rule"] == "never":
+            fields[strategies.ARMED_KEY] = True
+    else:
+        fields.pop(strategies.ARMED_KEY, None)
+        if strategies.preset(name)["prestige.rule"] != "never":
+            fields["prestige.rule"] = "never"
+        else:
+            fields.pop("prestige.rule", None)
+    if fields:
+        overrides[name] = fields
+    else:
+        overrides.pop(name, None)
+    return _section(name, overrides, section)
+
+
 def _activity_differs_from_mode(fields, key, value):
     """An activity override that matches the preset but not the saved
     `floor_mode` must stay explicit (review follow-up 1, CR F8): the mode is
@@ -1551,26 +1577,9 @@ def toggle_policy_switch(slug):
             key = POLICY_FIELDS[slug]
             state["rule"] = None
             return _override(section, key, new, strategies.preset(name)[key])
-        overrides = {p: dict(f) for p, f in (section.get("overrides") or {}).items()}
-        fields = overrides.setdefault(name, {})
-        if new:
-            # Arming: drop a stored "never" and, on a never preset, record the
-            # owner's intent with the marker (a file cannot carry a rule).
-            fields.pop("prestige.rule", None)
-            if strategies.preset(name)["prestige.rule"] == "never":
-                fields[strategies.ARMED_KEY] = True
-        else:
-            fields.pop(strategies.ARMED_KEY, None)
-            if strategies.preset(name)["prestige.rule"] != "never":
-                fields["prestige.rule"] = "never"
-            else:
-                fields.pop("prestige.rule", None)
-        if fields:
-            overrides[name] = fields
-        else:
-            overrides.pop(name, None)
-        state["rule"] = _record(_section(name, overrides, section)).prestige.rule
-        return _section(name, overrides, section)
+        changed = _prestige_switched(section, new)
+        state["rule"] = _record(changed).prestige.rule
+        return changed
 
     def action(saved):
         if slug == "auto_prestige":
@@ -1628,8 +1637,52 @@ def payload(section=None):
         # stored limit and the pets/happybot "every pass" are not confused.
         "buy_all_unlimited": record.buy.buy_all_unlimited,
         "fields": fields_out,
+        "controls": _controls(record, flat, base),
+        "layout": [{"section": name_, "rows": list(rows)} for name_, rows in strategies.LAYOUT],
         "changed": any(f["changed"] for f in fields_out),
         "store_unavailable": unavailable,
+    }
+
+
+def sell_mode_setting():
+    """The setting SELL_MODE as the dashboard names it: surplus (stored as
+    `pass`) or targets."""
+    try:
+        from config import registry, settings as s
+        return "targets" if str(registry.read(s, "SELL_MODE")).strip().lower() == "targets" \
+            else "surplus"
+    except Exception:
+        return "surplus"
+
+
+def _controls(record, flat, base):
+    """The three rows that are controls over stored fields (strategies.
+    CONTROL_KEYS), each shaped like a field: value, preset value, changed."""
+    def control(key, kind, value, preset_value, **extra):
+        label, hint = strategies.CONTROL_TEXT[key]
+        return {"key": key, "label": label, "hint": hint, "kind": kind, "control": True,
+                "value": value, "preset_value": preset_value,
+                "changed": value != preset_value, **extra}
+
+    prestige_on = record.prestige.rule != "never"
+    sells = bool(flat["buy.sell_surplus"])
+    chain = strategies.chain_mode(flat["chain.default"], flat["chain.run_floor"],
+                                  flat["chain.always_running"])
+    chain_base = strategies.chain_mode(base["chain.default"], base["chain.run_floor"],
+                                       base["chain.always_running"])
+    run_floor = strategies.FIELD_BY_KEY["chain.run_floor"]
+    return {
+        strategies.CONTROL_PRESTIGE: control(
+            strategies.CONTROL_PRESTIGE, "bool", prestige_on,
+            base["prestige.rule"] != "never"),
+        strategies.CONTROL_SELL: control(
+            strategies.CONTROL_SELL, "choice", sell_mode_setting() if sells else "off",
+            "surplus" if base["buy.sell_surplus"] else "off",
+            choices=list(strategies.SELL_MODES)),
+        strategies.CONTROL_CHAIN: control(
+            strategies.CONTROL_CHAIN, "chain", chain, chain_base,
+            choices=list(strategies.CHAIN_MODES), floor=int(flat["chain.run_floor"] or 0),
+            min=1, max=run_floor.max),
     }
 
 
@@ -1675,6 +1728,58 @@ def set_field(key, value, *, preset=None, confirm=False, expect=None):
     result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
                      owner_action=f"{key} {value!r}")
     return result if result.get("needs_confirm") else result["payload"]
+
+
+def set_prestige(on, *, preset=None, confirm=False, expect=None):
+    """The Prestige switch (strategies.CONTROL_PRESTIGE), with an explicit
+    value so a repeated request cannot undo itself. Switching it on arms
+    prestige, which `_commit` refuses until the owner confirmed the candidate
+    it was shown (the 409 of the strategy routes); switching it off never
+    needs a confirmation."""
+    if not isinstance(on, bool):
+        raise ValueError("prestige.on: expected true or false")
+    if store_unavailable():
+        raise ValueError(
+            "the strategy store is unavailable (config/user_settings.json cannot be read); "
+            "fix the file and restart before switching prestige")
+    state = {}
+
+    def mutate(section):
+        if (_record(section).prestige.rule != "never") == on:
+            return None
+        changed = _prestige_switched(section, on)
+        state["rule"] = _record(changed).prestige.rule
+        return changed
+
+    def action(saved):
+        return f"prestige {state['rule']}" if "rule" in state else None
+
+    result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
+                     owner_action=action)
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def set_chain(mode, floor=0, *, preset=None, confirm=False, expect=None):
+    """The Chain control (strategies.CONTROL_CHAIN): the three stored chain
+    fields in one commit."""
+    wanted = strategies.chain_fields(mode, floor)
+
+    def mutate(section):
+        base = strategies.preset(section["active"])
+        for key, value in wanted.items():
+            section = _override(section, key, value, base[key])
+        return section
+
+    result = _commit(mutate, confirm=confirm, preset=preset, expect=expect,
+                     owner_action=f"chain {mode}" + (f" {wanted['chain.run_floor']}"
+                                                     if mode == "from_floor" else ""))
+    return result if result.get("needs_confirm") else result["payload"]
+
+
+def set_sell(on, *, preset=None, confirm=False, expect=None):
+    """The strategy half of the Sell control: `buy.sell_surplus`. The other
+    half is the setting SELL_MODE, which the route saves."""
+    return set_field("buy.sell_surplus", bool(on), preset=preset, confirm=confirm, expect=expect)
 
 
 def reset_field(key, *, preset=None, confirm=False, expect=None):
