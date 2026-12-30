@@ -163,14 +163,26 @@ class RechargeTests(unittest.TestCase):
                    for k in range(4)]
         self.assertEqual(out, [None, None, "bomb recharge buff", None])
 
-    def test_observe_mode_never_hits(self):
-        seq = iter([False, True, True])
-        with mock.patch.object(s, "BUFF_ZONE_MODE", "observe", create=True), \
-                mock.patch.object(buff_zone, "recharge_template_exists", return_value=True), \
-                mock.patch.object(buff_zone, "recharge_visible", side_effect=lambda g: next(seq)):
-            out = [buff_zone.recharge_detect(make_frame(None, gray=self.gray, ts=10.0 + k))
-                   for k in range(3)]
-        self.assertEqual(out, [None, None, None])
+    def test_the_buff_zone_mode_does_not_gate_the_hit(self):
+        """One switch for the Chaos Totem (docs/SIMPLIFY_PLAN.md S3c): the
+        workflow `buff_totem`. The detector hits in every BUFF_ZONE_MODE; the
+        workflow's own switch decides whether a totem is used."""
+        from config import config_workflows as cw
+        for zone_mode in ("off", "observe", "act"):
+            buff_zone.reset()
+            seq = iter([False, True, True])
+            with self.subTest(mode=zone_mode), \
+                    mock.patch.object(s, "BUFF_ZONE_MODE", zone_mode, create=True), \
+                    mock.patch.object(buff_zone, "recharge_template_exists", return_value=True), \
+                    mock.patch.object(buff_zone, "recharge_visible", side_effect=lambda g: next(seq)):
+                out = [buff_zone.recharge_detect(make_frame(None, gray=self.gray, ts=10.0 + k))
+                       for k in range(3)]
+                self.assertEqual(out, [None, None, "bomb recharge buff"])
+        triggers = cw.WORKFLOWS["buff_totem"]["triggers"]
+        self.assertEqual([t.get("watcher") for t in triggers], ["buff_bomb_recharge"])
+        users = [slug for slug, wf in cw.WORKFLOWS.items()
+                 if any(t.get("watcher") == "buff_bomb_recharge" for t in wf.get("triggers", ()))]
+        self.assertEqual(users, ["buff_totem"])
 
 
 class FastBuffEndTests(unittest.TestCase):

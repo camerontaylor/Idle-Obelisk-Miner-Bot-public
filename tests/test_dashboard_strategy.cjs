@@ -457,3 +457,54 @@ test('a workflow row whose switch is an activity shows the state and leads to th
   // Any other workflow keeps its Auto switch.
   assert.match(row('lootbug', true), /role="switch"[^>]*data-command="wf_auto:lootbug"/);
 });
+
+/* ---------- S3c: the small switches ---------- */
+
+test('the Exp Gain rush row has no switch: it leads to the Exp Gain target', () => {
+  const ctx = {document: {getElementById: () => null}, esc, jsArg: JSON.stringify};
+  vm.createContext(ctx);
+  vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
+  const status = read('web/static/js/dashboard-status.js');
+  const start = status.indexOf('function _switchHtml'), end = status.indexOf('function _featureRowHtml');
+  vm.runInContext('function _wfStatus(){return ""}function _wfTriggerText(){return "every 2 min"}function _wfHasTimer(){return false}'
+    + 'function _wfLastText(){return ""}function _wfTitle(){return ""}function fmtSec(v){return v}'
+    + status.slice(start, end), ctx);
+  const row = enabled => vm.runInContext(`_workflowRowHtml(${JSON.stringify({slug: 'exp_gain_rush', name: 'Exp Gain rush', enabled})},{now:0,toggle:true,run:true})`, ctx);
+  assert.doesNotMatch(row(true), /role="switch"/);
+  assert.match(row(true), /class="wf-policy on"[^>]*onclick="stratGoto\("exp_gain_rush"\)"/);
+  assert.match(row(false), /Exp Gain rush is switched by the Exp Gain target on Home, under Buying/);
+  assert.doesNotMatch(read('config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
+});
+
+test('the Arch tab has the plan switches, and a tap sends the explicit value', async () => {
+  const els = {'arch-plan-switches': {innerHTML: ''}, 'arch-plan-state': {innerHTML: ''}, 'arch-builds': {innerHTML: ''}};
+  const calls = [], toasts = [];
+  const ctx = {document: {getElementById: id => els[id] ?? null, addEventListener() {}}, esc, jsArg: JSON.stringify,
+               showToast: (message, isError) => toasts.push({message, isError}), cmd: () => true,
+               fetch: (url, options) => { calls.push({url, method: options.method, body: JSON.parse(options.body)});
+                 return Promise.resolve({json: async () => ({ok: true, plan: {enabled: false, dry_run: true}, builds: {}, build_names: []})}); }};
+  vm.createContext(ctx);
+  vm.runInContext(read('web/static/js/dashboard-arch.js'), ctx);
+  vm.runInContext(`renderArchBuilds(${JSON.stringify({plan: {enabled: true, dry_run: false}, builds: {}, build_names: []})})`, ctx);
+  const html = els['arch-plan-switches'].innerHTML;
+  assert.match(html, /<span class="run-name">Archaeology plan<\/span><span class="run-desc">Set the stat split and buy the upgrade rows the plan names\.<\/span>/);
+  assert.match(html, /id="arch-plan-enabled" type="button" role="switch" aria-checked="true"[^>]*onclick="archPlanSet\("enabled",false\)"/);
+  assert.match(html, /id="arch-plan-dry_run" type="button" role="switch" aria-checked="false"[^>]*onclick="archPlanSet\("dry_run",true\)"/);
+  assert.doesNotMatch(els['arch-plan-state'].innerHTML, /Plan <b>/);          // said by the switch now
+  await vm.runInContext(`archPlanSet('enabled',false)`, ctx);
+  assert.deepEqual(calls, [{url: '/api/arch/plan', method: 'PATCH', body: {enabled: false}}]);
+  assert.match(els['arch-plan-switches'].innerHTML, /id="arch-plan-enabled"[^>]*aria-checked="false"/);
+  assert.match(els['arch-plan-switches'].innerHTML, /id="arch-plan-dry_run"[^>]*aria-checked="true"/);
+  assert.match(read('web/templates/index.html'), /id="arch-plan-switches"/);
+});
+
+test('every button that runs a workflow now uses the workflow row\'s own run', () => {
+  /* S3c: no second "run now" command beside wf_run:<slug>. The detect_*_now
+     commands the bot still accepts have no button. */
+  const sources = ['web/templates/index.html', 'web/static/js/dashboard-arch.js', 'web/static/js/dashboard-resources.js',
+                   'web/static/js/dashboard-status.js', 'web/static/js/dashboard-core.js', 'web/static/js/dashboard-targets.js',
+                   'web/static/js/dashboard-strategy.js', 'web/static/js/dashboard-run.js'].map(read).join('\n');
+  assert.doesNotMatch(sources, /cmd\(\s*['"`][a-z_]+_now['"`]/);
+  const runs = [...sources.matchAll(/cmd\(\s*(?:jsArg\()?['"`](wf_run:[a-z_]*)/g)].map(m => m[1]);
+  assert.ok(runs.includes('wf_run:arch_apply') && runs.includes('wf_run:arch_read') && runs.includes('wf_run:currency_panel'));
+});

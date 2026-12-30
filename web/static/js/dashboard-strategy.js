@@ -160,6 +160,8 @@ const STRAT_WORKFLOW_ROWS={
   contracts_delve:{name:'Contract farming',where:'on Home, under Contracts',view:'home',card:'contracts'},
   contracts_buy:{name:'Contract buys',where:'on Home, under Contracts',view:'home',card:'contracts'},
   auto_prestige:{name:'Prestige',where:'on Home, under Prestige',view:'home',card:'prestige'},
+  /* No switch of its own: it runs while the Exp Gain target is above 0. */
+  exp_gain_rush:{name:'Exp Gain rush',where:'by the Exp Gain target on Home, under Buying',view:'home',card:'buying'},
 };
 function stratGoto(slug){
   const target=STRAT_WORKFLOW_ROWS[slug];

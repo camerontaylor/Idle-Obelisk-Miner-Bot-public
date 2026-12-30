@@ -269,8 +269,7 @@ As built:
 
 ### S3. One switch per feature
 
-Status: S3a (#311) and S3b are built (2026-12-31). S3c (Archaeology controls,
-Chaos Totem, Exp Gain rush, the "Run now" buttons) is not.
+Status: built 2026-12-31 in three PRs: S3a (#311), S3b (#318) and S3c.
 
 - Section 3's table, built: the Activities card, the sections, and the
   switches repeated on their pages through one shared control. **Built in
@@ -315,9 +314,19 @@ Chaos Totem, Exp Gain rush, the "Run now" buttons) is not.
 - The Stars switch is saved like a workflow switch. **Built in S3a**
   (`temp/workflow_auto.json`, key `stars`).
 - Archaeology plan `enabled` and `dry_run` get controls on the Arch tab.
+  **Built in S3c:** two switches at the top of the Stat build card
+  (`PATCH /api/arch/plan`). The workflow row "Archaeology: enact the plan"
+  keeps its own Auto switch: the plan can be on while nothing is scheduled.
 - The Chaos Totem needs one switch: workflow `buff_totem` on means act.
-- Exp Gain rush: the switch goes; a target above 0 is the switch.
+  **Built in S3c:** the Bomb Recharge detector no longer asks
+  `BUFF_ZONE_MODE`; the workflow's switch is the only one.
+- Exp Gain rush: the switch goes; a target above 0 is the switch. **Built in
+  S3c:** the field `buy.exp_gain_rush` is retired; the workflow is on exactly
+  while `EXP_GAIN_TARGET` is above 0, and its row leads to the target.
 - "Run now" buttons that repeat a workflow row use the row's own run.
+  **Already the case** when S3c looked: the Arch tab's two buttons and the
+  Resources read send `wf_run:<slug>`; no button sends another "now" command.
+  A test pins it.
 
 ### S4. Settings
 
