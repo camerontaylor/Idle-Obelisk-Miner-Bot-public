@@ -1025,7 +1025,12 @@ def resume_drones_for_leaving(log=None, screen=None, tap=None, sleep=time.sleep,
 
 
 def _leave_mine_hook(_x, _y):
-    resume_drones_for_leaving()
+    resumed = resume_drones_for_leaving()
+    try:
+        from features import leave_stats
+        leave_stats.note_leave(bool(resumed))
+    except Exception:
+        pass
 
 
 try:
