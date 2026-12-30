@@ -39,7 +39,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/poll.py` | Read-only waits on fresh frames (`poll_frames(screen, predicate, timeout_s, step_s, sleep, now)`): a failed capture is skipped, the poll count and the wall clock are bounded by the timeout, so a timeout costs the old fixed sleep. Used by the workflow `settle` field and the menu, floor, auto-fire and purchase waits. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). |
 | `features/rock_frame.py`, `pulse_react.py`, `pulse_record.py` | The reactive Transmuter pulse (`TRANSMUTE_HOLD_PULSE_TIMING` react, from floor `TRANSMUTE_REACT_FROM`, gRPC only): a detector on every pushed frame, a pure decision with a thin loop called from `transmute_hold._pulse_react`, and the record `temp/pulse_react.jsonl`. Falls back to `phase` for 60 s. See TRANSMUTE_REACT_PLAN.md. |
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
-| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
+| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
 | `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
@@ -92,8 +92,8 @@ conditions read these values.
   without the action lock; the workflow's `buy_lootbug` step takes a fresh
   workflow frame and uses the Lootbug action helpers for the bounded Buy
   search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`, and
-  `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while the
-  workflow waits for the lock.
+  `Lootbug/lootbug_free.png` for the Free layout. A long lock holder yields while
+  the workflow waits for the lock.
   Before Buy, `LOOTBUG_REWARD_*` (section `lootbug_rewards`, live) sets the
   popup's checkbox per gem reward: `ignore` (default), `check` or `uncheck`.
   Each toggle follows a fresh frame; a reward that stays ticked (or whose
@@ -183,162 +183,26 @@ conditions read these values.
   HUD gold and gems (read with each level scan), runs the stats export on
   demand (`ensure_export`, step `stats_export` `max_age_s`) and treats every
   read from before the last prestige (`run_tracker.prestiged_at`) as missing.
-- **Smart Craft:** independent worker in `features/smart_craft.py` with its
-  own switch (`smart_craft_toggle`), status tile (verified bars crafted and
-  upgrades bought; last cycle result as tooltip) and countdown. Settings live
-  in the `smart_craft` section (`SMART_CRAFT_*`); `SMART_CRAFT_ENABLED` belongs
-  to **Startup Defaults**. Page navigation polls fresh frames every 0.25 s
-  until the page is recognised (up to 3 x `SMART_CRAFT_UI_DELAY_S`; the Craft
-  page needs a 1x/5x button and no Workshop header). Every Smart Craft tap is
-  logged to the file (TXT). A cycle that only sold ore returns `sold_only`.
-  One cycle holds `state.ingame_action_lock`
-  throughout: open main menu -> Upgrades, scroll from the top through the
-  list and read every row that has a Buy button and a bar cost (bar icon +
-  `have/need`), stopping at the locked "Unlock At Level" section (no further
-  scroll once `unlock_at.png` is visible below every Buy button). Per bar
-  type the target depends on `SMART_CRAFT_CRAFT_TARGET` (bars whose icon is on
-  no Craft page, e.g. not unlocked after a prestige, are skipped for 5 min): `next` (default) =
-  the cheapest need that is not met yet (enough for the next purchase that
-  still lacks this bar; met needs are ignored, since 2026-11-25, so a cheap row
-  waiting for another bar cannot hide a dearer one; the following round
-  crafts for the next one; since 2026-11-25 the Upgrade Pickaxe row, the only
-  row above y 480 with the list at the top, raises its bar's target to its own
-  need, that bar is crafted first, rows are bought top-down so the pickaxe
-  goes first, and a floor trip mines only the pickaxe's ore while it lacks
-  one; rows whose cost reads "Free!" (no cost icon, e.g. pickaxe levels made
-  free by a prestige upgrade) are bought too, in the same top-down order), `all` = the sum of all needs (before 2026-11-24
-  the only mode; it usually turns all ore into bars). Rows with two costs (two bars, or
-  bar + gold per the game wiki) are read up to the next cost icon (bar
-  templates plus `images/smart_craft/coin.png`). Craft page: switch to 5x
-  (`SMART_CRAFT_USE_5X`, `qty_5x.png`; green = active, the game keeps the
-  mode), locate each bar's row (scrolling if needed), press its Craft button in batches
-  (`SMART_CRAFT_MAX_BATCH`, capped by `SMART_CRAFT_MAX_PRESSES_PER_BAR` and by
-  the presses the shown ore covers) and
-  re-read the row after every batch. When the ore no longer covers one 5x
-  press, the rest is crafted in 1x (`qty_1x.png`; the switch counts only if the
-  row's ore cost drops) and 5x is selected again afterwards; in `next` mode
-  only when those 1x presses can still reach the target, otherwise the ore is
-  kept. One batch without
-  progress is retried
-  once (the game occasionally drops a press). Then (`SMART_CRAFT_BUY_UPGRADES`) tap
-  Buy on each affordable bar-cost row (bright button and `have >= need`), up
-  to `SMART_CRAFT_MAX_BUYS`. Buying raises the next level's cost, so the
-  read -> craft -> buy round repeats while purchases happen, up to
-  `SMART_CRAFT_MAX_ROUNDS` (default 3); then the menu is closed. Bars are never sold.
-  Purchase check (2026-11-24): before a Buy tap the row's level box ("5/10"
-  above the right end of the row, `read_level`, x 690-830, about 86 px above
-  the cost icon) is read; after the tap fresh frames are checked every 0.3 s
-  (up to 5). A purchase counts when the level went up or the box appeared
-  (level 0 rows on the Upgrades page have no box). Without a readable level
-  the row check decides (bar/Workshop: the same affordable have/need row is
-  gone; gold: Buy no longer lit or more than 1% of the cost-text pixels changed
-  clearly). An unconfirmed row is skipped for the rest of that page; the
-  other rows are still bought (before, one unconfirmed tap ended the whole
-  buy step).
-  Gold (`SMART_CRAFT_BUY_GOLD_UPGRADES`, default off): in game an upgrade costs
-  either bars or gold. Off, no row with a gold cost is read or bought, so gold
-  stays for drone points. On, after the bar rows of each list page, every
-  gold-cost row with a lit (affordable) Buy button is bought (`read_gold_rows`:
-  coin icon and no bar icon in the row). The gold amount is not parsed; a
-  purchase counts when a fresh frame shows the row no longer affordable or its
-  cost text changed, otherwise buying stops.
-  Yield policy (2026-11-24): Smart Craft pauses at once for the slugs in
-  `SMART_CRAFT_YIELD_PRIORITY` (default `obelisk_fight,auto_prestige,lootbug`);
-  other waiting workflows (bombs) only once they have waited
-  `SMART_CRAFT_YIELD_MIN_WAIT_S` (45 s; first busy attempt in
-  `state.workflows_waiting_since`). Urgent triggered runs
-  (`state.workflows_waiting_urgent`, see Workflows below) count as priority.
-  During a pause every waiting workflow runs.
-  Pausing (`SMART_CRAFT_YIELD`, default on): a cycle holds the action lock for
-  minutes. Auto workflows that find the lock busy are recorded in
-  `state.workflows_waiting` (slug -> time, entries older than 30 s are ignored).
-  Before each page it opens and between bars, Smart Craft checks that list; when
-  a workflow waits, it closes the menu (only if the X is gone afterwards),
-  releases the lock, calls `workflows.retry_waiting_now()` so they run at the
-  next tick, waits until none waits (max 300 s), takes the lock back and
-  reopens its page. Scan results stay in memory, so the cycle continues
-  instead of rescanning. A cancel during the pause ends the cycle without taps.
-  Workshop (`SMART_CRAFT_WORKSHOP`, default on): each round also opens
-  Permanent -> Workshop (`workshop_header.png`) and reads the buyable rows
-  (up to three bar costs, "have/" above "need"; icons grouped per row). Their
-  costs join the Upgrades rows (in `all` mode the crafting target per bar is
-  the sum of both; in `next` mode the cheapest unmet one). Buying keeps the user-chosen priority: regular Upgrades first, then
-  every Workshop row whose costs are all met and whose Buy button is bright,
-  verified on a fresh frame. Workshop upgrades are permanent (survive prestige).
-  Maxed rows (green "Maxed", no Buy) are scrolled past: list scans end only at
-  the locked section, the list end or the page limit, never because one page
-  has no Buy button.
-  Surplus ore (`SMART_CRAFT_SELL_SURPLUS_ORE`, default off): only when the
-  last round bought nothing (so its upgrade scan is current), the Sell page is
-  opened (`sell_all_label.png`). Rows are found by their red Sell button
-  (dark = locked) and identified by colour template matching of the small ore
-  icon (`images/smart_craft/ores/`, best >= 0.8 and 0.15 ahead of the next).
-  Ores of bar types some buyable upgrade costs, and ores without a bar
-  template, are locked; an unrecognised row aborts before selling. Sell All is
-  tapped twice (first tap arms it, verified in game 2026-11-23; a row's own
-  Sell button sells only one ore). The rows locked by the bot are unlocked
-  again; rows the player locked are never touched. A sale counts if a sold
-  row's count box changes. Gold is not spent here.
-  Floor trips (`SMART_CRAFT_FLOOR_TRIPS`, default off): when crafting stopped
-  for lack of ore, the missing ore per bar is estimated and, unless the current
-  floor drops one of those ores, Smart Craft opens Floor Select (HUD button,
-  `images/smart_craft/floors/`), reads the World 1 buttons by colour (fixed
-  two-column grid, 21 rows; red = unlocked, green = current), moves to the lower
-  floor with the best weighted ore share (`FLOOR_ORE_SHARES`: floors 1-20,
-  first floor of a pair 80/20, second 50/50 per the wiki), confirms the new
-  green floor, and switches the floor Auto toggle (below the HUD button, green =
-  on, dark red = off) off. Auto is read before the move, because picking a
-  floor can switch it off by itself. If Auto cannot be read, nothing moves; if
-  it cannot be switched off, it moves back at once and switches Auto on again
-  when it was on. After
-  `SMART_CRAFT_FLOOR_TRIP_S` the next cycle crafts and buys first, then returns
-  to the origin floor and restores Auto. Switching Smart Craft off also returns.
-  The trip is stored in `smart_craft_trip.json` (project root, git-ignored) so
-  a restart still returns. Only World 1 without a scrolled panel is supported;
-  the first live floor change has not been verified yet (a confirmation dialog
-  after the floor tap would abort the trip with "floor change not confirmed"). The in-game **Buy All** button is not used:
-  its first tap only arms it (orange), a second tap buys every affordable
-  upgrade.
-  Recognition (900x1600 portrait, English): `images/smart_craft/bars/*.png`
-  are the large bar icons (Craft output icon = Upgrades cost icon). All bars
-  share one sprite in different colours, so a shape match finds an icon and
-  the mean colour picks the bar; icons farther than 20 from every known
-  colour (dimmed/locked icons, bar types without a template) are ignored.
-  Adding a PNG adds a bar type. Numbers: the game renders text at roughly
-  1/1.8 scale and upscales it, so glyph pixels vary with position. Glyphs are
-  segmented as connected components with a relative brightness threshold
-  (core strokes only, excluding the grey drop shadow), described by 3x5 ink
-  zones and matched against reference variants in
-  `images/smart_craft/digits/<char>_<n>.png`. A glyph is accepted only if its
-  nearest reference is within 0.7 and clearly closer than any other character
-  (`SMART_CRAFT_GLYPH_MAX_RATIO`, default 0.75); unknown glyphs or stray blobs
-  (e.g. "1.2k") make the whole number unreadable, and that row is skipped.
-  Safeguards: Upgrades rows and Craft bar counts must read identically on two
-  consecutive frames (numbers animate after changes); the Craft bar count must
-  equal the Upgrades `have` value before crafting; a batch without progress or
-  with an implausible change (> 50 bars per press) stops crafting; purchases
-  count only if a fresh frame shows the row changed. The game keeps each
-  list's scroll position, so reaching the top starts with one fast 1100 px
-  drag (momentum) and normal drags only confirm it (2026-11-25); the first
-  page of each list is kept per page tile, and a frame matching it at shift 0
-  counts as the top without a confirming drag (2026-11-27). After a drag the
-  list is read once two frames in a row show it standing still
-  (`SMART_CRAFT_SCROLL_SETTLE_S` first). Speed (2026-11-27): a buy pass runs
-  only if the scan (plus the bars just crafted) shows a row it could buy
-  (`buy_candidates`: every bar cost met, or a lit free/gold row) and reads no
-  page below the lowest such row; rounds 2-3 reuse the Workshop scan with
-  refreshed bar counts unless a Workshop row was bought. Waits can be scaled
-  for experiments (`SMART_CRAFT_TIMING_SCALE`, `SMART_CRAFT_CRAFT_TAP_GAP_S`)
-  and measured (`SMART_CRAFT_TIMING_LOG`: per-action times and a summary per
-  cycle). The buy step
-  logs rows whose bar cost is met but whose Buy is dark. List scrolling measures
-  the real content shift (drags overshoot by momentum) from a textured band
-  (two rows, 240 px, then one row) and treats repetitive matches as unknown, ending the scan with the rows read
-  so far. Verified on the emulator (2026-11-22, level 37-42, World 1 with
-  seven bar types; 2026-11-23 offline on saved frames for Topaz, Obsidian,
-  Demonite, VR-Tin and VR-Amethyst, e.g. the Demonite cost of Upgrade
-  Pickaxe). Bar types without a template are invisible to the scan; other worlds, larger numbers with suffixes and other
-  resolutions are not supported yet.
+- **Crafting numbers and the floor Auto guard** (`features/screen_readers.py`,
+  2026-12-30): what is left of the retired crafting worker (owner 2026-12-30,
+  docs/SIMPLIFY_PLAN.md section 6). Two readers:
+  - the pixel-font number reader (`read_text`, `parse_int`): glyphs are
+    segmented as connected components with a relative brightness threshold
+    (core strokes only, excluding the grey drop shadow), described by 3x5 ink
+    zones and matched against reference variants in
+    `images/screen_readers/digits/<char>_<n>.png`. A glyph is accepted only if
+    its nearest reference is within `_GLYPH_MAX_RATIO` (0.75) and clearly
+    closer than any other character; unknown glyphs or stray blobs (e.g.
+    "1.2k") make the whole number unreadable, and the caller skips that row.
+    Used by the `read_number` workflow step, the Skill Tree reader
+    (`features/skill_tree.py`, skill points) and the Freebies banked counter
+    (`features/freebies.py`).
+  - the floor Auto toggle reader (`floor_auto_state`, `patch_kind`, `auto_kind`):
+    the toggle below the HUD floor button (`images/screen_readers/floors/
+    floor_button.png`) is matched at 0.8 and read by colour (green = on, dark
+    red = off). `features/floor_auto.py` uses it; its settings are
+    `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` in the registry's
+    `operation` section.
 - **Level detection** (`features/detect_level.py`): the `level` watcher scans
   the HUD from each frame-loop Frame every 5 s (digit templates loaded at
   startup, digit assembly for levels 1-999, filtering of horizontally
@@ -358,7 +222,7 @@ conditions read these values.
   floor needs a second frame; on the mine at the centre, over menus and the
   Event screen top-left, also for about a second: `BANNER_SITES`), every Floor
   Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
-  `targets.move_to`, `smart_craft._open_floor_panel` call
+  `targets.move_to` call
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).
   Between banners, the `floor_look` watcher runs every second and every
   `DETECT_FLOOR_INTERVAL_S` (10 s) compares a hue/saturation histogram of
@@ -441,10 +305,10 @@ conditions read these values.
   triggers, yielded urgent retries, dashboard clicks, then normal triggers,
   at the start of a tick and again between due workflows. `urgent` triggers
   are listed in `state.workflows_waiting` /
-  `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft
-  yields at once); queued manual clicks are listed in `state.workflows_waiting`
+  `_since` and `state.workflows_waiting_urgent` while they wait (a yielding
+  feature pauses at once); queued manual clicks are listed in `state.workflows_waiting`
   / `_since` only, and every listed run is removed on run, expiry, drop or
-  reload. The Smart Craft `retry_waiting_now()` also wakes busy
+  reload. A long lock holder's `retry_waiting_now()` also wakes busy
   triggers and clicks. A manual click keeps manual semantics (takes the action
   lock at its start, runs regardless of the Auto switch) and
   is only rejected (toast) for an unknown slug. No payload: the target checks
@@ -503,8 +367,8 @@ conditions read these values.
   **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
   from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
   phrases with commas and one final "or") and `frame_age_s` from
-  `core.frames.age()`. The Workflows view joins workflows with triggers,
-  Stars and Smart Craft rows. The order is snapshotted on page load, when the
+  `core.frames.age()`. The Workflows view joins workflows with triggers and
+  the Stars row. The order is snapshotted on page load, when the
   Workflows tab opens, or when row membership changes: on rows first, then off
   rows, saved order within each group. Running/queued only changes the badge
   and border, and state updates do not reorder or replace the list while a
@@ -515,10 +379,9 @@ conditions read these values.
   demand**, while a helper with triggers stays in the main list. The fold uses
   the shared card toggle, starts closed and remembers its state as
   `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
-  and the shared hit record's last hit and today's count. Stars taps and Smart
-  Craft started cycles record into that same `state.watch_hits` map under
-  reserved keys `@stars` and `@smart_craft` (workflow validation rejects a
-  slug that starts with `@`), and persist in
+  and the shared hit record's last hit and today's count. Stars taps record into that
+  same `state.watch_hits` map under the reserved key `@stars` (workflow
+  validation rejects a slug that starts with `@`), and persist in
   `temp/watch_hits.json` with the workflow hits (same day and count reset
   rules, star saves throttled to 5 s), so today's numbers survive restarts.
   Home gains one line with what runs now, the next scheduled work and
@@ -531,7 +394,7 @@ conditions read these values.
   locking are unchanged. A hit is a run in which a check step found something
   to do (`prestige_check` due, `star_floor` moved, `exp_autofire` switched,
   `target_upgrade` armed / moved / bought) or a top-level `if` matched a
-  branch (not inside a called helper), and a Stars tap or Smart Craft cycle
+  branch (not inside a called helper); a Stars tap counts as a
   hit; logged as `[WATCH] <slug>: hit (...)` and kept in
   `temp/watch_hits.json` across restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
@@ -639,8 +502,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   the bomb icons and the drone suit icons (`suit_<id>.png`, `SUIT_FRAMES`) of the
   Bombs & drones card; `/api/combos` names a suit icon only when its file exists,
   and Angler, Prism and Minotaur have none yet (never seen worn).
-- **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
-  and Smart Craft use one fixed on-then-off order computed at page load, when
+- **Workflows list** (`dashboard-status.js`): workflows with triggers and Stars
+  use one fixed on-then-off order computed at page load, when
   the Workflows tab opens, or when row membership changes; running and queued
   only change the badge and border. State updates wait while a pointer that
   went down on the list is held and for 400 ms after the last one lifts or
@@ -699,7 +562,7 @@ live, pending routes; live keys are never read at import time).
 
 ## Dashboard Scan Countdowns
 
-The floor, Smart Craft and Emulator status tiles use a fixed,
+The floor and Emulator status tiles use a fixed,
 single-line footer: a slim progress track and compact `m:ss` / `h:mm:ss`
 countdown. The Level tile is a passive watcher (every 5 s) with no countdown;
 it shows the last detection age and errors in a plain line. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
@@ -821,22 +684,21 @@ rationale is not documented:
   `lootbug_visible`, `freebie_gauge`, `founders_crate` and `notice_visible`
   watchers scan without the lock; when a hit queues a workflow that needs the
   lock, the engine lists it in `state.workflows_waiting` while it waits, so
-  Smart Craft yields. The step takes a fresh workflow frame under the lock.
+  a yielding feature pauses. The step takes a fresh workflow frame under the lock.
 - Global pause ("Pause after current", commands `automation_pause` and
   `automation_resume` from the dashboard, `automation_pause_toggle` for scripts;
   runtime flag `state.automation_paused`, not persisted): every feature checks
   the flag right before it takes `state.ingame_action_lock` for new work and
   takes its postpone path instead (Workflows: the scheduler starts nothing and
-  keeps queued manual runs on the trigger queue; Smart Craft returns `paused`).
-  Work already holding the lock finishes: nested `call_workflow`,
-  Smart Craft's re-lock after a yield (it stops yielding while paused) and the
-  floor-trip return when Smart Craft is switched off are not gated. The
+  keeps queued manual runs on the trigger queue).
+  Work already holding the lock finishes: a nested `call_workflow` is not
+  gated. The
   dashboard derives *Pausing…* from `action_lock.locked`. A new feature that
   takes the action lock must check the flag too.
 - Workflow `if` conditions accept `use_prev_screenshot` (reuse the workflow's
   last frame if it is at most `WORKFLOWS_SCREEN_REUSE_AGE_S` old) like click steps.
 - Workflow step `read_number` (`roi`, `key`, `expect`: store | increased |
-  changed, `optional`): reads digits with the Smart Craft glyph reader and
+  changed, `optional`): reads digits with the screen reader (`features/screen_readers.py`) and
   remembers them for the current top-level run; increased/changed compare with
   the stored value. A failed read or comparison fails the step (with
   `optional`: `last_step_failed` is true). Used for the drone point counter.
@@ -878,7 +740,7 @@ rationale is not documented:
   10 min. With `ITEMS_SKILL_TREE` (default off) `features/skill_tree.py`
   visits the tree after a combine and every `ITEMS_SKILL_TREE_INTERVAL_S`
   (1800 s): main menu -> Skill-Tree (`skill_tree/header.png`), Skill Points
-  read with Smart Craft's `read_text` (0 -> close), fast drags in the left
+  read with `screen_readers.read_text` (0 -> close), fast drags in the left
   margin to the top, then page by page (600 px drags) down. Nodes are
   components of non-background pixels (connecting lines removed by an
   opening) classified by their frame ring: gold share >= 0.25 owned, stone
@@ -990,8 +852,7 @@ rationale is not documented:
   if it is dark red (off) it takes the action
   lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
   it waits for a frame captured after the wake so an old floor cannot trigger
-  it. Skipped during a
-  Smart Craft floor trip, while paused, when the button is not visible, and
+  it. Skipped while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
   (`state.floor_claim_hold`, phase 4b).
 - Prestige interlock (`features/prestige_gate.py`, phases 1-2 of the
@@ -1423,10 +1284,15 @@ cannot combine two presets.
 ## Facts and the Decision
 
 `features/arbiter.decide(beliefs, now, claim_memory)` is one decision per
-check: the Chain, the drone pause mode, the fixed toggles, the right toggle
-and the mine-hold field from their tables, the activity claim, and then the
-combo row that claim selects for the bomb, the Transmuter pulse and the
-suits. It is pure, and `floors.manage_autofire` actuates it. The bomb table
+check: first the activity claim, then the Chain, the drone pause mode, the
+fixed toggles, the right toggle and the mine-hold field from their tables,
+and then the combo row that claim selects for the bomb, the Transmuter pulse
+and the suits. It is pure. `floors.manage_autofire` actuates its bomb, hand
+and suits; the Chain, the pause mode, the toggles and the mine-hold field are
+still decided by the floor check's own `facts.live` call and only compared
+with the decision (`decision_vs_live` in the journal) until phase S5b of
+`docs/SIMPLIFY_PLAN.md` cuts over. What a decision could not decide is
+counted in `state.policy_errors` and shown on the Why? card. The bomb table
 of phases 3a to 3c (`features/policy/autofire.py`), its guards
 (`guards.py`) and the legacy chain kept beside it as a reverse shadow
 (`legacy_autofire.py`) were deleted with PR 5 of `docs/COMBO_ROWS_PLAN.md`;
@@ -1716,9 +1582,9 @@ Settings, logging and verification details: [Screenshots](SCREENSHOTS.md).
   `tests/test_lootbug.py`, `tests/test_freebies.py` and `tests/test_notices.py`
   cover the `check(frame)` watchers, bounded steps, fresh-frame verification,
   locking, cancellation, settings migration and retired timing keys without
-  real game access. Smart Craft (number reading from the shipped glyphs,
-  list-shift measurement, craft and purchase verification, locking, settings):
-  `tests/test_smart_craft.py`; editor controls:
+  real game access. The screen readers (number reading from the shipped glyphs,
+  floor Auto toggle) and the floor Auto guard: `tests/test_screen_readers.py`
+  and `tests/test_floor_auto.py`; editor controls:
   `tests/test_dashboard_editors.cjs`. Run `python -B -m unittest discover -s
   tests -v`. There is no complete end-to-end suite for all real game flows.
   Windows CI runs Python and JavaScript regression tests.

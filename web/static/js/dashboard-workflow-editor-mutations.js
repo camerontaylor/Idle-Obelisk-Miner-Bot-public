@@ -279,7 +279,7 @@ function showWorkflowsHelp(e){
     + 'conditional execution (see below).</p>'
     + '<p><b>Trigger Workflow</b> queues another workflow instead of running it inline: it runs '
     + 'after the current one, is retried while the lock is busy or the game is down, and expires '
-    + 'after <i>Expires After</i> seconds. <i>urgent</i> makes Smart Craft pause for it. Use '
+    + 'after <i>Expires After</i> seconds. <i>urgent</i> makes a yielding feature pause for it. Use '
     + '<b>Call Workflow</b> when the caller needs the result or the menu it opened.</p>'
     + '<p><b>Count</b> (tap/swipe): repeat the action N times with a configurable interval '
     + '&mdash; useful for dumb-repeat loops that don\'t need their own step each time.</p>'

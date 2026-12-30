@@ -171,8 +171,8 @@ def _scroll_to_top():
 # ============================================================
 
 def _read_banked(gray, roi):
-    """'N/2' -> N, or None if unreadable (Smart Craft's pixel-font reader)."""
-    from features import smart_craft as sc
+    """'N/2' -> N, or None if unreadable (the pixel-font reader)."""
+    from features import screen_readers as sc
     if not sc._glyphs:
         sc.load_templates()
     text = sc.read_text(gray, roi) or ""

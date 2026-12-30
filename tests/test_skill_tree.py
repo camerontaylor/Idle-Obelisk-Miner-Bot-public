@@ -34,10 +34,8 @@ def load(name, rel, stubs):
 
 class TreeBase(unittest.TestCase):
     def setUp(self):
-        import test_smart_craft
-        fixture = test_smart_craft.SmartCraftBase()
-        fixture.setUp()
-        self.sc = fixture.feature                       # digit reader without ADB imports
+        from features import screen_readers
+        screen_readers.load_templates()                 # the digit reader, no ADB imports
         self.settings = types.SimpleNamespace(IMG_DIR=ROOT / "images", BASE_DIR=Path(tempfile.mkdtemp()))
         stubs = {
             "config.settings": self.settings,
@@ -52,13 +50,6 @@ class TreeBase(unittest.TestCase):
         self.taps = []
         self.m.tap = lambda x, y, jitter=0: self.taps.append((x, y)) or True
         self.m.scroll = Mock(return_value=True)
-        self.features_patch = patch.dict(sys.modules, {"features.smart_craft": self.sc})
-        self.features_patch.start()
-        import features
-        self.attr_patch = patch.object(features, "smart_craft", self.sc, create=True)
-        self.attr_patch.start()
-        self.addCleanup(self.features_patch.stop)
-        self.addCleanup(self.attr_patch.stop)
 
     def play(self, frames):
         """_fresh returns these BGR frames in turn (the last one repeats)."""
@@ -87,7 +78,7 @@ class NodeReadingTests(TreeBase):
         self.assertTrue(self.m.tree_open(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
 
     def test_other_pages_are_not_the_tree(self):
-        for name in ("tests/data/freebies/store_freebie_pack.png", "tests/data/smart_craft/workshop_cherry.png"):
+        for name in ("tests/data/freebies/store_freebie_pack.png", "tests/data/skill_tree/workshop_cherry.png"):
             gray = cv2.imread(str(ROOT / name), cv2.IMREAD_GRAYSCALE)
             self.assertFalse(self.m.tree_open(gray), name)
 

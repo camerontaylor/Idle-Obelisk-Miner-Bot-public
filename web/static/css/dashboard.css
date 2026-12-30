@@ -135,7 +135,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .scan-countdown[data-mode="ready"] .scan-fill{background:var(--green)}
 @media(prefers-reduced-motion:reduce){.scan-fill{transition:none}}
 
-/* ============ SWITCH: workflow Auto, Stars and Smart Craft ============ */
+/* ============ SWITCH: workflow Auto and Stars ============ */
 .switch{position:relative;flex:0 0 auto;width:52px;height:32px;border-radius:16px;border:1px solid var(--border-hi);background:var(--bg-card2);
   font-size:0;color:transparent;cursor:pointer;transition:background .15s,border-color .15s}
 .switch::before{content:"";position:absolute;inset:-8px -6px}      /* larger touch target */
@@ -297,7 +297,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .btn.warn{border-color:var(--orange);color:var(--orange);background:rgba(249,115,22,.06)}
 .btn.danger{border-color:var(--red);color:var(--red);background:rgba(239,68,68,.06)}
 
-/* ============ WORKFLOW ROWS: one list for workflows, Stars and Smart Craft ============ */
+/* ============ WORKFLOW ROWS: one list for workflows and Stars ============ */
 .wf-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"info actions" "last last";gap:4px 10px;align-items:start;
   padding:10px 12px;background:var(--bg-card2);border:1px solid var(--border);border-radius:8px;margin-bottom:6px;transition:border-color .2s,background .2s}
 .wf-row.running{border-color:var(--orange);background:rgba(249,115,22,.06)}

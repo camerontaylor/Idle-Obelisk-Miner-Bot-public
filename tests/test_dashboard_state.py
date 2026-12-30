@@ -98,12 +98,9 @@ class StateDictTests(unittest.TestCase):
             patch.object(state, "workflows_reload_error", ""),
             patch.object(state, "star_catcher_enabled", True),
             patch.object(state, "star_catcher_taps", 500),
-            patch.object(state, "smart_craft_enabled", True),
             patch.object(state, "watch_hits", {
                 "@stars": {"last_hit_ts": 101.0, "last_hit": "tapped 2 stars",
                            "hits_day": today, "hits_today": 212},
-                "@smart_craft": {"last_hit_ts": 102.0, "last_hit": "cycle started",
-                                 "hits_day": today, "hits_today": 4},
             }),
             patch.object(state_builder, "_watcher_says",
                          return_value={"freebie_gauge": "the freebie gauge is nearly full"}),
@@ -127,11 +124,8 @@ class StateDictTests(unittest.TestCase):
         self.assertEqual(data["star_catcher"]["hits_today"], 212)
         self.assertEqual(data["star_catcher"]["last_hit_ts"], 101.0)
         self.assertEqual(data["star_catcher"]["last_hit"], "tapped 2 stars")
-        self.assertEqual(data["smart_craft"]["hits_today"], 4)
-        self.assertEqual(data["smart_craft"]["last_hit_ts"], 102.0)
-        self.assertEqual(data["smart_craft"]["last_hit"], "cycle started")
-        self.assertNotIn("runs_today", data["smart_craft"])
         self.assertNotIn("taps_today", data["star_catcher"])
+        self.assertNotIn("smart_craft", data)
 
     def test_feature_hits_reset_when_the_saved_day_is_older(self):
         today = datetime.date.today().isoformat()

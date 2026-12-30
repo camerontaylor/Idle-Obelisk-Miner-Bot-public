@@ -36,7 +36,7 @@ def make(floor=30, exact=True, applied="plenty", strategy=None, cfg=None,
     b = {
         "floor": belief(floor, exact), "floor_guess": belief(floor if exact else None),
         "applied": belief(applied), "automation_paused": belief(False),
-        "smart_craft_trip": belief(False), "star_floor_active": belief(False),
+        "star_floor_active": belief(False),
         "parked_floor": belief(None), "parked_final": belief(False),
         "target_hold": belief(""), "target_floor": belief(None),
         "target_veins": belief(""), "target_ore": belief(False),

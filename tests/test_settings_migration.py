@@ -38,6 +38,8 @@ EXPECTED_MOVED = {
     ('floors', 'TRANSMUTE_HOLD_HAND_PRESS_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_PRESS_MS'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
     ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
+    ('smart_craft', 'FLOOR_AUTO_CHECK_INTERVAL_S'): ('operation', 'FLOOR_AUTO_CHECK_INTERVAL_S'),
+    ('smart_craft', 'FLOOR_AUTO_GUARD'): ('operation', 'FLOOR_AUTO_GUARD'),
 }
 EXPECTED_RETIRED = {
     ('floors', 'BUY_ALL_PASSES'),
@@ -175,6 +177,39 @@ EXPECTED_RETIRED = {
     ('workflows', 'WORKFLOWS_LOG_LEVEL_BUSY'),
     ('floors', 'CONTRACT_FLOOR_FOLLOW'),
     ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
+    # S6 (docs/SIMPLIFY_PLAN.md): the Smart Craft worker and its settings
+    ('startup_defaults', 'SMART_CRAFT_ENABLED'),
+    ('smart_craft', 'SMART_CRAFT_BUSY_RETRY_S'),
+    ('smart_craft', 'SMART_CRAFT_BUTTON_THRESHOLD'),
+    ('smart_craft', 'SMART_CRAFT_BUY_GOLD_UPGRADES'),
+    ('smart_craft', 'SMART_CRAFT_BUY_UPGRADES'),
+    ('smart_craft', 'SMART_CRAFT_CRAFT_TAP_GAP_S'),
+    ('smart_craft', 'SMART_CRAFT_CRAFT_TARGET'),
+    ('smart_craft', 'SMART_CRAFT_FLOOR_TRIPS'),
+    ('smart_craft', 'SMART_CRAFT_FLOOR_TRIP_S'),
+    ('smart_craft', 'SMART_CRAFT_GLYPH_MAX_RATIO'),
+    ('smart_craft', 'SMART_CRAFT_ICON_THRESHOLD'),
+    ('smart_craft', 'SMART_CRAFT_INTERVAL_S'),
+    ('smart_craft', 'SMART_CRAFT_LIST_ROI'),
+    ('smart_craft', 'SMART_CRAFT_LOG_LEVEL'),
+    ('smart_craft', 'SMART_CRAFT_MAX_BATCH'),
+    ('smart_craft', 'SMART_CRAFT_MAX_BUYS'),
+    ('smart_craft', 'SMART_CRAFT_MAX_PRESSES_PER_BAR'),
+    ('smart_craft', 'SMART_CRAFT_MAX_ROUNDS'),
+    ('smart_craft', 'SMART_CRAFT_MAX_SCROLL_PAGES'),
+    ('smart_craft', 'SMART_CRAFT_SCROLL_MS'),
+    ('smart_craft', 'SMART_CRAFT_SCROLL_PX'),
+    ('smart_craft', 'SMART_CRAFT_SCROLL_SETTLE_S'),
+    ('smart_craft', 'SMART_CRAFT_SELL_SURPLUS_ORE'),
+    ('smart_craft', 'SMART_CRAFT_TAP_JITTER_PX'),
+    ('smart_craft', 'SMART_CRAFT_TIMING_LOG'),
+    ('smart_craft', 'SMART_CRAFT_TIMING_SCALE'),
+    ('smart_craft', 'SMART_CRAFT_UI_DELAY_S'),
+    ('smart_craft', 'SMART_CRAFT_USE_5X'),
+    ('smart_craft', 'SMART_CRAFT_WORKSHOP'),
+    ('smart_craft', 'SMART_CRAFT_YIELD'),
+    ('smart_craft', 'SMART_CRAFT_YIELD_MIN_WAIT_S'),
+    ('smart_craft', 'SMART_CRAFT_YIELD_PRIORITY'),
 }
 # The 28 settings that left the registry with the old bomb rules, the suit
 # protocols and the other hold modes, as (section, JSON key, a value the old
@@ -245,8 +280,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 19)
-        self.assertEqual(len(EXPECTED_RETIRED), 125)
+        self.assertEqual(len(EXPECTED_MOVED), 21)
+        self.assertEqual(len(EXPECTED_RETIRED), 157)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -273,6 +308,7 @@ class MigrateSectionsTest(unittest.TestCase):
         for section, key in RETIRED:
             self.assertNotIn(key, clean.get(section, {}), key)
         self.assertNotIn("floors", clean)
+        self.assertNotIn("smart_craft", clean)
         self.assertNotIn("SUIT_SWAP_MIN_INTERVAL_S", clean.get("tuning", {}))
 
     def test_new_value_wins_over_old(self):
@@ -404,6 +440,28 @@ class MigrationFileTest(unittest.TestCase):
         self.assertIsNotNone(settings_migration.migrate_file(self.root))
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")),
                          {"lootbug": {"LOOTBUG_TAP_JITTER_PX": 6}})
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_the_floor_auto_guard_moves_out_of_the_retired_smart_craft_section(self):
+        """S6 (2026-12-30): the worker is gone, but the floor Auto guard it used
+        to own keeps its saved values: the two keys move to the registry's
+        operation section and the section that also held the retired worker's
+        settings leaves the file."""
+        self._write({"operation": {"FLOOR_PANEL_READ": True},
+                     "smart_craft": {"FLOOR_AUTO_GUARD": False,
+                                     "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0,
+                                     "SMART_CRAFT_INTERVAL_S": 300}})
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(rewritten, {"operation": {"FLOOR_PANEL_READ": True,
+                                                   "FLOOR_AUTO_GUARD": False,
+                                                   "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0}})
+        self.assertNotIn("smart_craft", rewritten)
+        # The in-memory path keeps the values too.
+        normalized = normalize_user_settings({
+            "smart_craft": {"FLOOR_AUTO_GUARD": False, "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0}})
+        self.assertEqual(normalized, {"operation": {"FLOOR_AUTO_GUARD": False,
+                                                    "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0}})
         self.assertEqual(len(self._backups()), 1)
 
     def test_normalize_applies_the_same_mapping_in_memory(self):

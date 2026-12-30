@@ -1228,13 +1228,34 @@ _suit_pending = None   # the check's suit inputs, settled after its bomb decisio
 
 
 def claim_auto_floor():
-    """Owner 2026-12-20: the floor claim this check published delves, or puts
-    floor Auto on (the climb): the drones run on any floor then."""
-    if not getattr(state, "floor_claim_published", False):
-        return False
-    activity = str(getattr(state, "floor_claim_activity", "") or "")
-    return activity == "delve" or (bool(getattr(state, "floor_claim", None))
-                                   and not getattr(state, "floor_claim_hold", True))
+    """The published floor claim delves or has floor Auto on
+    (features/beliefs.claim_auto_floor): the drones run on any floor then."""
+    from features import beliefs
+    return beliefs.claim_auto_floor()
+
+
+CONTROLS = (("Chain", "chain", "chain"), ("drone pause mode", "drone_table", "drone_mode"),
+            ("fixed toggles", "toggles", "toggles"), ("right toggle", "right", "right_toggle"))
+
+
+def decision_vs_live(decision, trace, mine_holds_allowed):
+    """Where the decision's Chain, pause mode, toggles, right toggle and
+    mine-hold field differ from what this check decided itself and actuated
+    (`trace`), as journal lines. Empty when they agree, when the check's own
+    tables raised, or when the decision has no table answer to compare.
+    Shadow only (docs/SIMPLIFY_PLAN.md S5): nothing actuates from it."""
+    if decision is None or trace.get("table_error") or "chain_table" not in trace:
+        return []
+    if str(getattr(decision, "chain_because", "") or "").startswith("table error"):
+        return []
+    out = []
+    for label, key, field in CONTROLS:
+        live, want = trace.get(key), getattr(decision, field, None)
+        if live != want:
+            out.append(f"{label} live={live} decision={want}")
+    if mine_holds_allowed != decision.mine_holds:
+        out.append(f"mine holds live={mine_holds_allowed} decision={decision.mine_holds}")
+    return out
 
 
 def _settle_suits(screen, tap, sleep, log, p):
@@ -1426,6 +1447,11 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     want = _decide_bomb(exact, guess, exp_count, force, log)
     if _suit_pending is not None:
         _suit_pending["decided"] = True
+    if panel and last_decision is not None and _decision_published == _decision_check:
+        differs = decision_vs_live(last_decision[0], last_trace,
+                                   getattr(state, "mine_holds_allowed", None))
+        if differs:
+            last_trace["decision_vs_live"] = differs
     if want is None:
         return _settled("no bomb decision (slot kept)")
     _log_decide(last_decision[0] if last_decision else None, want, log)

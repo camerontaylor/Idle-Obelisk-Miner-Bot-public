@@ -246,7 +246,7 @@ toggle command and tile go.
   the bomb rotation; do not set `yield_urgent` on a step that must not be
   repeated. It is meant for Grainbow. A normal triggered run is listed in
   `workflows_waiting` once an attempt came back busy or yielded to retry, as
-  timer runs are, so Smart Craft yields to it. Do not
+  timer runs are, so a yielding feature pauses for it. Do not
   list every queued run there: mine holds, the overlay guard and the transmute
   hold read it too.
 - **One lock rule.** The four steps use the engine's lock at the first tap, like
@@ -326,8 +326,8 @@ Stars          on every frame                                     [on]
   the server (`trigger_text`), so it cannot disagree with what the bot does. It
   joins multiple watcher/timer phrases with commas and one final "or".
 - "last" and "today" use the existing hit record (`_note_hit`), for every row.
-- Stars and Smart Craft are rows of the same list, fed by their own state.
-- Rows with triggers, Stars and Smart Craft use one fixed order: on rows first,
+- Stars is a row of the same list, fed by its own state.
+- Rows with triggers and Stars use one fixed order: on rows first,
   then off rows, saved order within each group. The order is computed at page
   load, when the Workflows tab opens, or when row membership changes. Running
   and queued only change the badge and border; state updates do not reorder

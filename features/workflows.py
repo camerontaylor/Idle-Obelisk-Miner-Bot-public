@@ -778,12 +778,12 @@ def _step_defer(step: dict, wf: dict) -> bool:
 
 
 def _read_number_in(img_gray, roi):
-    """Digits in roi via the Smart Craft glyph reader (same pixel font), or None."""
-    from features import smart_craft  # lazy: heavy module, glyphs loaded at its start()
-    if not smart_craft._glyphs:
-        smart_craft.load_templates()
-    text = smart_craft.read_text(img_gray, roi)
-    return smart_craft.parse_int(text) if text else None
+    """Digits in roi via the pixel-font glyph reader, or None."""
+    from features import screen_readers
+    if not screen_readers._glyphs:
+        screen_readers.load_templates()
+    text = screen_readers.read_text(img_gray, roi)
+    return screen_readers.parse_int(text) if text else None
 
 
 def _step_read_number(step: dict, wf: dict) -> bool:
@@ -1136,7 +1136,7 @@ def _step_trigger_workflow(step: dict, wf: dict) -> bool:
 
     Fields:
         target     slug of the target workflow
-        priority   "normal" (default) or "urgent" (Smart Craft yields for it)
+        priority   "normal" (default) or "urgent" (a long lock holder yields for it)
         expires_s  drop the run when it could not start within this many
                    unpaused seconds (default TRIGGER_EXPIRES_S)
     Fails for a missing or unknown target, and refuses a prestige target
@@ -2246,7 +2246,6 @@ def _floor_for_move(claim, pre, screen, tap_, wf) -> bool:
     if floor_actuator.plan(claim).kind != floor_actuator.MOVE \
             or floor_actuator._exact_floor(pre) is not None \
             or getattr(state, "automation_paused", False) \
-            or getattr(state, "smart_craft_trip", None) \
             or getattr(state, "floor_recheck_now", False) \
             or not (callable(screen) and callable(tap_)):
         return False
@@ -2292,8 +2291,8 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] floor claim skipped: beliefs unavailable "
                   f"({type(exc).__name__}: {exc})", wf)
         return True
-    shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
+    decision = None      # the one decision this step acts on; decided again only on new observations
     try:
         decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         # Phase 4b parity: the live star step re-read the floor panel every
@@ -2301,7 +2300,6 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         # a deeper star floor is never learned after the last look.
         if _star_signs_due(decision, now) \
                 and not getattr(state, "automation_paused", False) \
-                and not getattr(state, "smart_craft_trip", None) \
                 and callable(screen) and callable(tap_):
             refreshed = floors.refresh_sign_floors(screen, tap_, sleep,
                                                    lambda m: _log_step(m, wf))
@@ -2331,7 +2329,9 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     except Exception as exc:
         _log_step(f"[WF] floor claim failed: {type(exc).__name__}: {exc}", wf)
         result = f"error: {type(exc).__name__}"
-    shadow(result)
+    # The journal gets the decision the step acted on, with the beliefs it was
+    # made on, instead of a second decision made after the move.
+    arbiter.shadow_star(pre, result, lambda m: _log_step(m, wf), now, decision=decision)
     # Review follow-up 1 (CR F4): only an actual move is a watch hit; an
     # "on floor" confirmation is not a move.
     if str(result).startswith("moved"):
@@ -4098,7 +4098,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     # thread, so we must not try to acquire it again (threading.Lock is not
     # reentrant). Detect nesting via _call_stack.
     # `ignore_action_lock` (per-WF override): bypass acquire entirely so this
-    # WF can run concurrently with feature daemon threads (Smart Craft, Floor Auto, items).
+    # WF can run concurrently with feature daemon threads (Floor Auto, items).
     # Intended for tiny defensive WFs only — see WF editor tooltip.
     owns_lock = False
     lazy = None
@@ -4465,7 +4465,7 @@ def _hits_path():
 
 _HIT_KEYS = ("last_hit_ts", "last_hit", "hits_day", "hits_today")
 # Reserved hit-record keys that no workflow slug can produce.
-_FEATURE_HIT_KEYS = {"star_catcher": "@stars", "smart_craft": "@smart_craft"}
+_FEATURE_HIT_KEYS = {"star_catcher": "@stars"}
 _FEATURE_HITS = frozenset(_FEATURE_HIT_KEYS.values())
 STAR_HIT_SAVE_INTERVAL_S = 5.0
 _hits_last_save_ts = 0.0
@@ -4512,8 +4512,8 @@ def _record_hits(slug: str, wf: dict, rt: dict, reasons=None):
 
 
 def record_watch_hit(name: str, count: int = 1, reason: str = "", min_interval_s: float = 0.0) -> bool:
-    """Record a hit for a non-workflow row (Stars, Smart Craft) in the same
-    persistent record as workflow hits. Returns True when the file was written."""
+    """Record a hit for a non-workflow row (Stars) in the same persistent
+    record as workflow hits. Returns True when the file was written."""
     n = int(count)
     if n <= 0:
         return False
@@ -4772,10 +4772,9 @@ def _note_trigger(slug: str, **fields):
 def _sync_waiting():
     """List urgent triggers, queued manual clicks and normal triggers that
     wait in workflows_waiting after a busy attempt or a yielded pass waiting
-    to retry (refreshed every tick, Smart Craft ignores entries older than
-    30 s), and remove the entries of every listed run that is no longer
-    waiting: ran, expired, dropped, reload. A normal trigger is not listed
-    before an attempt came back busy or yielded. Busy
+    to retry (refreshed every tick), and remove the entries of every listed
+    run that is no longer waiting: ran, expired, dropped, reload. A normal
+    trigger is not listed before an attempt came back busy or yielded. Busy
     auto runs are listed by the scheduler tick itself. A watcher entry whose
     workflow Auto is off is not listed, nor in workflows_waiting_urgent."""
     global _urgent_listed, _manual_listed, _busy_listed
@@ -5147,7 +5146,7 @@ def _scheduler_tick():
     _cancel_evt.clear()
     _apply_pending_reload()
     _track_pause(time.time())
-    _sync_waiting()                       # keep urgent triggers fresh for Smart Craft
+    _sync_waiting()                       # keep urgent triggers fresh for long lock holders
     try:
         from features import agent_jobs    # a waiting job needs a queue entry of its own
         agent_jobs.pump()
@@ -5333,7 +5332,7 @@ def on_watcher_hit(name: str, hit=None):
 def retry_waiting_now():
     """Make the auto workflows and queued runs (triggers and manual clicks)
     that wait for the action lock due at once. Called by a long lock holder
-    (Smart Craft) right after it paused for them."""
+    right after it paused for them."""
     now = time.time()
     with state.workflows_lock:
         for slug in list(state.workflows_waiting):

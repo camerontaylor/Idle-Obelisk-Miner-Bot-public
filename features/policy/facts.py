@@ -30,8 +30,8 @@ The facts:
   supplies it; the floor check passes False.
 - `hold_running`: the previous decision carried the Transmuter pulse, so its
   stock is spent down to 0 instead of needing `stocks.start` again.
-- `auto_floor`: the floor claim has floor Auto on (climbing) or delves, so the
-  drones run. Set only by the live floor check (features/floors.py).
+- `auto_floor`: the floor claim the actuator last published has floor Auto
+  on (climbing) or delves, so the drones run (belief `auto_floor`).
 
 Who claims the miner is not a fact here: `features/policy/activities.py`
 decides it, and the combo rows are chosen from that claim. The old bomb
@@ -113,8 +113,8 @@ class Facts:
     target_veins: bool = False
     away: bool = False          # a workflow is about to leave the mine screen
     hold_running: bool = False  # the previous decision carried the Transmuter pulse
-    # Owner 2026-12-20: the floor claim has floor Auto on (climbing) or delves:
-    # the drones run. Set only by the live floor check (features/floors.py).
+    # Owner 2026-12-20: the published floor claim has floor Auto on (climbing)
+    # or delves: the drones run.
     auto_floor: bool = False
 
     def count(self, bomb):
@@ -156,7 +156,8 @@ def build(beliefs, strategy=None):
         cfg=cfg, strategy=strategy,
         paused=bool(_v(beliefs, "automation_paused", False)),
         target_veins=bool(_v(beliefs, "target_veins", "")),
-        hold_running=bool(_v(beliefs, "hold_running", False)))
+        hold_running=bool(_v(beliefs, "hold_running", False)),
+        auto_floor=bool(_v(beliefs, "auto_floor", False)))
 
 
 def live(floor=None, exact=False, applied=None, strategy=None, cfg=None,

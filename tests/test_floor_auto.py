@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FloorAutoTests(unittest.TestCase):
     def setUp(self):
-        self.state = types.SimpleNamespace(ingame_action_lock=threading.Lock(), smart_craft_trip=None,
+        self.state = types.SimpleNamespace(ingame_action_lock=threading.Lock(),
                                            automation_paused=False, floor_auto_restored=0)
         self.settings = types.SimpleNamespace(FLOOR_AUTO_GUARD=True, FLOOR_AUTO_CHECK_INTERVAL_S=5.0)
         frame = np.zeros((1600, 900, 3), np.uint8)
@@ -110,11 +110,7 @@ class FloorAutoTests(unittest.TestCase):
         self.reads(False, False, True)
         self.assertEqual(self.f.check_once(), "restored")
 
-    def test_trip_pause_and_busy_lock_never_tap(self):
-        self.state.smart_craft_trip = {"origin": 19, "floor": 11}
-        self.reads(False)
-        self.assertEqual(self.f.check_once(), "blocked")
-        self.state.smart_craft_trip = None
+    def test_pause_and_busy_lock_never_tap(self):
         self.state.automation_paused = True
         self.assertEqual(self.f.check_once(), "blocked")
         self.state.automation_paused = False
@@ -140,30 +136,18 @@ class FloorAutoTests(unittest.TestCase):
             self.assertEqual(self.f.check_once(), "restored")
         restore.assert_called_once()
 
-    def test_a_trip_or_pause_defers_the_restore(self):
-        """The star step calls `restore_target_once` unconditionally, so a trip
-        or the owner's pause must defer it, and the deferral must not latch it
+    def test_a_pause_defers_the_restore(self):
+        """The star step calls `restore_target_once` unconditionally, so the
+        owner's pause must defer it, and the deferral must not latch it
         (review follow-up N2's latch nit): a later tick still restores."""
         with patch("features.targets.restore_after_restart") as restore:
-            trip = {"origin": 19, "floor": 11}
-            for flag, value in (("smart_craft_trip", trip), ("automation_paused", True)):
-                self.f._target_restored = False
-                self.state.smart_craft_trip, self.state.automation_paused = None, False
-                setattr(self.state, flag, value)
-                self.assertFalse(self.f.restore_target_once(), flag)
-                restore.assert_not_called()
-            self.state.smart_craft_trip, self.state.automation_paused = None, False
+            self.f._target_restored = False
+            self.state.automation_paused = True
+            self.assertFalse(self.f.restore_target_once())
+            restore.assert_not_called()
+            self.state.automation_paused = False
             self.assertTrue(self.f.restore_target_once())
         restore.assert_called_once()
-
-    def test_trip_started_while_looking_is_respected_under_the_lock(self):
-        def start_trip(img):
-            self.state.smart_craft_trip = {"origin": 19, "floor": 11}
-            return False, (843, 867)
-        self.f._read = Mock(side_effect=start_trip)
-        self.assertEqual(self.f.check_once(), "blocked")
-        self.tap.assert_not_called()
-        self.assertFalse(self.state.ingame_action_lock.locked())
 
 
 if __name__ == "__main__":

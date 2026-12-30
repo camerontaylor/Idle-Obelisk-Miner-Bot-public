@@ -253,7 +253,7 @@ class TargetPageTest(unittest.TestCase):
                          ("Buy tapped, no frame to confirm the row is gone", 0))
 
     def test_lit_buy(self):
-        pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
+        pickaxe = cv2.imread(str(DATA / "upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))
         self.assertFalse(targets.buy_lit(_img("workshop_page.png"), 770, 413))
 

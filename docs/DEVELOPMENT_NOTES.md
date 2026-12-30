@@ -4,9 +4,20 @@ Working notes for future sessions: game facts verified on the emulator, wiki
 references, the local early-game workflow setup, verification methods and open
 items. Architecture and feature behavior are described in
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md); this file records what was learned
-while building Smart Craft, the obelisk fight, floor trips, surplus-ore selling,
+while building the crafting worker (retired 2026-12-30), the obelisk fight, floor trips, surplus-ore selling,
 auto-prestige and the bomb rotation (2026-11-22 to 2026-11-23). The dated list
 of changes is in [CHANGELOG.md](CHANGELOG.md).
+
+Retired 2026-12-30 (owner decision of that day; docs/SIMPLIFY_PLAN.md
+section 6): the crafting worker, its bar/ore/sell/floor templates and its
+settings are gone. What it owned and the bot still uses moved to
+`features/screen_readers.py` (the pixel-font digit reader, now with
+`images/screen_readers/digits/`, and the floor Auto toggle reader with
+`images/screen_readers/floors/floor_button.png`); the floor Auto guard keeps
+its settings as `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` in the
+registry's `operation` section. Notes below that describe its menus, rows and
+fonts stay as game facts; its templates, floor trips, surplus-ore sale and
+timing knobs no longer exist.
 
 ## Environment of the Reference Setup
 
@@ -1007,7 +1018,7 @@ analysis by the phase-calibration agent, not an owner observation.
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
   The "Upgrade Pickaxe" row (All Worlds Upgrade) costs Demonite.
 - Per-row **Buy** is bright red when affordable (mean R about 165), dark when not (about 80).
-- **Buy All** arms on the first tap (orange) and buys every affordable upgrade on the second. Smart Craft never taps it.
+- **Buy All** arms on the first tap (orange) and buys every affordable upgrade on the second.
 - Craft page quantity buttons 1x and 5x (green = active); the game keeps the mode. In 5x the ratio column shows the cost of one press (5 bars).
 - Scrolling (2026-11-27, 20 dumped frame pairs): a slow 400 px / 1000 ms drag
   moves the list 782-807 px (the game scrolls about twice the finger travel),
@@ -1029,19 +1040,19 @@ analysis by the phase-calibration agent, not an owner observation.
 
 - Two-cost Upgrades rows exist (2026-11-25 live: Pickaxe Crit Chance tin 0/2 + copper 10/2); their first cost icon starts at x=158, left of the single-cost icon (x=340). The cost-icon search area therefore starts at x=150 (was 180, which missed the tin cost). On 251 saved frames the wider area changed no other read.
 - "Upgrade Pickaxe" (All Worlds Upgrade, first row of the list) changes its bar type with its level: adamant (11-22), Demonite 28/95 (2026-11-23), copper 10/15 at level 2/171 after the prestige (2026-11-25). Upgrades-page "Pickaxe Damage" rows were all Maxed then, so this row is the remaining pickaxe damage source.
-- Free upgrade rows (2026-11-25 22:08, after the 21:51 prestige): "Upgrade Pickaxe - 1 > 3" showed "Free!" instead of a cost icon, with a lit Buy button (user: a prestige upgrade lowers pickaxe costs and, upgraded far enough, makes the first and sometimes the next levels free). Template `smart_craft/free.png`: 1.0 on the row, at most 0.81 on locked "Free Bomb Chance" rows. The row has no level box at level 0. Frame: `tests/data/smart_craft/upgrades_pickaxe_free.png`.
+- Free upgrade rows (2026-11-25 22:08, after the 21:51 prestige): "Upgrade Pickaxe - 1 > 3" showed "Free!" instead of a cost icon, with a lit Buy button (user: a prestige upgrade lowers pickaxe costs and, upgraded far enough, makes the first and sometimes the next levels free). Template `free.png` (removed with the worker): 1.0 on the row, at most 0.81 on locked "Free Bomb Chance" rows. The row has no level box at level 0. Frame: `tests/data/targets/upgrades_pickaxe_free.png`.
 - Pickaxe priority live (2026-11-25, after the 20:49 prestige): Upgrade Pickaxe went from level 0 to 14 in 55 min, bought first in each round.
 - Pickaxe bar sequence seen 2026-11-25 (prestiges at 07:35 and 09:19): tin to level 2, copper 2-4, mithril 4-6, adamant 6-8, runite 8-10, then citrine (inferred from the next costs). Level 9 -> 10 (runite 50) waited 55 min (08:20-09:15) because runite ore was short and the floor trips went for the larger citrine/adamant shortages; level 2 -> 3 (copper 15) waited 17-30 min with 500-900 copper ore in stock because `next` crafted copper for the cheaper rows (2, 4, 8, 10, 12, 14) one purchase per round, and rows were bought in icon order (y=843 before 397). Fixed 2026-11-25 (pickaxe priority).
 - 2026-11-25: the pickaxe was not upgraded for hours: `next` mode took the cheapest copper need (Crit Chance's 2, met with 10) and ignored the pickaxe's 15, and Crit Chance itself waited for the unseen tin. Fixed: unmet needs only, wider cost area.
 - Each Upgrades row costs either bars or gold (coin icon, e.g. Pickaxe Crit Damage 0/60, Free Bomb Chance 0/80); no row with both was seen on 30 saved rows (2026-11-24). Gold rows have the same Buy button (bright red = affordable).
 
-- Level boxes: Upgrades rows show "level/max" (e.g. 5/10, 6/171) above the right end of the row, 82-90 px above the cost icon top, x 690-830; rows at level 0 show no box. Workshop rows always show one (0/1, 2/4), 84-92 px above. Read by the Smart Craft glyph reader (2026-11-24 frames).
+- Level boxes: Upgrades rows show "level/max" (e.g. 5/10, 6/171) above the right end of the row, 82-90 px above the cost icon top, x 690-830; rows at level 0 show no box. Workshop rows always show one (0/1, 2/4), 84-92 px above. Read by the digit reader (`features/screen_readers.py`, 2026-11-24 frames).
 - 2026-11-24 12:51-13:00: every buy step ended at "gold Buy at y=672 had no visible effect -> stop buying" (a lit gold row whose purchase the averaged cost-text check could not see), so no bar upgrade was bought. Fixed: level-box check, polling, skip only that row.
 
 ### Workshop (Permanent -> Workshop)
 - After a prestige (floor 5, 2026-11-24) the Craft page has no rows for adamant/amethyst/citrine/runite/topaz (inferred: their searches failed while mithril's row was read); each search cost 9-14 s per round until such bars were remembered as not craftable for 5 min (30 min at first; the user: new ores unlock often).
 - "Unlock At" rows: `unlock_at.png` scores 0.857-1.0 on locked rows; the label "Bomb Of Plenty Unlocked" scores 0.79, hence the extra rule "below every Buy button".
-- The third cost column renders digits one sub-pixel shifted; its '4' (and, 2026-11-24 13:00, its '3': `digits/3_4.png`, "263/", "39/") matched no reference clearly, so every third-column cost with a 4 (amethyst/runite/citrine "14/", "74/") was unreadable and the row skipped (248 times in one log, 2026-11-24). Added `digits/4_3.png` from a live frame; on 239 saved frames only the failing frame's reads changed (both rows now read). Regression crops: `tests/data/smart_craft/`.
+- The third cost column renders digits one sub-pixel shifted; its '4' (and, 2026-11-24 13:00, its '3': `digits/3_4.png`, "263/", "39/") matched no reference clearly, so every third-column cost with a 4 (amethyst/runite/citrine "14/", "74/") was unreadable and the row skipped (248 times in one log, 2026-11-24). Added `digits/4_3.png` from a live frame; on 239 saved frames only the failing frame's reads changed (both rows now read). Regression crops: `tests/data/screen_readers/`.
 - Header "Spend Bars on Permanent Upgrades!"; rows cost up to three bar types,
   each shown as an icon with `have/` on one line and `need` below (grey text).
 - Rows seen 2026-11-23: Basic & Chain Damage (Mithril 85, Adamant 68, Runite 51),
@@ -1051,7 +1062,7 @@ analysis by the phase-calibration agent, not an owner observation.
 - Upgrades are permanent. Priority chosen by the user: regular Upgrades first,
   Workshop with what is left.
 - Three glyph variants (`1_3`, `1_4`, `2_3`) were added from Workshop text.
-- 2026-11-27 (live frame `tests/data/smart_craft/workshop_cherry.png`):
+- 2026-11-27 (live frame `tests/data/skill_tree/workshop_cherry.png`):
   Chain Bomb Amount 4/4, Infinity Bomb Unlocked 1/1 and Bomb Of Plenty Ore
   Multi 3/3 show a green **Maxed** button instead of Buy; below them
   "Unlock Cherry Bomb" 0/1 (amethyst 600, topaz 500, obsidian 400), then
@@ -1125,7 +1136,7 @@ analysis by the phase-calibration agent, not an owner observation.
   `Lootbug/lootbug_free.png` (ROI 150,780,420,980) and `LOOTBUG_CLOSE_POPUP`
   with `Lootbug/lootbug_popup_close.png`. The paid offer is never tapped.
 
-Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only every 180 s, and when one was seen the feature needed the action lock and retried every 15 s without waiting for it; bombs and Smart Craft kept winning (255 postpones in one log, e.g. 10:33:41-10:35:57). The run itself (bug tap, Free/Buy, X) takes 6-8 s, mostly the fixed waits `LOOTBUG_POST_CLICK_DELAY_S` (2 s) and `LOOTBUG_BUY_RETRY_S` (3 s). Now: scan without the lock every 15 s, wait up to 45 s for the lock when a bug is visible, re-detect on a fresh frame after waiting.
+Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only every 180 s, and when one was seen the feature needed the action lock and retried every 15 s without waiting for it; bombs and other features kept winning (255 postpones in one log, e.g. 10:33:41-10:35:57). The run itself (bug tap, Free/Buy, X) takes 6-8 s, mostly the fixed waits `LOOTBUG_POST_CLICK_DELAY_S` (2 s) and `LOOTBUG_BUY_RETRY_S` (3 s). Now: scan without the lock every 15 s, wait up to 45 s for the lock when a bug is visible, re-detect on a fresh frame after waiting.
 
 ### Freebies (Store -> Freebie Pack)
 - Claim works with the shipped templates. The shipped `close_menu.png` (white X,
@@ -1367,7 +1378,7 @@ screen):
 
 ### Floors
 - HUD button at about (843, 658) opens Floor Select; Auto toggle at about (843, 867): green = on, dark maroon (median BGR about 8,4,41; seen 2026-11-24) = off. The old reader only knew bright red and reported off as "not recognised".
-- Picking a floor in Floor Select appears to switch Auto off (inferred 2026-11-24 from the log: Auto was on before the 19 -> 11 trips and off afterwards; not watched directly). Smart Craft therefore reads Auto before moving.
+- Picking a floor in Floor Select appears to switch Auto off (inferred 2026-11-24 from the log: Auto was on before the 19 -> 11 trips and off afterwards; not watched directly). The floor Auto guard therefore reads Auto before moving.
 - Floor Select shows World 1 as a fixed two-column grid (odd floors left at x 342, even right at x 692, row 0 at y 184, pitch 51.65); current floor is green, unlocked red. 21 rows fit, so World 1 needs no scrolling.
 - The number under the floor button is the clear counter, not the floor. `tests/data/floors/mine_floor6_no_sign.png` is named after that counter; the frame is Magma with Topaz and Obsidian, so floor 15 or 16.
 - Floor-change banner (2026-12-03 sweep, `~/scratch/floor_samples/` on saturn, 44 floors): every floor change shows zone name, a dark box "Floor NN" and the ore split ("80% / 20%" on odd, "50% / 50%" on even floors) at about x 300-600, y 260-450. The word "Floor" sits at (386, 368) for two-digit and (394, 368) for one-digit floors. It is gone 4 s after the change and was missed once at 0.5 s (floor 9, first pass), so it lasts about a second; the Stars worker's three-frame bursts caught it 26 times in 7 h of debug frames, including 30 -> 31 -> 32 within one burst during a climb. Digits are the HUD font's shapes at 8 or 9 px width (`images/digits/floor/`); the HUD font itself misreads two-digit 8s as 0 (18 -> 10, 38 -> 30). The banner fades out: a half-transparent frame read "Floor 39" as 89 (2026-12-04 04:06), so only banners whose box fill is opaque (BGR about 41,40,52) are read.
@@ -1395,7 +1406,7 @@ screen):
   - The 13:41 screenshot showed "3" under the floor button while the banners put the miner between 18 and 26, so it could not be matched to a floor. The owner reads that number as the requirement.
 - Not yet verified: whether a floor tap asks for confirmation; whether leaving a floor resets its clear counter.
 
-- The drone point counter on the Drones page (about x 765-895, y 172-202) uses the same pixel font as Smart Craft; the glyph reader read 6, 5 and 6 correctly on three saved frames (single digits only so far).
+- The drone point counter on the Drones page (about x 765-895, y 172-202) uses the same pixel font as the workshop numbers; the digit reader read 6, 5 and 6 correctly on three saved frames (single digits only so far).
 - The floor Auto toggle is read by colour (green on, dark red off) at a fixed spot below the floor button; workflow template matching cannot do this (grayscale), hence a code feature.
 
 - Deep floors by hand (owner, 2026-12-05 16:20-16:58, user observation): where
@@ -1413,7 +1424,7 @@ screen):
 - The fight needs a **hold** on the obelisk at (450, 800); a fight lasts about 34 s. ADB commands time out at 30 s, so the workflow holds 5 x 8 s.
 - After the fight: Exit, then "Return To Mines".
 - The red "Warning: Pickaxe Damage is lower than Obelisk Armor" box (`damage_warning_tpl`) means a fight deals 0 damage; the workflow closes without fighting, so the 20 min cooldown is not spent.
-- Timing, 2026-11-23: checks ran only every 8-14 min although the interval was 250-300 s, because Smart Craft held the action lock for 5-8 min per cycle (log: `postponed - another feature busy`). Fixed by `SMART_CRAFT_YIELD`.
+- Timing, 2026-11-23: checks ran only every 8-14 min although the interval was 250-300 s, because a long lock holder held the action lock for 5-8 min per cycle (log: `postponed - another feature busy`). It paused for waiting workflows after that.
 - When the obelisk's HP reaches 0, the Fight tab shows an orange **Claim
   Victory** button (about (450, 1230)) instead of Attack, and the main-screen
   timer keeps showing `0:00`. Claiming returns to the mine with "Obelisk Level
@@ -1681,7 +1692,7 @@ permanent features that cannot be had otherwise preferred over buying time
   icon). The upstream `pins/craft_tpl.png` etc. score only ~0.9 here.
 - Users: the Chain suit swap (`drone_suits._open_suits`, Drones pin) and
   `craft_and_buy` (`_open_page` if-step: pin, else main menu -> tile).
-  Smart Craft (off) and the other menu routes (Contracts, Workshop,
+  The other menu routes (Contracts, Workshop,
   Construct, Store, items) still go through the main menu; a new pin needs
   a template from a live frame.
 
@@ -1783,7 +1794,7 @@ are also a different colour now."
 - Holding **Fire** fires rapidly; a tap fires one charge.
 - The panel shows each bomb's charge count; the Bomb Bear suit (maxed) fires a Basic bomb by itself when Basic is at max capacity, so Basic charges are not wasted.
 - A 5-round rotation took 57 s and held the action lock 63% of the time at a 90 s interval (2026-11-24); one round per run every 30 s takes 10-11 s.
-- Charge counts sit at the bottom right of each panel slot: digits about x 165-174, y 1256-1273 for slot 1 (Basic), slots 90 px apart (Basic, Chain, Plenty, Exp, then a fifth purple bomb, 2026-11-25). White when not full, yellow when full. The Smart Craft glyph reader cannot read this font (it read a "0" as "1"); `bomb_interface/count_zero_tpl` (the white "0") scores 0.98-1.0 on zeros and at most 0.53 on other digits or slots (94 saved frames).
+- Charge counts sit at the bottom right of each panel slot: digits about x 165-174, y 1256-1273 for slot 1 (Basic), slots 90 px apart (Basic, Chain, Plenty, Exp, then a fifth purple bomb, 2026-11-25). White when not full, yellow when full. The digit reader cannot read this font (it read a "0" as "1"); `bomb_interface/count_zero_tpl` (the white "0") scores 0.98-1.0 on zeros and at most 0.53 on other digits or slots (94 saved frames).
 - 2026-11-25 (user report: the first bomb is not used up): Basic stayed at 4-5 charges. It gains about one charge per 30 s and the rotation fired one per run, so a full Basic never drained and its recharge time was wasted. Live after the drain steps: 5 shots on the first run, then 2 and stop at "0".
 - After a Basic bomb the floor turns over (fresh rock set) about **2.6 s** later. Charges fired inside that window hit already broken rocks.
 
@@ -1898,23 +1909,22 @@ replaces the default workflows, except that a missing `founders`, `lootbug`,
 | `prestige` | helper | Open Prestige page, swipe down twice (scroll to top); only if the Prestige button is visible -> close menu, call `prestige_execute`; else close menu. Drone points are therefore bought only right before a prestige. |
 | `prestige_execute` | helper | Sell All (two taps), call `buy_drone_points`, open Prestige page, press Prestige (2 clicks), close. |
 | `buy_drone_points` | helper | Drones -> Upgrades nav, tap the "Drone Upgrades" top tab ([150,112,340,148]), swipe down 3x in area [80,420,820,1350] (scroll to top), click `drones/drone_max_tpl` (optional), `if last_step_failed` -> close menu + re-check Max (fails), click `drones/drone_exchange_tpl` (optional), same check. A miss closes the Drones menu and aborts the chain, so no prestige happens with unspent gold and no menu is left open. Since 2026-11-24 it also reads the drone point counter (`read_number`, ROI [765,172,895,202], key `drone_points`) before Max and after Exchange; unreadable or not increased -> close the menu and abort the prestige. Note: with gold below one point's price the prestige is now postponed until enough gold accrues. |
-| `level_up_early_game` | off | Aborts at the locked Contracts tile and leaves the menu open; competes with Smart Craft. |
-| `craft_upgrades_early_game` | no triggers | Replaced by Smart Craft. |
+| `level_up_early_game` | off | Aborts at the locked Contracts tile and leaves the menu open; competes with crafting workflows. |
+| `craft_upgrades_early_game` | no triggers | Replaced by `craft_and_buy`. |
 
 Templates for these workflows are versioned under `images/workflows/obelisk/`,
 `images/workflows/hud/` and `images/workflows/menu/close_menu_tpl.png`. The
 default `pins/close_pin_tpl.png` scores only about 0.65 on this setup.
 
-Local settings (`config/user_settings.json`): `startup_defaults.SMART_CRAFT_ENABLED = true`, `freebies_enabled` and `lootbug_enabled` true (2026-11-24); `FREEBIES_DIAMONDS_PER_CLAIM` 5 (was 28; this pack gives 5, gem statistics before 2026-11-24 are overcounted about 5.6x); `LOOTBUG_CHECK_INTERVAL_S` 15 (was 180, changed 2026-11-24);
-`SMART_CRAFT_INTERVAL_S` 300, floor trips and surplus-ore selling on (set by the
-user); Lootbug Free/close templates with `LOOTBUG_CLOSE_POPUP`;
+Local settings (`config/user_settings.json`): `freebies_enabled` and `lootbug_enabled` true (2026-11-24); `FREEBIES_DIAMONDS_PER_CLAIM` 5 (was 28; this pack gives 5, gem statistics before 2026-11-24 are overcounted about 5.6x); `LOOTBUG_CHECK_INTERVAL_S` 15 (was 180, changed 2026-11-24);
+Lootbug Free/close templates with `LOOTBUG_CLOSE_POPUP`;
 `FREEBIES_CLOSE_TEMPLATE = workflows/menu/close_menu_tpl.png`. Defaults in
 `config/settings.py` keep floor trips and selling off.
 
 Pitfalls:
 - Two bot processes (seen 2026-11-23: `tray_runner.py` and `main.py` started
   5 s apart) both drove the emulator with separate action locks: menus were
-  closed under Smart Craft and API commands such as workflow reloads reached
+  closed by a feature worker and API commands such as workflow reloads reached
   only the instance owning port 6001. `run_server` now refuses to start a bot
   when the port is taken. Check with the process list if behaviour looks doubled.
 - A WebUI tab opened before a workflow change still holds the old definitions;
@@ -1928,14 +1938,13 @@ Pitfalls:
   before the change. Compare the last `[STARTUP]` log line with the change time.
 - Menu pages keep their scroll position (Prestige, Drones). Scroll to a known
   end before matching or tapping, and prefer templates over fixed coordinates.
-- Features that poll the action lock non-blockingly lose to frequent lock users (lootbug, 2026-11-24). A feature with a time-critical target should detect without the lock and then wait for it (`lock.acquire(timeout=...)`), listing itself in `state.workflows_waiting` so Smart Craft yields.
+- Features that poll the action lock non-blockingly lose to frequent lock users (lootbug, 2026-11-24). A feature with a time-critical target should detect without the lock and then wait for it (`lock.acquire(timeout=...)`), listing itself in `state.workflows_waiting` so a yielding feature pauses.
 - A long lock holder starves time-critical workflows; look for
   `postponed - another feature busy` when timing looks off.
-- An aborted workflow leaves its menu open; every later HUD-based workflow then silently matches nothing (2026-11-24: the Drones menu stayed open after each failed prestige until Smart Craft closed it). Close the menu before a deliberate abort, and let a frequent workflow close leftover menus first.
+- An aborted workflow leaves its menu open; every later HUD-based workflow then silently matches nothing (2026-11-24: the Drones menu stayed open after each failed prestige until a menu-closing workflow closed it). Close the menu before a deliberate abort, and let a frequent workflow close leftover menus first.
 - A deliberate abort without nested `if`: an optional click, then `if last_step_failed` -> close menu + a non-optional click on the same missing template.
 - Before `reload_cfg`, validate an edited `user_workflows.json` with `config.config_workflows.load_workflow_definitions()` (it rejects `if` blocks nested deeper than `WORKFLOWS_MAX_IF_DEPTH`, combinators with an empty list and conditions nested deeper than 6, which the JSON itself allows) and dry-run it through the engine with mocked screens (see Verification Methods).
 - Settings changed in the WebUI apply only after the next restart: on 2026-11-25 `ITEMS_ENABLED` was saved a minute after a restart and stayed off (`[ITEMS] armed (... enabled=False)`, `use_items: ITEMS_ENABLED is off`).
-- Offline scripts that call Smart Craft readers with the real settings must disable `_debug_dump` (`sc._debug_dump = lambda *a, **k: None`); otherwise they write into `temp/smart_craft_debug/` and rotate the real dumps out (happened 2026-11-24 13:13).
 - Workflow matching is grayscale; a step cannot tell a green toggle from a red one (a 1x/5x button matched both states at 0.95+).
 
 ## Dashboard work (verification method)
@@ -1949,7 +1958,7 @@ Pitfalls:
 - Preview's built-in `MINIMAL` state (2026-12-22, PR 6) builds the full shipped
   workflow list (`_preview_workflows`) and watcher diagnostics
   (`_preview_watchers`) with replayed runtime for several rows, including
-  Stars/Smart Craft daily counts and frame age; its mock consumes `wf_run:` by
+  Stars daily counts and frame age; its mock consumes `wf_run:` by
   marking the row running for 3 s. `wf_auto:` and feature switches toggle their
   snapshot fields. Workflow editor Save preserves every shipped definition
   unchanged through validation, including all condition kinds, `star_floor`
@@ -4433,9 +4442,6 @@ grouped into tracks: tap on the first detection, retap a track still seen
     while statistics count 5 gems per tap, so gem statistics undercount.
   - The event grid and templates are Christmas-specific; recheck them when
     the next event starts (February, wiki: every other month).
-  - Smart Craft is off on saturn (World 1 bar templates only); Craft All +
-    Buy All replaces it. Smart Craft's surplus-ore selling was not the cause
-    of the sold ores: the old `prestige` workflow's Sell All was.
   - Popups not handled: launch Agreement dialog and Offline Gains dialog
     after a game restart (see AUTOPLAY.md).
 
@@ -4451,38 +4457,17 @@ grouped into tracks: tap on the first detection, retap a track still seen
   built: starting BlueStacks when no HD-Player listens on the port at all
   (crashed emulator); the worker only logs that case.
 
-- Smart Craft speed (2026-11-27, needs a restart): check that "list position
-  unknown" is rare, "buy pass skipped (nothing affordable)" appears, rounds
-  are shorter (`round N` timestamps) and purchases are still confirmed.
-  Timing experiment (user request), one restart per step, logs only:
-  1. `SMART_CRAFT_TIMING_LOG` on (local, set), scale 1.0: baseline
-     `timing summary` lines;
-  2. `SMART_CRAFT_TIMING_SCALE` 0.5, then 0.3: compare "not confirmed", "not
-     stable across frames", "page did not open" and "no progress" counts;
-  3. `SMART_CRAFT_CRAFT_TAP_GAP_S` 0.08, then 0.04: watch for dropped presses
-     ("no progress ... retrying", fewer bars per press);
-  4. set the defaults from the measured maximum plus 0.1-0.2 s, record the
-     numbers here, switch the timing log off.
-  The `to-top fling/drag moved N px` lines show whether the fast drag is
-  worth its time.
 
 - Items feature (2026-11-25, `features/items.py`, off by default): built, not yet run live. User policy: pickaxe-related items (Primal Meat, Rock Cake, Juicy Plums, Apple, Pike) only for obelisk fights (via `use_items` in `obelisk_fight`; a damage warning blocks them for 2 h); Bread, Drone Juice, Banana Coffee, Eye of Newt kept running with reserve 2; Strawberries while not Level Capped; Chaos Totem with the bomb rotation (reserve 2); Blue Cow at once; Skill Bits and Charge Magnet manual; chests and relics every 30 min. To verify after switching `ITEMS_ENABLED` on and restarting: `[ITEMS] bag:` lines, `[ITEMS] used ...`, `[ITEMS] chest yield:`, relic opening without any tap left of x 560, `item_record.json`. Unverified: whether item buffs count for the obelisk armor check; Blue Cow template (none held; 0.929 on Drone Juice, resolved by best-template-per-slot); the digit '9'; the 'Tap anywhere' close tap at (450,1300).
 - Drone point check and floor Auto guard (2026-11-24): not yet observed live. Look for `[WF] read_number drone_points=` (two lines per prestige, the second increased) and `[FLOOR_AUTO]` lines.
-- Smart Craft yield policy (2026-11-24): check that bombs now run about once per 45-60 s during a cycle and that cycles pause less often.
-- Restart pending (2026-11-24, all code since `267d269`): floor-trip Auto handling, gold upgrades option, Pause after current, Lootbug lock waiting, craft target `next`, exec-out screenshots, page polling, the new '4' and '3' glyphs, the level-counter purchase check. After the restart check the log for `method=exec_out`, `floor trip ... returning after`, `[LOOTBUG] lootbug visible ... waiting`, Smart Craft cycle length, and `bought upgrade ... (level n -> n+1)` / `not confirmed ... -> skipping this row`. Floor Auto off is now switched back on by the floor Auto guard (`[FLOOR_AUTO]`).
-- Obelisk timer scheduling (not built): the HUD countdown (`m:ss`, about (805-885, 475-505)) uses the pixel font at 17 px height; the Smart Craft glyph set reads only some digits there, and ':' breaks segmentation. It needs its own digit references and a workflow step that sets the next due time. Current cost of polling: one screenshot per 60 s, at most about 60 s late per 20 min cooldown.
-- Smart Craft "list position unknown after scrolling": the two dumped cases (2026-11-24) were the Workshop list scrolled past its last buyable row into near-identical "Unlock At Obelisk Level N" rows (no rows missed). Lists now stop once locked rows show below every Buy button; watch whether the warning still appears. Frames are still dumped to `temp/smart_craft_debug/`.
+- Restart pending (2026-11-24, all code since `267d269`): floor-trip Auto handling, gold upgrades option, Pause after current, Lootbug lock waiting, craft target `next`, exec-out screenshots, page polling, the new '4' and '3' glyphs, the level-counter purchase check. After the restart check the log for `method=exec_out`, `floor trip ... returning after`, `[LOOTBUG] lootbug visible ... waiting`, and `bought upgrade ... (level n -> n+1)` / `not confirmed ... -> skipping this row`. Floor Auto off is now switched back on by the floor Auto guard (`[FLOOR_AUTO]`).
+- Obelisk timer scheduling (not built): the HUD countdown (`m:ss`, about (805-885, 475-505)) uses the pixel font at 17 px height; the digit reader reads only some digits there, and ':' breaks segmentation. It needs its own digit references and a workflow step that sets the next due time. Current cost of polling: one screenshot per 60 s, at most about 60 s late per 20 min cooldown.
 - Screenshots: `exec_out` capture (2026-11-24) not yet observed in the running bot; check `method=exec_out` and `elapsed=` in `[SCREENSHOT]` lines after a restart.
-- Smart Craft page opening polls for the page (2026-11-24); other taps (craft batches, buys, scrolls, closing) still wait a fixed `SMART_CRAFT_UI_DELAY_S`.
 - Free rows (2026-11-25): needs a restart. Watch for `bought upgrade at y=397 (free; ...)` right after a prestige, and check whether consecutive free levels are all bought (the confirmation relies on the level box appearing or going up).
-- `SMART_CRAFT_CRAFT_TARGET = next` (2026-11-24): compare cycle length and purchases per cycle with the old `all` behaviour (2026-11-24 morning: 250-360 s per cycle, 2179 bars for 38 purchases).
-- Floor trips: no trip has run yet (trip start/end now log planned and real duration). Every attempt since at least 2026-11-24 08:00 moved 19 -> 11 and back within 7 s (Auto unreadable) and left Auto off; fixed in code, needs a restart and a live trip.
-- Surplus-ore selling: full sequence not yet run in game.
-- Gold upgrades (`SMART_CRAFT_BUY_GOLD_UPGRADES`, off by default, on locally): confirmed live 2026-11-25 03:04 (about 25 purchases, level 4 -> 9 etc.). They spend all gold (4 left afterwards), so drone points (about 302 gold each) wait; consider whether gold should be kept for drone points.
 - Pickaxe fix and fast scroll-to-top (2026-11-25): needs a restart. Watch for `copper` in `missing:`, a Craft of copper (copper ore comes from floors 1-4: a floor trip), `bought upgrade ... (copper ...)`, and fewer `[SCROLL] down` lines per page opening (2 instead of 3-5).
 - Workshop below maxed rows (2026-11-27): needs a restart. Expect "Workshop: 1 buyable row(s)" (Cherry Bomb) and amethyst/topaz/obsidian in the craft targets. Once Cherry Bomb is bought, the bomb rotation workflow needs a Cherry slot.
 - Workshop buying confirmed live 2026-11-25 (level 0 -> 1 at 03:42, 1 -> 2 at 04:09, confirmed by the level box).
-- `SMART_CRAFT_YIELD` and the Freebies close template: verify after the next restart (`pausing for waiting workflow(s)`, `tap close-menu`).
+- Freebies close template: verify after the next restart (`tap close-menu`).
 - Freebies via the Store (2026-11-27): needs a restart. Expect `tap Store`, `claimed 2 of 2 banked (confirmed)` and gems +5 per claim about every 15 min. Unverified: lit Claim colour, the banked count right after a claim, a possible reward popup (an unconfirmed claim dumps its frame to `temp/freebies_debug/`), and where the Store list opens when reached from the menu.
 - Whether drone upgrades survive prestige: compare before/after the next prestige.
 - Skill Tree (2026-11-27): built, dry run on locally. After a restart expect `[ITEMS] combined 10 Skill Bits` once 10 are held and `[SKILL_TREE] page 1: owned@..., buyable@...` with `dry run: node ... is affordable`; frames in `temp/skill_tree_debug/`. To check before switching `ITEMS_SKILL_TREE_DRY_RUN` off: the lit cost button colour (threshold red > 115), whether buying shows a confirmation, how an owned node looks when selected, whether scrolling with drags in the left margin (x 20-120) moves the tree and stops at its ends, and whether a buyable node's ring stays above 65 when selected.
