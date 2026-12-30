@@ -105,7 +105,7 @@ switch.
 | **Build targets** | Farm what the next target costs, then buy it. | `activities.target_farm` | Targets tab, top | workflow switch Build Targets; card field "Target farming" |
 | **Park on star buffs** | Stay on a star floor while a star buff runs. | `activities.star_park` | Stars section | card field "Star park"; `floor_mode` default |
 | **Follow star floors** | Between buffs, move to the best star floor of the chosen zone. | `activities.star_follow` | Stars section | card field "Star floors"; `floor_mode` default |
-| **Stars only until the climb is done** | Ignore stars until the run has reached its climb floor. | `activities.star_follow.after_climb` (new) | Stars section | `floor_mode` progression / pets / happybot branches |
+| **Climb first, then stars** | Ignore stars until the run has reached its climb floor. | `activities.star_follow.after_climb` (new) | Stars section | `floor_mode` progression / pets / happybot branches |
 | **Contract farming** | Jump to contract floors and clear them. | `activities.delve` | Contracts section | workflow switch Deep Delve; card field "Deep Delve" |
 | **Contract buys** | Complete contracts and buy the plan's rows. | `buy.contracts_on` | Contracts section | workflow switch Contracts; card field "Contract buys" |
 | **Hold a floor** | Stay on one floor: the floor given, or the run's climb floor when it is 0. | `activities.hold` and `activities.hold.floor` (takes over `DEEP_HOLD_FLOOR`) | Home only | card field "Hold a floor" plus setting `DEEP_HOLD_FLOOR` |
@@ -123,9 +123,13 @@ Sections, in the order of the page:
   one-off pairs (`virtual+cloud`, `valley+stone`) become two ticked zones.
 - **Contracts section**: Contract farming, Contract buys and the plan
   (`prestige` / `deep`; `fight` goes unless the owner wants it kept).
-- **Prestige section** (decision 4): the switch and three limits, each 0 = off.
-  The bot prestiges when the first one set is reached, never earlier than the
-  hold rule allows.
+- **Prestige section** (decision 4): the switch, the limits and the buff wait.
+  "At the latest, level", "After minutes" and "At floor" are off at 0. "At
+  level" is the one exception: at 0 it means the XP rule the store already
+  resolves it to (`prestige.rule: "level"` with `at_level` 0 is `xp`), not
+  "no level limit". Only the switch turns prestige off. The bot prestiges when
+  the first limit that is set is reached, never earlier than the hold rule
+  allows.
 
   | Setting | Meaning | Today |
   |---|---|---|
@@ -136,7 +140,8 @@ Sections, in the order of the page:
   | Wait for buffs, at most (min) | hold a due prestige while a buff runs | `PRESTIGE_HOLD_MAX_MIN` |
 
   `prestige.mode_level` ("Floor mode prestige level") merges into "At level".
-  The XP-bar rule stays as the meaning of "At level 0" while it is in use.
+  The XP rule stays as the meaning of "At level 0" while a preset uses it;
+  the control shows "by XP" for 0 so the two readings cannot be confused.
 
 Removed from the card by this: `floor_mode`, `prestige.rule` as a read-only
 line, `prestige.mode_level`, `activities.vein_spend` (combo rows plan, section
