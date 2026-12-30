@@ -86,7 +86,7 @@ def _crops_dir():
 _CROPS_KEEP = 30
 MISSING_ROW_BACKOFF_S = 1800
 
-CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
+CLOSE_TPL = screens.CLOSE_TPL
 CLOSE_ROI = screens.CLOSE_ROI
 MENU_TPL = "workflows/menu/main_menu_tpl.png"
 MENU_ROI = (350, 1470, 550, 1560)

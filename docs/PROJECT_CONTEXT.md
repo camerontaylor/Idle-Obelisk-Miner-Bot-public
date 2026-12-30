@@ -1364,10 +1364,9 @@ check: first the activity claim, then the Chain, the drone pause mode, the
 fixed toggles, the right toggle and the mine-hold field from their tables,
 and then the combo row that claim selects for the bomb, the Transmuter pulse
 and the suits. It is pure. `floors.manage_autofire` actuates its bomb, hand
-and suits; the Chain, the pause mode, the toggles and the mine-hold field are
-still decided by the floor check's own `facts.live` call and only compared
-with the decision (`decision_vs_live` in the journal) until phase S5b of
-`docs/SIMPLIFY_PLAN.md` cuts over. What a decision could not decide is
+and suits, and since 2026-12-31 (S5b) also its Chain, pause mode, toggles and
+mine-hold field: the floor check reads, decides once and then switches, and
+asks no table itself. What a decision could not decide is
 counted in `state.policy_errors` and shown on the Why? card. The bomb table
 of phases 3a to 3c (`features/policy/autofire.py`), its guards
 (`guards.py`) and the legacy chain kept beside it as a reverse shadow
@@ -1467,11 +1466,18 @@ protocols of phase 4d); they are the combo row's `drones` now.
   live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
   loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
   the five-minute summary says how often the shared frame was fresh and agreed.
-- **One evaluation per floor check** (S5b, 2026-12-31, trial): with the live
-  setting `FLOOR_CHECK_USES_DECISION` (default off) `_manage_autofire`
+- **One evaluation per floor check** (S5b, 2026-12-31): `_manage_autofire`
   switches the Chain, the toggles and the pause mode from its Decision
-  (`floors._decision_controls`) instead of its own `facts.live` answers,
-  which stay as the fallback and as the journaled comparison.
+  (`floors._decision_controls`), also when no row names a bomb. Without a
+  usable Decision `_table_fallback` keeps the Chain by the strategy's
+  run-floor rule and touches nothing else.
+- **The `floors` modules** (S7, 2026-12-31): `features/floors.py` is the
+  floor check and the panel visits; its state is the one object
+  `floor_base.S`. `floor_base.py` (state, `_found`, shared constants,
+  `on_mine`), `floor_buffs.py` (buff reads), `floor_drones.py` (drone pause
+  mode, leave hook), `floor_panel.py` (Floor Select readers), `floor_slot.py`
+  (auto-fire slot and charge readers). `tools/floors_state_rewrite.py` and
+  `tools/floors_split.py` bring an older branch across.
 - **`features/hud_record.py`** (2026-12-31, shadow): the watcher `hud_record`
   keeps a passive record of the auto-fire slot, five bomb counts and the
   drone toggles from the frame loop's frame (every 2 s, at most 6 s old).
