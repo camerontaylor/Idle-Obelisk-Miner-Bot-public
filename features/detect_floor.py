@@ -455,8 +455,8 @@ def note_panel(img_bgr, source="panel"):
     try:
         if img_bgr is None:
             return None
-        from features import floors
-        floor = floors.panel_current_floor(img_bgr)
+        from features import floor_panel
+        floor = floor_panel.panel_current_floor(img_bgr)
     except Exception:
         return None
     if floor is not None:

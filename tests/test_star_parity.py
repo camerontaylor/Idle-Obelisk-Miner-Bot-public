@@ -11,6 +11,8 @@ import numpy as np
 import config.app_state as state
 from features import (arbiter, beliefs, catcher, detect_floor, drone_pause, floors,
                       targets, workflows)
+from features import floor_panel
+from features import floor_buffs
 from features import zodiac as floors_zodiac
 from features.beliefs import Belief
 from features.policy import activities
@@ -44,7 +46,7 @@ class RefreshSignFloorsTest(unittest.TestCase):
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", None), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
+                mock.patch.object(floor_panel, "sign_floors", return_value=[3, 9]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
                 mock.patch.object(floors, "_world_signs", return_value=[]):
             out = floors.refresh_sign_floors(
@@ -56,7 +58,7 @@ class RefreshSignFloorsTest(unittest.TestCase):
         self.assertEqual(floors.S._sign_floors, (3, 9))
         self.assertGreaterEqual(floors.S._sign_floors_ts, 123.0)
         self.assertEqual(taps[-1], floors.PANEL_CLOSE)
-        self.assertNotIn(floors.floor_button(3), taps)
+        self.assertNotIn(floor_panel.floor_button(3), taps)
         opened.assert_called_once()
         self.assertTrue(any("refreshed" in line for line in logs))
 
@@ -65,7 +67,7 @@ class RefreshSignFloorsTest(unittest.TestCase):
                 mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(drone_pause, "_last_mode", None), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors") as signs:
+                mock.patch.object(floor_panel, "sign_floors") as signs:
             out = floors.refresh_sign_floors(lambda: None, lambda *a: None,
                                              lambda _seconds: None)
         self.assertIsNone(out)
@@ -90,14 +92,14 @@ class RefreshSignFloorsTest(unittest.TestCase):
     def test_a_drone_pause_mode_no_longer_skips_the_read(self):
         """The paused-rainbow skip that used to precede the screen went with
         Grainbow hunting (PR 1 of docs/COMBO_ROWS_PLAN.md): a mode left on is
-        switched off by `floors._manage_drone_mode`, and the panel is read."""
+        switched off by `floor_drones._manage_drone_mode`, and the panel is read."""
         taps = []
         with mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", "grainbow"), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=5.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
+                mock.patch.object(floor_panel, "sign_floors", return_value=[3, 9]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
                 mock.patch.object(floors, "_world_signs", return_value=[]):
             out = floors.refresh_sign_floors(_mine_frame, lambda *xy: taps.append(xy),
@@ -185,12 +187,12 @@ class StarSignsDueGateTest(unittest.TestCase):
             with self.subTest(activity=activity, buff=True), \
                     legacy_modes.floors_as(floors, "progression"), \
                     mock.patch.object(floors, "climb_done", return_value=False), \
-                    mock.patch.object(floors, "star_buff_active", return_value=True):
+                    mock.patch.object(floor_buffs, "star_buff_active", return_value=True):
                 self.assertTrue(workflows._star_signs_due(decision, 10000.0))
             with self.subTest(activity=activity, buff=False), \
                     legacy_modes.floors_as(floors, "progression"), \
                     mock.patch.object(floors, "climb_done", return_value=False), \
-                    mock.patch.object(floors, "star_buff_active", return_value=False):
+                    mock.patch.object(floor_buffs, "star_buff_active", return_value=False):
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
 
 
@@ -210,7 +212,7 @@ class OnlyMaxedSignsTest(unittest.TestCase):
                       mock.patch.object(floors.S, "_max_floor", 80),
                       mock.patch.object(floors, "star_max_floor", return_value=78),
                       legacy_modes.floors_as(floors, "stars"),
-                      mock.patch.object(floors, "star_buff_active", return_value=True),
+                      mock.patch.object(floor_buffs, "star_buff_active", return_value=True),
                       mock.patch.object(zodiac, "maxed_signs", return_value=others),
                       mock.patch.object(state, "floor_applied", None, create=True)):
             patch.start()
@@ -232,7 +234,7 @@ class OnlyMaxedSignsTest(unittest.TestCase):
         for on, buff, want in ((True, True, True), (True, False, False), (False, True, False)):
             with self.subTest(on=on, buff=buff), \
                     mock.patch.object(floors.S, "_max_floor", 30), \
-                    mock.patch.object(floors, "star_buff_active", return_value=buff), \
+                    mock.patch.object(floor_buffs, "star_buff_active", return_value=buff), \
                     mock.patch.object(floors.s, "STAR_CHASE_MAXED", on, create=True):
                 self.assertEqual(workflows._star_signs_due(self.climb, 5000.0), want)
 
@@ -331,8 +333,8 @@ class IncompleteSignReadTest(unittest.TestCase):
 
         with mock.patch.object(floors, "_show_tab", tab), \
                 mock.patch.object(floors, "settled_sign_frame", side_effect=lambda _sc, _sl, img: img), \
-                mock.patch.object(floors, "sign_floors", side_effect=lambda w: sorted(signs(w))), \
-                mock.patch.object(floors, "sign_map", side_effect=lambda w: signs(w)), \
+                mock.patch.object(floor_panel, "sign_floors", side_effect=lambda w: sorted(signs(w))), \
+                mock.patch.object(floor_panel, "sign_map", side_effect=lambda w: signs(w)), \
                 mock.patch.object(floors, "_world_signs", world_signs), \
                 mock.patch("features.econ.deepest_floor", return_value=econ_floor), \
                 mock.patch.object(floors, "bot_log", lambda m, *a: logged.append(m)):
@@ -833,7 +835,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", None), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
+                mock.patch.object(floor_panel, "sign_floors", return_value=[46, 55]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
                 mock.patch.object(floors, "_world_signs", return_value=[]), \
                 mock.patch("features.actuators.floor.reconcile",

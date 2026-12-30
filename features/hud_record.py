@@ -34,15 +34,16 @@ def read(img, gray):
     open, "slot" (a bomb name, "off", or None when the icon is unsure),
     "counts" {name: n} for the counts that read and "toggles" {name: look}."""
     from features import drone_pause, floors
+    from features import floor_slot
     panel = bool(floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"])
     out = {"panel": panel}
     if not panel:
         return out
     on = floors._found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"]
-    out["slot"] = floors.slot_bomb(gray) if on else "off"
+    out["slot"] = floor_slot.slot_bomb(gray) if on else "off"
     counts = {}
     for name in COUNTS:
-        n = floors._bomb_count(img, name)
+        n = floor_slot._bomb_count(img, name)
         if n is not None:
             counts[name] = int(n)
     out["counts"] = counts

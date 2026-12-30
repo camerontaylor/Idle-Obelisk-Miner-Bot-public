@@ -26,7 +26,7 @@ The facts:
   combo row instead of `target_ore`).
 - `away`: a workflow is about to leave the mine screen (menus, shop, bag,
   contracts); the drone right-toggle row runs the drones then (owner
-  2026-12-12). The leave hook (features/floors.resume_drones_for_leaving)
+  2026-12-12). The leave hook (features/floor_drones.resume_drones_for_leaving)
   supplies it; the floor check passes False.
 - `hold_running`: the previous decision carried the Transmuter pulse, so its
   stock is spent down to 0 instead of needing `stocks.start` again.

@@ -22,7 +22,7 @@ TABLE = {
     "prestige_level": ("features.detect_level", "prestige_level_detect", 5.0, True),
     "star_buff_start": ("features.buff_zone", "star_buff_start_detect", 0.0, True),
     "star_buff_over": ("features.buff_zone", "star_buff_over_detect", 0.0, True),
-    "star_buff_end": ("features.floors", "star_buff_end_detect", 0.0, True),
+    "star_buff_end": ("features.floor_buffs", "star_buff_end_detect", 0.0, True),
     "exp_buff": ("features.buff_zone", "exp_buff_detect", 0.0, True),
     "buff_bomb_recharge": ("features.buff_zone", "recharge_detect", 0.0, True),
     "starburst_buff": ("features.buff_zone", "starburst_detect", 0.0, True),
@@ -276,6 +276,7 @@ class RealWatchListFrameTest(unittest.TestCase):
         from core import frames, game_state
         from features import (buff_zone, detect_floor, detect_level, floors, founders,
                               freebies, lootbug, stars, workflows)
+        from features import floor_buffs
 
         saved_state = {k: v for k, v in vars(state).items() if not k.startswith("__")}
 
@@ -316,7 +317,7 @@ class RealWatchListFrameTest(unittest.TestCase):
 
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         self.assertTrue(game_state._match(gray)[0]["found"])
-        self.assertTrue(floors.star_buff(gray))
+        self.assertTrue(floor_buffs.star_buff(gray))
         self.assertIsNotNone(floors.hud_sign_crop(img, gray))
 
         with contextlib.ExitStack() as stack:
@@ -365,6 +366,7 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (floors.S, "_buff_miss_since", 0.0),
                     (floors.S, "_buff_eval_ts", 0.0),
                     (floors, "bot_log", lambda *a, **k: None),
+                    (floor_buffs, "bot_log", lambda *a, **k: None),
                     (freebies, "_gauge_failures", 0),
                     (freebies, "_gauge_fail_log_ts", 0.0),
                     (freebies, "_gauge_full_episode", False),

@@ -66,6 +66,8 @@ from core.digit_reader import read_gold
 from core.poll import poll_frames
 from core.scroll import scroll
 from features import floors, ore_map, ui_nav
+from features import floor_slot
+from features import floor_panel
 from game import upgrade_catalog as catalog
 
 # None: under settings.TEMP_DIR (temp/targets.json, temp/targets/ live; a
@@ -1977,7 +1979,7 @@ def _read_charges(img):
     if not floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"]:
         return
     for n in ("plenty", "transmuter"):
-        c = floors._bomb_count(img, n)
+        c = floor_slot._bomb_count(img, n)
         if c is not None:
             _charges[n] = c
 
@@ -1990,21 +1992,21 @@ def move_to(screen, tap, sleep, floor):
         return "floor panel did not open"
     from game.zones import world_of, world_offset
     world = world_of(floor)
-    tap(*floors.WORLD_TABS[world - 1])
+    tap(*floor_panel.WORLD_TABS[world - 1])
     # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before). The
     # requested world must be the selected tab: on the transition the other
     # world's buttons are still drawn, and panel_current_floor then reads a
     # floor of that world (review).
-    img, _ = poll_frames(screen, lambda im: floors.panel_world(im) == world and floors.world_has_floors(im),
+    img, _ = poll_frames(screen, lambda im: floor_panel.panel_world(im) == world and floor_panel.world_has_floors(im),
                          0.8, sleep=sleep)
-    current = floors.panel_current_floor(img) if img is not None else None
+    current = floor_panel.panel_current_floor(img) if img is not None else None
     if current is not None:
         floors._note_panel(img)
     if current == floor:
         tap(*floors.PANEL_CLOSE)
         poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 0.5, sleep=sleep)
         return f"on floor {floor}"
-    tap(*floors.floor_button(floor - world_offset(world)))
+    tap(*floor_panel.floor_button(floor - world_offset(world)))
     poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 1.5, sleep=sleep)
     floors._note_move(floor)
     return f"moved to floor {floor} (was {current})"

@@ -179,7 +179,7 @@ star_catcher_skipped = 0             # taps dropped because other input may have
 star_catcher_status = ""             # last check: watching / not on the mine / paused / ...
 watcher_status = []                  # features/watchers.py: per watcher runs, hits, last hit, last error
 watch_hits = {}                      # features/workflows.py: Stars hits in the shared record
-# Left buff column (features/floors.note_buffs, owner 2026-12-11): fed by the star
+# Left buff column (features/floor_buffs.note_buffs, owner 2026-12-11): fed by the star
 # stream frames (buff_zone watcher) and the floor manager's own frame.
 buff_frame_ts = 0.0                  # last mine frame whose buff column was looked at
 starburst_buff_on = False           # Starburst drone fuel buff on (buff_zone.starburst_detect): star logic skipped

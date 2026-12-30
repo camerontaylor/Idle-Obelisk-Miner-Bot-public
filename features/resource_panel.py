@@ -497,12 +497,12 @@ def strategy_tag() -> str:
 
 
 def autofire_tag(gray) -> str:
-    """The bomb in the auto-fire slot (floors.slot_bomb, ~1 ms), "" when unknown."""
+    """The bomb in the auto-fire slot (floor_slot.slot_bomb, ~1 ms), "" when unknown."""
     if gray is None:
         return ""
     try:
-        from features import floors
-        return floors.slot_bomb(gray) or ""
+        from features import floor_slot
+        return floor_slot.slot_bomb(gray) or ""
     except Exception:
         return ""
 

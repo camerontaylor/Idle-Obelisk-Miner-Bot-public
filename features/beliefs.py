@@ -207,12 +207,12 @@ def flag_beliefs(r):
 
 def exp_buff_belief(now):
     """The Elixir 3x Experience buff (owner 2026-12-11): seen in the buff column
-    within floors.BUFF_SEEN_S (star stream frames, the floor manager's frame).
+    within floor_buffs.BUFF_SEEN_S (star stream frames, the floor manager's frame).
     Not exact while no mine frame was looked at recently."""
     try:
-        from features import floors
-        active = floors.exp_buff_active(now)
-        fresh = floors.buff_frame_fresh(now)
+        from features import floor_buffs
+        active = floor_buffs.exp_buff_active(now)
+        fresh = floor_buffs.buff_frame_fresh(now)
     except Exception:
         return Belief(False, "floors unavailable", None, False)
     seen = float(_get("exp_buff_seen_ts", 0.0) or 0.0)
@@ -221,11 +221,11 @@ def exp_buff_belief(now):
 
 def star_buff_belief(now):
     """A star buff (telescope 2x or 3x Super Star) was seen in the buff column
-    within floors.BUFF_SEEN_S. The star park activity reads this."""
+    within floor_buffs.BUFF_SEEN_S. The star park activity reads this."""
     try:
-        from features import floors
-        active = floors.star_buff_active(now)
-        fresh = floors.buff_frame_fresh(now)
+        from features import floor_buffs
+        active = floor_buffs.star_buff_active(now)
+        fresh = floor_buffs.buff_frame_fresh(now)
     except Exception:
         return Belief(False, "floors unavailable", None, False)
     seen = float(_get("star_buff_seen_ts", 0.0) or 0.0)

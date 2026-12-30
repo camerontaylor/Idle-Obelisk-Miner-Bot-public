@@ -4,7 +4,7 @@ mine HUD tells us two things the bot used to learn late or never.
 
 1. The star generation (telescope) buff. `star_buff_start` fires the floor
    manager urgently on the rising edge (cooldown 30 s, not when already
-   parked for the buff); the falling edge is `floors.star_buff_end_detect`
+   parked for the buff); the falling edge is `floor_buffs.star_buff_end_detect`
    (fast, debounced). The zodiac box (telescope plus zodiac glyph, about
    (12, 524)) confirms that we are on a telescope+zodiac floor: with the buff
    but no box the buff is running and we are not parked on a star floor yet.
@@ -18,16 +18,16 @@ mine HUD tells us two things the bot used to learn late or never.
    real frame is cut (the observe capture below saves the fixtures), and the
    reaction stays inert without it.
 
-3. The 3x Super Star buff (owner 2026-12-11). `floors.star_buff()` is true
+3. The 3x Super Star buff (owner 2026-12-11). `floor_buffs.star_buff()` is true
    when the telescope 2x icon OR the super star icon
-   (`floors.SUPER_STAR_BUFF`) shows, so the start watcher, the fast end
+   (`floor_buffs.SUPER_STAR_BUFF`) shows, so the start watcher, the fast end
    watcher, the floor manager and the buff park all treat either as "the star
    buff on" and stop only when both are gone. Without the template file the
    super star counts as absent (logged once) and the capture below keeps
    saving frames when a buff row appears.
 
 4. The Elixir 3x Experience buff (owner 2026-12-11). `exp_buff_detect`
-   feeds `floors.note_buffs` on every frame (state.exp_buff_seen_ts,
+   feeds `floor_buffs.note_buffs` on every frame (state.exp_buff_seen_ts,
    state.star_buff_seen_ts, state.buff_frame_ts: the prestige hold reads
    them) and logs the buff's start and end. It queues nothing: the rule that
    put the Exp Bomb on auto-fire for the buff went with the old bomb table
@@ -235,17 +235,18 @@ def star_buff_start_detect(frame):
     if m == "off":
         return None
     from features import floors
+    from features import floor_buffs
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
-    edge = _star.update(floors.star_buff(gray), now)
+    edge = _star.update(floor_buffs.star_buff(gray), now)
     box = None
     if _star.present or edge:
         box = bool(floors.on_star_floor(gray))
         _zone["box"] = box
     if edge == "rise":
         _zone.update(rise_ts=now, box_seen=box, box_ts=now if box else 0.0, mismatch=False)
-        parked = bool(floors.buff_parked())
+        parked = bool(floor_buffs.buff_parked())
         _log(f"star buff started; zodiac box {'seen' if box else 'not seen'}; "
              f"{'already parked' if parked else 'not parked'}"
              + (" (observe only)" if m == "observe" else ""))
@@ -277,7 +278,7 @@ def star_buff_start_detect(frame):
             # frames without the icon spanning FALL_MIN_S, not one missed
             # look. `state.star_buff_seen_ts` keeps a BUFF_SEEN_S (10 s)
             # grace for exactly that missed look, so without clearing it here
-            # `floors.star_buff_active()` stays true for another 10 s after
+            # `floor_buffs.star_buff_active()` stays true for another 10 s after
             # the end -- and everything that asks "is a star buff running"
             # (the park claim, the prestige hold, the floor waiter, the move
             # re-check) answers yes while it is not. `release_buff_park`
@@ -323,7 +324,7 @@ def star_buff_over_detect(frame):
 # ---------- 3x Experience ----------
 
 def exp_buff_detect(frame):
-    """Watcher detect: keep the buff column state fresh (floors.note_buffs),
+    """Watcher detect: keep the buff column state fresh (floor_buffs.note_buffs),
     which the prestige hold reads, and log the 3x Experience buff's start and
     its end with its length. It never hits: the rule that put the Exp Bomb on
     auto-fire for the buff (EXP_BUFF_AUTOFIRE) went with the old bomb table
@@ -332,11 +333,11 @@ def exp_buff_detect(frame):
     m = mode()
     if m == "off":
         return None
-    from features import floors
+    from features import floor_buffs
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
-    exp, _star_seen = floors.note_buffs(gray, now)
+    exp, _star_seen = floor_buffs.note_buffs(gray, now)
     edge = _exp.update(exp, now)
     if edge == "rise":
         _zone["exp_rise_ts"] = now
@@ -381,12 +382,12 @@ def starburst_detect(frame):
             state.starburst_buff_on = False
             _starburst.reset()
         return None
-    from features import floors
+    from features import floor_buffs
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
     was = bool(getattr(state, "starburst_buff_on", False))
-    _starburst.update(bool(floors.starburst_buff(gray)), now)
+    _starburst.update(bool(floor_buffs.starburst_buff(gray)), now)
     state.starburst_buff_on = _starburst.present
     # A change of the debounced state, also a buff already on at start
     # (the Edge baseline frame), which a rise edge alone would miss.
@@ -464,8 +465,8 @@ def capture_detect(frame):
     if m == "off" or img is None:
         return None
     if m == "act":
-        from features import floors
-        if recharge_template_exists(now) and floors.super_star_template_exists(now):
+        from features import floor_buffs
+        if recharge_template_exists(now) and floor_buffs.super_star_template_exists(now):
             return None
     if now - _cap["last_eval"] < 1.0:
         return None

@@ -62,6 +62,7 @@ from core.poll import poll_frames
 from core.game_state import is_game_running
 
 from features import prestige_gate
+from features import floor_buffs
 
 
 _thread = None
@@ -1778,7 +1779,7 @@ def _star_following_now(floors) -> bool:
     if after_climb:
         try:
             # owner 2026-12-15: a running star buff chases stars in pets too
-            return bool(floors.climb_done() or floors.star_buff_active())
+            return bool(floors.climb_done() or floor_buffs.star_buff_active())
         except Exception:
             return False
     return False
@@ -1804,7 +1805,7 @@ def _star_signs_due(decision, now) -> bool:
         # A star buff outranks it (activities table order): a claim that is
         # only there because no star floor is known yet may read the signs.
         try:
-            free_claim = _star_following_now(floors) and bool(floors.star_buff_active())
+            free_claim = _star_following_now(floors) and bool(floor_buffs.star_buff_active())
         except Exception:
             free_claim = False
     if not star_claim:
@@ -1878,7 +1879,7 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
     """Owner 2026-12-15: a running star buff with no star_park claim must say
     why. One line per 60 s; never raises."""
     try:
-        if not floors.star_buff_active() or _claim_activity(claim) in ("star_park", "star_follow"):
+        if not floor_buffs.star_buff_active() or _claim_activity(claim) in ("star_park", "star_follow"):
             return
         last = getattr(_log_buff_no_park, "ts", 0.0)
         if now - last < 60.0:

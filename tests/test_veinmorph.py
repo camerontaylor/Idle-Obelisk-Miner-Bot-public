@@ -15,6 +15,8 @@ import cv2
 import config.settings as s
 from features import bomb_policy as bp
 from features import floors
+from features import floor_slot
+from features import floor_buffs
 from tests.target_helpers import make_cfg, queue_patch
 
 PANEL = os.path.join(os.path.dirname(__file__), "data", "bombs", "panel_veinmorpher_1740.png")
@@ -23,23 +25,23 @@ PANEL = os.path.join(os.path.dirname(__file__), "data", "bombs", "panel_veinmorp
 class PanelTest(unittest.TestCase):
     def test_count_read_only_with_the_icon_at_its_slot(self):
         img = cv2.imread(PANEL)
-        self.assertEqual(floors.vein_count(img), 1740)
+        self.assertEqual(floor_slot.vein_count(img), 1740)
         moved = img.copy()
         moved[1081:1171, 541:641] = img[1181:1271, 541:641]     # Infinity's tile in its place
-        self.assertIsNone(floors.vein_count(moved))
+        self.assertIsNone(floor_slot.vein_count(moved))
 
     def test_slot_templates_do_not_take_the_veinmorpher_for_another_bomb(self):
         g = cv2.cvtColor(cv2.imread(PANEL), cv2.COLOR_BGR2GRAY)
         tile = g[1081:1171, 541:641]
         scores = {n: floors._found(g, t, (541, 1081, 641, 1171), 0.0)["score"]
-                  for n, t in floors.AF_SLOT.items()}
+                  for n, t in floor_slot.AF_SLOT.items()}
         self.assertEqual(max(scores, key=scores.get), "veinmorph")
-        self.assertTrue(all(v < floors.AF_SLOT_THR for n, v in scores.items() if n != "veinmorph"), scores)
+        self.assertTrue(all(v < floor_slot.AF_SLOT_THR for n, v in scores.items() if n != "veinmorph"), scores)
         self.assertEqual(tile.shape, (90, 100))
 
     def test_live_auto_fire_slot_reads_veinmorph(self):
         img = cv2.imread(os.path.join(os.path.dirname(__file__), "data", "bombs", "autofire_slot_veinmorph_on.png"))
-        self.assertEqual(floors.slot_bomb(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), "veinmorph")
+        self.assertEqual(floor_slot.slot_bomb(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)), "veinmorph")
 
 
 class FloorPriorityTest(unittest.TestCase):
@@ -196,7 +198,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                 mock.patch.object(floors, "delve_on", return_value=True), \
                 mock.patch.object(targets, "_armed", kw.get("armed", False)), \
                 mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
-                mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \
+                mock.patch.object(floor_buffs, "star_buff_active", return_value=kw.get("buff", False)), \
                 mock.patch.object(floors.state, "floor_claim_activity", "delve", create=True), \
                 mock.patch.object(floors.state, "floor_hold_until", until, create=True), \
                 mock.patch.object(floors.state, "delve_claim_run", None, create=True):

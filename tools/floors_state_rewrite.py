@@ -64,6 +64,12 @@ CLASS = '''class _State:
             raise AttributeError(f"floors.S has no state {name!r}; declare it with S.add()")
         object.__setattr__(self, name, value)
 
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
     def reset(self):
         for name, value in self._defaults.items():
             now, fresh = getattr(self, name), copy.deepcopy(value)
@@ -115,7 +121,7 @@ def _locals(func):
 
 
 def rewrite_floors(src):
-    if "class _State:" in src:
+    if "S.add(" in src:              # already rewritten (the class itself may live in floor_base.py)
         return src
     tree = ast.parse(src)
     lines = src.split("\n")
