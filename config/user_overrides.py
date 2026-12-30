@@ -21,10 +21,8 @@ def migrate_founders_settings(overrides: dict) -> dict:
         founders = {}
         lootbug = result.get("lootbug")
         if isinstance(lootbug, dict):
-            for suffix in ("TAP_JITTER_PX", "LOG_LEVEL_CLICK"):
-                key = "LOOTBUG_" + suffix
-                if key in lootbug:
-                    founders["FOUNDERS_" + suffix] = lootbug[key]
+            if "LOOTBUG_TAP_JITTER_PX" in lootbug:
+                founders["FOUNDERS_TAP_JITTER_PX"] = lootbug["LOOTBUG_TAP_JITTER_PX"]
         for key, value in legacy.items():
             if key.startswith("LOOTBUG_FOUNDERS_"):
                 target = "FOUNDERS_" + key.removeprefix("LOOTBUG_FOUNDERS_")
@@ -46,7 +44,7 @@ def migrate_founders_settings(overrides: dict) -> dict:
 
 _FOUNDERS_SETTINGS = frozenset({
     "FOUNDERS_MAX_CLAIMS_PER_CYCLE", "FOUNDERS_DETECT_ROI",
-    "FOUNDERS_TAP_JITTER_PX", "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
+    "FOUNDERS_TAP_JITTER_PX", "FOUNDERS_LOG_LEVEL",
 })
 
 
@@ -345,7 +343,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "FREEBIES_TAP_JITTER_PX",
         "FREEBIES_DIAMONDS_PER_CLAIM",
         "FREEBIES_LOG_LEVEL",
-        "FREEBIES_LOG_LEVEL_CLAIMED",
         "FREEBIES_CLOSE_ROI",
         "FREEBIES_CLOSE_TEMPLATE",
         "FREEBIES_POST_CLAIM_DELAY_S",
@@ -367,10 +364,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "LOOTBUG_TAP_JITTER_PX",
         "LOOTBUG_POST_CLICK_DELAY_S",
         "LOOTBUG_LOG_LEVEL",
-        "LOOTBUG_LOG_LEVEL_DETECT",
-        "LOOTBUG_LOG_LEVEL_CLICK",
-        "LOOTBUG_LOG_LEVEL_BUSY",
-        "LOOTBUG_LOG_LEVEL_BONUS",
         "LOOTBUG_BONUS_BUY_TEMPLATE",
         "LOOTBUG_BONUS_BUY_ROI",
         "LOOTBUG_BONUS_TAP_JITTER_PX",
@@ -394,7 +387,7 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     for key in (
         "FOUNDERS_MAX_CLAIMS_PER_CYCLE",
         "FOUNDERS_DETECT_ROI", "FOUNDERS_TAP_JITTER_PX",
-        "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
+        "FOUNDERS_LOG_LEVEL",
     ):
         if key in founders:
             value = founders[key]
@@ -472,8 +465,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "WORKFLOWS_BUSY_RETRY_S",
         "WORKFLOWS_MAX_IF_DEPTH",
         "WORKFLOWS_LOG_LEVEL",
-        "WORKFLOWS_LOG_LEVEL_STEP",
-        "WORKFLOWS_LOG_LEVEL_BUSY",
     )
     for k in _workflow_keys:
         if k in workflows:

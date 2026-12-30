@@ -64,9 +64,7 @@ const FIELD_HINTS={
   'WORKFLOWS_SCREEN_REUSE_AGE_S':'click_template: reuse wf_scr.png if younger than this (sec)',
   'WORKFLOWS_BUSY_RETRY_S':'retry delay when another feature holds the action lock',
   'WORKFLOWS_MAX_IF_DEPTH':'levels of nested If blocks allowed in a workflow (1 = no If inside an If, 1-6, default 3); checked when workflows are saved or loaded',
-  'WORKFLOWS_LOG_LEVEL':'general scheduler log level — FULL | TXT | UI',
-  'WORKFLOWS_LOG_LEVEL_STEP':'individual step execution log — FULL | TXT | UI',
-  'WORKFLOWS_LOG_LEVEL_BUSY':'postponed/rejected (lock busy) — FULL | TXT | UI',
+  'WORKFLOWS_LOG_LEVEL':'where workflow lines go: FULL = file and WebUI; TXT = file; UI = WebUI only. A workflow can set its own',
   /* screenshot capture/viewer */
   'SCREENSHOT_CAPTURE_ATTEMPTS':'full capture attempts per request (1–5); each uses a new Android filename',
   'SCREENSHOT_CAPTURE_METHOD':'exec_out | pull. exec_out (default): the PNG is streamed in one ADB call (measured 0.22 s vs 0.35 s); pull: screencap to the device, pull, delete (the old method). After an exec_out failure the bot uses pull until restart. grpc: raw frame from the Android Studio emulator over gRPC, saved as PNG (~0.04 s; needs the emulator started with -grpc-use-token and the grpcio package); after a gRPC failure the bot uses exec_out until restart',
@@ -87,8 +85,7 @@ const FIELD_HINTS={
   'FREEBIES_POST_OPEN_DELAY_S':'minimum wait for the Store page to open (polled, at least 3 s)',
   'FREEBIES_TAP_JITTER_PX':'random +/- pixel jitter on taps',
   'FREEBIES_DIAMONDS_PER_CLAIM':'gems per confirmed claim; used by statistics',
-  'FREEBIES_LOG_LEVEL':'general workflow logs — FULL | TXT | UI',
-  'FREEBIES_LOG_LEVEL_CLAIMED':'"Freebie Claimed +X Diamonds" line — FULL | TXT | UI',
+  'FREEBIES_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'FREEBIES_CLOSE_ROI':'x1,y1,x2,y2 search area for the close button after claim',
   'FREEBIES_CLOSE_TEMPLATE':'close-button template path relative to images/ (default close_menu.png; when it is not found, workflows/menu/close_menu_tpl.png is tried, which matches current game builds)',
   'FREEBIES_POST_CLAIM_DELAY_S':'wait after the claims before searching the close button',
@@ -96,8 +93,7 @@ const FIELD_HINTS={
   'FOUNDERS_MAX_CLAIMS_PER_CYCLE':'maximum Founders taps per cycle (1-100); fresh recheck after every tap; remaining bundles use a short retry',
   'FOUNDERS_DETECT_ROI':'x1,y1,x2,y2 search area for the Founders lootbox',
   'FOUNDERS_TAP_JITTER_PX':'random +/- pixel jitter on Founders taps',
-  'FOUNDERS_LOG_LEVEL':'general workflow and detection logs — FULL | TXT | UI',
-  'FOUNDERS_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
+  'FOUNDERS_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'EMULATOR_RESTART_ENABLED':'restart BlueStacks (only the instance on the bot ADB port) and relaunch the game when HD-Player has run EMULATOR_RESTART_INTERVAL_H hours or uses EMULATOR_RESTART_MEMORY_GB private memory; waits for the action lock, one retry, switches itself off after a second failure',
   'EMULATOR_RESTART_INTERVAL_H':'restart after HD-Player has run this many hours',
   'EMULATOR_RESTART_MEMORY_GB':'restart when the HD-Player private memory (commit) reaches this many GB',
@@ -126,14 +122,10 @@ const FIELD_HINTS={
   'LOOTBUG_BUY_MAX_ATTEMPTS':'maximum Buy screenshot/tap attempts per cycle (1-100); then release the action lock without clicking Close',
   'LOOTBUG_BUY_RETRY_S':'seconds between Buy retries and before fresh post-tap verification; never closes the popup',
   'LOOTBUG_POST_CLICK_DELAY_S':'wait before the first Buy scan after a Lootbug tap or when resuming an open dialog (default 2 seconds)',
-  'LOOTBUG_LOG_LEVEL':'general workflow logs — FULL | TXT | UI',
-  'LOOTBUG_LOG_LEVEL_DETECT':'template-match outcome logs — FULL | TXT | UI',
-  'LOOTBUG_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
-  'LOOTBUG_LOG_LEVEL_BUSY':'postponed-by-lock logs — FULL | TXT | UI',
+  'LOOTBUG_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'LOOTBUG_BONUS_TAP_JITTER_PX':'random +/- pixel jitter on buy-box tap',
   'LOOTBUG_BONUS_BUY_TEMPLATE':'buy-box template path relative to images/',
   'LOOTBUG_BONUS_BUY_ROI':'x1,y1,x2,y2 search area for the buy-box template; tap the matched center and verify disappearance',
-  'LOOTBUG_LOG_LEVEL_BONUS':'bonus-purchase events — FULL | TXT | UI',
   'LOOTBUG_CLOSE_POPUP':'tap the popup close button (X) when the popup is still open after a verified Buy or after LOOTBUG_BUY_MAX_ATTEMPTS; off = never close (original behaviour)',
   'LOOTBUG_POPUP_CLOSE_TEMPLATE':'popup close-button template path relative to images/',
   'LOOTBUG_BANK_TEMPLATE':'banked-lootbug counter ("All" icon) template path relative to images/; when visible on the mine, tap it twice to loot all banked lootbugs, then Buy Checked as usual',
@@ -208,9 +200,17 @@ const SECTION_NOTES={
   'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
 };
 
+/* Settings tab layout from /api/config/layout (config/registry.py): the tiers shown
+   by default and the short Tuning list. Everything else is under the Advanced fold. */
+let settingsLayout={default_tiers:['Account','Strategy'],tuning:[]};
+/* The owner's choice for the Advanced fold; a search opens it without changing this. */
+let advancedOpen=false;
+
 function loadSettings(){
-  fetch('/api/config/schema').then(r=>r.ok?r.json():{}).catch(()=>({})).then(schema=>{
+  const json=(url,fallback)=>fetch(url).then(r=>r.ok?r.json():fallback).catch(()=>fallback);
+  Promise.all([json('/api/config/schema',{}),json('/api/config/layout',null)]).then(([schema,layout])=>{
     settingsSchema=schema&&typeof schema==='object'?schema:{};
+    if(layout&&Array.isArray(layout.tuning)&&Array.isArray(layout.default_tiers))settingsLayout=layout;
     return fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data);loadPendingRestart()});
   }).catch(()=>{});
 }
@@ -231,77 +231,104 @@ function boolInput(id,tooltip,val,meta){
   return `<input class="cfg-val bool" id="${id}" title="${tooltip}" type="text" value="${esc(val)}" data-on="${esc(val)}" readonly inputmode="none" role="switch" aria-checked="${esc(val)}" onclick="toggleBool(this)" ${meta}>`;
 }
 
-function schemaRow(section,field,val){
+/* `label` (the Tuning list) replaces the key as the row's name; the key stays
+   findable by the search box through data-find. */
+function rowOpen(wide,key,label){
+  return `<div class="cfg-row${wide?' wide':''}"${label?` data-find="${esc(key)}"`:''}>`;
+}
+
+function schemaRow(section,field,val,label){
   const id=`cfg-${section}-${field.key}`;
   const key=field.key,hint=esc(field.hint||key);
+  const name=esc(label||key);
   const meta=`data-section="${esc(section)}" data-key="${esc(key)}"`;
   const live=field.restart_required===false;
   if(field.kind==='bool'){
-    return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}${boolInput(id,hint,val,meta)}<span class="cfg-unit"></span></div>`;
+    return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}${boolInput(id,hint,val,meta)}<span class="cfg-unit"></span></div>`;
   }
   if(field.kind==='choice'){
     const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
-    return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+    return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
   if(field.kind==='text'){
-    return `<div class="cfg-row wide">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
   const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
-  return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+}
+
+/* One setting's row: from the registry schema when the section has one, else from
+   the value's own type (hand-written sections). */
+function settingRow(section,key,val,label){
+  const field=schemaField(section,key);
+  if(field)return schemaRow(section,field,val,label);
+  const id=`cfg-${section}-${key}`;
+  const unit=FIELD_UNITS[key]||'';
+  const hint=FIELD_HINTS[key]||'';
+  const tooltip=esc(hint||key);
+  const name=label?esc(label):key;
+  const meta=`data-section="${section}" data-key="${key}"`;
+  if(typeof val==='boolean'){
+    return `${rowOpen(false,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}${boolInput(id,tooltip,val,meta)}<span class="cfg-unit"></span></div>`;
+  }
+  if(Array.isArray(val)){
+    return `${rowOpen(true,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" ${meta} data-ftype="array"><span class="cfg-unit"></span></div>`;
+  }
+  const wide=typeof val==='string'&&!/^(FULL|TXT|UI)$/.test(val);
+  return `${rowOpen(wide,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}><span class="cfg-unit">${unit}</span></div>`;
 }
 
 function renderSettings(data){
   const c=document.getElementById('cfg-container');
-  /* Phase 6: the registry sorts every section into one of five tiers (Account,
-     Strategy, Tuning, System; legacy hand-written sections read as System), so
-     the page reads top-down as "what the account has" -> "what the plan is" ->
-     "how it is carried out". */
+  /* The registry sorts every section into a tier (Account, Strategy, Tuning, System;
+     hand-written sections read as System). The default view is the tiers the layout
+     names (Account, Strategy) and the short Tuning list; the other tiers, with every
+     remaining setting, are under one closed Advanced fold. Each setting has exactly
+     one control: a Tuning-list key is left out of its own section. */
   const TIERS=['Account','Strategy','Tuning','System'];
+  const shown=settingsLayout.default_tiers||[];
+  const isSection=vals=>typeof vals==='object'&&vals!==null;
+  const short=(settingsLayout.tuning||[]).filter(t=>t.section!=='strategy'&&isSection(data[t.section])&&t.key in data[t.section]);
+  const inShort=new Set(short.map(t=>t.section+'\n'+t.key));
   const groups={};TIERS.forEach(t=>groups[t]=[]);
   const hasLive=section=>!!(settingsSchema[section]&&(settingsSchema[section].fields||[]).some(f=>f.restart_required===false));
   const sections=Object.entries(data).sort((a,b)=>Number(hasLive(b[0]))-Number(hasLive(a[0])));
+  let folded=0;
   for(const[section,vals]of sections){
-    if(typeof vals!=='object'||vals===null)continue;
+    if(!isSection(vals))continue;
     /* The strategy store (nested rows and overrides) is edited on the Home cards; the
        settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
     if(section==='strategy')continue;
     const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     const sch=settingsSchema[section];
+    const tier=sch&&sch.tier&&groups[sch.tier]?sch.tier:'System';
+    /* Registry sections keep the registry's field order (the API sorts keys by name). */
+    const order=sch&&sch.fields?sch.fields.map(f=>f.key):[];
+    const entries=Object.entries(vals).filter(([key])=>!inShort.has(section+'\n'+key))
+      .sort((a,b)=>(order.indexOf(a[0])<0?order.length:order.indexOf(a[0]))-(order.indexOf(b[0])<0?order.length:order.indexOf(b[0])));
+    if(!entries.length)continue;         /* every key of the section is on the Tuning list */
     const label=sch?esc(sch.label):sectionLabel;
-    let h=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields">`;
+    const open=tier==='Account'?' open':'';     /* one short section: no tap needed to read it */
+    let h=`<div class="cfg-section"><div class="cfg-section-title${open}" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields${open}">`;
     const note=sch?sch.note:SECTION_NOTES[section];
     if(note){
       h+=`<div class="cfg-note">${note}</div>`;
     }
-    /* Registry sections keep the registry's field order (the API sorts keys by name). */
-    const order=sch&&sch.fields?sch.fields.map(f=>f.key):[];
-    const entries=Object.entries(vals).sort((a,b)=>(order.indexOf(a[0])<0?order.length:order.indexOf(a[0]))-(order.indexOf(b[0])<0?order.length:order.indexOf(b[0])));
-    for(const[key,val]of entries){
-      const field=schemaField(section,key);
-      if(field){h+=schemaRow(section,field,val);continue}
-      const id=`cfg-${section}-${key}`;
-      const unit=FIELD_UNITS[key]||'';
-      const hint=FIELD_HINTS[key]||'';
-      const tooltip=esc(hint||key);
-      const meta=`data-section="${section}" data-key="${key}"`;
-
-      if(typeof val==='boolean'){
-        h+=`<div class="cfg-row">${cfgLabel(key,tooltip,esc(hint),false)}${boolInput(id,tooltip,val,meta)}<span class="cfg-unit"></span></div>`;
-      }else if(Array.isArray(val)){
-        h+=`<div class="cfg-row wide">${cfgLabel(key,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" ${meta} data-ftype="array"><span class="cfg-unit"></span></div>`;
-      }else{
-        const wide=typeof val==='string'&&!/^(FULL|TXT|UI)$/.test(val);
-        h+=`<div class="cfg-row${wide?' wide':''}">${cfgLabel(key,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}><span class="cfg-unit">${unit}</span></div>`;
-      }
-    }
+    for(const[key,val]of entries)h+=settingRow(section,key,val);
     h+='</div></div>';
-    const tier=sch&&sch.tier?sch.tier:'System';
-    (groups[tier]||groups.System).push(h);
+    groups[tier].push(h);
+    if(!shown.includes(tier))folded+=entries.length;
   }
-  let html='';
-  for(const tier of TIERS){
-    if(!groups[tier]||!groups[tier].length)continue;
-    html+=`<div class="cfg-tier"><div class="cfg-tier-title">${tier}</div>`+groups[tier].join('')+'</div>';
+  const tierHtml=tier=>groups[tier].length?`<div class="cfg-tier"><div class="cfg-tier-title">${tier}</div>`+groups[tier].join('')+'</div>':'';
+  let html=TIERS.filter(t=>shown.includes(t)).map(tierHtml).join('');
+  if(short.length){
+    html+='<div class="cfg-tier"><div class="cfg-tier-title">Tuning</div><div class="cfg-section cfg-short"><div class="cfg-fields open">'
+      +short.map(t=>settingRow(t.section,t.key,data[t.section][t.key],t.label)).join('')+'</div></div></div>';
+  }
+  const advanced=TIERS.filter(t=>!shown.includes(t)).map(tierHtml).join('');
+  if(advanced){
+    html+=`<div class="cfg-advanced${advancedOpen?' open':''}"><button type="button" class="cfg-advanced-title" aria-expanded="${advancedOpen}" onclick="toggleAdvanced()">Advanced<span class="cfg-count">${folded} setting${folded===1?'':'s'}</span></button>`
+      +`<div class="cfg-advanced-body"${advancedOpen?'':' hidden'}><div class="cfg-note">Detection areas, thresholds, timings and logging. The defaults suit the supported setup; use the search box to find one by name.</div>${advanced}</div></div>`;
   }
   c.innerHTML=html;
   const search=document.getElementById('cfg-search');
@@ -318,26 +345,63 @@ function toggleBool(el){
   markUnsaved();                       /* a value set by script fires no input event */
 }
 
-/* Search: show only rows whose key or hint contains every word; open their sections. */
+/* Show or hide the Advanced fold's content without changing the owner's choice. */
+function showAdvanced(open){
+  const fold=document.querySelector('#cfg-container .cfg-advanced');
+  if(!fold)return;
+  fold.classList.toggle('open',open);
+  fold.querySelector('.cfg-advanced-title').setAttribute('aria-expanded',String(open));
+  fold.querySelector('.cfg-advanced-body').hidden=!open;
+}
+function toggleAdvanced(){
+  const fold=document.querySelector('#cfg-container .cfg-advanced');
+  if(!fold)return;
+  /* During a search the fold shows its hits; a tap then acts on what is on screen. */
+  advancedOpen=fold.querySelector('.cfg-advanced-body').hidden;
+  showAdvanced(advancedOpen);
+}
+
+/* Search: show only rows whose name, key or hint contains every word; open their
+   sections, and the Advanced fold when a hit is inside it. */
 function filterSettings(query){
   const words=String(query||'').toLowerCase().split(/\s+/).filter(Boolean);
   const container=document.getElementById('cfg-container');
   let shown=0;
   container.querySelectorAll('.cfg-section').forEach(section=>{
     const title=section.querySelector('.cfg-section-title'), fields=section.querySelector('.cfg-fields');
-    const inTitle=words.length>0&&words.every(w=>title.textContent.toLowerCase().includes(w));
+    const inTitle=!!title&&words.length>0&&words.every(w=>title.textContent.toLowerCase().includes(w));
     let hits=0;
     section.querySelectorAll('.cfg-row').forEach(row=>{
-      const match=!words.length||inTitle||words.every(w=>row.textContent.toLowerCase().includes(w));
+      const text=(row.textContent+' '+(row.dataset.find||'')).toLowerCase();
+      const match=!words.length||inTitle||words.every(w=>text.includes(w));
       row.hidden=!match;
       if(match)hits++;
     });
     section.hidden=words.length>0&&!hits;
     const note=section.querySelector('.cfg-note');
     if(note)note.hidden=words.length>0;
-    if(words.length){title.classList.toggle('open',hits>0);fields.classList.toggle('open',hits>0);}
+    if(title&&words.length){
+      /* Remember how the section stood, so clearing the search puts it back. */
+      if(!('was' in section.dataset))section.dataset.was=title.classList.contains('open')?'1':'';
+      title.classList.toggle('open',hits>0);fields.classList.toggle('open',hits>0);
+    }else if(title&&'was' in section.dataset){
+      const was=!!section.dataset.was;
+      title.classList.toggle('open',was);fields.classList.toggle('open',was);
+      delete section.dataset.was;
+    }
     shown+=hits;
   });
+  container.querySelectorAll('.cfg-tier').forEach(tier=>{
+    tier.hidden=words.length>0&&!tier.querySelector('.cfg-section:not([hidden])');
+  });
+  const fold=container.querySelector('.cfg-advanced');
+  if(fold){
+    const inside=!!fold.querySelector('.cfg-section:not([hidden])');
+    fold.hidden=words.length>0&&!inside;
+    const about=fold.querySelector('.cfg-advanced-body>.cfg-note');
+    if(about)about.hidden=words.length>0;
+    showAdvanced(words.length?inside:advancedOpen);
+  }
   let empty=document.getElementById('cfg-empty');
   if(!empty){
     empty=document.createElement('div');empty.id='cfg-empty';empty.className='cfg-empty';
@@ -413,9 +477,13 @@ function markUnsaved(){
     const row=inp.closest&&inp.closest('.cfg-row');
     if(row)row.classList.toggle('unsaved',inp.dataset.key in (changes[inp.dataset.section]||{}));
   });
-  document.querySelectorAll('#cfg-container .cfg-section').forEach(section=>{
-    if(section.querySelector)section.classList.toggle('has-unsaved',!!section.querySelector('.cfg-row.unsaved'));
-  });
+  /* A section, and the Advanced fold around it, say so while an edited row is inside:
+     a closed fold must not hide that Save is still owed. */
+  for(const group of ['#cfg-container .cfg-section','#cfg-container .cfg-advanced']){
+    document.querySelectorAll(group).forEach(section=>{
+      if(section.querySelector)section.classList.toggle('has-unsaved',!!section.querySelector('.cfg-row.unsaved'));
+    });
+  }
   if(document.body&&document.body.classList)document.body.classList.toggle('settings-unsaved',count>0);
   const save=document.getElementById('cfg-save'), discard=document.getElementById('cfg-discard');
   if(save)save.textContent=count?`Save ${count} change${count===1?'':'s'}`:'Save settings';

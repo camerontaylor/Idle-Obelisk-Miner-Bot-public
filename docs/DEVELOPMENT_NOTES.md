@@ -799,12 +799,16 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   45-50. Plenty's landing alone kills ~78 % of the sets there.
 - Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
   fixed R after the death. Time kills from the landing, not from the tag.
-- Open (reactive pulse): a second Fire within ~160 ms, whether a hold strikes repeatedly.
+- Transmuter icons come on the frame on which the Fire button goes dark (36 of 36); a press on the
+  refill's own frame marks nothing (0 of 9). A second Fire tap 40-60 ms after the first tagged 7 of 8
+  sets live (floor 73, 2026-12-29); 100 ms after it, 24 of 24 (floor 90).
+- Open (reactive pulse): whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
   it, at a ~546 ms auto-fire period. A set finished late comes back late.
-  That is 1.0 s / game speed, as the older measurements are.
+  Measured on more floors since: 0.819 x period - 18.5 ms, about 1.02 s / speed - 18 ms
+  ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md), "Period and refill").
 - **Free Cherry charges**: the green number over the Cherry's icon is how many are
   pending (`floors.cherry_stack`). One Fire tap in slow mode spends one, whatever
   bomb is selected; the selection keeps the fire mode. Frogger can add a charge
@@ -1603,6 +1607,14 @@ permanent features that cannot be had otherwise preferred over buying time
 - Workshop list (maxed rows hidden): World 1 "Transmuter Bomb Multi - 9x > 10x" 8/9 (Beepboopium 32733/4.96m, Radion-73 0/3.86m, Cranium 0/2.75m at level 129 mid-run); World 2 "Bomb Damage +105% > +140%" 3/24 (220k/176k/132k), "Megabomb Damage Mark 1x > 2x" 0/7 (2.00m/1.90m/1.80m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (44.4m/22.2m/11.1m; two-line label); World 3 locked. Owner: the remaining rows are the ones a run's leftovers could not buy; extra levels appeared from a skill.
 - 2026-12-04 10:58 (deep run, level 159): World 1 "All World 1 Upgrades Maxed!"; World 2 "Bomb Damage +315% > +350%" 9/24 (icons blue swirl Lapis 883k/1.06m, pink capsule Quartz 8.87m/848k, blue shard Glacialite 17.5m/636k), "Megabomb Damage Mark - 2x > 3x" 1/7 (pink star Twinklestone 663k/2.60m short, grey Sandcasium 12.1m/2.47m, lavender Clamite 23.6m/2.34m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (yellow-black, red, white icons: by the floor order Thunderstone, Crabrock, Hailstone? unverified). Icon -> bar names follow the ore order of `features/ore_map.py` (Lapis and Quartz confirmed by the Deepsea unlock, Glacialite + Twinklestone by the Spawn Rate purchase); Sandcasium/Clamite still inferred. Frame: `tests/data/targets/workshop_world2_megabomb_1_7.png`.
 - Cost text colour: grey (128,128,128) when short, white when met (seen on Construct Research: veins 8750/7550 white; not yet seen on a Workshop row). Buy buttons: dark mean BGR about (26,20,83), lit (50,39,164).
+- 2026-12-28 (owner's frame): Construct -> Statues is one list, the World 1 grid
+  first and the World 3 grid with "Build Statue" below it. First World 3 statue:
+  5.5e6 Jurassic veins, 95e12 Infernite, 65e12 Blood-Onyx, 25e12 Omeletite, 10e12
+  Resinite, 4000 gems, equal to row 1 of the wiki
+  ([Construct](https://shminer.miraheze.org/wiki/Construct), World 3 "Normal",
+  read 2026-12-28; the wiki says the statue built is random).
+- Stats export, statues: `statue_<n>_set1` is World 1 (2 gilded, 3 platinized),
+  `statue_<n>_set2` World 3 (0 not built, 1 built; 2026-12-29, after the first build).
 - 2026-12-07 21:02 (bot page image): in World 3 the Construct -> Statues tab shows only "Build World 3 Monument To Unlock (Ob42)"; the World 2 gild row is not shown. Inference (unverified): the Statues tab shows the current world's statues.
 - Gild Statue is a two-tap button: the first tap turns it orange (armed), the second gilds (2026-12-03 21:41, Statue of Appetite: Bomb Cap Multiplier 1.5x, Banked Freebie Cap +2; cost 1300 gems). The next gild shows new costs (another statue).
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.
@@ -2007,8 +2019,10 @@ Pitfalls:
   `SUIT_SWAP_MIN_INTERVAL_S`. `config/settings_migration.py` moves the
   remaining keys and removes these from the registry and the in-memory load;
   `strategy.ensure_store` calls it after the store read, so the raw document
-  still seeds the store. The file rewrite keeps the old keys for one release
-  so the previous commit can start on it. The old reverse-shadow helpers that
+  still seeds the store. The file rewrite removes the old keys once the store
+  is saved at the current version (2026-12-30, S4; before that it kept them
+  for one release) and leaves a `phase6-<time>.bak` backup, which an older
+  build needs. The old reverse-shadow helpers that
   read these attrs (`floors.drones_wanted()`, `floors.chain_wanted()`,
   `floors.chain_floor()`) were deleted 2026-12-13 (audit B6); the strategy's
   `chain.run_floor` (0 keeps the destruct-floor rule) is the only reader now.
@@ -2051,9 +2065,9 @@ Pitfalls:
   than `normalize_user_settings`, and expect the first save to write the file
   without the dropped key. On rollback the file has to be restored: with the
   key gone, the older build reads the setting's default (`off`).
-- Do not add a second writer of the store. The settings endpoints
-  (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
-  `strategy` section in the request and keep the stored one (review
+- Do not add a second writer of the store. The settings endpoint
+  (`/api/config/settings/patch`; the full replace was removed 2026-12-30)
+  drops any `strategy` section in the request and keeps the stored one (review
   follow-up 3): they existed as a way to arm prestige without `_commit`'s
   confirmation. New code that needs to write the store goes through
   `_commit`. `config/validation.py` mirrors the store's own schema, including
@@ -2165,6 +2179,28 @@ because its only use is `getattr(s, KEY)` inside
      (`dashboard-settings.js`: label, note, hint, unit, select for choices).
 3. Do not add the key to `FIELD_HINTS`, `FIELD_UNITS` or the hand-written
    validation and API dicts for a migrated section.
+3b. Where it shows (2026-12-30, docs/SIMPLIFY_PLAN.md S4): a section of tier
+   Account or Strategy is in the Settings tab's default view; any other tier,
+   and every hand-written section, is under the closed Advanced fold. To put a
+   single setting in the default view, add `(section, key, label)` to
+   `registry.TUNING` (keep it short: it is the list the owner changes in
+   practice). `tests/test_settings_layout.py` checks that each entry names a
+   setting the form has; the form draws each setting once.
+3c. Retiring a setting (2026-12-30): remove its default, rule, API row and
+   hint, and add `(section, key)` to `RETIRED` in
+   `config/settings_migration.py` (and to the literal table in
+   `tests/test_settings_migration.py`). Without that entry a saved value is an
+   unknown key and is reported as dropped at every start; with it the value is
+   removed silently at load and from the file at the next start, with a
+   backup. A key that moved has both its old and its new section listed.
+   A workflow condition that read the setting stays registered (a saved
+   workflow must keep loading) and gets a fixed answer.
+3d. Log levels (2026-12-30): one `<COMPONENT>_LOG_LEVEL` per component, a
+   destination (`FULL` file and WebUI, `TXT` file, `UI` WebUI), not a
+   severity. Lootbug, Founders and Freebies run as workflows, and a run logs
+   through the workflow's logger (`WORKFLOWS_LOG_LEVEL`, or the workflow's own
+   `log_level*` fields); their component level only applies to a line written
+   outside a run. Do not add a per-event level.
 3a. Live or restart (2026-12-10): a row needs a restart unless its key is in
    `LIVE_KEYS`. Add it there only when every use is `getattr(s, KEY)` inside a
    function (the dashboard then applies it at once through
@@ -2933,8 +2969,8 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - The mine-hold policy is published on every floor check, also while
     `ARBITER_AUTOFIRE` is off; without that publication the worker would
     never hold (it reads `state.mine_holds_allowed`, missing = never).
-  - The old keys are gone from the settings model since phase 6 (the file
-    keeps them for one release for rollback). `floors.chain_floor()` reads
+  - The old keys are gone from the settings model since phase 6, and from
+    the file once the store is saved (2026-12-30). `floors.chain_floor()` reads
     `strategy.current().chain.run_floor` (destruct-floor fallback for 0), not
     `CHAIN_RUN_FLOOR`. A saved store row wins over the old key on an upgrade.
   - Store version 4: a missing store uses the preset defaults (the drones

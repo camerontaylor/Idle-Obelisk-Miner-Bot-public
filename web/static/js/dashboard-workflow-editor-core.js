@@ -394,7 +394,7 @@ const CONDITION_KINDS = [
   {value:'buy_all_spent',        label:'Buy All passes spent'},
   {value:'sell_surplus_on',      label:'Sell surplus on (settings)'},
   {value:'sell_targets_on',      label:'Sell targeted ores unlocked'},
-  {value:'contract_follow_on',   label:'Contract floor follow on (settings)'},
+  {value:'contract_follow_on',   label:'Contract floor follow (retired: never true)'},
   {value:'prestige_transmuter_on', label:'Prestige transmuter on'},
   {value:'pets_mode',            label:'Pets mode on'},
   {value:'contract_plan_deep',   label:'Contract plan: deep'},

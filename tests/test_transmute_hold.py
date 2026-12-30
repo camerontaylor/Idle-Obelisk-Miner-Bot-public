@@ -30,7 +30,7 @@ class _Env:
         self.hand = hand
         self.slot = slot
         self.patch_hand = patch_hand
-        self.over = {"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_MIN_FLOOR": 0, "TRANSMUTE_HOLD_MAX_S": 20.0,
+        self.over = {"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_MIN_FLOOR": 0,
                      "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_CYCLE_MS": 1500,
                      "TRANSMUTE_HOLD_MINE_MS": 800, **over}
 

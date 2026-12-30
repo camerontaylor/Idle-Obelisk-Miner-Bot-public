@@ -391,10 +391,21 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .cfg-badge.live{color:var(--green);background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.45)}
 .cfg-val{width:124px;min-height:38px;flex-shrink:0;font-family:var(--font);font-size:.82rem;padding:4px 8px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);outline:none;text-align:right}
 .cfg-val:focus{border-color:var(--accent)}
-/* Edited but not saved: row, section title, Settings tab, save bar (markUnsaved). */
+/* The short Tuning list has no title of its own: its rows follow the tier heading. */
+.cfg-short{margin-top:0}
+/* Advanced fold: every setting outside the default view, closed until tapped or searched. */
+.cfg-advanced{margin:22px 0 4px;border:1px solid var(--border-hi);border-radius:10px;padding:0 12px}
+.cfg-advanced-title{display:flex;align-items:center;width:100%;min-height:var(--tap);padding:0;border:0;background:none;font-family:var(--font-ui);font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.14em;color:var(--text);cursor:pointer;text-align:left}
+.cfg-advanced-title::before{content:'▸';width:1.2em;font-size:.8rem}
+.cfg-advanced.open>.cfg-advanced-title::before{content:'▾'}
+.cfg-advanced-title:hover{color:var(--accent)}
+.cfg-count{margin-left:auto;font-size:.68rem;font-weight:600;letter-spacing:.03em;text-transform:none;color:var(--text-dim)}
+.cfg-advanced-body{padding-bottom:10px}
+.cfg-advanced-body>.cfg-tier:first-of-type{margin-top:6px}
+/* Edited but not saved: row, section title, Advanced fold, Settings tab, save bar (markUnsaved). */
 .cfg-row.unsaved{margin:0 -8px;padding-left:8px;padding-right:8px;background:rgba(234,179,8,.1);box-shadow:inset 3px 0 0 var(--yellow)}
 .cfg-row.unsaved .cfg-val{border-color:var(--yellow)}
-.cfg-row.unsaved .cfg-key::after,.has-unsaved>.cfg-section-title::after{content:"not saved";display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font-family:var(--font-ui);font-size:.62rem;font-weight:700;line-height:16px;letter-spacing:.03em;text-transform:none;color:#1a1400;background:var(--yellow)}
+.cfg-row.unsaved .cfg-key::after,.has-unsaved>.cfg-section-title::after,.has-unsaved>.cfg-advanced-title .cfg-count::after{content:"not saved";display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font-family:var(--font-ui);font-size:.62rem;font-weight:700;line-height:16px;letter-spacing:.03em;text-transform:none;color:#1a1400;background:var(--yellow)}
 .settings-unsaved #tabs .tab[data-view="settings"]::after{content:"";position:absolute;top:9px;right:0;width:8px;height:8px;border-radius:50%;background:var(--yellow)}
 .settings-unsaved #cfg-save-bar{border-top:2px solid var(--yellow)}
 .settings-unsaved #cfg-save{border-color:var(--yellow);background:var(--yellow);color:#1a1400}

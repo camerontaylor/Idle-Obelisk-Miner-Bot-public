@@ -74,8 +74,6 @@ def settings_defaults():
             "WORKFLOWS_BUSY_RETRY_S": getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0),
             "WORKFLOWS_MAX_IF_DEPTH": getattr(s, "WORKFLOWS_MAX_IF_DEPTH", 3),
             "WORKFLOWS_LOG_LEVEL": getattr(s, "WORKFLOWS_LOG_LEVEL", "FULL"),
-            "WORKFLOWS_LOG_LEVEL_STEP": getattr(s, "WORKFLOWS_LOG_LEVEL_STEP", "FULL"),
-            "WORKFLOWS_LOG_LEVEL_BUSY": getattr(s, "WORKFLOWS_LOG_LEVEL_BUSY", "FULL"),
         },
         "running_detection": {
             "RUNNING_ROI": list(s.RUNNING_ROI),
@@ -92,7 +90,6 @@ def settings_defaults():
             "FREEBIES_TAP_JITTER_PX": s.FREEBIES_TAP_JITTER_PX,
             "FREEBIES_DIAMONDS_PER_CLAIM": s.FREEBIES_DIAMONDS_PER_CLAIM,
             "FREEBIES_LOG_LEVEL": s.FREEBIES_LOG_LEVEL,
-            "FREEBIES_LOG_LEVEL_CLAIMED": s.FREEBIES_LOG_LEVEL_CLAIMED,
             "FREEBIES_CLOSE_ROI": list(s.FREEBIES_CLOSE_ROI),
             "FREEBIES_CLOSE_TEMPLATE": s.FREEBIES_CLOSE_TEMPLATE,
             "FREEBIES_POST_CLAIM_DELAY_S": s.FREEBIES_POST_CLAIM_DELAY_S,
@@ -103,7 +100,6 @@ def settings_defaults():
             "FOUNDERS_DETECT_ROI": list(s.FOUNDERS_DETECT_ROI),
             "FOUNDERS_TAP_JITTER_PX": s.FOUNDERS_TAP_JITTER_PX,
             "FOUNDERS_LOG_LEVEL": s.FOUNDERS_LOG_LEVEL,
-            "FOUNDERS_LOG_LEVEL_CLICK": s.FOUNDERS_LOG_LEVEL_CLICK,
         },
         "bombs": {},   # generated from config/registry.py below (keeps the section position)
         "flight_recorder": {
@@ -168,10 +164,6 @@ def settings_defaults():
             "LOOTBUG_BANK_ROI": list(s.LOOTBUG_BANK_ROI),
             "LOOTBUG_BANK_THRESHOLD": s.LOOTBUG_BANK_THRESHOLD,
             "LOOTBUG_LOG_LEVEL": s.LOOTBUG_LOG_LEVEL,
-            "LOOTBUG_LOG_LEVEL_DETECT": s.LOOTBUG_LOG_LEVEL_DETECT,
-            "LOOTBUG_LOG_LEVEL_CLICK": s.LOOTBUG_LOG_LEVEL_CLICK,
-            "LOOTBUG_LOG_LEVEL_BUSY": s.LOOTBUG_LOG_LEVEL_BUSY,
-            "LOOTBUG_LOG_LEVEL_BONUS": getattr(s, "LOOTBUG_LOG_LEVEL_BONUS", "FULL"),
         },
         "screenshot_viewer": {
             "SCREENSHOT_VIEWER_FILES": getattr(s, "SCREENSHOT_VIEWER_FILES", ["star_stream_scr.png", "wf_scr.png"]),
@@ -266,9 +258,21 @@ def settings_schema():
     return jsonify(registry.schema())
 
 
+@config_bp.route("/api/config/layout", methods=["GET"])
+def settings_layout():
+    """Settings tab layout: the tiers shown by default and the short Tuning list;
+    everything else is under the Advanced fold."""
+    return jsonify(registry.layout())
+
+
 def _log_ignored_strategy():
     """A settings body carried a strategy section: the store is the Strategy
-    card's only (review follow-up 3, CR F5). Never raises."""
+    card's only (review follow-up 3, CR F5). Never raises.
+
+    The settings routes are GET /api/config/settings (read) and POST
+    /api/config/settings/patch (merge). The full-replace POST is gone
+    (docs/SIMPLIFY_PLAN.md S4): its body became the whole file, so a partial
+    body wiped every other saved setting (2026-12-10)."""
     try:
         from core.file_logger import bot_log
         bot_log("[STRATEGY] settings save: strategy section in the request ignored "
@@ -299,44 +303,6 @@ def _translate_legacy_patch(patch):
             new_section, new_key = MOVED.get((section, key), (section, key))
             translated.setdefault(new_section, {})[new_key] = value
     return translated
-
-
-@config_bp.route("/api/config/settings", methods=["POST"])
-def settings_save():
-    """Replace user_settings.json with the posted document (nothing is applied live;
-    the dashboard form uses /api/config/settings/patch).
-
-    The strategy section always comes from the store, never from the request,
-    so these routes cannot become a second way to arm prestige without
-    `_commit`'s confirmation (review follow-up 3, CR F5): a posted section is
-    ignored and the stored one is kept. An unreadable current file aborts
-    without writing, and once the bot has initialized the store a document
-    without a section gets the deep/never one instead of none (review
-    follow-up 2, Muse M2 / CR F4)."""
-    try:
-        data = _drop_posted_strategy(request.json)
-        data = normalize_user_settings(data)
-        with _settings_file_lock, document_lock():
-            from config import strategies as strategy_schema
-            from config.user_overrides import load_strategy_section
-            from features.policy import strategy as policy
-            try:
-                kept = load_strategy_section(BASE_DIR)
-            except (OSError, ValueError) as exc:
-                raise RuntimeError(
-                    f"settings: cannot read the current strategy store "
-                    f"({type(exc).__name__}: {exc}); nothing was written")
-            if kept:
-                data["strategy"] = kept[0]
-            elif policy.store_initialized():
-                data["strategy"] = dict(strategy_schema.EMPTY_SECTION)
-            atomic_write_json(_settings_path(), data)
-        _push_log("[CONFIG] Settings saved - Restart the bot to apply")
-        return jsonify({"ok": True, "apply": "restart"})
-    except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 # ============ PATCH + LIVE SETTINGS ============
@@ -446,44 +412,6 @@ def settings_live():
         return jsonify({"fields": registry.quick(s)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-
-# ============ FLOOR PRIORITY (kept for scripts; the dashboard uses the patch route) ============
-
-def _floor_priority_setting():
-    """The legacy drop-down's choices and hint. FLOOR_PRIORITY itself was a
-    settings key until phase 6; the choices are the strategy's floor modes now."""
-    from config import strategies
-    return {"choices": strategies.FLOOR_MODE_CHOICES,
-            "hint": "Who decides the floor mode (the Home Strategy card's field)."}
-
-
-@config_bp.route("/api/floor_priority", methods=["GET"])
-def floor_priority_get():
-    """Current floor priority mode and the choices (owner 2026-12-06: a mode drop-down)."""
-    from features.policy import strategy
-    setting = _floor_priority_setting()
-    return jsonify({"mode": strategy.current().floor_mode, "choices": list(setting["choices"]),
-                    "hint": setting["hint"]})
-
-
-@config_bp.route("/api/floor_priority", methods=["POST"])
-def floor_priority_set():
-    """Set the floor mode through the strategy store (phase 2: FLOOR_PRIORITY is
-    no longer read), and keep the old key in sync for a rollback."""
-    try:
-        body = request.get_json(silent=True) or {}
-        mode = str(body.get("mode", "")).strip().lower()
-        choices = _floor_priority_setting()["choices"]
-        if mode not in choices:
-            return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
-        from features.policy import strategy
-        strategy.set_field("floor_mode", mode)
-        return jsonify({"ok": True, "mode": mode, "apply": "live"})
-    except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 # ============ STRATEGY (the Strategy card and its selector) ============

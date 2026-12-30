@@ -98,7 +98,7 @@ Scroll up to inspect earlier messages; return to the bottom to resume automatic 
 
 ## Configuration: Settings
 
-Open the **Settings** view. Sections are grouped into four tiers: **Account** (what the account has unlocked), **Strategy** (what the plan is), **Tuning** (how it is carried out) and **System** (how the bot behaves on this device). Sections open independently and the search box filters by name or description. Fields provide descriptions and units where available; tap a label to read a long description in full. Fields marked **live** apply as soon as they are saved.
+Open the **Settings** view. It shows **Account** (what the account has unlocked), the **Strategy** sections (what the plan is) and a short **Tuning** list of the values changed most often. Every other setting (detection areas, thresholds, timings, logging, device and system options) is under one **Advanced** fold, closed until you tap it. Sections open independently. The search box filters by name, key or description across all of them and opens the fold when a match is inside it. Fields provide descriptions and units where available; tap a label to read a long description in full. Fields marked **live** apply as soon as they are saved.
 
 <img src="images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
 

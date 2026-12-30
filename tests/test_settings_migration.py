@@ -12,7 +12,7 @@ from pathlib import Path
 
 import config.settings as s
 from tests.frame_helpers import isolate_temp
-from config import registry, settings_migration
+from config import registry, settings_migration, strategies
 from config.settings_migration import MOVED, RETIRED, migrate_sections
 from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
 
@@ -22,7 +22,6 @@ EXPECTED_MOVED = {
     ('bombs', 'BOMB_EXCESS'): ('stocks', 'stocks.excess'),
     ('bombs', 'BOMB_EXCESS_RANGE'): ('stocks', 'stocks.band'),
     ('floors', 'AUTO_RESUME_PAUSE_MIN'): ('operation', 'AUTO_RESUME_PAUSE_MIN'),
-    ('floors', 'CONTRACT_FLOOR_FOLLOW'): ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
     ('floors', 'DEEP_HOLD_FLOOR'): ('mine_holds', 'DEEP_HOLD_FLOOR'),
     ('floors', 'DEEP_RESOURCE_BOMBS'): ('bombs', 'DEEP_RESOURCE_BOMBS'),
     ('floors', 'EXP_BUFF_AUTOFIRE'): ('prestige', 'EXP_BUFF_AUTOFIRE'),
@@ -52,7 +51,6 @@ EXPECTED_MOVED = {
     ('floors', 'TRANSMUTE_HOLD_HAND_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_EVERY_MS'),
     ('floors', 'TRANSMUTE_HOLD_HAND_PRESS_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_PRESS_MS'),
     ('floors', 'TRANSMUTE_HOLD_HAND_TIMING'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_TIMING'),
-    ('floors', 'TRANSMUTE_HOLD_MAX_S'): ('transmute_hold', 'TRANSMUTE_HOLD_MAX_S'),
     ('floors', 'TRANSMUTE_HOLD_MINE_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_MINE_MS'),
     ('floors', 'TRANSMUTE_HOLD_MIN_FLOOR'): ('transmute_hold', 'TRANSMUTE_HOLD_MIN_FLOOR'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
@@ -80,6 +78,8 @@ EXPECTED_RETIRED = {
     ('tuning', 'SUIT_SWAP_MIN_INTERVAL_S'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
     ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_PERIOD_MS'),
+    ('floors', 'TRANSMUTE_HOLD_MAX_S'),
+    ('transmute_hold', 'TRANSMUTE_HOLD_MAX_S'),
     ('star_stream', 'STAR_STREAM_MODE'),
     ('star_catcher', 'STAR_CATCHER_SETTLE_S'),
     ('star_catcher', 'STAR_CATCHER_INTERVAL_S'),
@@ -130,6 +130,18 @@ EXPECTED_RETIRED = {
     ('bombs', 'BOMB_GRAINBOW_MAX_FLOOR'),
     ('bombs', 'BOMB_GRAINBOW_PAUSE_MODE'),
     ('bombs', 'BOMB_GRAINBOW_FROZEN_PX'),
+    # S4 of docs/SIMPLIFY_PLAN.md: one log level per component, and the
+    # contract floor follow switch
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_DETECT'),
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_CLICK'),
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_BUSY'),
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_BONUS'),
+    ('founders', 'FOUNDERS_LOG_LEVEL_CLICK'),
+    ('freebies', 'FREEBIES_LOG_LEVEL_CLAIMED'),
+    ('workflows', 'WORKFLOWS_LOG_LEVEL_STEP'),
+    ('workflows', 'WORKFLOWS_LOG_LEVEL_BUSY'),
+    ('floors', 'CONTRACT_FLOOR_FOLLOW'),
+    ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
     # S6 (docs/SIMPLIFY_PLAN.md): the Smart Craft worker and its settings
     ('startup_defaults', 'SMART_CRAFT_ENABLED'),
     ('smart_craft', 'SMART_CRAFT_BUSY_RETRY_S'),
@@ -202,8 +214,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 42)
-        self.assertEqual(len(EXPECTED_RETIRED), 98)
+        self.assertEqual(len(EXPECTED_MOVED), 40)
+        self.assertEqual(len(EXPECTED_RETIRED), 110)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -318,18 +330,73 @@ class MigrationFileTest(unittest.TestCase):
         self.assertTrue(backup.exists())
         self.assertEqual(backup.read_text(encoding="utf-8"), before)
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        # The new names are added. The old keys stay in the file for one
-        # release so the previous commit can start on it (rollback path); the
-        # in-memory loader drops them before the settings module reads them.
+        # S4 (old R12): the new names are written and the old keys leave the
+        # file. The backup is the only copy of them.
+        self.assertEqual(rewritten["account"]["veins_unlocked_to"], 60)
+        self.assertEqual(rewritten["stocks"],
+                         {"stocks.excess": 4321, "stocks.band": 77, "stocks.start": 77})
+        self.assertNotIn("floors", rewritten)
+        for section, key in {*MOVED, *RETIRED}:
+            self.assertNotIn(key, rewritten.get(section, {}), (section, key))
+        self.assertEqual(rewritten, migrate_sections(_legacy_document())[0])
+        # An untouched section survives, and the file still loads.
+        self.assertEqual(rewritten["buff_zone"], {"BUFF_ZONE_MODE": "observe"})
+        normalize_user_settings(rewritten)
+        saved = json.loads(backup.read_text(encoding="utf-8"))
+        self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 60)
+        self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "retired-FLOOR_PRIORITY")
+        # Idempotent: a second start finds nothing to move.
+        self.assertIsNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_without_drop_the_new_names_are_added_and_the_old_keys_stay(self):
+        """The caller's mode while the strategy store is not safely saved: the
+        store is seeded from some retired keys, so they must survive."""
+        self._write(_legacy_document())
+        backup = settings_migration.migrate_file(self.root, drop=False)
+        self.assertIsNotNone(backup)
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(rewritten["account"]["veins_unlocked_to"], 60)
         self.assertEqual(rewritten["floors"]["STAR_MAX_FLOOR"], 60)
         self.assertEqual(rewritten["floors"]["FLOOR_PRIORITY"], "retired-FLOOR_PRIORITY")
-        self.assertEqual(rewritten["stocks"],
-                         {"stocks.excess": 4321, "stocks.band": 77, "stocks.start": 77})
         self.assertEqual(rewritten["bombs"]["BOMB_EXCESS"], 4321)
-        self.assertEqual(rewritten["bombs"]["BOMB_EXCESS_RANGE"], 77)
-        # Idempotent: a second start finds nothing to move.
-        self.assertIsNone(settings_migration.migrate_file(self.root))
+        # Nothing more to add: no second rewrite in this mode.
+        self.assertIsNone(settings_migration.migrate_file(self.root, drop=False))
+        self.assertEqual(len(self._backups()), 1)
+        # The next start with a saved store removes them, with its own backup.
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        self.assertNotIn("floors", json.loads(self.path.read_text(encoding="utf-8")))
+        self.assertEqual(len(self._backups()), 2)
+
+    def test_a_file_holding_only_retired_keys_is_cleaned_too(self):
+        self._write({"lootbug": {"LOOTBUG_LOG_LEVEL_BUSY": "TXT", "LOOTBUG_TAP_JITTER_PX": 6},
+                     "workflows": {"WORKFLOWS_LOG_LEVEL_STEP": "TXT"},
+                     "contracts": {"CONTRACT_FLOOR_FOLLOW": False}})
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")),
+                         {"lootbug": {"LOOTBUG_TAP_JITTER_PX": 6}})
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_the_floor_auto_guard_moves_out_of_the_retired_smart_craft_section(self):
+        """S6 (2026-12-30): the worker is gone, but the floor Auto guard it used
+        to own keeps its saved values: the two keys move to the registry's
+        operation section and the section that also held the retired worker's
+        settings leaves the file."""
+        self._write({"operation": {"FLOOR_PANEL_READ": True},
+                     "smart_craft": {"FLOOR_AUTO_GUARD": False,
+                                     "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0,
+                                     "SMART_CRAFT_INTERVAL_S": 300}})
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(rewritten, {"operation": {"FLOOR_PANEL_READ": True,
+                                                   "FLOOR_AUTO_GUARD": False,
+                                                   "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0}})
+        self.assertNotIn("smart_craft", rewritten)
+        # The in-memory path keeps the values too.
+        normalized = normalize_user_settings({
+            "smart_craft": {"FLOOR_AUTO_GUARD": False, "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0}})
+        self.assertEqual(normalized, {"operation": {"FLOOR_AUTO_GUARD": False,
+                                                    "FLOOR_AUTO_CHECK_INTERVAL_S": 9.0}})
         self.assertEqual(len(self._backups()), 1)
 
     def test_normalize_applies_the_same_mapping_in_memory(self):
@@ -442,10 +509,19 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         self.assertTrue(record.buy.sell_surplus)
         self.assertEqual(record.buy.before_prestige, ("transmuter",))
         self.assertTrue(record.chain.always_running)   # challenge: no buying
-        # Retired keys are read from the raw document and left in place for the
-        # previous commit; there is no moved key here, so no rewrite is needed.
+        # Retired keys are read from the raw document into the store, which is
+        # saved; only then do they leave the file (S4), with a backup.
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(rewritten["floors"], document["floors"])
+        self.assertNotIn("floors", rewritten)
+        self.assertEqual(rewritten["strategy"]["version"], strategies.STORE_VERSION)
+        backups = list(self.path.parent.glob("user_settings.json.phase6-*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text(encoding="utf-8"))["floors"],
+                         document["floors"])
+        # The next start reads the same record from the store alone.
+        self.strategy._invalidate_store()
+        self.strategy.ensure_store(self.root)
+        self.assertEqual(self.strategy.current(), record)
 
     def test_a_file_with_the_new_sections_only_seeds_nothing_old(self):
         document = {"account": {"veins_unlocked_to": 48},

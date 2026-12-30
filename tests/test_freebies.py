@@ -45,7 +45,7 @@ class FreebiesActionTests(unittest.TestCase):
             FREEBIES_CLAIM_ROI=(645, 175, 835, 1472),
             FREEBIES_CLOSE_ROI=(3, 1472, 898, 1547),
             FREEBIES_CLOSE_TEMPLATE="close_menu.png",
-            FREEBIES_LOG_LEVEL="TXT", FREEBIES_LOG_LEVEL_CLAIMED="FULL")
+            FREEBIES_LOG_LEVEL="TXT")
         self.stats = types.ModuleType("features.gem_statistics")
         self.stats.get_gem_statistics = Mock()
         self.stats_patch = patch.dict(sys.modules, {"features.gem_statistics": self.stats})

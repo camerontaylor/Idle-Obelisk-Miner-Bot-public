@@ -98,9 +98,6 @@ _PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): when an Exp B
                   'levels are fields of the Home <b>Strategy</b> card; these are the remaining knobs the '
                   'prestige code reads. Saved changes apply at once.')
 
-_CONTRACTS_NOTE = ('<b>Contracts</b> (Strategy tier): the Contracts workflow\'s floor behaviour. The buy '
-                   'order is the Home Strategy card\'s contract plan. Saved changes apply at once.')
-
 _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): background holds on the deep '
                     'floors while nothing else needs the game. Saved changes apply at once.')
 
@@ -165,7 +162,6 @@ SECTIONS = (
     Section("transmute_hold", "Transmute hold", _TRANSMUTE_HOLD_NOTE, "Tuning"),
     Section("stars", "Star chasing", _STARS_NOTE, "Strategy"),
     Section("prestige", "Prestige and experience", _PRESTIGE_NOTE, "Strategy"),
-    Section("contracts", "Contracts", _CONTRACTS_NOTE, "Strategy"),
     Section("selling", "Selling", _SELLING_NOTE, "Strategy"),
     Section("lootbug_rewards", "Lootbug rewards", _LOOTBUG_REWARDS_NOTE, "Strategy"),
     Section("tuning", "Tuning", _TUNING_NOTE, "Tuning"),
@@ -317,10 +313,6 @@ SETTINGS = (
                  'kept; an entry no unfinished target needs is ignored (sold like any ore). World 1 ores are '
                  'not accepted (never sold). Default: the World 2 bars of Platinize Statues 7 to 9 and the '
                  'Volcano unlock'),
-    # Owner 2026-12-09: contract floor jumps off; the Transmuter before prestige covers early contract bars.
-    Setting("CONTRACT_FLOOR_FOLLOW", "contracts", True, "bool",
-            hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
-                 'the floor whose bars the contract needs). Off: no floor jumps'),
     # Owner 2026-12-09 21:50: no active "max depth" check for now.
     Setting("FLOOR_PANEL_READ", "operation", False, "bool",
             hint='on: the floor manager opens Floor Select every 1-2 min (until World 1 is cleared or the '
@@ -540,9 +532,6 @@ SETTINGS = (
             hint='deprecated (use TRANSMUTE_HOLD_BANDS): with no bands, TRANSMUTE_HOLD applies only from this '
                  'floor on; 0 = any known floor. Ignored while TRANSMUTE_HOLD_BANDS is set',
             min=0, max=1000),
-    Setting("TRANSMUTE_HOLD_MAX_S", "transmute_hold", 20.0, "float",
-            hint='long: lift and re-check the screen after this long even when nothing else wants it',
-            unit="s", min=1.0, max=600.0),
     Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "transmute_hold", 1250, "int",
             hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate. '
                  'With TRANSMUTE_HOLD_PULSE_TIMING phase, rounded to whole auto-fire ticks (1250: every '
@@ -686,12 +675,12 @@ LIVE_KEYS = frozenset({
     "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "BOMB_DESTRUCT_MIN",
     "HAPPYBOT_EXP_FLOOR", "HAPPYBOT_EXP_EXCESS_FLOOR", "AUTO_RESUME_PAUSE_MIN",
-    "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
+    "EXP_GAIN_TARGET",
     "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR",
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "PLENTY_FIRST", "SUIT_SWITCH",
     "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
+    "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",
@@ -823,3 +812,34 @@ def schema():
                              "restart_required": any(f["restart_required"] for f in fields),
                              "fields": fields}
     return out
+
+
+# Settings tab, default view (docs/SIMPLIFY_PLAN.md S4, owner 2026-12-30: "Advanced
+# fold enough"): Account, the Strategy sections and this short list are shown; every
+# other setting sits under one closed "Advanced" fold. The list is what the owner
+# changed in practice (the local-configuration tables of docs/CHANGELOG.md), as
+# (section, key, label). A key may come from a hand-written section, so the pairs are
+# checked against the API's defaults in tests/test_settings_layout.py, not here.
+TUNING = (
+    ("transmute_hold", "GAME_SPEED", "Game speed"),
+    ("stocks", "stocks.excess", "Bomb excess count"),
+    ("stocks", "stocks.start", "Bomb start count"),
+    ("stocks", "stocks.band", "Bomb excess band"),
+    ("mine_holds", "MINE_HOLDS", "Mine holds"),
+    ("mine_holds", "DEEP_HOLD_FLOOR", "Deep hold floor"),
+    ("tapping", "TAP_HOLD_MS", "Tap press time"),
+    ("tapping", "INPUT_MIN_GAP_MS", "Gap between taps"),
+    ("star_stream", "STAR_CATCH_LEAD_MS", "Star catch lead"),
+    ("operation", "AUTO_RESUME_PAUSE_MIN", "Auto-resume after a pause"),
+)
+
+# Tiers of the default view; a section of any other tier (and every hand-written
+# section) is under the Advanced fold.
+DEFAULT_TIERS = ("Account", "Strategy")
+
+
+def layout():
+    """JSON-serialisable layout of the Settings tab for /api/config/layout."""
+    return {"default_tiers": list(DEFAULT_TIERS),
+            "tuning": [{"section": section, "key": key, "label": label}
+                       for section, key, label in TUNING]}

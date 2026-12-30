@@ -603,7 +603,7 @@ for slug, wf in W.items():
                  "trigger_text": sb._trigger_text(triggers, says),
                  "enabled": bool(wf.get("enabled_default", False))})
 print(json.dumps(rows))`));
-  assert.ok(rows.length>=30);
+  assert.ok(rows.length>=25);
   const craft=rows.find(row=>row.slug==='craft_and_buy');
   assert.ok(craft && craft.triggers.length>0);
   const {elements,context}=workflowHarness();

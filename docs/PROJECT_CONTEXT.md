@@ -41,7 +41,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
 | `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `combos.py` is the PR 2 combo-row decision (shadow only, see "Combo Rows (PR 2 shadow)"), `combos_legacy.py` derives those rows from the old settings and preset, and `combo_diffs.py` holds the shared expected-difference predicates; `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
-| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
@@ -482,6 +482,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
+- **Amounts** (`dashboard-format.js`, `fmtGame`): the Resources and Targets views
+  write amounts in the game's engineering notation (plain integer below 1e5,
+  otherwise three digits and an exponent that is a multiple of 3: `13.6e12`).
+  `features/targets.py` `_fmt_amount` writes status and log text the same way.
 - **Resources** (`dashboard-resources.js`, `web/resources.py`,
   `GET /api/resources`): gold, gems, level and XP, bomb charges, chests, points
   and veins, ores and bars per world, stars (with their level from the stats
@@ -951,7 +955,9 @@ rationale is not documented:
     `econ.BAR_COUNTS_MAX_AGE_S` 120 s old and no `currency_panel_last_error`; unknown keeps the ore); the
     `craft_and_buy` sell branch reads that tab first under condition
     `sell_targets_on`. Conditions `exp_gain_pending`, `sell_surplus_on`, `sell_targets_on`,
-    `contract_follow_on`, `prestige_transmuter_on`, `contract_plan_deep` /
+    `contract_follow_on` (kept so a saved workflow loads; never true since its
+    setting `CONTRACT_FLOOR_FOLLOW` was retired on 2026-12-30),
+    `prestige_transmuter_on`, `contract_plan_deep` /
     `contract_plan_fight` (settings `CONTRACT_PLAN`, the `contracts_buy`
     order; docs/CONTRACTS.md). `exp_autofire` takes
     `bomb` to force a bomb (the prestige's Transmuter); `floors.econ_override`
@@ -1163,9 +1169,12 @@ decision cannot combine two presets.
   Since phase 6 the old keys are moved to their tier sections and the
   retired ones leave the registry and the in-memory load
   (`config/settings_migration`, after the store has read them: one timestamped
-  backup, then one rewrite). The rewrite keeps the old keys in the file for
-  one release, so the previous commit starts on the migrated file and reads
-  the same values. `config/settings.py` keeps the old attribute names for one
+  backup, then one rewrite). Since 2026-12-30 (S4 of SIMPLIFY_PLAN.md, old
+  R12) the rewrite removes the moved and retired keys from the file once the
+  strategy store is saved at the current version; a build from before that
+  change needs the backup (`user_settings.json.phase6-<time>.bak`) to start
+  on the old values. While the store could not be saved the new names are
+  added and the old keys stay. `config/settings.py` keeps the old attribute names for one
   release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
   `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`). A save from the new WebUI
   writes the new names only, so a rollback after a settings change restores
@@ -1262,9 +1271,10 @@ decision cannot combine two presets.
   still allows a prestige only for `level` / `xp`, and the engine interlocks
   are unchanged (safety cases 10-16 cover the migration, the arming marker and
   the fallback).
-- **The settings endpoints never write the store**: a full replace
-  (`POST /api/config/settings`) and a patch (`/api/config/settings/patch`) drop
-  any `strategy` section in the request, log
+- **The settings endpoints never write the store**: a patch
+  (`/api/config/settings/patch`; the full replace `POST /api/config/settings`
+  was removed on 2026-12-30) drops
+  any `strategy` section in the request, logs
   `[STRATEGY] settings save: strategy section in the request ignored`, and
   carry the stored section over; if it cannot be read the save aborts and
   writes nothing (no strategyless document, no silent reset to `deep`). The

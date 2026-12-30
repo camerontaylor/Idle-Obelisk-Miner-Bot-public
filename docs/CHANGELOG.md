@@ -11,6 +11,187 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Settings retired and merged, old keys leave the file, full-replace save removed (S4, second PR; branch `feat/simplify-s4-retire`)
+
+- Problem (owner decision 3 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Retire
+  or consolidate if not needed"; old phase R12): the settings held 19 log levels, a switch
+  for a floor jump no shipped workflow makes, moved and retired keys kept in the file "for
+  one release" since 2026-12-13, and a save route that replaced the whole file.
+- Reader search: every settings name (275: `config/settings.py`, the notice defaults, the
+  registry) was searched as a whole word across all Python, JavaScript, JSON, HTML and
+  shell files outside the settings plumbing, with prefix-built reads checked by hand
+  (`LOOTBUG_REWARD_*` is read through `registry.LOOTBUG_REWARD_PREFIX`). One dashboard
+  setting had no reader at all: `LOOTBUG_LOG_LEVEL_BUSY`. `ADB_CANDIDATES` is read only
+  where it is defined and is not a setting. Every other key has at least one reader in
+  `features/`, `core/`, `web/` or `bot_app.py`.
+- **Retired keys (9):** `lootbug.LOOTBUG_LOG_LEVEL_BUSY` (no reader);
+  `lootbug.LOOTBUG_LOG_LEVEL_DETECT`, `lootbug.LOOTBUG_LOG_LEVEL_CLICK`,
+  `lootbug.LOOTBUG_LOG_LEVEL_BONUS` (merged into `LOOTBUG_LOG_LEVEL`);
+  `founders.FOUNDERS_LOG_LEVEL_CLICK` (into `FOUNDERS_LOG_LEVEL`);
+  `freebies.FREEBIES_LOG_LEVEL_CLAIMED` (into `FREEBIES_LOG_LEVEL`);
+  `workflows.WORKFLOWS_LOG_LEVEL_STEP`, `workflows.WORKFLOWS_LOG_LEVEL_BUSY` (into
+  `WORKFLOWS_LOG_LEVEL`); `contracts.CONTRACT_FLOOR_FOLLOW` (and its pre-phase-6 name
+  `floors.CONTRACT_FLOOR_FOLLOW`), with the now empty Contracts section. Eleven log levels
+  are left, one per component. Settings shown: 259 -> 250.
+- Log lines, what changes: nothing on a default configuration. Lootbug, Founders and
+  Freebies run as workflows, and a run already logged every line through the workflow's
+  logger; the per-event levels applied only outside a run. Two lines that bypassed the
+  run logger now use it like their neighbours: the Freebies "claimed N of M" line and the
+  Lootbug "open Buy dialog ignored by the watcher" line. Both still reach bot.log and the
+  dashboard at the default `WORKFLOWS_LOG_LEVEL` `FULL`. A workflow definition keeps its
+  own `log_level`, `log_level_step` and `log_level_busy`; only their common fallback is
+  one setting now. A saved per-event level is dropped, not carried over: several saved
+  levels have no single right answer.
+- `CONTRACT_FLOOR_FOLLOW`: no shipped workflow has used its condition since
+  `contracts_buy` stopped tapping the contract floor button. The condition
+  `contract_follow_on` stays registered in the engine, the validation list and the
+  editor (labelled retired), so a saved workflow that names it loads and runs; it is now
+  **never true**, whatever the setting said. A saved workflow that relied on the default
+  (on) no longer jumps. The live bot has no saved workflows file.
+- Old keys leave the file: `settings_migration.migrate_file` now removes the moved and
+  retired keys from `config/user_settings.json` (before, it added the new names and kept
+  the old keys). One timestamped backup of the exact file is written first, and bot.log
+  says where: `[STRATEGY] settings migration: moved and retired keys removed from
+  config/user_settings.json (backup: ...; an older build needs that backup)`. **A
+  rollback to a build from before this change needs that backup.** The strategy store is
+  seeded from some retired keys, so the removal waits until the store is saved at the
+  current version; a start on which it could not be saved (fallback store, failed store
+  upgrade) adds the new names and keeps the old keys (`migrate_file(drop=False)`).
+- `POST /api/config/settings` (full replace) removed; it answers 405. The dashboard form
+  has used `/api/config/settings/patch` since 2026-12-10. Tests moved to the patch route:
+  `test_stars`, `test_replay`, `test_tapper`, `test_screenshot_consumers`,
+  `test_config_safety` (the plan named four; `test_config_safety` built its URL from a
+  variable) and four cases of `test_settings_patch_api`.
+- Not done here, on purpose: the reader rename of old R12 (`BOMB_EXCESS*`,
+  `STAR_MAX_FLOOR` to the new names). Combo rows PR 5 (#297) deletes or rewrites the
+  files that read them; the rename follows it.
+- Files: `config/settings.py`, `config/validation.py`, `config/user_overrides.py`,
+  `config/registry.py`, `config/settings_migration.py`, `web/config_api.py`,
+  `features/lootbug.py`, `features/founders.py`, `features/freebies.py`,
+  `features/workflows.py`, `features/policy/strategy.py`,
+  `web/static/js/dashboard-settings.js`, `web/static/js/dashboard-workflow-editor-core.js`.
+- Verified: `tools/run_tests.sh` on `test_settings_retired` (new, 13 cases: retired keys
+  gone from module, form and registry; a saved file with all of them loads and keeps
+  every other value; the condition validates and is never true; one logger per
+  component; old keys leave the file only with a saved store), `test_settings_migration`,
+  `test_settings_patch_api`, `test_strategy_store`, `test_config_safety`, `test_stars`,
+  `test_replay`, `test_tapper`, `test_screenshot_consumers`, `test_founders`,
+  `test_lootbug`, `test_freebies`, `test_registry`, `test_workflow_engine`,
+  `test_notices`, `test_econ` (527 pass); `node --test tests/*.cjs` (192 pass).
+- Not verified: a start of the real bot on its saved file (no bot was started). Read-only
+  check of the live file's key names: it holds none of the eight log levels, it holds
+  `contracts.CONTRACT_FLOOR_FOLLOW` and no `floors` section, so the first start on this
+  build writes one backup and removes that one key.
+
+### Settings tab: Account, Strategy and a short Tuning list; the rest under an Advanced fold (S4, first PR; branch `feat/simplify-s4-settings`)
+
+- Problem (owner decision 3 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30:
+  "Advanced fold enough. Retire or consolidate if not needed."; dashboard preference:
+  phone first, implementation details do not belong on the UI): the Settings tab listed
+  all 259 settings in 34 sections with equal weight, detection areas, match thresholds,
+  template paths and log levels beside the handful of values that are changed in practice.
+- Default view: the **Account** section (open), the **Strategy** sections (Star chasing,
+  Prestige and experience, Contracts, Selling, Lootbug rewards) and a **Tuning** list of
+  ten settings with plain labels: Game speed, Bomb excess count, Bomb start count, Bomb
+  excess band, Mine holds, Deep hold floor, Tap press time, Gap between taps, Star catch
+  lead, Auto-resume after a pause. The list is `registry.TUNING`, chosen from the
+  local-configuration tables of this changelog and from the names of the keys the live
+  bot has saved (names only; no value was read into the repo). It only names settings
+  that the combo rows PR 5 (#297) keeps.
+- Everything else is under one **Advanced** fold, closed, with its count ("221
+  settings"). Inside it the sections are as before, under Tuning and System.
+- Search covers the whole form: a query opens the fold when a match is inside it, hides
+  it when none is, and clearing the query puts the fold and every section back as they
+  stood (before, a search left sections open or closed as it had set them). A Tuning row
+  is found by its key as well as by its label.
+- No setting lost its control: 259 controls with 259 distinct ids before and after
+  (preview, built-in state). A Tuning key is drawn in the list instead of in its own
+  section, never twice, so Save posts the same `{section: {key: value}}` as before.
+- An edited row inside the closed fold marks the fold "not saved", like a section title.
+- New read-only route `GET /api/config/layout` (`registry.layout()`). With an old server
+  and the new script (a fast-forward without a restart) the route is missing: the form
+  then shows Account, Strategy and the fold, without the Tuning list. A restart adds it.
+- Files: `config/registry.py` (`TUNING`, `DEFAULT_TIERS`, `layout`), `web/config_api.py`,
+  `web/static/js/dashboard-settings.js`, `web/static/css/dashboard.css`.
+- Verified: `node --test tests/*.cjs` (three new tests for the default view, one control
+  per setting under three layouts, and the fold staying open across a re-render; the
+  unsaved-marker test covers the fold); `tools/run_tests.sh tests.test_settings_layout
+  tests.test_registry tests.test_settings_patch_api`; `tools/dashboard_preview.py` on
+  port 6188 with `tools/dashboard_shots.mjs` at 390x844: default view, open fold, search
+  inside the fold, search by key, no match, clear, and an unsaved edit in the closed
+  fold; no horizontal overflow (scroll width 390).
+- Not verified: the live dashboard (not touched; the preview serves the same templates,
+  scripts and routes). Needs a bot restart for the Tuning list (new route).
+- Not in this PR (second S4 PR): retired keys, one log level per component, the settings
+  file drop and the removal of `POST /api/config/settings`.
+
+### Runtime into main: review fixes for the hand-given cost amounts and the reactive pulse (PR #298)
+
+- Problem (crq review of PR #298, four findings, all taken):
+  - `_note_needs` read the hand-given amounts before the transaction that wrote the page
+    read, so a `give_needs` in between was overwritten, or a taken-back amount restored.
+  - `PUT /api/targets/<id>/progress` with `needs` answered "given" for an Upgrades-page
+    target. That page keeps another entry (`level`, `bar_need`, `gold_need`): the given
+    amount replaced it and never reached its checks.
+  - The same call accepted `NaN` and `Infinity`.
+  - `pulse_react.Memory.rules` kept the first period while a new one stayed within 5%, so
+    the model estimate used before enough sets are learned could be up to 5% off (more
+    than one frame).
+- Change: `_note_needs` merges and writes in one `_editing()` transaction (`_given_needs`
+  is gone); the API answers 400 for a target whose page is not in `targets.LAYOUTS` and
+  for an amount that is not finite; `Memory` takes every period for the estimate and keeps
+  the 5% step only for dropping the learned sets (`Memory.learned`).
+- Also: `test_short_by_the_data_keeps_the_page_closed` expects the engineering notation
+  ("200e3/585e3"); it had failed on `runtime` since that notation came in.
+- Behavior change: giving amounts to an Upgrades-page target is now an error instead of a
+  silent no-op; nothing else changes for the owner.
+- Verified: `tests.test_build_targets`, `tests.test_game_data`, `tests.test_pulse_react`,
+  `tests.test_targets` (new tests for each fix). Simulated only. Deploy: bot restart.
+
+### Simplification plan and its first phase, S0 (branch `chore/simplify-s0`)
+
+- Problem (owner 2026-12-30: "Look into what remains from
+  docs/ARCHITECTURE_REMAINING_PLAN.md ... Propose a new plan to simplify and improve the
+  code", then "Write up the plan, dated, and implement S0"): the remaining plan of
+  2026-12-13 predates the frame loop and the combo rows, and none of its phases R2 to R13
+  was built as written.
+- New [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md): the survey, the owner's five decisions (Smart
+  Craft retired; `level_up_early_game` and `rainbow_floor_bombs` removed; an Advanced fold
+  for settings; the current prestige mechanism kept, with level, time and floor limits; the
+  activity switches named, listed and placed), phases S0 to S7 and a table of where each
+  old phase went. ARCHITECTURE_REMAINING_PLAN.md is marked superseded.
+- S0, removed from the shipped workflows: `world2_craft_buy`, `example_use_item`,
+  `change_drone_one`, `change_drone_two`, `buy_drone_points`, `rainbow_floor_bombs`,
+  `level_up_early_game` (36 -> 29 definitions). All were off on the live bot and nothing
+  shipped calls them. A saved `config/user_workflows.json` keeps its own copies.
+- S0, setting `TRANSMUTE_HOLD_MAX_S` retired: nothing read it since the "long" hold mode
+  went. `config/settings_migration.py` moves it from MOVED to RETIRED, so a saved value is
+  dropped at load.
+- S0, route `/api/floor_priority` (GET and POST) removed. `POST /api/strategy/field` with
+  key `floor_mode` is the one way in. No dashboard code or tool called the old route.
+- S0, ten functions with no reference anywhere removed: `arch_plan.row_kind`,
+  `settings_migration.has_legacy`, `arbiter._same_slot`, `drone_suits.protocol_due_at`,
+  `floors._early_count`, `floors.mode_prestige_level`, `game_data.export_mtime`,
+  `ore_map.floor_hp`, `strategy._str_setting`, `strategy._fresh_section`.
+- S0, fix: `smart_craft._return_with_lock` (the return from a floor trip after Smart Craft
+  is switched off) took the action lock during the owner's pause. It now postpones.
+- Docs: BUFF_ZONE_DETECTOR.md and ARCHITECTURE_PROPOSAL.md no longer say "not built";
+  AGENTS.md lists the new plan and the combo rows' real state; AUTOPLAY.md loses the
+  `world2_craft_buy` paragraph.
+- Not done in S0, with the reason in the plan: `POST /api/config/settings` (four test files
+  use it), `CONTRACT_FLOOR_FOLLOW`, the step type `rainbow_check`, functions only tests call.
+- Tests: `tests/test_smart_craft.py` (the pause case), `tests/test_floor_priority_api.py`
+  (the old route answers 404, the field route does the same job),
+  `tests/test_settings_migration.py` (39 moved, 68 retired), `tests/test_econ.py` (the
+  `world2_craft_buy` case removed), `tests/test_dashboard_editors.cjs` and
+  `tests/test_dashboard_status.cjs` (the count floor of shipped workflows, 30 -> 25).
+- Verified: 27 named Python test files through `tools/run_tests.sh` (1,459 tests; one
+  failure unrelated to this change, `test_config_safety.test_live_file_loads_without_drops`:
+  it reads the live settings file, whose `STAR_PREFER_ZONE` `roman_or_w2w1` exists only on
+  `runtime`) and `node --test tests/*.cjs` (192 tests).
+- Deploy: needs a bot restart (workflow table, registry). Entries for the removed
+  workflows in `temp/workflow_auto.json` are inert.
+- Not verified: nothing was run against the game.
 ### Smart Craft retired (phase S6 part 1, branch `chore/simplify-s6-smart-craft`)
 
 - Owner 2026-12-30: "Retire smart craft." `docs/SIMPLIFY_PLAN.md` section 6, part 1 of
@@ -61,6 +242,26 @@ Local, unversioned changes (`config/user_workflows.json`,
   `test_star_chasing_skips_the_maxed_floors_and_takes_orions` now has Orion on 69),
   `test_star_parity`, `test_policy_activities`, `test_combos_grid`, `test_settings_patch_api`,
   `test_autoplay`, `test_veinmorph`, `test_config_safety`. Simulated only.
+### Cost amounts given by hand for a target (branch `runtime`)
+
+- Owner 2026-12-30: "Fill in the required resources on the bot targets", with a capture of
+  Construct Research. The page read left the bar amounts of "Industrial Vein Spawn Rate 2x"
+  and "Unlock Warfront Zone Veins" empty: the game draws a long amount into the percentage
+  after it ("48.91e12/5.500e15" and "(0.89%)" share the last digit), so the target showed no
+  amount and held nothing for itself.
+- New: `PUT /api/targets/<upgrade>/progress {"needs": [..]}` (`targets.give_needs`). A given
+  amount fills only a cost the page read leaves empty, stays through page reads and
+  prestiges, and goes with the purchase. `null` leaves one cost to the reader, `[]` takes
+  them back. No dashboard control.
+- Given live (the cut digit follows from the percentage): Industrial Vein Spawn Rate 2x
+  Steamstone and Equinine 350.5e12 each (gems 1700 is read); Unlock Warfront Zone Veins
+  Industrial veins 250.5e6, Dynamite and Genevium 5.500e15 each. The capture also confirms
+  the wiki's cost names for both rows.
+- Verified: `tests.test_game_data`, `tests.test_build_targets`, `tests.test_targets`
+  (`test_short_by_the_data_keeps_the_page_closed` fails on `runtime` without this change
+  too: it expects the old amount format). Deploy: bot restart. Open: the reader itself still
+  cannot read an overdrawn amount, so the next long cost needs the same call.
+
 ### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
 
 - Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the
@@ -148,6 +349,53 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tools/cut_resource_icons.py --check` (186 icons, 0 differ; no existing icon changed),
   and the card in `tools/dashboard_preview.py` at 390 px, closed and open (page width
   390, no overflow). Not checked on the live dashboard.
+### Amounts in the game's engineering notation on the Targets tab and in target status text
+
+- Problem: the Resources tab wrote amounts the way the game does (exponent a multiple of
+  3: `13.6e12`), but the Targets tab cost lines wrote plain scientific (`1.36e13`) and the
+  build-target status and log text used `%.3g` (`1.2e11`). The owner asked for the game's
+  notation in the resource listings.
+- `fmtGame` moved from `dashboard-resources.js` to the new `dashboard-format.js` (loaded
+  after `dashboard-core.js`); the Targets tab's `tgtAmount` now calls it. `_fmt_amount` in
+  `features/targets.py` follows the same rule (plain integer below 1e5, otherwise three
+  digits and an exponent that is a multiple of 3), so "held for ..." reasons and
+  `[TARGET]` log lines read `120e9/685e9` instead of `1.2e11/6.85e11`.
+- Deploy needs a bot restart: the page template is cached by the running process, and
+  the old page does not load `dashboard-format.js`.
+- Verified: `tests.test_upgrade_targets` (new `AmountFormatTest`), `tests.test_targets`,
+  `tests.test_build_targets`, all `tests/*.cjs`; `tools/dashboard_preview.py` at phone
+  size (Resources values render, `tgtAmount(1e13)` gives `10.0e12` in the page). The
+  preview had no read cost amounts, so a Targets cost line was not seen rendered there.
+
+### Reactive Transmuter pulse: retry by feedback, later aim, timing record
+
+- Problem: with prediction, floor 90 lost marks (85 % of sets with both, 87: 97 %). The set comes back
+  after 33 or 34 frames there, the median often said 33, and a press that shows on the
+  refill's own frame marks nothing but counted as the tap, with 100 ms until the next. Owner: no fixed 100 ms,
+  a larger aim, and a record of the measured times.
+- **Changes what the live bot does, also with prediction off:** a second Fire tap goes out as soon as a frame
+  shows the first one's press and the next has no icon, or, without a press seen, after the touch
+  delay's p95 plus two frames (100 ms at most). It was 100 ms.
+- With prediction (still off by default): a tap whose press shows on or before the refill frame is
+  repeated on that frame; the refill time is the 80th percentile of the last 15 tagged sets, not
+  the median of nine; nothing is learned or predicted from the death of an untagged set.
+- Model: the last death to refill starts from 0.819 x period - 18.5 ms (`hold_phase.refill_s`), fitted to
+  floors 39-96, instead of 0.8 x period.
+- Record: each line of `temp/pulse_react.jsonl` has the measured period, refill time and set life beside the
+  model's, what the loop used, and second taps by gap and success;
+  `tools/transmute_stats.py report --by floor` prints the comparison and marks differences over a frame.
+- Detector: a dead vein portal's flicker mostly no longer moves the death of an untagged set (floor 90 clip:
+  18 of 21 deaths right instead of 12; the other clips as before).
+- `trial` has an arm `react-predict25` (aim 25 ms) and restores `TRANSMUTE_REACT_AIM_MS`.
+- Verified: `tests.test_pulse_react`, `tests.test_transmute_stats`, `tests.test_pulse_clicks`,
+  `tests.test_hold_phase`; the record on a 20 s clip of floor 90 (period 708 against 709 ms, refill 558
+  against 562); the simulated game, prediction on: 84/87 86 -> 96 %, 90 94 -> 94 % of sets with both
+  marks. The detector's cost is unchanged, the record costs ~1 us a frame more.
+- `trial` without `--floor` counts each sample for the floor it was taken on, once a later panel line confirms the
+  floor; before, a star park that moved the bot made it drop every sample. New test file in the run: `tests.test_pulse_tool`.
+- Live since 18:29 on `runtime`. Floor 73: both marks react 93 of 95 sets, with prediction 149 of 154; a second Fire tap
+  40-60 ms after the first tagged 7 of 8. Open: the trial on floors 87 and 90. Tables and choices:
+  [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Second build".
 
 ### The instant crosshair mode is on while the Digsite shows
 
@@ -168,6 +416,9 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_triggers`, `tests.test_config_safety`, all `tests/*.cjs`; the Arch tab in
   `tools/dashboard_preview.py` at 390 px. Not verified in game: nothing ran on the live bot.
   Open: the 15 minute limit sends a still-open Digsite back to the mine.
+- Live since 2026-12-29 17:55 (PR #288 merged, `runtime` rebased onto `main`, one restart). Local state, not in
+  git: Auto for `arch_crosshairs_fast` switched on (`wf_auto`, kept in `temp/workflow_auto.json`). The watcher
+  ran without errors (0.1 ms a check); no auto-started run has been seen yet.
 
 ### Archaeology: Legendary III, and a Calculate button that finishes (branch `fix/arch-leg3-search-recipe`)
 
@@ -347,6 +598,18 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Verified by `tests.test_arbiter_cutover` and `tests.test_transmute_hold`. What
   opened some of the menus is not known (no bot tap in the log).
 
+### Build targets: the World 3 statue count comes from the stats export
+
+- Owner: "Fix the resource target info for W3 statues". The first statue was built
+  outside the bot (2026-12-28, between 22:31 and 23:56), the bot still counted 0:
+  it showed the amounts of statue 2 (20e6 veins, 125e12, 100e12, 85e12, 65e12,
+  4500 gems) beside the bars of statue 1, and farmed Resinite for a Tricerastone cost.
+- `build_w3_statues` now reads its level from the export: the number of
+  `statue_<n>_set2` values of 1 or more (`game_data.export_value` takes
+  `"statue_*_set2>=1"`), exported again when older than an hour.
+- Verified: `tests.test_game_data` and the live export (one statue). The bars of
+  row 2 match the page crop of 2026-12-29 00:49. Rows 3-9 are still the wiki's.
+
 ## 2026-12-28
 ### Transmuter pulse timing trial: no offset works with clicks on (docs only)
 
@@ -383,6 +646,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   Rainbow floor looks".
 - Verified: `tests/test_galactic.py` and a run over about 12,700 saved frames.
   Not yet run in the live bot.
+
+### Build targets: Build World 3 Statues
+
+- Owner: "Add W3 statue build as a target. At the top."
+- New upgrade `build_w3_statues` (Construct -> Statues, levels 1-9 = statues
+  built). The panel has the layout of Platinize Statue, 1700 px further down the
+  same list. Level 1 was read in game; the bars and veins of 2-9 are the wiki's.
+- The Statues tab keeps its scroll, so the bot now goes to the top and scans down
+  when the panel is not in view, as on the Workshop (`targets._list_view`).
+- `targets.read_needs`: with four significant digits the vein box cut the last
+  "6" of "5.500e6" and read 5.500e8. Of two equally long reads the wider box wins.
+- Local `config/build_targets.json`: `build_w3_statues`, level 1, first in the list.
+- Verified on the owner's frame (`tests/data/targets/statues_build_w3_unmet.png`)
+  and in `tests.test_targets`. A purchase was not seen yet.
 
 ### Contracts: Deep Delve gets the floor again (branch `fix/delve-gate`)
 

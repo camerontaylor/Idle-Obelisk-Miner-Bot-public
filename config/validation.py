@@ -278,7 +278,7 @@ SETTINGS = {
     "freebies": _schema(N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
         I="FREEBIES_SCROLL_ATTEMPTS FREEBIES_SCROLL_TO_TOP_COUNT FREEBIES_TAP_JITTER_PX FREEBIES_DIAMONDS_PER_CLAIM",
         roi="FREEBIES_CLAIM_ROI FREEBIES_CLOSE_ROI",
-        UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL FREEBIES_LOG_LEVEL_CLAIMED",
+        UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL",
         relative_path="FREEBIES_CLOSE_TEMPLATE"),
     "lootbug": _schema(POS="LOOTBUG_BUY_RETRY_S",
         N="LOOTBUG_POST_CLICK_DELAY_S",
@@ -286,18 +286,17 @@ SETTINGS = {
         roi="LOOTBUG_DETECT_ROI LOOTBUG_BONUS_BUY_ROI LOOTBUG_POPUP_CLOSE_ROI LOOTBUG_BANK_ROI",
         UNIT="LOOTBUG_MATCH_THRESHOLD LOOTBUG_BANK_THRESHOLD",
         relative_path="LOOTBUG_BONUS_BUY_TEMPLATE LOOTBUG_POPUP_CLOSE_TEMPLATE LOOTBUG_BANK_TEMPLATE",
-        LOG="LOOTBUG_LOG_LEVEL LOOTBUG_LOG_LEVEL_DETECT LOOTBUG_LOG_LEVEL_CLICK LOOTBUG_LOG_LEVEL_BUSY LOOTBUG_LOG_LEVEL_BONUS")
+        LOG="LOOTBUG_LOG_LEVEL")
         | {"LOOTBUG_BUY_MAX_ATTEMPTS": number(1, 100, integer=True),
            "LOOTBUG_CLOSE_POPUP": boolean},
     "founders": _schema(I="FOUNDERS_TAP_JITTER_PX", roi="FOUNDERS_DETECT_ROI",
-        LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK")
+        LOG="FOUNDERS_LOG_LEVEL")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "account": registry_rules("account"),
     "stocks": registry_rules("stocks"),
     "stars": registry_rules("stars"),
     "prestige": registry_rules("prestige"),
-    "contracts": registry_rules("contracts"),
     "mine_holds": registry_rules("mine_holds"),
     "transmute_hold": registry_rules("transmute_hold"),
     "operation": registry_rules("operation"),
@@ -350,7 +349,7 @@ SETTINGS = {
         boolean="DETECT_FLOOR_LEARN", LOG="DETECT_FLOOR_LOG_LEVEL"),
     "workflows": _schema(PERCENT="WF_INTERVAL_VARIANCE_PCT", I="WORKFLOWS_TAP_JITTER_PX",
         N="WORKFLOWS_SCREEN_REUSE_AGE_S", POS="WORKFLOWS_BUSY_RETRY_S",
-        LOG="WORKFLOWS_LOG_LEVEL WORKFLOWS_LOG_LEVEL_STEP WORKFLOWS_LOG_LEVEL_BUSY")
+        LOG="WORKFLOWS_LOG_LEVEL")
         | {"WORKFLOWS_MAX_IF_DEPTH": number(1, 6, integer=True)},
     "screenshot_viewer": {"SCREENSHOT_VIEWER_FILES": filenames},
     "screenshot_capture": {"SCREENSHOT_CAPTURE_ATTEMPTS": number(1, 5, integer=True),

@@ -136,11 +136,11 @@ def _log(msg: str, wf: dict = None):
 
 
 def _log_step(msg: str, wf: dict = None):
-    bot_log(msg, _wf_level(wf or {}, "log_level_step", "WORKFLOWS_LOG_LEVEL_STEP"))
+    bot_log(msg, _wf_level(wf or {}, "log_level_step", "WORKFLOWS_LOG_LEVEL"))
 
 
 def _log_busy(msg: str, wf: dict = None):
-    bot_log(msg, _wf_level(wf or {}, "log_level_busy", "WORKFLOWS_LOG_LEVEL_BUSY"))
+    bot_log(msg, _wf_level(wf or {}, "log_level_busy", "WORKFLOWS_LOG_LEVEL"))
 
 
 # ============================================================
@@ -3588,7 +3588,11 @@ def _cond_sell_targets(cond, kind, ctx):
 
 @condition("contract_follow_on")
 def _cond_contract_follow(cond, kind, ctx):
-    return bool(getattr(s, "CONTRACT_FLOOR_FOLLOW", True)), False
+    """Never true. The setting it read, CONTRACT_FLOOR_FOLLOW, is retired
+    (docs/SIMPLIFY_PLAN.md S4): no shipped workflow jumps to a contract's
+    floor from `contracts_buy` any more. The kind stays registered so a saved
+    workflow that names it still loads and runs; its branch is skipped."""
+    return False, False
 
 
 @condition("contract_plan_deep", "contract_plan_fight")

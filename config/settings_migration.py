@@ -9,12 +9,16 @@ order a retired value (``CHAIN_RUN_FLOOR``, for example) would be deleted
 before the store could read it.
 
 The backup keeps the exact pre-migration document next to the settings file:
-``user_settings.json.phase6-YYYYmmddTHHMMSS.bak``. The file rewrite adds the
-new keys but leaves the old keys in place for one release, so the previous
-commit can still start on the migrated file (immediate rollback). The
-in-memory loader still drops them, so the new code reads only the new
-sections. Re-running is a no-op: once every moved key has its new name the
-file is not backed up again or rewritten.
+``user_settings.json.phase6-YYYYmmddTHHMMSS.bak``. Since phase S4 of
+docs/SIMPLIFY_PLAN.md (old R12) the rewrite removes the moved and retired keys
+from the file as well, so the file holds only names this build reads. A build
+from before the change that is started on the rewritten file finds none of its
+old keys: a rollback past this point needs the backup. Re-running is a no-op:
+a file without old keys is not backed up again or rewritten.
+
+``migrate_file(drop=False)`` is the earlier behaviour (new names added, old
+keys left in place). The caller uses it while the strategy store is not safely
+saved, because the store is seeded from some of the retired keys.
 """
 from datetime import datetime
 from pathlib import Path
@@ -31,7 +35,6 @@ MOVED = {
     ("floors", "PRESTIGE_HOLD_XP_FRACTION"): ("prestige", "PRESTIGE_HOLD_XP_FRACTION"),
     ("floors", "EXP_BUFF_AUTOFIRE"): ("prestige", "EXP_BUFF_AUTOFIRE"),
     ("floors", "EXP_GAIN_TARGET"): ("prestige", "EXP_GAIN_TARGET"),
-    ("floors", "CONTRACT_FLOOR_FOLLOW"): ("contracts", "CONTRACT_FLOOR_FOLLOW"),
     ("floors", "FLOOR_PANEL_READ"): ("operation", "FLOOR_PANEL_READ"),
     ("floors", "STAR_CHASE_FROM_FLOOR"): ("stars", "STAR_CHASE_FROM_FLOOR"),
     ("floors", "STAR_MAX_FLOOR"): ("account", "veins_unlocked_to"),
@@ -58,7 +61,6 @@ MOVED = {
     ("floors", "OVERLAY_GUARD"): ("tuning", "OVERLAY_GUARD"),
     ("floors", "TRANSMUTE_HOLD_FORCE"): ("transmute_hold", "TRANSMUTE_HOLD_FORCE"),
     ("floors", "TRANSMUTE_HOLD_MIN_FLOOR"): ("transmute_hold", "TRANSMUTE_HOLD_MIN_FLOOR"),
-    ("floors", "TRANSMUTE_HOLD_MAX_S"): ("transmute_hold", "TRANSMUTE_HOLD_MAX_S"),
     ("floors", "TRANSMUTE_HOLD_TAP_EVERY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_TAP_EVERY_MS"),
     ("floors", "TRANSMUTE_HOLD_CYCLE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_CYCLE_MS"),
     ("floors", "TRANSMUTE_HOLD_MINE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_MINE_MS"),
@@ -91,6 +93,10 @@ RETIRED = {
     # Owner 2026-12-16: replaced by GAME_SPEED (period = 1250 ms / speed).
     ("floors", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
     ("transmute_hold", "TRANSMUTE_HOLD_PHASE_PERIOD_MS"),
+    # 2026-12-30: the "long" hold mode went on 2026-12-16 and nothing read
+    # this cap since (docs/SIMPLIFY_PLAN.md S0).
+    ("floors", "TRANSMUTE_HOLD_MAX_S"),
+    ("transmute_hold", "TRANSMUTE_HOLD_MAX_S"),
     # PR 1 (2026-12-22): the frame loop removed the star stream mode and the
     # burst worker's settle setting.
     ("star_stream", "STAR_STREAM_MODE"),
@@ -152,6 +158,22 @@ RETIRED = {
     ("bombs", "BOMB_GRAINBOW_PAUSE_MODE"),
     ("bombs", "BOMB_GRAINBOW_FROZEN_PX"),
     ("bombs", "BOMB_FARM_PULSE"),
+    # Phase S4 of docs/SIMPLIFY_PLAN.md (2026-12-30). One log level per
+    # component: the per-event levels are gone (LOOTBUG_LOG_LEVEL_BUSY had no
+    # reader at all). A saved value is dropped, not carried to the component's
+    # level: two or four saved levels have no single right answer.
+    ("lootbug", "LOOTBUG_LOG_LEVEL_DETECT"),
+    ("lootbug", "LOOTBUG_LOG_LEVEL_CLICK"),
+    ("lootbug", "LOOTBUG_LOG_LEVEL_BUSY"),
+    ("lootbug", "LOOTBUG_LOG_LEVEL_BONUS"),
+    ("founders", "FOUNDERS_LOG_LEVEL_CLICK"),
+    ("freebies", "FREEBIES_LOG_LEVEL_CLAIMED"),
+    ("workflows", "WORKFLOWS_LOG_LEVEL_STEP"),
+    ("workflows", "WORKFLOWS_LOG_LEVEL_BUSY"),
+    # S4: no shipped workflow jumps to a contract's floor; the condition that
+    # read the setting stays loadable and is never true.
+    ("floors", "CONTRACT_FLOOR_FOLLOW"),
+    ("contracts", "CONTRACT_FLOOR_FOLLOW"),
     # S6 (2026-12-30, docs/SIMPLIFY_PLAN.md section 6, owner: "Retire smart craft"):
     # the worker is gone with every setting it read. The digit reader and the
     # floor Auto guard that remain use fixed defaults (features/screen_readers.py).
@@ -189,16 +211,6 @@ RETIRED = {
     ("smart_craft", "SMART_CRAFT_LOG_LEVEL"),
 }
 
-def has_legacy(document) -> bool:
-    """True when the document still holds a moved or retired key."""
-    if not isinstance(document, dict):
-        return False
-    for section, key in {*MOVED, *RETIRED}:
-        values = document.get(section)
-        if isinstance(values, dict) and key in values:
-            return True
-    return False
-
 
 def migrate_sections(document, keep_legacy=False):
     """(new document, changed) with every moved key renamed and, by default,
@@ -206,9 +218,8 @@ def migrate_sections(document, keep_legacy=False):
     the input is not modified.
 
     ``keep_legacy`` leaves the old keys in the result and only adds the new
-    names. ``migrate_file`` uses it so the previous commit can still read the
-    file after an upgrade; the in-memory loader uses the default and removes
-    the old keys before the settings module sees them.
+    names (``migrate_file(drop=False)``). The in-memory loader and the normal
+    file rewrite use the default and remove the old keys.
     """
     if not isinstance(document, dict):
         return document, False
@@ -264,8 +275,13 @@ def _backup_path(path: Path) -> Path:
     return candidate
 
 
-def migrate_file(base_dir: Path):
+def migrate_file(base_dir: Path, drop: bool = True):
     """Back up and rewrite config/user_settings.json once.
+
+    With ``drop`` (the default) the moved and retired keys leave the file; the
+    backup is then the only copy of them. Without it the new names are added
+    and the old keys stay, for a start on which the strategy store could not
+    be saved.
 
     Returns the backup path when the file changed, else None. Never raises for
     an unreadable document (the caller keeps its in-memory migration); a failed
@@ -281,7 +297,7 @@ def migrate_file(base_dir: Path):
         # A malformed file is not ours to rewrite; load_user_settings already
         # warned and the in-memory migration still runs.
         return None
-    clean, changed = migrate_sections(raw, keep_legacy=True)
+    clean, changed = migrate_sections(raw, keep_legacy=not drop)
     if not changed:
         return None
     with document_lock():
@@ -291,7 +307,7 @@ def migrate_file(base_dir: Path):
             raw = read_json(path)
         except (OSError, ValueError):
             return None
-        clean, changed = migrate_sections(raw, keep_legacy=True)
+        clean, changed = migrate_sections(raw, keep_legacy=not drop)
         if not changed:
             return None
         backup = _backup_path(path)

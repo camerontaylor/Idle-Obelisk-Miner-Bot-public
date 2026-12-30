@@ -713,7 +713,7 @@ class UpgradesTickTest(_Base):
         self.assertIn("farming floor 65", r)
         self.assertEqual(state.target_floor, 65)
         self.assertEqual(self.taps, [])
-        self.assertTrue(any("gold short 1.2e11/6.85e11" in m for m in self.logs))
+        self.assertTrue(any("gold short 120e9/685e9" in m for m in self.logs))
 
     def test_farm_floor_override_beats_the_best_ore_floor(self):
         from features import ore_map
@@ -742,8 +742,8 @@ class UpgradesTickTest(_Base):
         with mock.patch.object(targets.time, "time", side_effect=lambda: now[0]):
             r = self.tick(check=check)
         self.assertEqual(r, "floor 65 for ['Rafflenium'] requested")
-        self.assertIn(f"[TARGET] {NAME}: 13/15, Rafflenium 9.9e9/2.39e9 ok, "
-                      "gold 1.2e12/6.85e11 ok -> bought 14", self.logs)
+        self.assertIn(f"[TARGET] {NAME}: 13/15, Rafflenium 9.90e9/2.39e9 ok, "
+                      "gold 1.20e12/685e9 ok -> bought 14", self.logs)
         self.assertEqual(targets.level_read(NAME), 14)
         self.assertEqual(calls, [True])                      # the visit that arms also buys
         self.assertEqual(targets._last_check, 730.0)         # 1000 - 300 + 30
@@ -968,6 +968,16 @@ class UpgradesBuyGuardTest(_Base):
                          (False, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"),
                          (False, False))
+
+
+class AmountFormatTest(unittest.TestCase):
+    def test_amounts_use_the_games_engineering_notation(self):
+        # the same cases as fmtGame in tests/test_dashboard_resources.cjs
+        for value, text in [(0, "0"), (7113, "7113"), (15366, "15366"), (137000, "137e3"), (8.11e6, "8.11e6"),
+                            (96.6e6, "96.6e6"), (1090000000000.0001, "1.09e12"), (999999, "1.00e6"),
+                            (9.996e9, "10.0e9"), (1e13, "10.0e12"), (5.07e15, "5.07e15"), (1.36e20, "136e18"),
+                            (None, "?"), ("x", "?"), (float("inf"), "?")]:
+            self.assertEqual(targets._fmt_amount(value), text)
 
 
 if __name__ == "__main__":
