@@ -431,14 +431,6 @@ def resume_protocol(now=None):
     _state.update(done=None, done_ts=0.0, since=time.time() if now is None else now, shadow_key="unset")
 
 
-def protocol_due_at():
-    """When the protocol's wanted pair may be swapped next (a failed visit's retry wait),
-    or None (no want, or the pair is in place)."""
-    if _state["want"] is None or _state["done"] == _state["want"]:
-        return None
-    return _state["next_ts"]
-
-
 SETTLE_S = 1.5        # a grid read right after a tap can be mid-redraw
 FAIL_DIR = os.path.join("temp", "suits_fail")
 FAIL_KEEP = 8

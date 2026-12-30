@@ -93,10 +93,6 @@ def _fresh(beliefs, key):
     return b.value if b is not None and b.exact else None
 
 
-def _same_slot(want, applied):
-    return want == applied or (want == "early" and applied in EARLY)
-
-
 def _combo_error(message):
     """One log line per distinct combo error, through beliefs' set."""
     try:

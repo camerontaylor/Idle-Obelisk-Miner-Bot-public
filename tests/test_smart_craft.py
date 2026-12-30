@@ -820,6 +820,19 @@ class LockTests(SmartCraftBase):
                                  ("smart_craft", {"reason": "cycle started"})])
         self.assertEqual(self.feature.run_cycle.call_count, 2)
 
+    def test_the_trip_return_waits_for_the_end_of_a_pause(self):
+        # Switched off during a floor trip: the return is new work, so it
+        # postpones while the owner's pause is on (docs/SIMPLIFY_PLAN.md S0).
+        self.feature._end_trip = Mock()
+        self.state.automation_paused = True
+        self.assertFalse(self.feature._return_with_lock())
+        self.feature._end_trip.assert_not_called()
+        self.assertFalse(self.state.ingame_action_lock.locked())
+        self.state.automation_paused = False
+        self.assertTrue(self.feature._return_with_lock())
+        self.feature._end_trip.assert_called_once_with()
+        self.assertFalse(self.state.ingame_action_lock.locked())
+
     def test_busy_lock_absent_game_and_missing_templates_do_nothing(self):
         self.feature.run_cycle = Mock(return_value="ok")
         with self.state.ingame_action_lock:

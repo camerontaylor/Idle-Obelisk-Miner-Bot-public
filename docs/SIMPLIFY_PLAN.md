@@ -1,0 +1,300 @@
+# Simplification plan (2026-12-30)
+
+Status: accepted by the owner on 2026-12-30, with the decisions in section 2.
+**S0 is built** (section 4). S1 to S7 are not.
+
+This plan replaces [ARCHITECTURE_REMAINING_PLAN.md](ARCHITECTURE_REMAINING_PLAN.md)
+(2026-12-13). That plan was written before the frame loop
+([WATCHERS_PROPOSAL.md](WATCHERS_PROPOSAL.md), live 2026-12-23) and the combo
+rows ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md), cut over live 2026-12-28), and
+several of its phases reshape code the combo rows plan deletes. Section 5 maps
+each old phase to its new home. The rules of its section 0 (prestige safety,
+shadow before control, the cold-start review, tests that pin behaviour) still
+apply to every phase here.
+
+Basis: a survey of the code at `028b2b51` and of the live bot's saved settings
+on 2026-12-30.
+
+## 1. What the survey found
+
+Where the old plan stands:
+
+- No phase R2 to R13 is fully done. R9's change 2 shipped differently (PR #32).
+- The combo rows decide bomb, pulse, clicks and suits on the live bot
+  (`COMBO_ROWS_ACTUATE` on). The old rules still run on every bomb check, as a
+  shadow (`floors.legacy_bomb`) and as the fallback when a row fails
+  (`arbiter.decide`).
+- R13 waited for an owner-chosen prestige run. Prestiges ran on 2026-12-26; no
+  record shows the shadow journals were reviewed.
+
+Dashboard:
+
+- Settings shows 259 keys: 85 from the registry, 174 hand-written ones that all
+  need a restart (ROIs, match thresholds, template paths, 18 log levels).
+- Five workflow switches are strategy fields under another name (Build Targets,
+  Deep Delve, Contract buys, Exp Gain rush, Auto-Prestige). Four have a second
+  switch on the Strategy card.
+- Some features need two or three switches: the Archaeology plan (workflow,
+  plan `enabled`, not `dry_run`; the last two have no dashboard control), the
+  Chaos Totem (`BUFF_ZONE_MODE` act and workflow `buff_totem`), Exp Gain rush
+  (its switch and `EXP_GAIN_TARGET` above 0; it is 0 live).
+- `floor_mode` is a ten-option selector that supplies defaults for four
+  activity switches. Live, preset `prestige` carries `floor_mode: pets` and
+  `deep` carries `contracts`.
+- The Stars and Smart Craft switches reset on a restart; every other row of the
+  same list is saved.
+- 19 of the 31 live workflows were off. The editor offers 19 conditions and 5
+  step types no shipped workflow uses.
+
+Not on the watch list yet:
+
+- `items` (60 s thread, own lock) and Smart Craft (own thread, lock and yield
+  protocol) are workers of the old kind.
+- `mine_holds` and `transmute_hold` capture their own frames and compute
+  `on_mine` and the rainbow test again.
+- Three gRPC streams can be open at once (`pulse_record`, `transmute_stats`,
+  `arch_crosshairs_fast`).
+- Bomb counts, the auto-fire slot and the Chain and drone toggles are read by
+  `transmute_hold.read` and by `floors._manage_autofire`; no watcher publishes
+  them.
+- `star_levels` opens Currencies for balances the `resource_panel` watcher
+  partly reads on the mine (`resource_panel.latest()` has no caller).
+
+Duplicates:
+
+- Two activity derivations with different orders: `facts._claims` (target
+  before star park) and `activities.claims`.
+- Menu-open and close-menu checks in six modules with differing ROIs; the
+  close-button region is written in four files.
+- Atomic JSON writes by hand in five modules beside `config/json_store.py`;
+  polling loops in five beside `core/poll.py`; log rotation in three.
+
+Superseded:
+
+- The old bomb rules and their shadows, about 2,900 runtime lines:
+  `policy/autofire.py`, `legacy_autofire.py`, `combos_legacy.py`,
+  `combo_diffs.py`, `hold_bands.py`, `guards.py`, about 175 lines of
+  `bomb_policy.py`, the `alternate` and `transmute+pulse` hold modes, the
+  interim suit switcher, and about 20 settings that only they read.
+- `features/floors.py` has 3,073 lines and 37 names reassigned through
+  `global`; 27 test files read its private names.
+
+## 2. Owner decisions (2026-12-30)
+
+1. **Smart Craft is retired.**
+2. **`level_up_early_game` and `rainbow_floor_bombs` are removed.**
+3. **Settings: an Advanced fold is enough.** A setting that is not needed is
+   retired or merged with another.
+4. **Prestige: keep the most current mechanism**, with settings that give
+   flexibility in practice: time, level, floor. The unused shadow table is not
+   cut over.
+5. **The switches that replace `floor_mode`** get intuitive names, listed here
+   with descriptions (section 3). The main activities are all in one place,
+   and each switch is also shown where its own settings are.
+
+## 3. Activities: names, descriptions and where they are shown
+
+One stored value per switch (the strategy store), shown in two places: the
+Activities card on Home, and the page that holds the feature's own settings.
+Both controls write the same field, so they cannot disagree. A workflow row
+whose switch is one of these shows the state and links to it; it has no second
+switch.
+
+| Name on the dashboard | Description shown | Field | Also shown on | Replaces |
+|---|---|---|---|---|
+| **Build targets** | Farm what the next target costs, then buy it. | `activities.target_farm` | Targets tab, top | workflow switch Build Targets; card field "Target farming" |
+| **Park on star buffs** | Stay on a star floor while a star buff runs. | `activities.star_park` | Stars section | card field "Star park"; `floor_mode` default |
+| **Follow star floors** | Between buffs, move to the best star floor of the chosen zone. | `activities.star_follow` | Stars section | card field "Star floors"; `floor_mode` default |
+| **Stars only until the climb is done** | Ignore stars until the run has reached its climb floor. | `activities.star_follow.after_climb` (new) | Stars section | `floor_mode` progression / pets / happybot branches |
+| **Contract farming** | Jump to contract floors and clear them. | `activities.delve` | Contracts section | workflow switch Deep Delve; card field "Deep Delve" |
+| **Contract buys** | Complete contracts and buy the plan's rows. | `buy.contracts_on` | Contracts section | workflow switch Contracts; card field "Contract buys" |
+| **Hold a floor** | Stay on one floor: the floor given, or the run's climb floor when it is 0. | `activities.hold` and `activities.hold.floor` (takes over `DEEP_HOLD_FLOOR`) | Home only | card field "Hold a floor" plus setting `DEEP_HOLD_FLOOR` |
+| **Prestige** | Prestige by itself when the rule below is met. | `prestige.rule` (never when off) | Prestige section | workflow switch Auto-Prestige; the read-only card field |
+| **Buy upgrades** | Buy on the Upgrades page during Craft + Buy. Off: craft only. | `buy.upgrades` | Buying section | unchanged |
+| **Sell surplus ore** | Sell ore the run has no further use for. | `buy.sell_surplus` | Buying section | also `SELL_MODE` (one control: off / surplus / targets) |
+| **Drone swapping** | Change drone suits as the rows on the card say. | `drones.switching` | Bombs & drones card | card field "Drone swapping" (the duplicate on the Strategy card goes) |
+
+Sections, in the order of the page:
+
+- **Stars section** (new, on Home under Activities): the two star switches, the
+  climb switch, the zone and the sign (`STAR_PREFER_ZONE`, `STAR_SIGN`),
+  `STAR_CHASE_FROM_FLOOR` and `STAR_CHASE_MAXED`. `STAR_PREFER_ZONE` is split
+  into a ranking (auto, deepest, most left, least level) and a zone filter; its
+  one-off pairs (`virtual+cloud`, `valley+stone`) become two ticked zones.
+- **Contracts section**: Contract farming, Contract buys and the plan
+  (`prestige` / `deep`; `fight` goes unless the owner wants it kept).
+- **Prestige section** (decision 4): the switch and three limits, each 0 = off.
+  The bot prestiges when the first one set is reached, never earlier than the
+  hold rule allows.
+
+  | Setting | Meaning | Today |
+  |---|---|---|
+  | At level | prestige at this level | `prestige.at_level` |
+  | At the latest, level | upper bound while the Exp Bomb still has charges | `prestige.latest_level` |
+  | After minutes | prestige when the run is this old | new |
+  | At floor | prestige when the deepest floor reached is this one | new |
+  | Wait for buffs, at most (min) | hold a due prestige while a buff runs | `PRESTIGE_HOLD_MAX_MIN` |
+
+  `prestige.mode_level` ("Floor mode prestige level") merges into "At level".
+  The XP-bar rule stays as the meaning of "At level 0" while it is in use.
+
+Removed from the card by this: `floor_mode`, `prestige.rule` as a read-only
+line, `prestige.mode_level`, `activities.vein_spend` (combo rows plan, section
+7), and `chain.default` / `chain.always_running` / `chain.run_floor`, which
+become one control "Chain: running / paused / running from floor N".
+
+## 4. Roadmap
+
+| Phase | Content | Behaviour | Needs |
+|---|---|---|---|
+| **S0** | Sweep: dead code, a dead setting, superseded workflows and route, the Smart Craft pause gap, doc statuses | none, except the pause fix | built |
+| **S1** | Combo rows PR 5: delete the old rules, the other hold modes, the interim suit switcher and their settings | none while the rows are on | the two items below |
+| **S2** | Prestige: one mechanism, with the limits of section 3 | new limits only when set | S1 not needed |
+| **S3** | One switch per feature: section 3, `floor_mode` dissolved | dashboard; parity grid for the floor | S1 |
+| **S4** | Settings: Advanced fold, retire and merge, drop migrated keys | dashboard | - |
+| **S5** | One claim, one decision | small; shadow first | S1 |
+| **S6** | Watcher fold-ins; Smart Craft retired | timing of the drone resume | S5 for the facts |
+| **S7** | Structure: split `floors.py`, shared helpers, editor, docs | none | last |
+
+S0, S1, S2 and S4 are independent. S3 and S5 are much smaller after S1.
+
+### S0. Sweep (built 2026-12-30)
+
+- Workflows removed from the shipped table: `world2_craft_buy`,
+  `example_use_item`, `change_drone_one`, `change_drone_two`,
+  `buy_drone_points`, `rainbow_floor_bombs`, `level_up_early_game` (937 lines
+  of `config/config_workflows.py`). A saved `config/user_workflows.json` keeps
+  its own copies; the live bot has no such file. Their entries in
+  `temp/workflow_auto.json` are inert.
+- Setting `TRANSMUTE_HOLD_MAX_S` retired (nothing read it since the "long"
+  hold mode went); the settings migration drops a saved value.
+- Route `/api/floor_priority` removed; `POST /api/strategy/field` with key
+  `floor_mode` does the same.
+- Ten functions with no reference removed: `arch_plan.row_kind`,
+  `settings_migration.has_legacy`, `arbiter._same_slot`,
+  `drone_suits.protocol_due_at`, `floors._early_count`,
+  `floors.mode_prestige_level`, `game_data.export_mtime`, `ore_map.floor_hp`,
+  `strategy._str_setting`, `strategy._fresh_section`.
+- Fix: `smart_craft._return_with_lock` took the action lock during the owner's
+  pause; it now postpones.
+- Documentation statuses corrected.
+
+Left for a later phase, with the reason:
+
+- `POST /api/config/settings` (full replace): four test files use it as their
+  way in. It goes with S4, when those tests move to `/patch`.
+- `CONTRACT_FLOOR_FOLLOW` and condition `contract_follow_on`: no shipped
+  workflow uses the condition, but a saved workflow may. S4.
+- Step type `rainbow_check`: its only shipped user is gone. S7, with the other
+  unused step types and conditions.
+- Functions only tests call (`floors.veinmorph_wanted`, `panel_deepest` and
+  others): S1 and S7 delete them with their tests.
+
+### S1. Combo rows PR 5
+
+As [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) section 6 describes, plus:
+
+1. **A fallback that is not the old rules.** When a row fails today,
+   `arbiter.decide` recomputes with the old tables. New: keep the applied
+   bomb, leave suits alone, pulse off, log and count the error.
+2. **The delve latch.** A note of 2026-12-28 says `contracts_delve` cannot
+   start while the rows are on, because only `floors.delve_on()` advances its
+   latch. Verify in a test first; fix before the deletion, since PR 5 removes
+   the path that advances it.
+
+Also deleted here: `legacy_autofire.py` and `floors.legacy_bomb`, the
+`buy.legacy_*` comparison (the table error then answers "buy nothing"),
+`tools/strategy_replay.py --combos` and the legacy sections of
+`tools/arbiter_journal.py`, ten test files that only cover the old rules.
+`COMBO_ROWS_ACTUATE`, `SUIT_SWITCH` and `SUIT_PROTOCOL_ACTUATE` go; the
+settings migration drops the keys.
+
+Covers old R7 (obsolete: the table it reshapes is deleted), R10, the bomb and
+buy halves of R13, change 2 of R8 and most of R12's readers.
+
+### S2. Prestige (decision 4)
+
+- Keep `prestige_check`, `prestige_gate` and `prestige_hold`.
+  Delete `policy/prestige.py` as a shadow table and the journal comparison in
+  `workflows.py`; keep safety cases 17 and 18.
+- Add "After minutes" and "At floor" (section 3) as strategy fields read by
+  `prestige_gate`. Both default to 0 (off), so nothing changes until set.
+- Merge `prestige.mode_level` into `prestige.at_level` (store migration).
+- `test_prestige_safety` passes with no case removed; every new limit defaults
+  to never.
+
+### S3. One switch per feature
+
+- Section 3's table, built: the Activities card, the sections, and the
+  switches repeated on their pages through one shared control.
+- `floor_mode` dissolved as old R6 describes (parity grid over every preset,
+  saved mode and belief; store migration; `FLOOR_PRIORITY_MODES`,
+  `floor_priority()` and `active_priority()` deleted).
+- The Stars switch is saved like a workflow switch.
+- Archaeology plan `enabled` and `dry_run` get controls on the Arch tab.
+- The Chaos Totem needs one switch: workflow `buff_totem` on means act.
+- Exp Gain rush: the switch goes; a target above 0 is the switch.
+- "Run now" buttons that repeat a workflow row use the row's own run.
+
+### S4. Settings
+
+- Default view: Account, Strategy and a short Tuning list. Everything else
+  under an **Advanced** fold, closed, searchable.
+- Retire: keys with no reader; the `*_LOG_LEVEL*` family becomes one level per
+  component; `CONTRACT_FLOOR_FOLLOW`.
+- Old R12: readers use the new names, the migration drops moved and retired
+  keys from the file with a backup.
+- `POST /api/config/settings` removed.
+
+### S5. One claim, one decision
+
+Old R2 to R5, on what is left after S1 (Chain, drone pause, mine holds):
+
+- `arbiter.decide` computes the claim before the tables and runs once per
+  step; `facts._claims` and its order go.
+- `_manage_autofire` actuates the Decision; table errors are counted and shown.
+- The legacy flags become views of `state.floor_claim`; `_sync_legacy` goes.
+- The Floor Auto guard asks for an urgent `floor_manager` run instead of
+  tapping.
+
+Shadow first where a tap could change, as the old plan says.
+
+### S6. Watcher fold-ins
+
+- `items` becomes a workflow with an `every_s` trigger.
+- Smart Craft retired: move the helpers other modules import
+  (`workflows`, `skill_tree`, `floor_auto`, `freebies`) to their own module,
+  then delete the worker, its 33 settings and its row.
+- `mine_holds` and `transmute_hold` take frames from `core.frames`.
+- One shared gRPC stream with subscribers.
+- Watchers that record the auto-fire slot, bomb counts and the Chain and drone
+  toggles; `transmute_hold.read` and `_manage_autofire` read the record.
+- `star_levels` uses `resource_panel.latest()` when it is fresh.
+- Old R9: `leaves_mine` on workflows that open menus, the engine resumes
+  drones as a pre-step; `HoldState` and `DelveClaimState`.
+
+### S7. Structure
+
+- Old R11: `floors.py` split into the auto-fire slot actuator, the toggles and
+  the floor panel reads; module state in one object with `reset()`.
+- One home each for menu-open and close-menu (`ui_nav`), the close-button
+  region (`config/screens.py`), atomic JSON, polling and log rotation.
+- Editor: unused conditions and step types removed after a check of saved
+  workflows; saving writes only the workflows that differ from the shipped
+  ones, so shipped changes keep reaching an install.
+- Docs: finished plans move to `docs/archive/`; the changelog is split by
+  month; the list in `AGENTS.md` names only current documents.
+
+## 5. Old phases and where they went
+
+| Old | New | Note |
+|---|---|---|
+| R2, R3, R4, R5 | S5 | after S1, on fewer tables |
+| R6 | S3 | names and layout decided (section 3) |
+| R7 | - | obsolete: S1 deletes the table |
+| R8 | S1 (change 2), S3 (change 3), S5 (changes 1, 4) | |
+| R9 | S6 | change 2 done in PR #32 |
+| R10 | S1 | |
+| R11 | S7 | |
+| R12 | S1, S4 | |
+| R13 | S1 (bomb, buy), S2 (prestige) | no cutover to the shadow table (decision 4) |

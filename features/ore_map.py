@@ -107,15 +107,6 @@ def floor_xp(floor):
     return sum(share * by[_key(o)][1] for o, share in mix.items())
 
 
-def floor_hp(floor):
-    """Mean ore HP on a floor (wiki base HP, before health modifiers), None if unknown."""
-    mix = floor_ores(floor)
-    by = {_key(k): v for k, v in ORES.items()}
-    if not mix or any(_key(o) not in by for o in mix):
-        return None
-    return sum(share * by[_key(o)][0] for o, share in mix.items())
-
-
 def floor_mods(floor):
     """The modifiers of a floor's ores, e.g. ["Super crit+ only", "Damage -50%"]."""
     by = {_key(k): v for k, v in ORES.items()}
