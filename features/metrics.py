@@ -14,6 +14,7 @@ import threading
 import time
 
 import config.settings as s
+from config.json_store import atomic_write_json
 from core.file_logger import bot_log
 
 _lock = threading.Lock()
@@ -46,9 +47,8 @@ def record(key, value, ts=None, log=True):
         try:
             with open(_dir() / "metrics.csv", "a", newline="") as fh:
                 csv.writer(fh).writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)), key, value])
-            tmp = _dir() / "metrics_latest.json.tmp"
-            tmp.write_text(json.dumps(latest, indent=1, sort_keys=True))
-            tmp.replace(_dir() / "metrics_latest.json")
+            atomic_write_json(_dir() / "metrics_latest.json", latest, indent=1, sort_keys=True,
+                              ensure_ascii=True, trailing_newline=False, allow_nan=True)
         except OSError as exc:
             bot_log(f"[METRIC] could not save {key}: {exc}", "TXT")
     if log:

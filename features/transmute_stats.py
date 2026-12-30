@@ -37,6 +37,7 @@ from collections import Counter, deque
 import cv2
 import numpy as np
 
+from core.rotate import rotate
 from features import bomb_select, hold_phase, resource_panel, transmute_marks
 
 FIRE_ROI = (605, 1385, 715, 1450)     # the bomb panel's Fire button
@@ -281,8 +282,7 @@ def path():
 def append(rec, target=None):
     target = target or path()
     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
-    if os.path.exists(target) and os.path.getsize(target) >= MAX_BYTES:
-        os.replace(target, target + ".1")
+    rotate(target, MAX_BYTES, 1)
     with open(target, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
 

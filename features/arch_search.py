@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 from config import arch_builds
+from config.json_store import atomic_write_json
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = None                  # tests and the dashboard preview set a directory
@@ -105,10 +106,8 @@ def _read_state():
 
 def _write_state(state):
     out_dir().mkdir(parents=True, exist_ok=True)
-    tmp = _state_path().with_suffix(".tmp")
-    with open(tmp, "w") as fh:
-        json.dump(state, fh, indent=2)
-    os.replace(tmp, _state_path())
+    atomic_write_json(_state_path(), state, ensure_ascii=True,
+                      trailing_newline=False, allow_nan=True)
 
 
 def _posix():

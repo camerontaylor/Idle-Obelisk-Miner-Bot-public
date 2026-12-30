@@ -39,6 +39,79 @@ Local, unversioned changes (`config/user_workflows.json`,
   `tests.test_prestige_safety`, `tests.test_strategy_adapter`, `tests.test_strategy_store`
   and `tests.test_hold_phase` (their docstrings changed).
 
+### One home for atomic JSON writing, file rotation, the frame poll and the close-button region (S7; branch `refactor/simplify-s7-shared-helpers`)
+
+- Phase S7 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), the shared helpers that
+  do not touch `floors.py`. A refactor: every file is written with the same
+  bytes and every wait has the same timing, with the two exceptions named
+  below. Written by a DeepSeek subagent, reviewed and corrected by the S5
+  session.
+- **Atomic JSON.** `config/json_store.atomic_write_json` takes `indent`,
+  `sort_keys`, `ensure_ascii`, `trailing_newline` and `allow_nan` (defaults:
+  its old output). `targets._save`, `arch_search._write_state`,
+  `detect_floor._write_json` and `metrics.record` call it instead of their
+  own "write `.tmp`, then replace". Side effect: those four writes are now
+  flushed to disk and retried when the target is briefly locked, as the
+  helper always did.
+- **Rotation.** New `core/rotate.rotate(path, max_bytes, keep)`; the
+  numbered-suffix rotations of `arbiter`, `resource_panel` and
+  `transmute_stats` call it.
+- **Polling.** `stats_export._poll` and `archaeology._poll` call
+  `core.poll.poll_frames(check_first=True)`. One edge differs: a run that is
+  already cancelled returns without a capture, where the old loop captured
+  once first.
+- **Close-button region.** `items` and `targets` take it from
+  `config/screens.CLOSE_ROI` instead of a copy of the tuple.
+- **Left alone on purpose.** `items._wait_until` and `drone_suits._poll`
+  (a fixed number of sleeps; expressing that through `poll_frames` needed a
+  counting fake clock and read worse than the loop), the binary and
+  multi-file writers (`screen_cache`, `flight_recorder`, `notice_archive`,
+  `upgrade_rows`, `agent_jobs`), `web/secret_key.py` (must not replace an
+  existing key), `core/file_logger` (its own rotation scheme), the loops
+  that tap or need two equal frames (`event_collect`, `currency_panel`,
+  `freebies`, `arch_actions`), and everything in `floors.py`, `ui_nav.py`
+  and `workflows.py` (menu open and close move after the `floors.py` split).
+- **Verified.** Full Python suite (4,114) and 215 JavaScript tests on the
+  branch merged with main at `497982d2`. Not deployed.
+### A game message over the auto-fire slot no longer makes every check switch again (branch `fix/autofire-slot-hidden-toast`)
+
+- **Seen live.** 2026-12-31 04:52:34, 07:05:21 and 07:05:28:
+  `[FLOORS] auto-fire switch to plenty not confirmed: Stop 1.0, slot scores`
+  all between 0.2 and 0.4. The frame the check saved
+  (`temp/autofire_unconfirmed_plenty.png`) shows why: a game message box
+  ("Dino Level 10! Rolled on: 207.9e6/117.0e6", top left, a few seconds)
+  lies over the slot icon. The Bomb of Plenty was selected and auto-fire was
+  on. Because the icon could not be read, `_applied` stayed on the old bomb
+  and the next check switched auto-fire off and on again, for as long as the
+  message was up; the pulse worker stopped meanwhile ("auto-fire shows
+  nothing").
+- **Not a regression.** The same "auto-fire shows nothing" stops are in the
+  log of 2026-12-30 22:13 and 22:17, before any of the S5 changes; the three
+  unconfirmed switches came with the short target-hold stretches after a
+  star buff ended, which is when the bomb changes at all.
+- **Change.** `floors.slot_hidden(img)`: at least 60 % of the slot region
+  has the game's dark text-box fill (83 % on the live frame; at most 23 % on
+  every other frame in `tests/data/floors`). When a switch ends with Stop
+  visible, no readable icon and a hidden slot, the check takes the bomb as
+  switched and says so in the log; the next check that can read the icon
+  follows the screen, as it always does. An unreadable icon without a
+  message box stays "switch not confirmed".
+- **Verified.** `tests/test_autofire_slot_hidden.py` (5): the live corner of
+  the frame pasted into a real panel frame is hidden with Stop visible; no
+  other frame reads as hidden; a hidden switch is taken once and not
+  repeated; a later readable frame that shows another bomb is switched
+  again; an unreadable icon without a message stays unconfirmed. The floor
+  check, arbiter and pulse test modules pass.
+- **Unverified.** Not deployed. The pulse worker still waits while the
+  message hides the icon (it must see the bomb it fires).
+### The leave statistics are journaled every ten minutes (branch `fix/leave-stats-journal-10min`)
+
+- **Problem.** `features/leave_stats.py` keeps its table in memory and wrote
+  it to the journal once an hour. On 2026-12-31 the bot was restarted for a
+  deploy every 15 to 40 minutes, so no line was ever written.
+- **Change.** `JOURNAL_EVERY_S` 3600 -> 600. Each line is the whole table
+  since the start of the process.
+- **Verified.** `tests/test_leave_stats.py` (uses the constant). Not deployed.
 ### The small switches: Archaeology plan, Chaos Totem, Exp Gain rush (S3c; branch `feat/simplify-s3c-small`)
 
 - Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) section 1: "Some features need two or

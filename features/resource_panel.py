@@ -49,6 +49,8 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
+from core.rotate import rotate
+
 _ROOT = Path(__file__).resolve().parents[1]
 GLYPH_DIR = _ROOT / "images" / "digits" / "panel"
 ICON_DIR = _ROOT / "images" / "resource_panel"
@@ -513,16 +515,7 @@ def csv_path():
 def _rotate(path, max_bytes=None, keep=None):
     max_bytes = CSV_MAX_BYTES if max_bytes is None else max_bytes
     keep = CSV_KEEP if keep is None else keep
-    try:
-        if os.path.getsize(path) < max_bytes:
-            return
-    except OSError:
-        return
-    for i in range(keep - 1, 0, -1):
-        src = f"{path}.{i}"
-        if os.path.exists(src):
-            os.replace(src, f"{path}.{i + 1}")
-    os.replace(path, f"{path}.1")
+    rotate(path, max_bytes, keep)
 
 
 def csv_rows(rows, now, floor, strategy, autofire):
