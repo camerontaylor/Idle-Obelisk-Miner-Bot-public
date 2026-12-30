@@ -122,7 +122,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(lines[0]["forced"], "transmuter")      # from the check's trace
         self.assertIn("target_prestige_hold", lines[0])
         self.assertEqual(set(lines[0]["settings"]),
-                         {"PRESTIGE_TRANSMUTER", "FLOOR_PRIORITY", "STAR_CHASE_FROM_FLOOR"})
+                         {"PRESTIGE_TRANSMUTER", "CLIMB_FIRST", "STAR_CHASE_FROM_FLOOR"})
         for gone in ("legacy_owner", "legacy_bomb", "legacy_because", "suit_actuate",
                      "suit_switch", "suit_interim", "exp_gate_open"):
             self.assertNotIn(gone, lines[0])

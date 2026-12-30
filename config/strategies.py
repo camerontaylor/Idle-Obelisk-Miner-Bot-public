@@ -230,7 +230,8 @@ FIELDS = (
           "While a star buff runs, keep moving to the best star floor. Off: stay on the star "
           "floor parked on (floor 19 or deeper).", "Stars"),
     Field("stars.lowest_stone", "Lowest Stone floor", "bool",
-          "Go to the lowest star floor of the Stone zone, whatever zone is chosen below.", "Stars"),
+          "Go to the lowest star floor of the Stone zone, whatever the star priority below says.",
+          "Stars"),
     Field("activities.hold", "Hold a floor", "bool",
           "Stay on one floor: the floor given below. A run that prestiges holds its climb floor "
           "instead, once it is reached.",
@@ -462,8 +463,8 @@ PRESETS = {
     },
     "deep": {
         "label": "Deep run",
-        "note": "No prestige: climb and hold, veinmorph floors, Deep Delve for the resource bombs, the deep "
-                "contract plan. The 2026-12-11 live configuration.",
+        "note": "No prestige: follow the star floors, Deep Delve for the resource bombs, the deep "
+                "contract plan.",
         "extends": None,
         "fields": {
             "prestige.rule": "never",

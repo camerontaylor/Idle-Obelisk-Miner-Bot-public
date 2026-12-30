@@ -11,6 +11,75 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### `floor_mode` dissolved into switches; strategy store version 9 (S3b; branch `feat/simplify-s3b-floor-mode`)
+
+- Problem (old phase R6; owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md)): the
+  ten-option "Floor mode" selector supplied the defaults of four activity switches, vetoed
+  two of them whatever they showed, and was read by name in 40 places. Live, preset
+  `prestige` carried the mode `pets` and `deep` carried `delve_stars`.
+- Every branch on the mode is a stored parameter now, a row with a name and a line saying
+  what it does:
+  - **Climb first, then stars** (`activities.star_follow.after_climb`): the old
+    progression / pets / happybot branches. Stars and Activities.
+  - **Keep moving during a buff** (`activities.star_park.follow`): the old stars /
+    platinize / veinmorph / delve_stars branch; off is a kept park on floor 19 or deeper.
+  - **Lowest Stone floor** (`stars.lowest_stone`): the Platinize preset.
+  - **Hold floor** (`activities.hold.floor`), beside Hold a floor: the setting
+    `DEEP_HOLD_FLOOR`, which is retired. It applies in a run that never prestiges; a run
+    that prestiges holds its climb floor, as before.
+  - **Buy All every pass** (`buy.every_pass`): the pets and Happy-Bot rule, until now a
+    read-only "derived from the floor mode" line on the card.
+  - Follow star floors and Contract farming are plain switches: `contracts` and
+    `leveling` used to veto the first, every mode but three the second, with the switch
+    still showing On. The veto is written into the switch.
+- The Floor mode row is gone from the Activities card. The Run settings rows no longer
+  print their setting keys (tap a name for its description).
+- **Store version 9.** A section older than 9 is translated on the read
+  (`config.strategies.dissolve_floor_mode`, pure) and written once by
+  `strategy.ensure_store`, which also copies a saved `DEEP_HOLD_FLOOR` above 0 into every
+  preset's hold floor and logs `[STRATEGY] migration: floor modes written out as switches
+  (store version 9)`. Any later write of a section read at version 6 to 8 carries version
+  9, so it is never translated twice. The settings migration then drops
+  `DEEP_HOLD_FLOOR` from the file (with its backup, as since #301). **Back up
+  `config/user_settings.json` before the first start on this build; an older build
+  cannot read a version 9 store.**
+- What the live store becomes (its shape, read-only, 2026-12-31): `deep` keeps
+  `activities.star_follow` off and loses its mode (delve_stars is what the preset now
+  is); `prestige` gains Follow star floors on, Climb first on and Buy All every pass on
+  (its pets mode) beside its saved switches; `pets` is unchanged. Hold floor: nothing
+  (the setting is 0).
+- **Parity.** `tests/test_floor_mode_parity.py`: 3,432 store cells (each preset, each
+  saved mode, the prestige switch both ways, 13 activity overrides, two hold floors)
+  times 96 belief cells (star buff, star floors read, climb reached, Deep Delve live,
+  target armed, a remembered park), compared with golden answers written by the
+  mode-based code at commit 3231b838. Every cell has the same floor owner, and the same
+  answers for the park's floor minimum, the panel read while climbing, star following,
+  Buy All every pass and the prestige rule. One combination had two answers in the old
+  code and keeps the claim: the `leveling` mode with Star park switched on by hand (the
+  claim followed the deepest star, the panel helpers treated it as a park). No preset and
+  no known store has it.
+- One intended difference in what the dashboard shows, none in what the bot does: a
+  Contract farming or Follow star floors switch that the mode vetoed reads Off after the
+  migration (and its workflow row with it), where it read On and did nothing.
+- Deleted: `floors.FLOOR_PRIORITY_MODES`, `floor_priority()`, `active_priority()`;
+  `Strategy.floor_mode`; `strategy._floor_mode_from`, `_floor_mode_activity_upgrade`,
+  `_activity_differs_from_mode`; `strategies.FLOOR_MODE_CHOICES`; the payload's
+  `floor_mode` and `buy_all_unlimited`. New: `floors.climbs_first()`, `park_follows()`;
+  `Strategy.star_after_climb`, `star_park_follow`, `lowest_stone`, `hold_floor`. The
+  prestige check's log names `strategy <preset>` where it named the mode
+  (`tools/run_review.py` reads both forms). The decision journal's `FLOOR_PRIORITY` is
+  `CLIMB_FIRST`.
+- Not built: the star zone split of the plan's section 3. `STAR_PRIORITY` (#306)
+  replaced the two star settings with one tag list, which the Stars section shows.
+- Verified: the parity grid; `tests/test_activity_switches.py` (the live store's shape
+  through `ensure_store`, the hold floor seed, no second translation after a write, no
+  runtime reader of a mode left); `tests/test_prestige_safety.py` with no case removed
+  (three assertions that named a mode now name its parameters); the store, adapter,
+  activities, star parity, combo, migration, facts and journal tests;
+  `node --test tests/*.cjs`. Simulated only.
+- Not verified: the real bot and the live dashboard. Deploy: back up
+  `config/user_settings.json`, then restart.
+
 ### Live star priority set to `cheapest` (local config)
 
 - Owner 2026-12-30: a "cheapest star" selection mode; #306 (9fce426f) added

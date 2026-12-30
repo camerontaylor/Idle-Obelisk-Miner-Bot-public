@@ -867,7 +867,9 @@ class StrategyAdapterTests(unittest.TestCase):
             record = strategy.current()
         self.assertEqual(record.name, "deep")
         self.assertEqual(record.prestige.rule, "never")
-        self.assertEqual(record.floor_mode, "veinmorph")
+        # The old `veinmorph` floor mode, as the parameters it stood for (S3b):
+        # a buff follows the deepest star, no climb first.
+        self.assertEqual((record.star_park_follow, record.star_after_climb), (True, False))
 
     def test_9_rule_is_never_unless_auto_prestige_is_on(self):
         modes = ("progression", "stars", "contracts", "leveling", "veinmorph", "pets", "happybot")
@@ -883,7 +885,10 @@ class StrategyAdapterTests(unittest.TestCase):
                         mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 0, create=True), \
                         mock.patch.object(state, "workflows", workflows_now, create=True):
                     record = strategy.current()
-                self.assertEqual(record.floor_mode, mode)
+                # The mode is read as its parameters (S3b); literal sets on purpose.
+                self.assertEqual((record.star_after_climb, record.star_park_follow),
+                                 (mode in ("progression", "pets", "happybot"),
+                                  mode in ("stars", "veinmorph", "delve_stars", "platinize")))
                 if label == "on":
                     self.assertNotEqual(record.prestige.rule, "never")
                 else:
@@ -931,7 +936,9 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         strategy.ensure_store()
         record = strategy.current()
         self.assertEqual((record.name, record.prestige.rule), ("deep", "never"))
-        self.assertEqual(record.floor_mode, "veinmorph")
+        # The old `veinmorph` floor mode, as the parameters it stood for (S3b):
+        # a buff follows the deepest star, no climb first.
+        self.assertEqual((record.star_park_follow, record.star_after_climb), (True, False))
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         # Phase 6 retired these from the settings model; since S4 of
         # docs/SIMPLIFY_PLAN.md they leave the file too, once the store that
@@ -946,8 +953,9 @@ class StoreMigrationSafetyTests(unittest.TestCase):
         strategy._invalidate_store()
         strategy.ensure_store()
         again = strategy.current()
-        self.assertEqual((again.name, again.prestige.rule, again.floor_mode),
-                         ("deep", "never", "veinmorph"))
+        self.assertEqual((again.name, again.prestige.rule), ("deep", "never"))
+        self.assertEqual((again.star_park_follow, again.star_after_climb), (True, False))
+        self.assertEqual(again, record)
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
         # The migration mirrors all six switches, and with persist on (CR F6).

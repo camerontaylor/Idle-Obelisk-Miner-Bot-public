@@ -269,9 +269,8 @@ As built:
 
 ### S3. One switch per feature
 
-Status: S3a is built (2026-12-31, first PR). S3b (`floor_mode` dissolved, the
-climb switch, the hold floor, the star zone split) and S3c (Archaeology
-controls, Chaos Totem, Exp Gain rush, the "Run now" buttons) are not.
+Status: S3a (#311) and S3b are built (2026-12-31). S3c (Archaeology controls,
+Chaos Totem, Exp Gain rush, the "Run now" buttons) is not.
 
 - Section 3's table, built: the Activities card, the sections, and the
   switches repeated on their pages through one shared control. **Built in
@@ -288,7 +287,31 @@ controls, Chaos Totem, Exp Gain rush, the "Run now" buttons) are not.
   (no owner word to remove it).
 - `floor_mode` dissolved as old R6 describes (parity grid over every preset,
   saved mode and belief; store migration; `FLOOR_PRIORITY_MODES`,
-  `floor_priority()` and `active_priority()` deleted).
+  `floor_priority()` and `active_priority()` deleted). **Built in S3b**, store
+  version 9. As built:
+  - Five stored parameters replace every mode branch:
+    `activities.star_follow.after_climb` ("Climb first, then stars"),
+    `activities.star_park.follow` ("Keep moving during a buff": the second
+    branch of old R6, `buff_only`, which section 3's table did not list),
+    `stars.lowest_stone` (the Platinize preset), `activities.hold.floor` (the
+    setting `DEEP_HOLD_FLOOR`, now retired) and `buy.every_pass` (the pets and
+    Happy-Bot "Buy All every pass", which was a derived line on the card).
+    The modes' vetoes (star following in contracts and leveling, Deep Delve
+    outside three modes) are written into the switches themselves.
+  - Parity: `tests/test_floor_mode_parity.py`, 3,432 store cells (preset,
+    saved mode, prestige switch, activity overrides, hold floor) times 96
+    belief cells, against golden answers written by the mode-based code at
+    commit 3231b838. Every cell has the same floor owner. One combination had
+    two answers in the old code (the `leveling` mode with Star park switched
+    on by hand: the claim followed, the panel helpers parked); the claim is
+    kept and the two helper views follow it. No preset or known store has it.
+  - "Hold a floor" differs from the table's wording on purpose: the floor
+    given applies in a run that never prestiges; a run that prestiges holds
+    its climb floor, as before. Making 0 mean "the climb floor" in a run
+    that never prestiges would have moved the miner in existing stores.
+  - The star zone split of section 3 is not built: `STAR_PRIORITY` (#306)
+    replaced `STAR_PREFER_ZONE` and `STAR_SIGN` with one tag list, which the
+    Stars section shows.
 - The Stars switch is saved like a workflow switch. **Built in S3a**
   (`temp/workflow_auto.json`, key `stars`).
 - Archaeology plan `enabled` and `dry_run` get controls on the Arch tab.

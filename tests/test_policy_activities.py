@@ -524,7 +524,10 @@ class PlatinizePresetTest(unittest.TestCase):
     def test_the_preset_activity_data(self):
         flat = strategies.preset("platinize")
         self.assertEqual(flat["prestige.rule"], "never")
-        self.assertEqual(flat["floor_mode"], "platinize")
+        self.assertNotIn("floor_mode", flat)
+        self.assertTrue(flat["stars.lowest_stone"])
+        self.assertTrue(flat["activities.star_park.follow"])
+        self.assertFalse(flat["activities.star_follow.after_climb"])
         self.assertTrue(flat["activities.star_follow"])
         self.assertTrue(flat["activities.star_park"])
         self.assertNotIn("activities.vein_spend", flat)
@@ -546,7 +549,7 @@ class PlatinizePresetTest(unittest.TestCase):
         from features.policy import strategy
         record = strategy._record({"active": "platinize", "overrides": {}})
         self.assertEqual(record.prestige.rule, "never")
-        self.assertEqual(record.floor_mode, "platinize")
+        self.assertTrue(record.lowest_stone)
         self.assertIn("star_follow", record.activities)
         self.assertNotIn("delve", record.activities)
         self.assertFalse(hasattr(record, "bombs"))
@@ -563,7 +566,7 @@ class StonePickerTest(unittest.TestCase):
         from types import SimpleNamespace
         from features import floors
         with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="platinize")):
+                               return_value=SimpleNamespace(lowest_stone=True)):
             tags = floors.star_priority()
         self.assertEqual(tags, ("stone", "shallowest"))
         self.assertEqual(floors.pick_sign([2, 5, 7], tags), 2)
@@ -700,10 +703,22 @@ class PresetActivityDataTest(unittest.TestCase):
                 for key, _activity in strategies.ACTIVITY_FIELDS:
                     self.assertIsInstance(flat[key], bool)
 
-    def test_the_floor_mode_mapping_matches_the_presets(self):
-        deep = strategies.preset("deep")
-        self.assertEqual(strategies.FLOOR_MODE_ACTIVITIES[deep["floor_mode"]],
-                         {activity: deep[key] for key, activity in strategies.ACTIVITY_FIELDS})
+    def test_each_preset_is_the_translation_of_the_mode_it_had(self):
+        """A preset without saved changes needs no translation: its own values
+        are what its old floor mode and switches stood for
+        (strategies.dissolve_floor_mode), so reading an old store changes
+        nothing about it."""
+        for name in strategies.PRESET_NAMES:
+            with self.subTest(preset=name):
+                self.assertEqual(strategies.dissolve_floor_mode({}, name), {})
+                mode = strategies.LEGACY_PRESET_FLOOR_MODE[name]
+                flat = strategies.preset(name)
+                self.assertEqual(flat["activities.star_follow.after_climb"],
+                                 mode in strategies.LEGACY_CLIMB_FIRST)
+                self.assertEqual(flat["buy.every_pass"], mode in strategies.LEGACY_EVERY_PASS)
+        self.assertEqual(set(strategies.LEGACY_PRESET_FLOOR_MODE), set(strategies.PRESET_NAMES))
+        self.assertEqual(set(strategies.LEGACY_FLOOR_MODE_ACTIVITIES),
+                         set(strategies.LEGACY_FLOOR_MODES))
 
 
 if __name__ == "__main__":
