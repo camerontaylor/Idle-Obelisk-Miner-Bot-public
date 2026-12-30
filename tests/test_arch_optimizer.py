@@ -151,6 +151,31 @@ class CardReadMarkerTests(unittest.TestCase):
         self.assertEqual(prof["CARDS"], {"dirt1": 2, "com1": 3})
         self.assertFalse([n for n in notes if "positional" in n])
 
+    def test_game_cards_replace_the_hand_set_cards_only_when_the_read_is_whole(self):
+        # review, PR #294. A whole read is every card owned: a card it lacks is
+        # not owned there, so the hand-set default must not be simulated.
+        saved = dict(opt.CARDS)
+        try:
+            prof, _popup, _notes = opt.profile_from_game(self._read(cards_named_by_art=True), use_cards=True)
+            opt.apply_profile(prof)
+            self.assertEqual(opt.CARDS, {"dirt1": 2, "com1": 3})
+            # cards carried over from an earlier read are the whole set too
+            opt.CARDS.clear(); opt.CARDS.update(saved)
+            prof, _popup, notes = opt.profile_from_game(
+                self._read(cards_named_by_art=True, card_failed=["card 3: not identified"],
+                           cards_read_at="2026-12-24T09:00:00"), use_cards=True)
+            self.assertEqual(prof["CARDS"], {"dirt1": 2, "com1": 3})
+            self.assertTrue(any("levels of 2026-12-24T09:00:00 kept" in n for n in notes), notes)
+            # a read that is short with nothing to stand on keeps the hand-set rest
+            prof, _popup, notes = opt.profile_from_game(
+                self._read(cards_named_by_art=True, failed=["card 3: not identified (nearest rare1 0.50)"]),
+                use_cards=True)
+            self.assertEqual(prof["CARDS"], {**saved, "dirt1": 2, "com1": 3})
+            self.assertTrue(any("incomplete" in n for n in notes), notes)
+        finally:
+            opt.CARDS.clear()
+            opt.CARDS.update(saved)
+
     def test_an_old_read_is_ignored_without_game_cards(self):
         prof, _popup, notes = opt.profile_from_game(self._read())
         self.assertNotIn("CARDS", prof)

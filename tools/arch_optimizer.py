@@ -179,7 +179,14 @@ def profile_from_game(path, use_cards=False):
         raise ValueError("this read file predates cards named by art (no cards_named_by_art marker); "
                          "its card names are positional. Run the Archaeology read again before --game-cards")
     if cards and use_cards:
-        prof['CARDS'] = cards
+        # A read whose card failures are in `failed` had no earlier read to
+        # stand on, so its cards are short: the hand-set levels fill in for
+        # what it could not name. Otherwise the read is the whole set and
+        # replaces them (apply_profile).
+        short = [f for f in data.get('failed') or [] if f.startswith(('card ', 'cards:'))]
+        prof['CARDS'] = {**CARDS, **cards} if short else cards
+        if short:
+            notes.append("the read's cards are incomplete: hand-set levels kept for the cards it did not name")
     elif cards:
         if named_by_art:
             notes.append("the read's card levels are ignored; CARDS stays hand-set. --game-cards uses them")
