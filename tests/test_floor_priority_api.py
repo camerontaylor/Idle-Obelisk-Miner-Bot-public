@@ -1,4 +1,5 @@
-"""Dashboard floor priority drop-down (owner 2026-12-06): GET/POST /api/floor_priority."""
+"""The floor mode is a strategy field (POST /api/strategy/field). The older
+/api/floor_priority route was removed on 2026-12-30 (docs/SIMPLIFY_PLAN.md S0)."""
 import json
 import tempfile
 import unittest
@@ -41,10 +42,9 @@ class FloorPriorityApiTest(unittest.TestCase):
                     patch.object(policy, "BASE_DIR", root), \
                     patch.object(s, "FLOOR_PRIORITY", "stars", create=True):
                 client = app.test_client()
-                got = client.get("/api/floor_priority").get_json()
-                self.assertEqual(got["mode"], "stars")
-                self.assertIn("contracts", got["choices"])
-                r = client.post("/api/floor_priority", json={"mode": "contracts"})
+                self.assertEqual(client.get("/api/floor_priority").status_code, 404)
+                self.assertEqual(client.post("/api/floor_priority", json={"mode": "contracts"}).status_code, 404)
+                r = client.post("/api/strategy/field", json={"key": "floor_mode", "value": "contracts"})
                 self.assertEqual(r.status_code, 200)
                 self.assertEqual(s.FLOOR_PRIORITY, "stars")     # phase 6: no old-key write
                 saved = json.loads(path.read_text(encoding="utf-8"))
@@ -53,10 +53,9 @@ class FloorPriorityApiTest(unittest.TestCase):
                 self.assertEqual(saved["bombs"]["BOMB_EXCESS"], 1050)
                 # Phase 2/6: the store is the only home of the floor mode.
                 self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "contracts")
-                self.assertEqual(client.get("/api/floor_priority").get_json()["mode"], "contracts")
                 before = path.read_text(encoding="utf-8")
-                self.assertEqual(client.post("/api/floor_priority", json={"mode": "nope"}).status_code, 400)
-                self.assertEqual(s.FLOOR_PRIORITY, "stars")
+                r = client.post("/api/strategy/field", json={"key": "floor_mode", "value": "nope"})
+                self.assertEqual(r.status_code, 400)
                 self.assertEqual(path.read_text(encoding="utf-8"), before)
 
     def test_a_stale_field_edit_answers_409_and_changes_nothing(self):
