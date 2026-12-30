@@ -59,6 +59,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import screens
 from config.json_store import atomic_write_json
 from core import scrollbar
 from core.digit_reader import read_gold
@@ -84,7 +85,7 @@ _CROPS_KEEP = 30
 MISSING_ROW_BACKOFF_S = 1800
 
 CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
-CLOSE_ROI = (405, 1471, 658, 1546)
+CLOSE_ROI = screens.CLOSE_ROI
 MENU_TPL = "workflows/menu/main_menu_tpl.png"
 MENU_ROI = (350, 1470, 550, 1560)
 TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",

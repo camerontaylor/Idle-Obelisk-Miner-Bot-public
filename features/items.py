@@ -47,6 +47,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import screens
 from config.json_store import atomic_write_json, read_json
 from core import frames
 from core.file_logger import bot_log
@@ -87,7 +88,7 @@ _BAG_BUTTON_ROI = (735, 1289, 890, 1491)
 _SELECTED_ICON_ROI = (100, 1295, 195, 1385)
 _USE_ROI = (600, 1375, 725, 1455)
 _MENU_ROI = (10, 769, 890, 1579)
-_CLOSE_MENU_ROI = (405, 1471, 658, 1546)
+_CLOSE_MENU_ROI = screens.CLOSE_ROI
 _HUD_CAPPED_ROI = (100, 30, 380, 95)
 _CHEST_BUTTON = (300, 1090, 600, 1140)          # color sample inside "Open All N Chests"
 _CHEST_BUTTON_TAP = (450, 1150)
