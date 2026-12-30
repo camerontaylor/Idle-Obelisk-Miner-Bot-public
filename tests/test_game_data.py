@@ -202,6 +202,22 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         targets._note_needs("x", [1900.0, None, None])
         self.assertEqual(targets.stored_needs("x"), [1900.0, None, None])
 
+    def test_a_page_read_merges_the_given_amounts_inside_its_own_write(self):
+        # An amount given, or taken back, between a page read and its write must stand.
+        targets._note_needs("x", [1700.0, None])
+        real = targets._editing
+
+        def late(*a, **k):
+            targets._editing = real
+            targets.give_needs("x", [None, 5.0])        # lands just before the read is written
+            return real(*a, **k)
+        targets._editing = late
+        try:
+            targets._note_needs("x", [1800.0, None])
+        finally:
+            targets._editing = real
+        self.assertEqual(targets.stored_needs("x"), [1800.0, 5.0])
+
     def test_unseen_gems_do_not_open_the_page(self):
         # The bars are farmed while gems are short, so gems nobody has read do
         # not matter; an unread bar or vein cost still needs the page.
@@ -255,7 +271,7 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         result, row = out
         self.assertEqual(row["met"], [False, True, True])
         self.assertIn("short by the data", result)
-        self.assertIn("Jungle veins 2e5/5.85e5", result)
+        self.assertIn("Jungle veins 200e3/585e3", result)
 
     def test_the_page_opens_to_buy_or_when_unknown(self):
         name = VOLCANO["name"]

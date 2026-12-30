@@ -942,20 +942,19 @@ def _note_entry(key, name, entry):
 
 
 def _note_needs(name, needs):
-    entry = {"bought": level_of(name), "needs": list(needs)}
-    given = _given_needs(name)
-    if given:
-        entry["given"] = given
-    _note_entry(NEEDS_KEY, name, entry)
-
-
-def _given_needs(name):
-    """Amounts given by hand for the level `name` stands at (give_needs), or None."""
-    entry = (_load().get(NEEDS_KEY) or {}).get(name) if isinstance(_load().get(NEEDS_KEY), dict) else None
-    if not isinstance(entry, dict) or not isinstance(entry.get("given"), list) \
-            or entry.get("bought") != level_of(name):
-        return None
-    return list(entry["given"])
+    """Keep the amounts a page read gave for `name`, with the ones given by hand
+    for the same level. One transaction: a give_needs between a read and its
+    write would otherwise be lost, or a taken-back amount restored."""
+    from features import game_data
+    with _editing() as data:
+        section = _section(data, NEEDS_KEY)
+        old = section.get(name) if isinstance(section.get(name), dict) else {}
+        entry = {"bought": level_of(name), "needs": list(needs)}
+        if isinstance(old.get("given"), list) and old.get("bought") == entry["bought"]:
+            entry["given"] = list(old["given"])
+        if game_data.after_prestige(old.get("ts")) and all(old.get(k) == v for k, v in entry.items()):
+            return
+        section[name] = {**entry, "ts": round(time.time())}
 
 
 def give_needs(name, amounts):

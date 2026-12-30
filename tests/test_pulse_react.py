@@ -408,6 +408,15 @@ class MemoryTest(unittest.TestCase):
             before = pr.Rocks(refill=T, tag=tag, dead=T + 0.2, lost="")
             mem.learn(before, pr.Rocks(refill=T + 0.2 + n * F, lost=""))
 
+    def test_a_small_period_change_moves_the_model_and_keeps_the_sets(self):
+        mem = pr.Memory()
+        mem.rules(0.7086)
+        self.learn(mem, [33] * 4)
+        self.assertEqual(mem.rules(0.72).refill, hold_phase.refill_s(0.72))    # within 5%
+        self.learn(mem, [33])
+        self.assertAlmostEqual(mem.rules(0.72).refill, 33 * F)                 # the sets were kept
+        self.assertEqual(mem.rules(0.9).refill, hold_phase.refill_s(0.9))      # another floor
+
     def test_the_model_until_enough_sets_were_seen(self):
         mem = pr.Memory()
         self.assertEqual(mem.rules(0.7086).refill, hold_phase.refill_s(0.7086))

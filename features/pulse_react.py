@@ -210,14 +210,16 @@ class Memory:
     def __init__(self):
         self.st = Rocks()
         self.period = None
+        self.learned = None                      # the period the refills were learned at
         self.refills = deque(maxlen=REFILLS)     # last death to refill, after tagged sets
         self.untagged = 0
         self.sign = self.left = -1e9     # last refill or icon; when the last call returned
 
     def rules(self, period, **settings):
-        if self.period is None or abs(period - self.period) > 0.05 * self.period:
-            self.period = period         # another floor's speed
+        if self.learned is None or abs(period - self.learned) > 0.05 * self.learned:
+            self.learned = period        # another floor's speed
             self.refills.clear()
+        self.period = period             # a small change still moves the estimate
         return Rules(period, self.refill(), **settings)
 
     def refill(self):

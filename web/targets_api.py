@@ -15,6 +15,7 @@ Changes are saved at once and queue a pass, so a move they ask for is made
 now. Every answer to a change is the new list; an error is {"ok": false, "error": ...}
 and changes nothing.
 """
+import math
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
@@ -142,9 +143,15 @@ def target_progress(body, upgrade):
         text = f"{upgrade} marked as done (level {level})"
     elif "needs" in body:
         needs = body["needs"]
-        costs = target_queue.resolve(listed)["costs"]
+        resolved = target_queue.resolve(listed)
+        costs = resolved["costs"]
+        if resolved["page"] not in targets.LAYOUTS:
+            # The Upgrades page keeps its own cost read (bar and gold of a level); a
+            # given amount would replace that entry and never reach its checks.
+            raise ValueError(f"needs: {upgrade} is on the {resolved['page']} page, which reads its own cost")
         if not isinstance(needs, list) or (needs and len(needs) != len(costs)) or any(
-                v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0)
+                v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
+                                      or not math.isfinite(v) or v <= 0)
                 for v in needs):
             raise ValueError(f"needs: expected {len(costs)} amounts ({', '.join(costs)}), "
                              "null for one the page read gives, or [] to take them back")

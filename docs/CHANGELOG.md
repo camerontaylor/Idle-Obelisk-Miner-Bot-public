@@ -11,6 +11,29 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Runtime into main: review fixes for the hand-given cost amounts and the reactive pulse (PR #298)
+
+- Problem (crq review of PR #298, four findings, all taken):
+  - `_note_needs` read the hand-given amounts before the transaction that wrote the page
+    read, so a `give_needs` in between was overwritten, or a taken-back amount restored.
+  - `PUT /api/targets/<id>/progress` with `needs` answered "given" for an Upgrades-page
+    target. That page keeps another entry (`level`, `bar_need`, `gold_need`): the given
+    amount replaced it and never reached its checks.
+  - The same call accepted `NaN` and `Infinity`.
+  - `pulse_react.Memory.rules` kept the first period while a new one stayed within 5%, so
+    the model estimate used before enough sets are learned could be up to 5% off (more
+    than one frame).
+- Change: `_note_needs` merges and writes in one `_editing()` transaction (`_given_needs`
+  is gone); the API answers 400 for a target whose page is not in `targets.LAYOUTS` and
+  for an amount that is not finite; `Memory` takes every period for the estimate and keeps
+  the 5% step only for dropping the learned sets (`Memory.learned`).
+- Also: `test_short_by_the_data_keeps_the_page_closed` expects the engineering notation
+  ("200e3/585e3"); it had failed on `runtime` since that notation came in.
+- Behavior change: giving amounts to an Upgrades-page target is now an error instead of a
+  silent no-op; nothing else changes for the owner.
+- Verified: `tests.test_build_targets`, `tests.test_game_data`, `tests.test_pulse_react`,
+  `tests.test_targets` (new tests for each fix). Simulated only. Deploy: bot restart.
+
 ### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
 
 - Owner 2026-12-30: "Add a setting to avoid bomb penalty when star chasing, default on. Will
