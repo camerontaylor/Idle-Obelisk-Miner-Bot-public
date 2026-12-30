@@ -366,6 +366,10 @@ SETTINGS = (
             hint='mine holds from this read floor on (55: the "Ultra crit+ only" floors; 90: the deep floors, '
                  'where the old 0 = "from BOMB_DESTRUCT_FLOOR" pointed)',
             min=1, max=1000),
+    Setting("MINE_HOLDS_FRAMES", "mine_holds", "own", "choice", choices=("own", "shared"),
+            hint='trial (default own): where a round of holds gets its picture of the mine. own: a capture of '
+                 'its own before every round, as always. shared: the newest frame of the frame loop (at most '
+                 '1 s old), no capture; the holds then follow each other more closely'),
     Setting("MINE_HOLDS_MS", "mine_holds", 500, "int",
             hint='length of one hold; another feature waits at most this long for the screen',
             unit="ms", min=100, max=2000),
@@ -510,7 +514,7 @@ LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
     "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "STAR_CHASE_FROM_FLOOR", "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
-    "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
+    "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "MINE_HOLDS_FRAMES", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
     "STATS_EXPORT_GAME_SPEED", "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",

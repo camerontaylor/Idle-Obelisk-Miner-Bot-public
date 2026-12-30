@@ -11,6 +11,31 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Mine holds can take the frame loop's frame; a capture of their own stays the default (branch `feat/simplify-s6-mine-holds-frames`)
+
+- Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`mine_holds` and
+  `transmute_hold` take frames from `core.frames`"), the `mine_holds` half,
+  shadow first.
+- **Problem.** While the holds run, every round forces a screenshot of its
+  own to see whether the mine is up and no rainbow floor shows, about once a
+  second, beside the frame loop that publishes a frame every 0.43 s anyway.
+- **Change.** New live setting `MINE_HOLDS_FRAMES` (Settings -> Mine holds):
+  `own` (default) is the old behaviour; `shared` judges
+  `core.frames.latest(max_age=1 s)` and captures nothing, and without a
+  fresh frame the round holds nothing. In `own` mode each round notes whether
+  a fresh shared frame was there and whether its `on_mine` agreed; the
+  five-minute summary line reports "shared frame fresh in N of M round(s),
+  same answer in K".
+- **Behaviour change.** None with the default. With `shared` the holds
+  follow each other without the capture between them (a tighter cadence),
+  which is why it is a setting and not the default yet.
+- **Verified.** `tests/test_mine_holds.py` (6 new): the default captures and
+  aims from its own frame; the shadow counts a missing and a disagreeing
+  shared frame and the summary reports and resets it; `shared` takes no
+  capture and aims from the shared frame's `before`; no fresh frame, no
+  hold; an unknown value reads as `own`.
+- **Unverified.** Not deployed; no hold with `shared` in the game.
+
 ### The items worker is the workflow `items` (branch `feat/simplify-s6-items-workflow`)
 
 - Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("`items` becomes a
