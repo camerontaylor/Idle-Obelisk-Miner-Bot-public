@@ -244,9 +244,20 @@ class WorkflowValidationTests(unittest.TestCase):
             with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
                 response = app.test_client().post("/api/config/workflows/full", json=loaded)
             self.assertEqual(response.status_code, 200, response.get_json())
+            # Only what differs from the shipped workflows is written (S7): the
+            # two saved ones, and the shipped ones this old file lacked as removed.
             saved_again = json.loads(path.read_text(encoding="utf-8"))
-            for slug in ("founders", "lootbug", "freebies", "notices"):
-                self.assertIn(slug, saved_again)
+            self.assertEqual(saved_again["format"], 2)
+            self.assertEqual(sorted(saved_again["workflows"]), ["active", "founders"])
+            self.assertIn("craft_and_buy", saved_again["removed"])
+            for slug in ("lootbug", "freebies", "notices"):
+                self.assertNotIn(slug, saved_again["removed"])
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with patch.object(module, "BASE_DIR", root):
+                    again = module.load_workflow_definitions()
+            self.assertEqual(again, loaded)
+            self.assertEqual(caught, [])
 
     def test_old_user_definitions_translate_to_triggers_and_shipped_watchers(self):
         module = helpers.load_module("workflow_loader_translation", "config/config_workflows.py")

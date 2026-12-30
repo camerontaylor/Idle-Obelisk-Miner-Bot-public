@@ -46,26 +46,13 @@ Step types (common keys: "type", "_disabled", "sleep_after", "note",
                                                  offset_x, offset_y, jitter,
                                                  optional, use_prev_screenshot,
                                                  clicks, click_interval_s
-    click_rotating   rotated template match   -> template, roi, threshold,
-                                                 rotations, offset_x, offset_y,
-                                                 jitter, optional,
-                                                 use_prev_screenshot, clicks,
-                                                 click_interval_s, log_mode
-                                                 (log_mode: both|hit_only|
-                                                  miss_only|none)
     wait             sleep                    -> seconds
     wait_stable      wait until ROI settles   -> roi, threshold, stable_s,
                                                  timeout_s, interval_s, required
-    rainbow_check    detect Rainbow Floor     -> roi, sat_min, val_min,
-                                                 min_sat_pixels, min_hue_buckets,
-                                                 min_pixels_per_bucket, hue_buckets,
-                                                 min_hue_entropy,
-                                                 optional, use_prev_screenshot
     call_workflow    run another workflow     -> target (slug)
     trigger_workflow queue another workflow   -> target, priority (normal|urgent),
                      (trigger queue, runs        expires_s (default 600)
                      after this one)
-    hold_and_wiggle  chained swipes in ROI    -> roi, duration_s, step_ms, max_step_px
 """
 from pathlib import Path
 import copy
@@ -1516,6 +1503,82 @@ def check_watcher_names(data):
                                  f"unknown watcher {trigger['watcher']!r}")
 
 
+SAVED_FORMAT = 2
+# Step types removed with docs/SIMPLIFY_PLAN.md S7 (no shipped workflow used
+# them; `rainbow_check` lost its only user with Grainbow hunting). A saved
+# workflow that still has one loses only that step.
+REMOVED_STEPS = ("rainbow_check", "item_cooldown", "click_rotating", "hold_and_wiggle", "read_number")
+
+
+def _retire_removed_steps(data):
+    for slug, workflow in data.items():
+        if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
+            continue
+        workflow["steps"], dropped = _drop_retired_steps(workflow["steps"], REMOVED_STEPS, ())
+        if dropped:
+            warnings.warn(f"workflow {slug}: {dropped} step(s) of a removed type dropped ("
+                          + ", ".join(REMOVED_STEPS) + "; docs/SIMPLIFY_PLAN.md S7)", RuntimeWarning)
+
+
+def _retired_condition_kinds(node, found):
+    """Collect the retired condition kinds anywhere inside a workflow."""
+    from config.validation import RETIRED_CONDITION_KINDS
+    if isinstance(node, dict):
+        if node.get("kind") in RETIRED_CONDITION_KINDS:
+            found.add(node["kind"])
+        for value in node.values():
+            _retired_condition_kinds(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _retired_condition_kinds(value, found)
+    return found
+
+
+def _warn_retired_conditions(data):
+    for slug, workflow in data.items():
+        found = _retired_condition_kinds(workflow, set())
+        if found:
+            warnings.warn(f"workflow {slug}: condition(s) " + ", ".join(sorted(found))
+                          + " were removed and are never true (docs/SIMPLIFY_PLAN.md S7)",
+                          RuntimeWarning)
+
+
+def _shipped():
+    """The shipped workflows as validation leaves them, for comparing."""
+    return validate_workflows(copy.deepcopy(_DEFAULT_WORKFLOWS), max_if_depth=max_if_depth())
+
+
+def saved_form(data):
+    """What config/user_workflows.json holds for the validated collection
+    `data`: only the workflows that differ from the shipped ones (or are not
+    shipped), and the shipped slugs the collection lacks. A workflow left as
+    shipped is not written, so a later change to its shipped definition reaches
+    this install (docs/SIMPLIFY_PLAN.md S7)."""
+    shipped = _shipped()
+    return {"format": SAVED_FORMAT,
+            "removed": sorted(slug for slug in shipped
+                              if slug not in data and slug not in RESTORED_WORKFLOWS),
+            "workflows": {slug: workflow for slug, workflow in data.items()
+                          if shipped.get(slug) != workflow}}
+
+
+def full_collection(saved):
+    """The whole collection for the content of config/user_workflows.json.
+    Format 2 (`saved_form`) is laid over the shipped workflows; a file without
+    `format` is the whole collection, as saved before 2026-12-31, and is
+    returned as it is (a shipped workflow it lacks was deleted by the user)."""
+    if not isinstance(saved, dict) or not isinstance(saved.get("format"), int):
+        return saved            # a workflow is an object, so this key is never a slug's
+    workflows, removed = saved.get("workflows"), saved.get("removed", [])
+    if saved["format"] != SAVED_FORMAT or not isinstance(workflows, dict) \
+            or not isinstance(removed, list):
+        raise ValueError("user_workflows.json: expected format 2 with `workflows` and `removed`")
+    full = {slug: copy.deepcopy(workflow) for slug, workflow in _DEFAULT_WORKFLOWS.items()
+            if slug not in removed}
+    full.update(workflows)
+    return full
+
+
 def load_workflow_definitions():
     """Load and validate a candidate without mutating active definitions.
 
@@ -1525,7 +1588,7 @@ def load_workflow_definitions():
     worker slug stays exactly as the user saved it."""
     p = BASE_DIR / "config" / "user_workflows.json"
     if p.exists():
-        data = read_json(p)
+        data = full_collection(read_json(p))
         restored = []
         if isinstance(data, dict):
             for slug in RESTORED_WORKFLOWS:
@@ -1535,6 +1598,8 @@ def load_workflow_definitions():
             _retire_target_steps(data)
             data.pop("catch_stars", None)   # removed 2026-12-23: features/stars.py does this
             _retire_grainbow_steps(data)
+            _retire_removed_steps(data)
+            _warn_retired_conditions(data)
             if data.pop("grainbow_fire", None) is not None:
                 warnings.warn("workflow grainbow_fire: removed with Grainbow hunting "
                               "(docs/COMBO_ROWS_PLAN.md PR 1)", RuntimeWarning)

@@ -1,4 +1,4 @@
-"""Prestige safety (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 2.3,
+"""Prestige safety (docs/STANDING_RULES.md section 1.2,
 phase 0 cases 1 to 7; cases 19 to 24 are the limits of docs/SIMPLIFY_PLAN.md
 S2: every new limit defaults to never and is due only when it is set, the
 rule allows a prestige and its fact is fresh).

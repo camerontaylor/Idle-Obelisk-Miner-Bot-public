@@ -23,7 +23,6 @@ class WorkflowScreenshotTests(unittest.TestCase):
             "core.screen_cache": {"get_screen": Mock(return_value=(None, 0, 0))},
             "core.file_logger": {"bot_log": Mock()},
             "core.vision": {"find_template": Mock()},
-            "core.rotation_cache": {"find_template_rotating": Mock()},
             "core.tapper": {"tap": Mock()},
             "core.scroll": {"scroll": Mock()},
             "core.adb_helper": {"adb": Mock()},
@@ -42,24 +41,11 @@ class WorkflowScreenshotTests(unittest.TestCase):
              patch.object(config, "app_state", state, create=True):
             self.workflow = load("workflow_capture_under_test", "features/workflows.py")
 
-    def test_rainbow_failed_capture_never_reads_old_png(self):
-        with patch.object(self.workflow.cv2, "imread") as imread:
-            self.assertFalse(self.workflow._step_rainbow_check({"roi": [0, 0, 12, 8]}, {}))
-        self.workflow.get_screen.assert_called_once_with("wf_scr", max_age=0.0, force=True, color=True)
-        imread.assert_not_called()
-
-    def test_rainbow_uses_validated_color_snapshot_and_retains_cache_option(self):
-        self.workflow.get_screen.return_value = (np.full((8, 12, 3), 50, dtype=np.uint8), 12, 8)
-        self.assertTrue(self.workflow._step_rainbow_check(
-            {"roi": [0, 0, 12, 8], "use_prev_screenshot": True, "optional": True}, {}))
-        self.workflow.get_screen.assert_called_once_with("wf_scr", max_age=2.0, force=False, color=True)
-
-    def test_template_rotating_and_if_keep_workflow_slot(self):
+    def test_template_and_if_keep_workflow_slot(self):
         self.assertFalse(self.workflow._step_click_template({"template": "x"}, {}))
-        self.assertFalse(self.workflow._step_click_rotating({"template": "x"}, {}))
         self.assertEqual(self.workflow._eval_condition(
             {"kind": "template_not_visible", "template": "x"}, {}, False, "false"), (False, False))
-        self.assertEqual(self.workflow.get_screen.call_count, 3)
+        self.assertEqual(self.workflow.get_screen.call_count, 2)
         for call in self.workflow.get_screen.call_args_list:
             self.assertEqual(call.args, ("wf_scr",))
             self.assertTrue(call.kwargs["force"])

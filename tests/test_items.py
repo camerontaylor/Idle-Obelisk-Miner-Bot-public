@@ -245,12 +245,8 @@ class UseRuleTests(ItemsBase):
         self.assertEqual(used, ["drone_juice"])
         self.assertEqual(self.m._use_one.call_count, 1)
 
-    def test_use_items_respects_cooldown_and_due_times(self):
-        self.assertFalse(self.m.block("obelisk", 7200))           # no use for the key yet: no block
-        self.m._key_used_ts["obelisk"] = 990.0                    # used 10 s ago (fake clock at 1000)
-        self.assertTrue(self.m.block("obelisk", 7200))
+    def test_use_items_respects_due_times(self):
         self.m._open_bag = Mock(side_effect=AssertionError("bag must not open"))
-        self.assertEqual(self.m.use_items(["primal_meat"], cooldown_key="obelisk"), [])
         self.m._next_check["rock_cake"] = 5000.0                 # used recently: not due
         self.assertEqual(self.m.use_items(["rock_cake"]), [])
 
@@ -328,13 +324,13 @@ class ItemsWorkflowTests(unittest.TestCase):
 
 
 class StepAndSettingsTests(unittest.TestCase):
-    def test_use_items_and_item_cooldown_steps_are_validated(self):
+    def test_use_items_steps_are_validated(self):
         from config.validation import validate_workflows
         validate_workflows({"wf": {"steps": [
-            {"type": "use_items", "items": "primal_meat, rock_cake", "reserve": 0, "cooldown_key": "obelisk"},
-            {"type": "item_cooldown", "key": "obelisk", "seconds": 7200}]}})
+            # `cooldown_key` has no effect since the item_cooldown step went (S7); it still loads.
+            {"type": "use_items", "items": "primal_meat, rock_cake", "reserve": 0, "cooldown_key": "obelisk"}]}})
         for bad in ({"type": "use_items", "items": "golden_banana"}, {"type": "use_items", "items": ""},
-                    {"type": "item_cooldown", "key": "x", "seconds": 0}):
+                    {"type": "item_cooldown", "key": "x", "seconds": 60}):
             with self.assertRaises(ValueError):
                 validate_workflows({"wf": {"steps": [bad]}})
 

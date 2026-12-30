@@ -636,7 +636,7 @@ test('workflow editor omits loaded-absent defaults until touched and writes load
   const h = workflowEditorHarness();
   h.run(`wfeData = {wf: {steps: [
     {type: 'click_template', template: 'a'},
-    {type: 'if', branches: [{condition: {kind: 'floor_free'}, steps: []}]},
+    {type: 'if', branches: [{condition: {kind: 'last_step_ok'}, steps: []}]},
   ]}}`);
   h.run('wfeLoadedData = JSON.parse(JSON.stringify(wfeData))');
   const optional = fakeEditorField('SELECT', {path:'0.optional', wfeDefault:'false'}, 'false');
@@ -645,7 +645,7 @@ test('workflow editor omits loaded-absent defaults until touched and writes load
   assert.equal(touched.dataset.wfeTouched, '1');
   const template = fakeEditorField('INPUT', {path:'0.template'}, 'b');
   const threshold = fakeEditorField('INPUT', {path:'0.threshold', ftype:'num'}, '');
-  const condKind = fakeEditorField('SELECT', {condField:'kind'}, 'floor_free');
+  const condKind = fakeEditorField('SELECT', {condField:'kind'}, 'last_step_ok');
   const condPrev = fakeEditorField('SELECT', {condField:'use_prev_screenshot', wfeDefault:'false'}, 'false');
   const cond = {dataset:{condPath:'1.branches.0.condition'}, querySelectorAll(sel){
     if (sel === '[data-cond-field]') return [condKind, condPrev];
@@ -666,7 +666,7 @@ test('workflow editor omits loaded-absent defaults until touched and writes load
   assert.equal(step0.use_prev_screenshot, false, 'touched default is written');
   assert.equal(step0.template, 'b', 'loaded value change is written');
   assert.equal('threshold' in step0, false, 'blank absent numeric default stays omitted');
-  assert.equal(condOut.kind, 'floor_free');
+  assert.equal(condOut.kind, 'last_step_ok');
   assert.equal('use_prev_screenshot' in condOut, false);
 
   h.run(`wfeData.wf.steps[0].clicks = 3; wfeLoadedData.wf.steps[0].clicks = 3`);
@@ -708,10 +708,10 @@ test('new, copied and kind-changed editor objects write their visible default va
   assert.equal(saved.src.steps[2].speed, 'mid', 'forced new step writes its visible default');
 
   h.setBodies([]);
-  h.run(`wfeData.ifwf = {order: 20, steps: [{type: 'if', branches: [{condition: {kind: 'floor_free'}, steps: []}]}]}`);
+  h.run(`wfeData.ifwf = {order: 20, steps: [{type: 'if', branches: [{condition: {kind: 'last_step_ok'}, steps: []}]}]}`);
   const box = {dataset:{condPath:'0.branches.0.condition'},
     closest(sel){ return sel === '.wfe-wf-body' ? {dataset:{wfkey:'ifwf'}} : null; }};
-  const sel = {value:'not', dataset:{prevKind:'floor_free'},
+  const sel = {value:'not', dataset:{prevKind:'last_step_ok'},
     closest(where){ return where === '.wfe-cond' ? box : null; }};
   h.context.__sel = sel;
   h.run('onConditionKindChange(__sel)');
@@ -776,11 +776,11 @@ test('condition floor, level and bomb fields show saved values only and preserve
 
 test('changing a condition kind to bomb_count_gt seeds and shows the Bomb', () => {
   const h = workflowEditorHarness();
-  h.run(`wfeData = {wf: {steps: [{type:'if', branches: [{condition: {kind:'floor_free'}, steps: []}]}]}}`);
+  h.run(`wfeData = {wf: {steps: [{type:'if', branches: [{condition: {kind:'last_step_ok'}, steps: []}]}]}}`);
   h.run('wfeLoadedData = JSON.parse(JSON.stringify(wfeData))');
   const box = {dataset:{condPath:'0.branches.0.condition'},
     closest(sel){ return sel === '.wfe-wf-body' ? {dataset:{wfkey:'wf'}} : null; }};
-  const sel = {value:'bomb_count_gt', dataset:{prevKind:'floor_free'},
+  const sel = {value:'bomb_count_gt', dataset:{prevKind:'last_step_ok'},
     closest(where){ return where === '.wfe-cond' ? box : null; }};
   h.context.__sel = sel;
   h.run('onConditionKindChange(__sel)');

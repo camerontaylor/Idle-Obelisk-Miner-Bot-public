@@ -1,5 +1,5 @@
 # features/policy/facts.py - the named facts the decision tables read
-"""The shared vocabulary of the decision tables (docs/ARCHITECTURE_PROPOSAL.md
+"""The shared vocabulary of the decision tables (docs/archive/ARCHITECTURE_PROPOSAL.md
 sections 4 and 7): one place that turns the beliefs and the strategy record
 into the facts every row conditions on, so a new condition is a new fact
 rather than a new mode check.

@@ -1,6 +1,6 @@
 # features/prestige_gate.py - the one interlock before a prestige
-"""Whether a prestige may happen at all (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md,
-section 2.2 item 2).
+"""Whether a prestige may happen at all (docs/STANDING_RULES.md, section 1.1
+item 2).
 
 A prestige is irreversible: it resets floors, upgrades, ore and gold. From
 phase 1 the strategy's prestige rule decides: allowed only while

@@ -737,7 +737,7 @@ exception that says what is relaxed, why it is mostly safe and why it is
 needed. The one exception so far: the inverted hold's phase timing presses
 on the clock, authorised by the last frame that passed every gate within
 0.6 s, with cheap non-frame checks before each press; see
-[INVERTED_HOLD.md](INVERTED_HOLD.md) 12 "Exception: phase pressing".
+[INVERTED_HOLD.md](archive/INVERTED_HOLD.md) 12 "Exception: phase pressing".
 
 ### Bomb marks and hand fire (owner observation 2026-12-12)
 
@@ -883,17 +883,17 @@ analysis by the phase-calibration agent, not an owner observation.
   a clear (sd 0.023). Worker latency on the arrival clock (capture 0.226 s,
   `adb` swipe call blocking 0.216 s): median 226 ms, the 70 prompt clears
   221 +- 22 ms; 12 of 82 presses cleared only later (up to 1.4 s).
-  Analysis and fixes: INVERTED_HOLD.md 12 "Live trial 1".
+  Analysis and fixes: archive/INVERTED_HOLD.md 12 "Live trial 1".
 - **Live phase trial 2** (2026-12-12 ~21:37, same setup, Void drone fuel
   active - the pink spinning-top buff, which changes which ores load):
   period 0.600 s, refill 0.468 s, worker latency from the swipe call 239 ms
   (video); capture 0.236 s median (0.20-0.31), swipe call 0.197 s.
-  INVERTED_HOLD.md 12 "Live trial 2".
+  archive/INVERTED_HOLD.md 12 "Live trial 2".
 
 ### Transmute hold (experiment, owner 2026-12-11)
 
 - Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
-  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  sweepable interval): design in [INVERTED_HOLD.md](archive/INVERTED_HOLD.md), not built;
   experiments wait for the Jungle vein upgrade (owner 2026-12-12).
 
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
@@ -1895,7 +1895,9 @@ are also a different colour now."
 
 ## Local Workflow Setup (not versioned)
 
-`config/user_workflows.json` is git-ignored (all `*.json` are) and fully
+`config/user_workflows.json` is git-ignored (all `*.json` are). Since 2026-12-31
+it holds only the workflows that differ from the shipped ones (`format` 2,
+docs/RELIABILITY.md "Changing a workflow timer"); a file without `format` fully
 replaces the default workflows, except that a missing `founders`, `lootbug`,
 `freebies` or `notices` definition is added back at load. The reference setup uses:
 
@@ -3073,7 +3075,7 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     the inverted-hold row; `f.hold_mode` is the input
     (`floors.transmute_hold_mode(floor)`, today "off" or the configured hold
     kind), so the inverted row is inert until the hold is built
-    (`docs/INVERTED_HOLD.md` section 6); do not build it without the owner.
+    (`docs/archive/INVERTED_HOLD.md` section 6); do not build it without the owner.
     `floors.drones_wanted` takes `applied` for the reverse shadow, and
     `manage_autofire` passes `_applied` to it.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the

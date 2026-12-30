@@ -1,5 +1,5 @@
 """The strategy store, its migration and the policy switches
-(docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 5, tasks 2 to 5).
+(docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 5, tasks 2 to 5).
 
 The store is the `strategy` section of config/user_settings.json; every test
 here works in a temporary root (strategy.BASE_DIR), so no developer's file is

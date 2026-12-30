@@ -496,11 +496,7 @@ class TargetFlowTest(unittest.TestCase):
         self.assertEqual(moves, [])                              # the floor actuator moves
         self.assertEqual(state.target_floor, 42)
         self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
-        self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
-        self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
-        self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"), (False, False))  # floor 42: Buy All
-        self.assertEqual(workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false"), (True, False))  # no buying
 
     def test_next_floor_when_a_cost_is_met(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
@@ -1011,7 +1007,9 @@ class TargetCollectingTest(unittest.TestCase):
 
     def ev(self):
         from features import workflows
-        return workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false")[0]
+        # The buy table's `none` row is this rule since the condition kind went (S7).
+        name = targets.armed_name()
+        return bool(name) and not targets.waiting_nonbar(name)
 
     def test_states(self):
         import time as _t

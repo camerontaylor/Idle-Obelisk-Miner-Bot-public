@@ -224,7 +224,7 @@ class ExpectValidationTests(unittest.TestCase):
         validate_workflows(self.wf(expect="changed", expect_roi=[0, 0, 10, 10], expect_timeout_s=1.5,
                                    expect_retries=2))
         validate_workflows(self.wf(expect=TILE))
-        validate_workflows(self.wf(expect={"kind": "any", "conditions": [TILE, {"kind": "floor_free"}]}))
+        validate_workflows(self.wf(expect={"kind": "any", "conditions": [TILE, {"kind": "last_step_ok"}]}))
         validate_workflows({"wf": {"steps": [{"type": "tap_xy", "x": 1, "y": 2, "expect": "changed"}]}})
 
     def test_rejects_bad_expectations(self):

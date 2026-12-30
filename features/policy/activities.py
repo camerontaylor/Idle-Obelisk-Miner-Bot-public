@@ -1,5 +1,5 @@
 # features/policy/activities.py - who owns the miner (design section 6)
-"""The activities of docs/ARCHITECTURE_PROPOSAL.md section 6, highest
+"""The activities of docs/archive/ARCHITECTURE_PROPOSAL.md section 6, highest
 priority first, each a pure function `(beliefs, params) -> Claim | None`.
 Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
 it to `features/actuators/floor.py`, and `arbiter.decide` journals it and

@@ -62,7 +62,6 @@ SIG_W, SIG_H = 18, 32           # frame signature (cells of 50x50 px at 900x1600
 EXCLUDED_SCOPES = frozenset({
     "star-catcher-worker",      # passive star taps
     "event_collect",            # workflow step: holds and path gestures on event slots
-    "hold_and_wiggle",          # workflow step: deliberate repeated holds
     "step_repeat",              # taps 2..n of a workflow step's own count/clicks (e.g. tap_xy count=20)
     "buy_rows",                 # workflow step: buying a row up to max_taps_per_row (owner 2026-12-26)
     "arch_crosshairs",          # features/arch_crosshairs.session: one tap per crosshair on

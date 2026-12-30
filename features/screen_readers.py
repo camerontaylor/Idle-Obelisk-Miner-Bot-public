@@ -7,9 +7,8 @@ components of a gray frame and classified by coarse 3x5 ink zones against the
 reference variants images/screen_readers/digits/<0-9|slash>_<n>.png. A glyph is
 accepted only if its nearest reference is clearly closer than any other
 character; any unknown glyph or stray blob (e.g. "1.2k") rejects the whole
-number instead of guessing. Used by features/skill_tree.py (points),
-features/freebies.py (the banked pack count) and the workflow step
-`read_number` (features/workflows.py).
+number instead of guessing. Used by features/skill_tree.py (points)
+and features/freebies.py (the banked pack count).
 
 Floor Auto toggle: the HUD button that opens Floor Select
 (images/screen_readers/floors/floor_button.png) sits at a fixed place and the
