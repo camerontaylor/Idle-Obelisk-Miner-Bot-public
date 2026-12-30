@@ -259,6 +259,9 @@ MOVED = {old: new for old, new in MOVED.items() if new not in RETIRED}
 # The items worker became the workflow `items` (2026-12-31): its cadence is
 # the workflow's `every_s` trigger.
 RETIRED |= {("items", "ITEMS_CHECK_INTERVAL_S")}
+# The trial switch of S5b (2026-12-31): the floor check always switches its
+# controls from the one Decision now.
+RETIRED |= {("operation", "FLOOR_CHECK_USES_DECISION")}
 RETIRED |= {
     ("floors", "STAR_PREFER_ZONE"), ("floors", "STAR_SIGN"),
     ("floors", "HAPPYBOT_EXP_FLOOR"), ("floors", "HAPPYBOT_EXP_EXCESS_FLOOR"),

@@ -35,6 +35,7 @@ import time
 
 import config.app_state as state
 import config.settings as s
+from config import screens
 
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
@@ -83,7 +84,7 @@ _MAX_CLAIM_TAPS = 20               # one tap normally takes the whole bank (13 -
 _SHOP_FILL_STRIP = (717, 1474, 732, 1552)
 _SHOP_FILL_MIN_ROWS = 40            # coloured rows needed (the button spans ~58)
 _SHOP_FILL_FULL = 0.95
-_CLOSE_FALLBACK_TPL = "workflows/menu/close_menu_tpl.png"   # 0.98 on every menu page (2026-12-02)
+_CLOSE_FALLBACK_TPL = screens.CLOSE_TPL   # 0.98 on every menu page (2026-12-02)
 _PAGE_WAIT_S = 3.0
 
 

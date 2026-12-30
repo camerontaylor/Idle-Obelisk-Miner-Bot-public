@@ -115,91 +115,42 @@ class DecisionAgainstFloorCheckTest(unittest.TestCase):
             self.assertIs(floors.claim_auto_floor(), want)
 
 
-class DecisionVsLiveTest(unittest.TestCase):
-    def trace(self, **over):
-        return {"chain_table": "running", "chain": "running", "drone_table": "off",
-                "toggles": {"cherry": "paused"}, "right": "running", **over}
-
-    def decision(self, **over):
-        d = run(make(floor=60, slot="plenty", plenty=500, wf={"auto_prestige": False}))
-        for name, value in over.items():
-            setattr(d, name, value)
-        return d
-
-    def test_agreement_is_silent(self):
-        d = self.decision()
-        self.assertEqual(floors.decision_vs_live(d, self.trace(), d.mine_holds), [])
-
-    def test_each_control_that_differs_is_named(self):
-        d = self.decision(chain="paused", right_toggle="paused", mine_holds=True)
-        self.assertEqual(floors.decision_vs_live(d, self.trace(), False),
-                         ["Chain live=running decision=paused",
-                          "right toggle live=running decision=paused",
-                          "mine holds live=False decision=True"])
-
-    def test_nothing_is_compared_without_both_answers(self):
-        d = self.decision(chain="paused")
-        self.assertEqual(floors.decision_vs_live(None, self.trace(), False), [])
-        self.assertEqual(floors.decision_vs_live(d, {"slot": "plenty"}, False), [])    # panel not read
-        self.assertEqual(floors.decision_vs_live(d, self.trace(table_error="table error: x"), False), [])
-        d.chain_because = "table error: KeyError: 'x'"
-        self.assertEqual(floors.decision_vs_live(d, self.trace(), False), [])
-
-    def test_the_journal_carries_the_differences(self):
-        d = self.decision()
-        diffs, _notes = arbiter.compare(d, {"decision_vs_live": ["Chain live=running decision=paused"]},
-                                        "plenty", now=NOW)
-        self.assertEqual(diffs, ["Chain live=running decision=paused"])
-        self.assertEqual(arbiter.compare(d, {}, "plenty", now=NOW)[0], [])
-
-
 class DecisionControlsTest(unittest.TestCase):
-    """S5b: with FLOOR_CHECK_USES_DECISION the floor check actuates the
-    Decision's controls; otherwise, and whenever the Decision cannot be
-    trusted for them, its own table answers."""
+    """S5b: the floor check switches the Chain, the toggles and the pause mode
+    from the one Decision it makes. Its own table call, the trial setting
+    FLOOR_CHECK_USES_DECISION and the comparison between the two are gone."""
 
-    def _controls(self, setting=True, decision="default", published=True):
+    @staticmethod
+    def decision(**over):
         import types
-        import config.settings as s
-        if decision == "default":
-            decision = types.SimpleNamespace(chain="running", chain_because="strategy row", drone_mode="exp",
-                                             drone_because="row 2", toggles={"cherry": "paused"},
-                                             right_toggle="paused", mine_holds=True)
-        last = None if decision is None else (decision, {})
-        with mock.patch.object(s, "FLOOR_CHECK_USES_DECISION", setting, create=True), \
-                mock.patch.object(floors.S, "last_decision", last), \
-                mock.patch.object(floors.S, "_decision_check", 7), \
-                mock.patch.object(floors.S, "_decision_published", 7 if published else 6):
-            return floors._decision_controls()
-
-    def test_off_by_default_and_in_the_registry_as_a_live_setting(self):
-        from config import registry
-        setting = next(x for x in registry.SETTINGS if x.key == "FLOOR_CHECK_USES_DECISION")
-        self.assertIs(setting.default, False)
-        self.assertIn("FLOOR_CHECK_USES_DECISION", registry.LIVE_KEYS)
-        self.assertIsNone(self._controls(setting=False))
+        fields = dict(chain="running", chain_because="strategy row", drone_mode="exp", drone_because="row 2",
+                      toggles={"cherry": "paused"}, toggles_because="guard 5", right_toggle="paused",
+                      right_because="floor 20 below 62", mine_holds=True)
+        fields.update(over)
+        return types.SimpleNamespace(**fields)
 
     def test_the_decisions_five_answers(self):
-        self.assertEqual(self._controls(), ("running", "exp", "row 2", {"cherry": "paused"}, "paused"))
+        self.assertEqual(floors._decision_controls(self.decision()),
+                         ("running", "exp", "row 2", {"cherry": "paused"}, "paused"))
 
-    def test_the_tables_answer_without_a_decision_of_this_check(self):
-        self.assertIsNone(self._controls(decision=None))
-        self.assertIsNone(self._controls(published=False))          # an earlier check's decision
-
-    def test_a_decision_whose_tables_failed_is_not_used(self):
-        import types
-        failed = types.SimpleNamespace(chain="paused", chain_because="table error: KeyError: 'x'", drone_mode="off",
-                                       drone_because="", toggles=None, right_toggle=None, mine_holds=None)
-        self.assertIsNone(self._controls(decision=failed))
+    def test_no_decision_and_a_decision_whose_tables_failed_give_none(self):
+        self.assertIsNone(floors._decision_controls(None))
+        failed = self.decision(chain_because="table error: KeyError: 'x'", toggles=None)
+        self.assertIsNone(floors._decision_controls(failed))
 
     def test_the_toggles_are_a_copy(self):
-        import types
         toggles = {"cherry": "paused"}
-        decision = types.SimpleNamespace(chain="running", chain_because="", drone_mode="off", drone_because="",
-                                         toggles=toggles, right_toggle=None, mine_holds=False)
-        got = self._controls(decision=decision)
+        got = floors._decision_controls(self.decision(toggles=toggles))
         got[3]["cherry"] = None                                       # the pause guard edits its own dict
         self.assertEqual(toggles, {"cherry": "paused"})
+
+    def test_the_trial_setting_and_the_comparison_are_gone(self):
+        from config import registry, settings_migration
+        self.assertFalse(any(x.key == "FLOOR_CHECK_USES_DECISION" for x in registry.SETTINGS))
+        self.assertNotIn("FLOOR_CHECK_USES_DECISION", registry.LIVE_KEYS)
+        self.assertIn(("operation", "FLOOR_CHECK_USES_DECISION"), settings_migration.RETIRED)
+        for gone in ("decision_vs_live", "CONTROLS", "_table_cfg"):
+            self.assertFalse(hasattr(floors, gone), gone)
 
 
 class StarStepJournalTest(unittest.TestCase):

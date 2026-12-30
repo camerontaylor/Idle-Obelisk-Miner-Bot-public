@@ -58,7 +58,9 @@ MENU_BUTTON = (450, 1508)        # opens the main menu from the mine
 MENU_TILE_ROI = (10, 100, 890, 1300)     # all six rows: a tile outside it can never match its template
 
 # Shared close controls (features/ui_nav.py).
+CLOSE_TPL = "workflows/menu/close_menu_tpl.png"        # the shared X of every menu page
 CLOSE_ROI = (405, 1471, 658, 1546)
+PANEL_CLOSE_TPL = "workflows/hud/panel_close_tpl.png"  # the X of the Currencies / Stat Pages panel
 PANEL_CLOSE_ROI = (405, 1320, 495, 1410)
 
 # Page markers already used by the bot, so they are known to hold live.
