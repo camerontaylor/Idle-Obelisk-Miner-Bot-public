@@ -708,6 +708,24 @@ class ApiTest(_Files):
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
 
+    def test_progress_takes_cost_amounts_the_page_read_cannot_give(self):
+        listed = next(t for t in store.load() if t["upgrade"] == "gild_statues")
+        name, n = target_queue.target_name(listed), len(target_queue.resolve(listed)["costs"])
+        given = [5.5e15] * n
+        self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"needs": given})[0], 200)
+        self.assertEqual(targets.stored_needs(name), given)
+        for bad in ([1.0] * (n + 1), [0] * n, ["5e15"] * n, [True] * n, [float("inf")] * n,
+                    [float("nan")] * n, 5):
+            self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"needs": bad})[0], 400, bad)
+        self.assertEqual(targets.stored_needs(name), given)
+
+    def test_the_upgrades_page_reads_its_own_cost_and_takes_no_given_amount(self):
+        # Its stored entry is {level, bar_need, gold_need}: a given amount would replace it unused.
+        targets._note_upgrade_needs("omega_crit", 3, 7.0, 8.0)
+        before = targets._load()[targets.NEEDS_KEY]["omega_crit"]
+        self.assertEqual(self.call("put", "/api/targets/omega_crit/progress", {"needs": [5.5e15]})[0], 400)
+        self.assertEqual(targets._load()[targets.NEEDS_KEY]["omega_crit"], before)
+
     def test_only_a_saved_change_asks_for_a_pass_now(self):
         self.call("get", "/api/targets")
         self.call("patch", "/api/targets/omega_crit", {"level": 0})
