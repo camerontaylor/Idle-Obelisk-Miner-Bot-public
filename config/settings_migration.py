@@ -249,6 +249,9 @@ RETIRED = {
 # is skipped for them, so the value is dropped where it stands instead of
 # being carried to a section that no longer has the key.
 MOVED = {old: new for old, new in MOVED.items() if new not in RETIRED}
+# The items worker became the workflow `items` (2026-12-31): its cadence is
+# the workflow's `every_s` trigger.
+RETIRED |= {("items", "ITEMS_CHECK_INTERVAL_S")}
 RETIRED |= {
     ("floors", "HAPPYBOT_EXP_FLOOR"), ("floors", "HAPPYBOT_EXP_EXCESS_FLOOR"),
     ("floors", "EXP_BUFF_AUTOFIRE"), ("floors", "VEINMORPH_MIN_FLOOR"),

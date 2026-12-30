@@ -134,7 +134,6 @@ def settings_defaults():
         },
         "items": {
             "ITEMS_ENABLED": s.ITEMS_ENABLED,
-            "ITEMS_CHECK_INTERVAL_S": s.ITEMS_CHECK_INTERVAL_S,
             "ITEMS_KEEP_RUNNING": s.ITEMS_KEEP_RUNNING,
             "ITEMS_RESERVE": s.ITEMS_RESERVE,
             "ITEMS_STRAWBERRIES_WHEN_UNCAPPED": s.ITEMS_STRAWBERRIES_WHEN_UNCAPPED,

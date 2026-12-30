@@ -131,6 +131,72 @@ class BlockedTest(unittest.TestCase):
         self.assertEqual(logs, ["[MINE_HOLDS] stopped: not on the mine"])
 
 
+class FrameSourceTest(unittest.TestCase):
+    """SIMPLIFY_PLAN S6: the round's own capture by default, the frame loop's
+    newest frame with MINE_HOLDS_FRAMES "shared"; "own" notes what the shared
+    frame would have said."""
+
+    IMG = np.zeros((4, 4, 3), np.uint8)
+
+    def _step(self, host=None, latest=None, **settings):
+        from core import frames
+        host = host or mh._Host()
+        sent, logs = [], []
+        own = mock.Mock(return_value=(self.IMG, 5.0))
+        with _Env(**settings), mock.patch.object(mh, "_frame", own), \
+                mock.patch.object(frames, "latest", return_value=latest) as shared:
+            mh.step(host, hold=lambda x, y, since, ms: sent.append(since) or "tapped", log=logs.append)
+        return host, sent, own, shared, logs
+
+    @staticmethod
+    def _shared(on_mine=True, before=7.0):
+        from core.frames import Frame
+        return Frame(img=FrameSourceTest.IMG, gray=None, on_mine=on_mine, before=before, ts=before + 0.01)
+
+    def test_the_default_captures_its_own_frame_and_aims_from_it(self):
+        host, sent, own, shared, _ = self._step(latest=self._shared())
+        own.assert_called_once_with()
+        self.assertEqual(sent, [5.0])
+        shared.assert_called_once_with(max_age=mh.SHARED_MAX_AGE_S)       # the shadow's look only
+        self.assertEqual((host.rounds, host.shared_fresh, host.shared_same), (1, 1, 1))
+
+    def test_the_shadow_counts_a_missing_and_a_disagreeing_shared_frame(self):
+        host = self._step(latest=None)[0]
+        self.assertEqual((host.rounds, host.shared_fresh, host.shared_same), (1, 0, 0))
+        host = self._step(host, latest=self._shared(on_mine=False))[0]
+        self.assertEqual((host.rounds, host.shared_fresh, host.shared_same), (2, 1, 0))
+
+    def test_the_summary_reports_the_shadow_and_starts_over(self):
+        host = self._step(latest=self._shared())[0]
+        host.summary_ts -= mh.SUMMARY_EVERY_S
+        logs = self._step(host, latest=self._shared())[4]
+        self.assertIn("shared frame fresh in 1 of 1 round(s), same answer in 1", logs[0])
+        self.assertEqual(host.rounds, 1)                                   # this round, after the reset
+
+    def test_shared_takes_no_capture_and_aims_from_the_shared_frame(self):
+        host, sent, own, shared, _ = self._step(latest=self._shared(before=7.0), MINE_HOLDS_FRAMES="shared")
+        own.assert_not_called()
+        shared.assert_called_once_with(max_age=mh.SHARED_MAX_AGE_S)
+        self.assertEqual(sent, [7.0])
+        self.assertEqual(host.rounds, 0)                                   # nothing to compare with
+
+    def test_shared_without_a_fresh_frame_holds_nothing(self):
+        from core import frames
+        sent, logs = [], []
+        with _Env(MINE_HOLDS_FRAMES="shared") as env, mock.patch.object(frames, "latest", return_value=None):
+            env.patches[-1].stop()                                         # the real _on_mine: None -> "no frame"
+            try:
+                wait = mh.step(mh._Host(), hold=lambda *a: sent.append(a) or "tapped", log=logs.append)
+            finally:
+                env.patches[-1].start()
+        self.assertEqual((sent, wait), ([], mh.IDLE_S))
+
+    def test_an_unknown_value_reads_as_own(self):
+        for value in ("", "Shared ", "frames", None):
+            with mock.patch.object(s, "MINE_HOLDS_FRAMES", value, create=True):
+                self.assertEqual(mh.shared_frames(), value == "Shared ")
+
+
 class AllowedTest(unittest.TestCase):
     """policy/mine_holds.allowed: the one field the worker reads."""
 
