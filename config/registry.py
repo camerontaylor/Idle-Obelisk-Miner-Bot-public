@@ -551,7 +551,7 @@ QUICK_KEYS = tuple(key for key, _label in QUICK)
 # Where a quick field is drawn on Home (docs/SIMPLIFY_PLAN.md section 3): beside
 # the switches of its own section. A key not named here is on the "Run settings" card.
 QUICK_PLACE = {
-    "STAR_PREFER_ZONE": "stars", "STAR_SIGN": "stars", "STAR_CHASE_MAXED": "stars",
+    "STAR_PRIORITY": "stars", "STAR_CHASE_MAXED": "stars",
     "STAR_AVOID_BOMB_PENALTY": "stars", "STAR_CHASE_FROM_FLOOR": "stars",
     "PRESTIGE_HOLD_MAX_MIN": "prestige",
     "EXP_GAIN_TARGET": "buying",
