@@ -147,27 +147,6 @@ FOUNDERS_DETECT_ROI = (110, 201, 753, 1021)
 FOUNDERS_TAP_JITTER_PX = 4
 FOUNDERS_LOG_LEVEL = "FULL"
 
-# ========= Smart Craft feature =========
-# Reads bar costs of buyable upgrades, crafts the missing bars, then buys
-# the affordable bar-cost upgrades. Templates: images/smart_craft/. Layout targets 900x1600, English.
-SMART_CRAFT_ENABLED = False            # startup default; runtime toggle is separate
-SMART_CRAFT_INTERVAL_S = 600.0
-SMART_CRAFT_BUSY_RETRY_S = 15.0
-SMART_CRAFT_BUY_UPGRADES = True        # buy affordable bar-cost upgrades after crafting
-SMART_CRAFT_BUY_GOLD_UPGRADES = False  # True: also buy affordable gold-cost upgrades; False: never spend gold (keeps it for drone points)
-SMART_CRAFT_MAX_BUYS = 20              # upgrade purchases per cycle
-SMART_CRAFT_MAX_ROUNDS = 3             # read -> craft -> buy rounds per cycle (more levels)
-SMART_CRAFT_USE_5X = True              # switch the Craft page to 5x before crafting
-SMART_CRAFT_CRAFT_TARGET = "next"      # "next": craft per bar only for the cheapest row whose need is not met yet; "all": for every row (all ore)
-SMART_CRAFT_YIELD = True               # pause between steps for auto workflows waiting for the action lock
-SMART_CRAFT_YIELD_PRIORITY = "obelisk_fight,auto_prestige,lootbug"  # paused for at once (comma-separated slugs)
-SMART_CRAFT_YIELD_MIN_WAIT_S = 45.0    # other waiting workflows (bombs) only after waiting this long
-SMART_CRAFT_WORKSHOP = True            # also craft for and buy permanent Workshop upgrades (after Upgrades)
-SMART_CRAFT_FLOOR_TRIPS = False        # mine missing ore on a lower floor, then return
-SMART_CRAFT_FLOOR_TRIP_S = 600.0       # time spent on the lower floor per trip
-FLOOR_AUTO_GUARD = True                # switch the floor Auto toggle back on when found off (not during floor trips)
-FLOOR_AUTO_CHECK_INTERVAL_S = 5.0      # how often the newest frame is checked (no lock unless Auto is off)
-
 # --- Stars (features/stars.py) -------------------------------------------------------
 # Taps moving zodiac stars on the mine without the action lock (a visible star is
 # never behind a button), also while workflows run; see core.tapper.passive_tap.
@@ -222,23 +201,6 @@ ITEMS_COMBINE_SKILL_BITS = True        # combine 10 Skill Bits into a Skill Poin
 ITEMS_SKILL_TREE = False               # spend Skill Points in the Skill Tree (after a combine and every interval)
 ITEMS_SKILL_TREE_INTERVAL_S = 1800.0   # Skill Tree visit interval (points can also come from the Store)
 ITEMS_SKILL_TREE_DRY_RUN = True        # only select and log affordable nodes, never press the cost button
-SMART_CRAFT_SELL_SURPLUS_ORE = False   # Sell All for ores no buyable bar-cost upgrade needs
-SMART_CRAFT_MAX_PRESSES_PER_BAR = 50   # Craft presses per bar type and cycle
-SMART_CRAFT_MAX_BATCH = 10             # presses between two verification screenshots
-SMART_CRAFT_MAX_SCROLL_PAGES = 6       # Upgrades list pages scanned per cycle
-SMART_CRAFT_SCROLL_PX = 400
-SMART_CRAFT_SCROLL_MS = 1000           # drag duration; short swipes are ignored in-game
-SMART_CRAFT_UI_DELAY_S = 0.8           # wait after navigation taps and craft batches
-SMART_CRAFT_SCROLL_SETTLE_S = 0.2      # wait after a drag before checking that the list stands still
-SMART_CRAFT_CRAFT_TAP_GAP_S = 0.15     # gap between Craft presses of one batch
-SMART_CRAFT_TIMING_SCALE = 1.0         # multiplies the fixed waits (experiment; every wait is followed by a check)
-SMART_CRAFT_TIMING_LOG = False         # log how long each kind of action took to show on screen
-SMART_CRAFT_LIST_ROI = (40, 170, 860, 1395)   # scrollable list area (Upgrades/Craft)
-SMART_CRAFT_ICON_THRESHOLD = 0.8
-SMART_CRAFT_BUTTON_THRESHOLD = 0.8
-SMART_CRAFT_GLYPH_MAX_RATIO = 0.75     # accept a digit only if clearly nearest; lower = stricter
-SMART_CRAFT_TAP_JITTER_PX = 3
-SMART_CRAFT_LOG_LEVEL = "FULL"
 
 # ========= Level watcher =========
 # The `level` watcher reads the HUD from the frame loop every 5 s and publishes

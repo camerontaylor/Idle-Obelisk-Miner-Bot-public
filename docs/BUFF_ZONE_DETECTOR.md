@@ -266,7 +266,7 @@ the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
    fired with `workflows.queue_run(trigger="buff_totem", priority="urgent",
    expires_s=<buff window>)` (`features/workflows.py:3317-3355`). That already
    waits through a busy lock, honours pause, coalesces duplicates and lists the
-   slug in `workflows_waiting(_urgent)` so Smart Craft yields (Grainbow uses the
+   slug in `workflows_waiting(_urgent)` so a yielding feature pauses (Grainbow uses the
    same pattern). The frame loop only queues; nothing
    blocks it (the lootbug `_acquire_when_seen` wait would freeze the stream).
    Code changes this needs: the step must run with `ITEMS_ENABLED` off

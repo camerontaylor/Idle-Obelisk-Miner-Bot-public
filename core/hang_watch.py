@@ -25,7 +25,7 @@ import threading
 import time
 import traceback
 
-LOCK_WARN_S = 300.0     # longer than any normal hold (Smart Craft runs a few minutes)
+LOCK_WARN_S = 300.0     # longer than any normal hold
 CHECK_S = 30.0
 STACKS_FILE = "stacks.log"
 

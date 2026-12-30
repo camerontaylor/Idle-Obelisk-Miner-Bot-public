@@ -15,11 +15,13 @@ import config.settings as settings
 ROOT = Path(__file__).resolve().parents[1]
 
 LIVE_FEATURES = (
-    "workflows", "detect_level", "detect_floor", "smart_craft", "floor_auto",
+    "workflows", "detect_level", "detect_floor", "floor_auto",
     "items", "emulator_restart", "watch_loop", "mine_holds", "transmute_hold",
     "overlay_guard",
 )
 REMOVED_FEATURES = ("freebies", "lootbug", "founders", "notices")
+# Retired outright (docs/SIMPLIFY_PLAN.md, S6): the module itself is gone.
+DELETED_FEATURES = ("smart_craft",)
 
 
 class BotAppStartupTests(unittest.TestCase):
@@ -62,12 +64,15 @@ class BotAppStartupTests(unittest.TestCase):
         for name in REMOVED_FEATURES:
             module = importlib.import_module(f"features.{name}")
             self.assertFalse(hasattr(module, "start"), name)
+        for name in DELETED_FEATURES:
+            with self.subTest(feature=name), self.assertRaises(ModuleNotFoundError):
+                importlib.import_module(f"features.{name}")
 
         had_cfg = hasattr(state, "cfg")
         saved_cfg = getattr(state, "cfg", None)
         saved_state = {
             name: getattr(state, name, None)
-            for name in ("smart_craft_enabled", "detect_level_enabled",
+            for name in ("detect_level_enabled",
                          "detect_floor_enabled", "star_catcher_enabled",
                          "gem_statistics_enabled", "screenshot_visible")
         }
@@ -85,7 +90,6 @@ class BotAppStartupTests(unittest.TestCase):
         with (
             patch.object(auto_resume, "startup_pause_requested", return_value=False),
             patch.object(auto_resume, "due", return_value=None),
-            patch.object(settings, "SMART_CRAFT_ENABLED", False),
             patch.object(settings, "DETECT_LEVEL_ENABLED", True),
             patch.object(settings, "DETECT_FLOOR_ENABLED", False),
             patch.object(settings, "STAR_CATCHER_ENABLED", True),
@@ -113,7 +117,6 @@ class BotAppStartupTests(unittest.TestCase):
             guard.assert_called_once_with()
             running.assert_called_once_with()
             sleep.assert_called_once_with(settings.MAIN_LOOP_TICK)
-            self.assertFalse(state.smart_craft_enabled)
             self.assertTrue(state.detect_level_enabled)
             self.assertFalse(state.detect_floor_enabled)
             self.assertTrue(state.star_catcher_enabled)
@@ -123,6 +126,7 @@ class BotAppStartupTests(unittest.TestCase):
             self.assertFalse(hasattr(state, "lootbug_enabled"))
             self.assertFalse(hasattr(state, "founders_enabled"))
             self.assertFalse(hasattr(state, "notices_enabled"))
+            self.assertFalse(hasattr(state, "smart_craft_enabled"))
         finally:
             for name, value in saved_state.items():
                 if hasattr(state, name):

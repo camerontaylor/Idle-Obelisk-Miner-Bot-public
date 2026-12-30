@@ -32,8 +32,8 @@ For every exp record the replay rebuilds the beliefs and strategy, recomputes
 the activity claim with the claim memory the record used (or the one carried
 from the previous record when the journal omits an unchanged one), and
 compares the winning claim's mapped owner with the record's `legacy_owner`
-(`arbiter.legacy_owner()` from the legacy floor-guard text). Paused and
-Smart-Craft-trip checks are excluded; a prestige claim is not comparable (a
+(`arbiter.legacy_owner()` from the legacy floor-guard text). Paused
+checks are excluded; a prestige claim is not comparable (a
 prestige run has no floor-manager guard) and is excluded.
 
 The journal predates the phase 4a deploy: it has no recorded `claim`,

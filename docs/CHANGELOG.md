@@ -258,6 +258,58 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Deploy: needs a bot restart (workflow table, registry). Entries for the removed
   workflows in `temp/workflow_auto.json` are inert.
 - Not verified: nothing was run against the game.
+### Smart Craft retired (phase S6 part 1, branch `chore/simplify-s6-smart-craft`)
+
+- Owner 2026-12-30: "Retire smart craft." `docs/SIMPLIFY_PLAN.md` section 6, part 1 of
+  two: the worker is gone, its helpers stay.
+- Gone: `features/smart_craft.py`, its thread, the `smart_craft_toggle` command, the five
+  `state.smart_craft_*` counters and `state.smart_craft_trip` (with the trip guards in
+  `features/actuators/floor.py`, `features/floor_auto.py`, `features/beliefs.py` and
+  `features/workflows.py`), its dashboard row and next-check countdown, its settings
+  section and hints, `images/smart_craft/` and `tests/data/smart_craft/`.
+- Settings: all 32 keys are in `RETIRED` (`config/settings_migration.py`): the 31
+  `SMART_CRAFT_*` of the `smart_craft` section plus `startup_defaults.SMART_CRAFT_ENABLED`.
+  An existing `smart_craft` section is dropped at load and gone after the migration
+  writes the file. `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` are NOT retired:
+  they belong to `features/floor_auto.py` and moved from the `smart_craft` section to the
+  registry's `operation` section (a `MOVED` entry, value unchanged; restart to apply).
+- Kept and moved to `features/screen_readers.py` (`images/screen_readers/`): the pixel-font
+  digit reader (`read_text`, `parse_int`; used by the `read_number` workflow step, the
+  Skill Tree reader and the Freebies banked counter) and the floor Auto toggle reader
+  (`floor_auto_state`; used by `features/floor_auto.py`). Both now use fixed constants
+  (`_GLYPH_MAX_RATIO` 0.75, `_BUTTON_THRESHOLD` 0.8) instead of the retired settings.
+- `_FEATURE_HIT_KEYS` in `features/workflows.py` now maps only `star_catcher` to
+  `@stars`; the dashboard list joins workflows and Stars.
+- Verified: `tools/run_tests.sh` over `test_screen_readers`, `test_settings_migration`,
+  `test_registry`, `test_floor_auto`, `test_floor_actuator`, `test_dashboard_state`,
+  `test_config_safety`, `test_bot_app_startup`, `test_policy_activities`, `test_arbiter`,
+  `test_arbiter_cutover`, `test_triggers`, `test_emulator_restart`, `test_workflow_engine`,
+  `test_star_parity`, `test_settings_patch_api`, `test_workflow_safety`,
+  `test_lock_at_input`, `test_read_text`, `test_workflow_hit_accounting`, `test_ui_nav`,
+  `test_hang_watch`, `test_skill_tree`, `test_freebies`, `test_targets`,
+  `test_strategy_replay`, `test_watch_list`: all green; `node --test tests/*.cjs`: 192
+  pass. `tests.test_watch_display.test_check_steps_report_hits` fails at the branch base
+  `c1303198` as well (KeyError `last_hit`), unrelated. Simulated only, nothing run in game.
+- Merged `fork/main` twice while this PR waited: S4 (PR #295/#299/#301) and combo rows
+  PR 5 (PR #297, which deleted the old bomb rules, the suit protocols, the hold modes and
+  `tools/strategy_replay.py`). The migration tables are the union (`MOVED` 21, `RETIRED`
+  157). `test_strategy_replay`, `test_policy_autofire`, `test_legacy_autofire` and the two
+  replay-owner tests of `test_floor_actuator` went with #297; the `smart_craft_trip` guards
+  stayed removed where #297 kept them. The 2026-12-30 `test_watch_display` failure is gone
+  with main's own fix. Verified again on the merged branch: the 15 modules
+  `test_settings_migration`, `test_registry`, `test_settings_layout`,
+  `test_settings_patch_api`, `test_config_safety`, `test_strategy_store`,
+  `test_screen_readers`, `test_floor_auto`, `test_bot_app_startup`, `test_settings_retired`,
+  `test_arbiter`, `test_floor_actuator`, `test_star_parity`, `test_workflow_engine`,
+  `test_prestige_safety` (404 tests), 27 related modules
+  (`test_dashboard_state`, `test_watch_list`, `test_policy_activities`, `test_targets`,
+  `test_workflow_safety`, `test_lock_at_input`, `test_read_text`, `test_skill_tree`,
+  `test_freebies`, `test_triggers`, `test_arbiter_cutover`, `test_workflow_hit_accounting`,
+  `test_ui_nav`, `test_hang_watch`, `test_stars`, `test_transmute_hold`, `test_combos`,
+  `test_combo_shadow`, `test_combo_cutover`, `test_strategy_api`, `test_strategy_adapter`,
+  `test_mine_holds`, `test_drone_suits`, `test_policy_facts`, `test_policy_journal`,
+  `test_policy_chain_drones`, `test_stocks_settings`, 779 tests) and `test_watch_display`
+  (10 tests): OK; `node --test tests/*.cjs`: 194 pass. Nothing run in game.
 
 ### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
 

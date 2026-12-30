@@ -66,6 +66,10 @@ MOVED = {
     ("floors", "TRANSMUTE_HOLD_MINE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_MINE_MS"),
     ("bombs", "BOMB_EXCESS"): ("stocks", "stocks.excess"),
     ("bombs", "BOMB_EXCESS_RANGE"): ("stocks", "stocks.band"),
+    # S6 (2026-12-30): the floor Auto guard settings lived in the Smart Craft
+    # section, which the retired worker owned; they belong to Operation now.
+    ("smart_craft", "FLOOR_AUTO_GUARD"): ("operation", "FLOOR_AUTO_GUARD"),
+    ("smart_craft", "FLOOR_AUTO_CHECK_INTERVAL_S"): ("operation", "FLOOR_AUTO_CHECK_INTERVAL_S"),
 }
 
 # Removed after the strategy store has read them (phase 2 / 4c / 4d keys). The
@@ -204,6 +208,41 @@ RETIRED = {
     # read the setting stays loadable and is never true.
     ("floors", "CONTRACT_FLOOR_FOLLOW"),
     ("contracts", "CONTRACT_FLOOR_FOLLOW"),
+    # S6 (2026-12-30, docs/SIMPLIFY_PLAN.md section 6, owner: "Retire smart craft"):
+    # the worker is gone with every setting it read. The digit reader and the
+    # floor Auto guard that remain use fixed defaults (features/screen_readers.py).
+    ("startup_defaults", "SMART_CRAFT_ENABLED"),
+    ("smart_craft", "SMART_CRAFT_INTERVAL_S"),
+    ("smart_craft", "SMART_CRAFT_BUSY_RETRY_S"),
+    ("smart_craft", "SMART_CRAFT_BUY_UPGRADES"),
+    ("smart_craft", "SMART_CRAFT_BUY_GOLD_UPGRADES"),
+    ("smart_craft", "SMART_CRAFT_MAX_BUYS"),
+    ("smart_craft", "SMART_CRAFT_MAX_ROUNDS"),
+    ("smart_craft", "SMART_CRAFT_USE_5X"),
+    ("smart_craft", "SMART_CRAFT_CRAFT_TARGET"),
+    ("smart_craft", "SMART_CRAFT_YIELD"),
+    ("smart_craft", "SMART_CRAFT_YIELD_PRIORITY"),
+    ("smart_craft", "SMART_CRAFT_YIELD_MIN_WAIT_S"),
+    ("smart_craft", "SMART_CRAFT_WORKSHOP"),
+    ("smart_craft", "SMART_CRAFT_FLOOR_TRIPS"),
+    ("smart_craft", "SMART_CRAFT_FLOOR_TRIP_S"),
+    ("smart_craft", "SMART_CRAFT_SELL_SURPLUS_ORE"),
+    ("smart_craft", "SMART_CRAFT_MAX_PRESSES_PER_BAR"),
+    ("smart_craft", "SMART_CRAFT_MAX_BATCH"),
+    ("smart_craft", "SMART_CRAFT_MAX_SCROLL_PAGES"),
+    ("smart_craft", "SMART_CRAFT_SCROLL_PX"),
+    ("smart_craft", "SMART_CRAFT_SCROLL_MS"),
+    ("smart_craft", "SMART_CRAFT_UI_DELAY_S"),
+    ("smart_craft", "SMART_CRAFT_SCROLL_SETTLE_S"),
+    ("smart_craft", "SMART_CRAFT_CRAFT_TAP_GAP_S"),
+    ("smart_craft", "SMART_CRAFT_TIMING_SCALE"),
+    ("smart_craft", "SMART_CRAFT_TIMING_LOG"),
+    ("smart_craft", "SMART_CRAFT_LIST_ROI"),
+    ("smart_craft", "SMART_CRAFT_ICON_THRESHOLD"),
+    ("smart_craft", "SMART_CRAFT_BUTTON_THRESHOLD"),
+    ("smart_craft", "SMART_CRAFT_GLYPH_MAX_RATIO"),
+    ("smart_craft", "SMART_CRAFT_TAP_JITTER_PX"),
+    ("smart_craft", "SMART_CRAFT_LOG_LEVEL"),
 }
 
 # Old (section, key) pairs that MOVED sends to a key retired above. The move

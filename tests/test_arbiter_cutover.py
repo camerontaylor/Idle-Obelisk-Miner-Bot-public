@@ -94,7 +94,7 @@ class _Check:
                                 ("star_floor_active", star), ("target_floor", target_floor),
                                 ("target_hold", ""),
                                 ("floor_hold_until", time.time() + 120 if held else 0.0),
-                                ("smart_craft_trip", False), ("automation_paused", False),
+                                ("automation_paused", False),
                                 ("workflows", {k: {"enabled": v} for k, v in (wf or {}).items()})):
                 p(mock.patch.object(state, name, value, create=True))
             from features.policy import strategy as policy
