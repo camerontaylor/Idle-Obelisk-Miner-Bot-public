@@ -11,6 +11,64 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Star chasing avoids the bomb recharge penalty floors (branch `runtime`)
+
+- Owner 2026-12-30: "Add a setting to avoid bomb penalty when star chasing, default on. Will
+  ignore stars that are on floors that have a penalty to bomb recharge rate."
+- New live setting `stars.STAR_AVOID_BOMB_PENALTY` (on by default, Home card "Stars avoid
+  bomb penalty"). On: `floors.pick_sign` drops a star floor whose ore slows the bomb
+  recharge before any other rule (`STAR_SIGN`, the zone and band orders, maxed stars), so
+  the live floor manager and the activity table agree. Only such floors known: no star floor.
+- The floors come from the ore table (`ore_map.bomb_recharge_factor`): Infernite 0.40x on
+  67-68, Arcusite 0.30x on 79-82. An ore counts on every floor it is on, whatever its share
+  (the same rule as `ore_map.speed_factor`); the 20% floor 79 is not checked in game.
+- Behavior change with the default: a star on 67-68 (in Orion's range 65-75) or on 79-82
+  (in Hercules' range and in the first band of `roman_or_w2w1`) is no longer chased.
+- Verified: `tests.test_zodiac` (new `test_stars_on_bomb_recharge_penalty_floors_are_ignored`;
+  `test_star_chasing_skips_the_maxed_floors_and_takes_orions` now has Orion on 69),
+  `test_star_parity`, `test_policy_activities`, `test_combos_grid`, `test_settings_patch_api`,
+  `test_autoplay`, `test_veinmorph`, `test_config_safety`. Simulated only.
+### Cost amounts given by hand for a target (branch `runtime`)
+
+- Owner 2026-12-30: "Fill in the required resources on the bot targets", with a capture of
+  Construct Research. The page read left the bar amounts of "Industrial Vein Spawn Rate 2x"
+  and "Unlock Warfront Zone Veins" empty: the game draws a long amount into the percentage
+  after it ("48.91e12/5.500e15" and "(0.89%)" share the last digit), so the target showed no
+  amount and held nothing for itself.
+- New: `PUT /api/targets/<upgrade>/progress {"needs": [..]}` (`targets.give_needs`). A given
+  amount fills only a cost the page read leaves empty, stays through page reads and
+  prestiges, and goes with the purchase. `null` leaves one cost to the reader, `[]` takes
+  them back. No dashboard control.
+- Given live (the cut digit follows from the percentage): Industrial Vein Spawn Rate 2x
+  Steamstone and Equinine 350.5e12 each (gems 1700 is read); Unlock Warfront Zone Veins
+  Industrial veins 250.5e6, Dynamite and Genevium 5.500e15 each. The capture also confirms
+  the wiki's cost names for both rows.
+- Verified: `tests.test_game_data`, `tests.test_build_targets`, `tests.test_targets`
+  (`test_short_by_the_data_keeps_the_page_closed` fails on `runtime` without this change
+  too: it expects the old amount format). Deploy: bot restart. Open: the reader itself still
+  cannot read an overdrawn amount, so the next long cost needs the same call.
+
+||||||| parent of 0f68386f (feat(stars): STAR_AVOID_BOMB_PENALTY ignores stars on bomb recharge penalty floors (default on))
+### Cost amounts given by hand for a target (branch `runtime`)
+
+- Owner 2026-12-30: "Fill in the required resources on the bot targets", with a capture of
+  Construct Research. The page read left the bar amounts of "Industrial Vein Spawn Rate 2x"
+  and "Unlock Warfront Zone Veins" empty: the game draws a long amount into the percentage
+  after it ("48.91e12/5.500e15" and "(0.89%)" share the last digit), so the target showed no
+  amount and held nothing for itself.
+- New: `PUT /api/targets/<upgrade>/progress {"needs": [..]}` (`targets.give_needs`). A given
+  amount fills only a cost the page read leaves empty, stays through page reads and
+  prestiges, and goes with the purchase. `null` leaves one cost to the reader, `[]` takes
+  them back. No dashboard control.
+- Given live (the cut digit follows from the percentage): Industrial Vein Spawn Rate 2x
+  Steamstone and Equinine 350.5e12 each (gems 1700 is read); Unlock Warfront Zone Veins
+  Industrial veins 250.5e6, Dynamite and Genevium 5.500e15 each. The capture also confirms
+  the wiki's cost names for both rows.
+- Verified: `tests.test_game_data`, `tests.test_build_targets`, `tests.test_targets`
+  (`test_short_by_the_data_keeps_the_page_closed` fails on `runtime` without this change
+  too: it expects the old amount format). Deploy: bot restart. Open: the reader itself still
+  cannot read an overdrawn amount, so the next long cost needs the same call.
+
 ### Star zone `roman_or_w2w1`: lower band ends at 66 (branch `runtime`)
 
 - Owner 2026-12-30: "Move the lower threshold from 72 to 66." The order is now: the
