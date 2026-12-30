@@ -69,14 +69,6 @@ def old_happybot_mode():
     return old_floor_priority() == "happybot"
 
 
-def old_mode_prestige_level():
-    key = "HAPPYBOT_PRESTIGE_LEVEL" if old_happybot_mode() else "PETS_PRESTIGE_LEVEL" if old_pets_mode() else None
-    try:
-        return max(0, int(getattr(s, key, 0) or 0)) if key else 0
-    except (TypeError, ValueError):
-        return 0
-
-
 def old_prestige_runs(workflows_now):
     rt = workflows_now.get("auto_prestige") or {}
     return bool(rt.get("enabled", False))
@@ -156,10 +148,11 @@ class ParityGridTest(unittest.TestCase):
             want_name = "leveling" if mode == "leveling" else "deep"
         self.assertEqual(record.name, want_name)
         at, top, source = old_prestige_fields()
-        self.assertEqual(record.prestige.mode_level, old_mode_prestige_level())
         self.assertEqual((record.prestige.rule, record.prestige.at_level,
                           record.prestige.latest_level, record.prestige.source),
                          ("never" if not prestige else "level" if at else "xp", at, top, source))
+        # The old settings had no time or floor limit: both stay off.
+        self.assertEqual((record.prestige.after_minutes, record.prestige.at_floor), (0, 0))
         wants = set()
         if _on(workflows_now, "target_upgrade"):
             wants.add("target_farm")
@@ -254,7 +247,7 @@ class ReviewFollowupTest(unittest.TestCase):
         record = policy.current()
         self.assertEqual(record.prestige.rule, "never")
         self.assertEqual(record.prestige.source, "invalid HAPPYBOT_PRESTIGE_LEVEL")
-        self.assertEqual(record.prestige.mode_level, 0)
+        self.assertEqual(record.prestige.at_level, 0)
         self.assertEqual(record.floor_mode, "happybot")
         self.assertTrue(record.buy.buy_all_unlimited)
         self.assertEqual(record.bombs.exp.rule, "tiers_happybot")
@@ -304,7 +297,6 @@ class ReviewFollowupTest(unittest.TestCase):
                 self.assertEqual((record.prestige.rule, record.prestige.at_level,
                                   record.prestige.latest_level, record.prestige.source),
                                  ("level" if at else "xp", at, latest, source))
-                self.assertEqual(record.prestige.mode_level, old_mode_prestige_level())
 
 
 class RecordShapeTest(unittest.TestCase):
@@ -314,7 +306,7 @@ class RecordShapeTest(unittest.TestCase):
         self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "bombs", "chain",
                                      "drones", "buy"})
         self.assertEqual(set(data["drones"]), {"protocol", "switching", "pause_below_floor"})
-        self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "mode_level"})
+        self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "after_minutes", "at_floor"})
         self.assertIsInstance(data["activities"], list)
         self.assertTrue(all(isinstance(a, str) for a in data["activities"]))
 

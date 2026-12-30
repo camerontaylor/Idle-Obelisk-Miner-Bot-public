@@ -1,5 +1,7 @@
 """Prestige safety (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md section 2.3,
-phase 0 cases 1 to 7).
+phase 0 cases 1 to 7; cases 19 to 24 are the limits of docs/SIMPLIFY_PLAN.md
+S2: every new limit defaults to never and is due only when it is set, the
+rule allows a prestige and its fact is fresh).
 
 Every case drives the real engine functions with the screen and the template
 lookup mocked and the tap function recorded, then asserts that the prestige
@@ -27,7 +29,7 @@ import config.settings as s
 from config import strategies
 from core import adb_helper
 from features import detect_level, prestige_gate, run_tracker, workflows
-from features.policy import prestige, strategy
+from features.policy import strategy
 from tests.frame_helpers import isolate_temp, make_frame
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
@@ -230,8 +232,7 @@ class LevelWatcherFactsTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def _strategy(self, target=137):
-        current = mock.Mock()
-        current.prestige.mode_level = target
+        current = strategy.Strategy(prestige=strategy.Prestige(rule="level", at_level=target))
         return mock.patch.object(strategy, "current", return_value=current)
 
     @staticmethod
@@ -348,8 +349,7 @@ class LevelFreshnessReadersTest(unittest.TestCase):
             self.assertTrue(run_tracker.prestige_due(now=self.now)[0])
 
     def test_prestige_level_watcher_ignores_an_old_level(self):
-        current = mock.Mock()
-        current.prestige.mode_level = 137
+        current = strategy.Strategy(prestige=strategy.Prestige(rule="level", at_level=137))
         with mock.patch.object(prestige_gate, "prestige_allowed", return_value=(True, "")), \
                 mock.patch.object(strategy, "current", return_value=current), \
                 mock.patch.object(run_tracker, "snapshot",
@@ -432,28 +432,255 @@ class WatcherInterlockTests(_Engine):
         self.assertEqual(queued.call_args.args[0], "auto_prestige")
         self.assertEqual(queued.call_args.kwargs["source"], "watcher prestige_level")
 
-    def test_18_the_table_is_never_for_every_never_preset(self):
+    def test_18_every_never_preset_is_never_over_the_whole_grid(self):
         """Phase 5, plan section 2.3 case 13 (now 18: the store-arming review
         took 13-16): every never preset must answer never over a grid of
         level, run time, XP stall, Exp stock and target hold. A literal
-        prestiging tuple keeps a new preset from passing silently."""
+        prestiging tuple keeps a new preset from passing silently.
+
+        Until docs/SIMPLIFY_PLAN.md S2 this asked the shadow table
+        (features/policy/prestige.py, deleted there). It now asks the live
+        path the same question: whatever the check step answers on the grid,
+        the interlock refuses, the level watcher is silent, no limit is due
+        and the auto_prestige steps tap nothing."""
         prestiging = ("prestige", "pets", "happybot")
+        auto = {"steps": copy.deepcopy(cfg_wf.WORKFLOWS["auto_prestige"]["steps"])}
+        self.patch(cfg_wf, "WORKFLOWS", {"auto_prestige": auto, "prestige": PRESTIGE_WF})
+        self.patch(workflows, "_saved_target_enabled", lambda: "")
+        img = np.zeros((1600, 900), dtype=np.uint8)
         checked = 0
         for name in strategies.PRESET_NAMES:
             record = strategy._record({"active": name, "overrides": {}})
             if record.prestige.rule != "never":
                 self.assertIn(name, prestiging)
                 continue
-            for best, run, stall, exp, held in itertools.product(
-                    (0, 159, 160, 185, 200), (None, 599.0, 600.0),
-                    (None, 119.0, 1799.0, 1800.0), (None, 59, 60, 900), ("", "Jungle")):
-                b = prestige.Beliefs(target_hold=held, best_level=best, run_s=run, stall_s=stall,
-                                     exp_stock=exp, now=1_000_000.0)
-                result, why = prestige.decide(b, record)
-                self.assertEqual(result, prestige.NEVER, (name, b))
-                self.assertIn("never", why)
-                checked += 1
+            # The same preset with both limits long reached is still never.
+            limited = strategy._record({"active": name, "overrides": {
+                name: {"prestige.after_minutes": 1, "prestige.at_floor": 1}}})
+            self.assertEqual(limited.prestige.rule, "never")
+            for record in (record, limited):
+                for best, run, stall, exp, held in itertools.product(
+                        (0, 159, 160, 185, 200), (None, 599.0, 600.0),
+                        (None, 119.0, 1799.0, 1800.0), (None, 59, 60, 900), ("", "Jungle")):
+                    snap = {"best_level": best, "run_s": run, "stall_s": stall}
+                    facts = prestige_gate.LimitFacts(run_s=run, level_fresh=True,
+                                                     deepest_floor=120, floor_exact=True)
+                    self.taps.clear()
+                    with mock.patch.object(strategy, "current", return_value=record), \
+                            mock.patch.object(run_tracker, "snapshot", return_value=snap), \
+                            mock.patch.object(workflows, "_exp_stock", return_value=exp), \
+                            mock.patch.object(state, "target_hold", held), \
+                            mock.patch.object(state, "current_level", best or None), \
+                            mock.patch.object(state, "current_level_ts", time.time()), \
+                            mock.patch.object(prestige_gate, "limit_facts", return_value=facts), \
+                            mock.patch.object(workflows, "_prestige_hold",
+                                              lambda due, why, wf, hard=False: (due, why)):
+                        self.assertFalse(prestige_gate.prestige_allowed()[0], (name, snap))
+                        self.assertEqual(prestige_gate.limits_due(record.prestige, facts),
+                                         (False, ""), (name, snap))
+                        self.assertEqual(prestige_gate.early_check_level(record.prestige), 0)
+                        self.assertIsNone(detect_level.prestige_level_detect(make_frame(img)))
+                        workflows._run_workflow("auto_prestige", auto)
+                    self.assertEqual(self.taps, [], (name, snap, held))
+                    checked += 1
         self.assertGreater(checked, 0)
+
+
+class LimitTests(_Engine):
+    """docs/SIMPLIFY_PLAN.md S2: "After minutes" and "At floor". Each defaults
+    to never and is due only when it is set, the rule allows a prestige and
+    its fact is fresh."""
+
+    FRESH = prestige_gate.LimitFacts(run_s=86_400.0, level_fresh=True,
+                                     deepest_floor=120, floor_exact=True)
+
+    @staticmethod
+    def _prestige(**fields):
+        return strategy.Prestige(**{"rule": "level", "at_level": 160, **fields})
+
+    def test_19_every_preset_has_both_limits_off_and_off_is_never(self):
+        """The defaults: no preset sets a limit, the conservative record has
+        none, and an unset limit is not due on any fact, however old the run
+        and however deep the floor."""
+        self.assertEqual((strategy.Prestige().after_minutes, strategy.Prestige().at_floor), (0, 0))
+        for name in strategies.PRESET_NAMES:
+            fields = strategies.preset(name)
+            self.assertEqual((fields["prestige.after_minutes"], fields["prestige.at_floor"]),
+                             (0, 0), name)
+            record = strategy._record({"active": name, "overrides": {}})
+            self.assertEqual((record.prestige.after_minutes, record.prestige.at_floor), (0, 0), name)
+            for run, fresh, deepest, exact in itertools.product(
+                    (None, 0.0, 86_400.0, 1e9), (False, True), (None, 1, 120, 999), (False, True)):
+                facts = prestige_gate.LimitFacts(run_s=run, level_fresh=fresh,
+                                                 deepest_floor=deepest, floor_exact=exact)
+                self.assertEqual(prestige_gate.limits_due(record.prestige, facts, 300.0),
+                                 (False, ""), (name, facts))
+        # A value that is not a positive whole number is off as well.
+        for bad in (None, "", "240", -5, 1.5, True, float("nan"), [240]):
+            for key in ("after_minutes", "at_floor"):
+                p = strategy.Prestige(rule="level", at_level=160, **{key: bad})
+                self.assertEqual(prestige_gate.limits_due(p, self.FRESH), (False, ""), (key, bad))
+
+    def test_20_after_minutes_needs_the_run_age_and_a_fresh_level(self):
+        p = self._prestige(after_minutes=240)
+        f = prestige_gate.LimitFacts
+        for facts, want in (
+                (f(run_s=240 * 60.0, level_fresh=True), True),
+                (f(run_s=240 * 60.0 - 1, level_fresh=True), False),      # not yet
+                (f(run_s=None, level_fresh=True), False),                # run not tracked
+                (f(run_s=1e9, level_fresh=False), False),                # level reading too old
+                (f(run_s=-5.0, level_fresh=True), False),
+                (f(run_s="900000", level_fresh=True), False),
+                (f(run_s=True, level_fresh=True), False),
+                (f(run_s=1e9, level_fresh="yes"), False),
+                (f(), False)):
+            with self.subTest(facts=facts):
+                due, why = prestige_gate.limits_due(p, facts)
+                self.assertIs(due, want, why)
+                self.assertIn("after 240 min", why)
+        # The floor facts play no part in the time limit, and the XP rule
+        # takes the limit like the level rule does.
+        self.assertTrue(prestige_gate.limits_due(
+            strategy.Prestige(rule="xp", after_minutes=240), f(run_s=14_400.0, level_fresh=True))[0])
+
+    def test_21_at_floor_needs_the_deepest_floor_an_exact_floor_and_the_minimum_run(self):
+        p = self._prestige(at_floor=96)
+        f = prestige_gate.LimitFacts
+        for facts, want in (
+                (f(run_s=900.0, deepest_floor=96, floor_exact=True), True),
+                (f(run_s=900.0, deepest_floor=120, floor_exact=True), True),
+                (f(run_s=900.0, deepest_floor=95, floor_exact=True), False),   # not yet
+                (f(run_s=900.0, deepest_floor=None, floor_exact=True), False), # never read
+                (f(run_s=900.0, deepest_floor=0, floor_exact=True), False),
+                (f(run_s=900.0, deepest_floor=120, floor_exact=False), False), # stale floor
+                (f(run_s=900.0, deepest_floor="120", floor_exact=True), False),
+                (f(run_s=900.0, deepest_floor=True, floor_exact=True), False),
+                (f(run_s=None, deepest_floor=120, floor_exact=True), False),   # run not tracked
+                (f(run_s=299.0, deepest_floor=120, floor_exact=True), False),  # under min_run_s
+                (f(), False)):
+            with self.subTest(facts=facts):
+                due, why = prestige_gate.limits_due(p, facts, min_run_s=300.0)
+                self.assertIs(due, want, why)
+                self.assertIn("at floor 96", why)
+        # The level reading plays no part in the floor limit.
+        self.assertTrue(prestige_gate.limits_due(
+            p, f(run_s=900.0, level_fresh=False, deepest_floor=96, floor_exact=True), 300.0)[0])
+
+    def test_22_a_limit_never_overrides_the_switch_and_errors_are_never(self):
+        for rule in ("never", "sometimes", "", None, 1):
+            p = strategy.Prestige(rule=rule, at_level=160, after_minutes=1, at_floor=1)
+            self.assertEqual(prestige_gate.limits_due(p, self.FRESH), (False, ""), rule)
+        p = self._prestige(after_minutes=1, at_floor=1)
+        # No record, a record without the fields, facts that cannot be read.
+        self.assertEqual(prestige_gate.limits_due(None, self.FRESH), (False, ""))
+        self.assertEqual(prestige_gate.limits_due(object(), self.FRESH), (False, ""))
+        due, why = prestige_gate.limits_due(p, object())
+        self.assertFalse(due)
+        self.assertIn("limit error", why)
+        with mock.patch.object(prestige_gate, "limit_facts", side_effect=RuntimeError("boom")):
+            due, why = prestige_gate.limits_due(p)
+        self.assertFalse(due)
+        self.assertIn("limit error", why)
+
+    def test_23_the_live_facts_are_unknown_until_they_are_fresh(self):
+        """`limit_facts` from the real modules: a level reading older than
+        120 s, a stale or missing floor and an unread deepest floor are all
+        unknown, and one part failing leaves the others readable."""
+        from features import econ
+        now = 1_000_000.0
+        snap = {"best_level": 150, "run_s": 5000.0, "stall_s": 10.0}
+        with mock.patch.object(run_tracker, "snapshot", return_value=snap), \
+                mock.patch.object(state, "detect_level_enabled", True), \
+                mock.patch.object(state, "current_level", 150), \
+                mock.patch.object(state, "current_level_ts", now - 10.0), \
+                mock.patch.object(state, "current_floor", 90, create=True), \
+                mock.patch.object(state, "current_floor_stale", False, create=True), \
+                mock.patch.object(econ, "deepest_floor", return_value=96):
+            self.assertEqual(prestige_gate.limit_facts(now), prestige_gate.LimitFacts(
+                run_s=5000.0, level_fresh=True, deepest_floor=96, floor_exact=True))
+            with mock.patch.object(state, "current_level_ts", now - 121.0):
+                self.assertFalse(prestige_gate.limit_facts(now).level_fresh)
+            with mock.patch.object(state, "current_level", None):
+                self.assertFalse(prestige_gate.limit_facts(now).level_fresh)
+            with mock.patch.object(state, "current_floor_stale", True, create=True):
+                self.assertFalse(prestige_gate.limit_facts(now).floor_exact)
+            with mock.patch.object(state, "current_floor", None, create=True):
+                self.assertFalse(prestige_gate.limit_facts(now).floor_exact)
+            with mock.patch.object(econ, "deepest_floor", return_value=0):
+                self.assertIsNone(prestige_gate.limit_facts(now).deepest_floor)
+            with mock.patch.object(econ, "deepest_floor", side_effect=RuntimeError("boom")):
+                facts = prestige_gate.limit_facts(now)
+                self.assertEqual((facts.deepest_floor, facts.floor_exact), (None, False))
+                self.assertEqual((facts.run_s, facts.level_fresh), (5000.0, True))
+            with mock.patch.object(run_tracker, "snapshot", side_effect=RuntimeError("boom")):
+                self.assertIsNone(prestige_gate.limit_facts(now).run_s)
+            with mock.patch.object(run_tracker, "snapshot", return_value={"run_s": None}):
+                self.assertIsNone(prestige_gate.limit_facts(now).run_s)
+
+    def _check(self, prestige, facts, snap, held="", hold=None, step=None):
+        """The real prestige_check step on one strategy record; True when it
+        says due."""
+        record = strategy.Strategy(prestige=prestige)
+        step = step or {"type": "prestige_check", "rule": "xp", "min_run_s": 300,
+                        "max_stall_s": 1800}
+        hold = hold or (lambda due, why, wf, hard=False: (due, why))
+        workflows._last_click_template_missed = False
+        with mock.patch.object(strategy, "current", return_value=record), \
+                mock.patch.object(run_tracker, "snapshot", return_value=snap), \
+                mock.patch.object(run_tracker, "predict_due", return_value=(False, "XP: not due")), \
+                mock.patch.object(run_tracker, "prestige_due", return_value=(False, "stall: not due")), \
+                mock.patch.object(workflows, "_exp_stock", return_value=900), \
+                mock.patch.object(workflows, "_saved_target_enabled", lambda: ""), \
+                mock.patch.object(workflows, "_live_target_hold", lambda: held), \
+                mock.patch.object(workflows, "_note_hit", lambda *a, **k: None), \
+                mock.patch.object(workflows, "_prestige_hold", hold), \
+                mock.patch.object(prestige_gate, "limit_facts", return_value=facts):
+            self.logs.clear()
+            self.assertTrue(workflows._step_prestige_check(step, {}))
+        return not workflows._last_click_template_missed
+
+    def test_24_the_check_step_takes_a_limit_only_when_set_and_fresh(self):
+        snap = {"best_level": 150, "run_s": 15_000.0, "stall_s": 10.0}   # below level 160
+        fresh = prestige_gate.LimitFacts(run_s=15_000.0, level_fresh=True,
+                                         deepest_floor=96, floor_exact=True)
+        unknown = prestige_gate.LimitFacts()
+        for rule_fields in ({"rule": "level", "at_level": 160}, {"rule": "xp", "at_level": 0}):
+            with self.subTest(rule=rule_fields["rule"]):
+                P = lambda **k: strategy.Prestige(**{**rule_fields, **k})
+                # Nothing set: not due, and the log line names no limit.
+                self.assertFalse(self._check(P(), fresh, snap))
+                self.assertFalse(any("limit" in m for m in self.logs), self.logs)
+                # Each limit alone, reached: due, and the line says why.
+                self.assertTrue(self._check(P(after_minutes=240), fresh, snap))
+                self.assertTrue(any("after 240 min" in m and "DUE" in m for m in self.logs), self.logs)
+                self.assertTrue(self._check(P(at_floor=96), fresh, snap))
+                self.assertTrue(any("at floor 96" in m and "DUE" in m for m in self.logs), self.logs)
+                # Set but not reached, or reached on facts that are unknown.
+                self.assertFalse(self._check(P(after_minutes=251, at_floor=97), fresh, snap))
+                self.assertFalse(self._check(P(after_minutes=240, at_floor=96), unknown, snap))
+                # A target holds the prestige before any limit is read.
+                self.assertFalse(self._check(P(after_minutes=240, at_floor=96), fresh, snap,
+                                             held="Jungle"))
+                # The buff hold still postpones a limit prestige, and it is an
+                # ordinary hold (not the hard cap's).
+                seen = []
+
+                def hold(due, why, wf, hard=False):
+                    seen.append((due, hard))
+                    return False, f"{why}; held: star buff"
+                self.assertFalse(self._check(P(after_minutes=240), fresh, snap, hold=hold))
+                self.assertEqual(seen, [(True, False)])
+                # A limit reader that fails is not a prestige.
+                with mock.patch.object(prestige_gate, "limits_due", side_effect=RuntimeError("boom")):
+                    self.assertFalse(self._check(P(after_minutes=240), fresh, snap))
+        # The stall rule's path (a workflow without rule "xp") takes it too.
+        stall_step = {"type": "prestige_check", "min_run_s": 300}
+        self.assertFalse(self._check(strategy.Prestige(rule="xp"), fresh, snap, step=stall_step))
+        self.assertTrue(self._check(strategy.Prestige(rule="xp", at_floor=96), fresh, snap,
+                                    step=stall_step))
+        # With the rule never the step may not be made due by a limit either.
+        self.assertFalse(self._check(strategy.Prestige(rule="never", after_minutes=1, at_floor=1),
+                                     fresh, snap))
 
 
 class FailClosedTests(_Engine):

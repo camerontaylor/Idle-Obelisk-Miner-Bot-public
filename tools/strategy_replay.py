@@ -477,7 +477,9 @@ def _store_from_strategy(strategy):
             fields["bombs.exp"] = bombs["exp"]
     prestige = strategy.get("prestige")
     if isinstance(prestige, dict):
-        for key in ("rule", "at_level", "mode_level", "latest_level"):
+        # `mode_level` in a record from before store version 7 is ignored: it
+        # merged into `at_level` (docs/SIMPLIFY_PLAN.md S2).
+        for key in ("rule", "at_level", "latest_level", "after_minutes", "at_floor"):
             if key in prestige:
                 fields[f"prestige.{key}"] = prestige[key]
     floor_mode = strategy.get("floor_mode")

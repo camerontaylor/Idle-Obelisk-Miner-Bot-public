@@ -19,8 +19,7 @@ The store (section `strategy`):
      "overrides": {"<preset>": {"<dotted.field>": value}}}
 
 Only the fields below are stored. Fields the record derives keep no store
-entry: `prestige.source` and `prestige.mode_level` (from the floor mode and
-the level), `bombs.exp.rule` / `bombs.exp.floor_estimate_ok` (happybot's
+entry: `prestige.source` (from the floor mode), `bombs.exp.rule` / `bombs.exp.floor_estimate_ok` (happybot's
 floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 (buy.upgrades), `buy.buy_all_unlimited` / `buy.craft_buy_before_prestige`
 (the pets and happybot floor modes) and `buy.before_prestige` (from
@@ -29,6 +28,11 @@ floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 `buy.buy_all_unlimited` (Buy All runs every pass, pets and Happy-Bot) is
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
+
+Store version 7 (simplification plan S2, 2026-12-30) adds the prestige limits
+`prestige.after_minutes` and `prestige.at_floor` (both 0: off) and retires
+`prestige.mode_level`: one level, `prestige.at_level`, is what the check
+prestiges at and what the level watcher asks an earlier check for.
 
 Store version 3 adds `drones.pause_below_floor` (the retired settings key
 `DRONE_PAUSE_BELOW_FLOOR`, owner 2026-12-12); version 2 added the Chain and
@@ -77,10 +81,17 @@ PRESTIGE_RULES = ("never", "level", "xp")
 # The bombs the prestige workflow can force (owner 2026-12-14: pets prestiges on Plenty).
 PRESTIGE_BOMBS = ("transmuter", "plenty")
 PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
-# The levels a prestige rule reads. A present but invalid value means an
-# unreadable one, so the preset reads as never instead of falling back to its
-# own level (review follow-up 5, CR F2); an absent key still inherits.
-THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.mode_level"})
+# The level and the limits a prestige rule reads. A present but invalid value
+# means an unreadable one, so the preset reads as never instead of falling
+# back to its own level or limit (review follow-up 5, CR F2); an absent key
+# still inherits.
+THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.after_minutes",
+                            "prestige.at_floor"})
+# Fields an older store may still hold. `prestige.mode_level` (the floor
+# mode's own level, pets and Happy-Bot) merged into `prestige.at_level` with
+# store version 7: the check always prestiged at `at_level`, so the saved
+# `at_level` stays and the second number is dropped on the read.
+RETIRED_FIELDS = ("prestige.mode_level",)
 
 # The owner's Auto-Prestige switch on a preset whose own rule is never. It is
 # not a field (the dashboard has no row for it); the switch writes it, and a
@@ -238,6 +249,9 @@ DEEP_BOMB_ORDER = (("veinmorph", "excess"), ("transmuter", "excess"), ("plenty",
                    ("transmuter", "available"), ("plenty", "available"), ("exp", "available"))
 
 
+PRESTIGE_AFTER_MINUTES_MAX = 10080   # one week
+
+
 @dataclass(frozen=True)
 class Field:
     """One stored strategy field (the dashboard form is generated from these)."""
@@ -270,13 +284,15 @@ FIELDS = (
     Field("prestige.at_level", "Prestige at level", "int",
           "The level the Auto-Prestige switch prestiges at. 0: prestige by the XP-bar rule.", "Prestige",
           min=0, max=999),
-    Field("prestige.mode_level", "Floor mode prestige level", "int",
-          "The floor mode's own prestige level (pets and Happy-Bot). 0: no watcher, so only the "
-          "prestige level decides. A generic target level never becomes a watcher threshold here.",
-          "Prestige", min=0, max=999),
     Field("prestige.latest_level", "Prestige at the latest", "int",
           "0: off. Otherwise the prestige waits above the target while the Exp Bomb has charges "
           "and prestiges at this level at the latest.", "Prestige", min=0, max=999),
+    Field("prestige.after_minutes", "Prestige after minutes", "int",
+          "0: off. Otherwise prestige once the run is this many minutes old, whatever the level. "
+          "Only while Auto-Prestige is on.", "Prestige", min=0, max=PRESTIGE_AFTER_MINUTES_MAX),
+    Field("prestige.at_floor", "Prestige at floor", "int",
+          "0: off. Otherwise prestige once the deepest floor reached in this run is this floor, "
+          "whatever the level. Only while Auto-Prestige is on.", "Prestige", min=0, max=999),
     Field("floor_mode", "Floor mode", "choice",
           "Who decides the floor (transitional until phase 4). setting: keep today's FLOOR_PRIORITY.",
           "Floor", choices=FLOOR_MODE_CHOICES),
@@ -416,8 +432,9 @@ PRESETS = {
         "fields": {
             "prestige.rule": "level",
             "prestige.at_level": 160,
-            "prestige.mode_level": 0,
             "prestige.latest_level": 185,
+            "prestige.after_minutes": 0,
+            "prestige.at_floor": 0,
             "floor_mode": "setting",
             "activities.target_farm": True,
             "activities.star_park": True,
@@ -519,7 +536,6 @@ PRESETS = {
         "extends": "prestige",
         "fields": {
             "prestige.at_level": 160,
-            "prestige.mode_level": 160,
             "prestige.latest_level": 0,
             "floor_mode": "pets",
             "buy.buy_all_passes": 0,
@@ -542,7 +558,6 @@ PRESETS = {
         "extends": "pets",
         "fields": {
             "prestige.at_level": 135,
-            "prestige.mode_level": 135,
             "prestige.latest_level": 0,
             "floor_mode": "happybot",
             "bombs.exp": dict(EXP_ORDER_HAPPYBOT),
@@ -556,8 +571,9 @@ PRESETS = {
         "fields": {
             "prestige.rule": "never",
             "prestige.at_level": 0,
-            "prestige.mode_level": 0,
             "prestige.latest_level": 0,
+            "prestige.after_minutes": 0,
+            "prestige.at_floor": 0,
             "floor_mode": "veinmorph",
             "activities.target_farm": True,
             "activities.star_park": True,
@@ -618,8 +634,9 @@ PRESETS = {
         "fields": {
             "prestige.rule": "never",
             "prestige.at_level": 0,
-            "prestige.mode_level": 0,
             "prestige.latest_level": 0,
+            "prestige.after_minutes": 0,
+            "prestige.at_floor": 0,
             "floor_mode": "leveling",
             "activities.target_farm": False,
             "activities.star_park": False,
@@ -752,9 +769,10 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # rows, 5 adds the combo rows, their previous values and the saved combos:
 # `rows`, `rows_previous` and `saved_combos`; 6 adds the card's own settings
 # `combo_defaults` and takes the clicks each row repeated out of the stored
-# rows where they match it). The old keys stay in the settings file until
-# phase 6.
-STORE_VERSION = 6
+# rows where they match it; 7 adds the prestige limits `prestige.after_minutes`
+# and `prestige.at_floor` and drops `prestige.mode_level`, see RETIRED_FIELDS).
+# The old keys stay in the settings file until phase 6.
+STORE_VERSION = 7
 
 
 def preset(name):
@@ -1167,6 +1185,13 @@ def normalize_section(value):
         fields = map_retired_suit_rows(fields, preset_name, warnings)
         kept = {}
         for key, item in fields.items():
+            if key in RETIRED_FIELDS:
+                # Read and forgotten, whatever the value: nothing reads it, so
+                # it can neither arm nor move a prestige. The store upgrade
+                # rewrites the section without it.
+                warnings.append(f"strategy.overrides.{preset_name}.{key}: retired in store "
+                                f"version 7 (prestige.at_level is the one level); dropped")
+                continue
             if key == "prestige.rule":
                 # A file may only disarm; arming is the owner's dashboard
                 # switch. An unreadable value still reads as never, so the

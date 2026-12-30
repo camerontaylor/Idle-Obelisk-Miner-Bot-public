@@ -179,14 +179,6 @@ def floor_priority():
     return strategy.current().floor_mode
 
 
-def mode_prestige_level():
-    """The floor mode's own prestige level: HAPPYBOT_PRESTIGE_LEVEL in
-    happybot, PETS_PRESTIGE_LEVEL in pets, else 0 (the XP rules decide).
-    Phase 1 delegate; detect_level reads prestige.mode_level."""
-    from features.policy import strategy
-    return strategy.current().prestige.mode_level
-
-
 def happybot_tiers():
     """Exp tiers in happybot mode: from HAPPYBOT_EXP_FLOOR with the standard
     buffer, from HAPPYBOT_EXP_EXCESS_FLOOR while the stock is in excess

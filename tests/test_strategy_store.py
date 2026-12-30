@@ -19,7 +19,7 @@ from unittest import mock
 import config.settings as s
 from config import strategies
 from config.user_overrides import save_strategy_section
-from features import workflows
+from features import prestige_gate, workflows
 from features.policy import strategy
 
 DATA = Path(__file__).resolve().parent / "data" / "strategy" / "live_2026-12-11.json"
@@ -147,12 +147,12 @@ class StoreActionsTest(StoreTestCase):
             strategy.set_active("challenge")
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
-    def test_a_prestige_target_level_is_not_a_mode_level(self):
-        """mode_level is the floor mode's own level only (pets/happybot). A
-        prestige preset with a level keeps mode_level 0, so the prestige_level
-        watcher stays silent there and the XP / level check decides, exactly as
-        in phase 1 (review follow-up 3, CR F1: the code already did this, this
-        pins it, with the phase 1 adapter as the reference)."""
+    def test_one_prestige_level_per_preset(self):
+        """Plan S2: `prestige.mode_level` merged into `prestige.at_level`. The
+        prestige preset answers like the phase 1 adapter, and the level the
+        `prestige_level` watcher asks an earlier check for is derived from the
+        one level: the "at the latest" level when the Exp buffer is on, else
+        the level itself."""
         save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
         with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True), \
                 mock.patch.object(s, "PRESTIGE_TARGET_LEVEL", 160, create=True), \
@@ -160,13 +160,16 @@ class StoreActionsTest(StoreTestCase):
             record = strategy.current()
             legacy = strategy.legacy_snapshot({"auto_prestige": {"enabled": True}})
         self.assertEqual((record.prestige.rule, record.prestige.at_level), ("level", 160))
-        self.assertEqual(record.prestige.mode_level, 0)
         self.assertEqual(record.prestige, legacy.prestige)          # same as phase 1
-        # The pets preset is a floor mode, so it does carry its own level.
+        self.assertEqual(prestige_gate.early_check_level(record.prestige), 185)
         save_strategy_section(self.root, {"active": "pets", "overrides": {}})
-        with mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 160, create=True):
-            pets = strategy.current()
-        self.assertEqual((pets.prestige.at_level, pets.prestige.mode_level), (160, 160))
+        pets = strategy.current()
+        self.assertEqual((pets.prestige.at_level, pets.prestige.latest_level), (160, 0))
+        self.assertEqual(prestige_gate.early_check_level(pets.prestige), 160)
+        # No level rule, no earlier check: the XP rule and never have none.
+        self.assertEqual(prestige_gate.early_check_level(strategy.Prestige(rule="xp")), 0)
+        self.assertEqual(prestige_gate.early_check_level(
+            strategy.Prestige(rule="never", at_level=160)), 0)
 
     def test_a_hand_edited_store_is_normalized_and_stays_never(self):
         self.write({"strategy": {"active": "nope", "overrides": {
@@ -458,12 +461,10 @@ class MigrationTest(StoreTestCase):
         # prestige preset (review follow-up 4, CR F15).
         self.assertEqual(overrides["prestige"],
                          {"prestige.at_level": 0, "prestige.latest_level": 0})
-        # The floor modes keep the mode's own level apart from the effective
-        # level (CR F2): PETS_PRESTIGE_LEVEL 163 supplies both on pets.
-        self.assertEqual(overrides["pets"],
-                         {"prestige.at_level": 163, "prestige.mode_level": 163})
-        self.assertEqual(overrides["happybot"],
-                         {"prestige.at_level": 137, "prestige.mode_level": 137})
+        # One level per preset (plan S2): PETS_PRESTIGE_LEVEL 163 is pets'
+        # `prestige.at_level`.
+        self.assertEqual(overrides["pets"], {"prestige.at_level": 163})
+        self.assertEqual(overrides["happybot"], {"prestige.at_level": 137})
         self.assertTrue(any(m.startswith("[STRATEGY] migration:") for m in self.warnings),
                         self.warnings)
         # The record is exactly the phase 1 answer for the same configuration.
@@ -560,11 +561,10 @@ class MigrationTest(StoreTestCase):
         self.assertTrue(overrides[strategies.ARMED_KEY])
         self.assertNotIn("prestige.rule", overrides)
 
-    def test_a_zero_floor_mode_level_keeps_the_watcher_silent(self):
-        """PETS_PRESTIGE_LEVEL 0 with a target of 160 gives at_level 160 and
-        mode_level 0: the level rule fires from the target, the pets watcher
-        stays silent, and the generic target never becomes a watcher
-        threshold (review follow-up 4, CR F2)."""
+    def test_a_zero_floor_mode_level_takes_the_generic_target(self):
+        """PETS_PRESTIGE_LEVEL 0 with a target of 160 gives at_level 160: the
+        level rule fires from the target. Since plan S2 that one level is also
+        what the watcher asks an earlier check for."""
         with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": True}), \
                 mock.patch.object(s, "FLOOR_PRIORITY", "pets", create=True), \
                 mock.patch.object(s, "PETS_PRESTIGE_LEVEL", 0, create=True), \
@@ -577,9 +577,9 @@ class MigrationTest(StoreTestCase):
             strategy.ensure_store()
             record = strategy.current()
         self.assertEqual((record.name, record.prestige.rule), ("pets", "level"))
-        self.assertEqual((record.prestige.at_level, record.prestige.mode_level), (160, 0))
-        self.assertEqual(record.prestige.source, "PRESTIGE_TARGET_LEVEL")
-        self.assertEqual(self.saved()["strategy"]["overrides"]["pets"]["prestige.mode_level"], 0)
+        self.assertEqual(record.prestige.at_level, 160)
+        self.assertEqual(prestige_gate.early_check_level(record.prestige), 160)
+        self.assertNotIn("prestige.mode_level", self.saved()["strategy"]["overrides"].get("pets", {}))
 
     def test_a_negative_legacy_level_is_dropped_and_the_rest_migrates(self):
         """A negative old level is dropped with a warning, never clamped, and
@@ -751,6 +751,60 @@ class MigrationTest(StoreTestCase):
         self.assertNotIn("chain.run_floor", overrides)
         self.assertNotIn("drones.protocol", overrides)
 
+    def test_a_version_6_store_loses_mode_level_and_keeps_every_level(self):
+        """Plan S2, store version 7: `prestige.mode_level` merges into
+        `prestige.at_level`. The check always prestiged at `at_level`, so the
+        saved level stays exactly as it was (the live store of 2026-12-30 had
+        pets at_level 180 beside mode_level 163), the arming is untouched and
+        the two new limits are off."""
+        self.write({"strategy": {"active": "pets", "version": 6, "overrides": {
+            "pets": {"prestige.mode_level": 163, "prestige.at_level": 180},
+            "happybot": {"prestige.mode_level": 137, "prestige.at_level": 137},
+            "prestige": {"prestige.at_level": 192, "prestige.mode_level": 192},
+            "deep": {"prestige.mode_level": "abc", "prestige.at_level": 160}}}})
+        strategy.ensure_store()
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        self.assertEqual(saved["overrides"], {
+            "pets": {"prestige.at_level": 180}, "happybot": {"prestige.at_level": 137},
+            "prestige": {"prestige.at_level": 192}, "deep": {"prestige.at_level": 160}})
+        record = strategy.current()
+        self.assertEqual((record.name, record.prestige.rule, record.prestige.at_level),
+                         ("pets", "level", 180))
+        self.assertEqual((record.prestige.after_minutes, record.prestige.at_floor), (0, 0))
+        self.assertEqual(prestige_gate.early_check_level(record.prestige), 180)
+        self.assertTrue(any("prestige.mode_level" in w for w in self.warnings), self.warnings)
+        # A retired key, even an unreadable one, neither arms nor disarms.
+        self.assertEqual(strategy._record({**saved, "active": "deep"}).prestige.rule, "never")
+        # Idempotent: a second start writes nothing.
+        before = self.path.read_text(encoding="utf-8")
+        strategy.ensure_store()
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        # The API no longer takes the retired field.
+        with self.assertRaises(ValueError):
+            strategy.set_field("prestige.mode_level", 150)
+
+    def test_the_limits_are_stored_per_preset_and_do_not_arm(self):
+        """The two limits are ordinary fields: saved as overrides, off by
+        default, and setting one never changes the prestige rule."""
+        save_strategy_section(self.root, {"active": "deep", "overrides": {}})
+        strategy.ensure_store()
+        self.assertEqual(strategy.current().prestige.rule, "never")
+        strategy.set_field("prestige.after_minutes", 240)
+        strategy.set_field("prestige.at_floor", 96)
+        record = strategy.current()
+        self.assertEqual((record.prestige.rule, record.prestige.after_minutes,
+                          record.prestige.at_floor), ("never", 240, 96))
+        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"],
+                         {"prestige.after_minutes": 240, "prestige.at_floor": 96})
+        for key, bad in (("prestige.after_minutes", -1), ("prestige.at_floor", 1000),
+                         ("prestige.after_minutes", 1.5), ("prestige.at_floor", "90"),
+                         ("prestige.after_minutes", True)):
+            with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                strategy.set_field(key, bad)
+        strategy.reset_field("prestige.after_minutes")
+        self.assertEqual(strategy.current().prestige.after_minutes, 0)
+
     def test_old_suit_off_becomes_protocol_off(self):
         """4d: GRAINBOW_CHAIN_SUIT off meant no suit management; it becomes the
         protocol's off row (which differs from the preset, so it seeds)."""
@@ -875,12 +929,14 @@ class FailClosedTest(StoreTestCase):
         """A present but unreadable threshold reads as never, not as the
         preset's own level (review follow-up 5, CR F2)."""
         self.store({"active": "pets", "overrides": {
-            "pets": {"prestige.at_level": "x"}, "happybot": {"prestige.mode_level": -3}}})
+            "pets": {"prestige.at_level": "x"}, "happybot": {"prestige.after_minutes": -3},
+            "prestige": {"prestige.at_floor": "deep"}}})
         record = strategy.current()
         self.assertEqual((record.name, record.prestige.rule), ("pets", "never"))
         section = strategy._read_store()
         self.assertEqual(section["overrides"]["pets"], {"prestige.rule": "never"})
         self.assertEqual(section["overrides"]["happybot"], {"prestige.rule": "never"})
+        self.assertEqual(section["overrides"]["prestige"], {"prestige.rule": "never"})
         self.assertTrue(any("prestige.at_level" in w for w in self.warnings), self.warnings)
         # An absent threshold still inherits the preset's own level.
         self.store({"active": "pets", "overrides": {}})

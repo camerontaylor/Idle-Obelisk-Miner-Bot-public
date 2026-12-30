@@ -301,10 +301,10 @@ class RunTrackerTest(unittest.TestCase):
             with patch.object(floors.s, "FLOOR_PRIORITY", "pets", create=True):
                 self.assertFalse(floors.veinmorph_wanted(25, applied="transmuter", count=500))   # star preference only
 
-    def test_prestige_level_watcher_hits_at_the_mode_level(self):
+    def test_prestige_level_watcher_hits_at_the_prestige_level(self):
         """Owner 2026-12-11: the passive check on frame-loop frames queues
-        auto_prestige once the mode's prestige level is reached (after min
-        run). The separate `level` watcher reads the digits and feeds the run
+        auto_prestige once the prestige level is reached (after min run;
+        since plan S2 the strategy's one level, `prestige.at_level`). The separate `level` watcher reads the digits and feeds the run
         tracker; this check only compares the snapshot with the target. A hit
         also needs the prestige interlock (auto_prestige on): the watcher must
         never start a prestige by itself."""
