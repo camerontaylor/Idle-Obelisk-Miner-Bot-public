@@ -29,14 +29,18 @@ the rule `never` they are never due, and the `prestige_check` step applies
 them after the target hold and before the buff hold (`features/prestige_hold`),
 so a limit prestige is never earlier than the hold rule allows.
 
-Missing means never, per limit:
+Missing means never. Both limits compare numbers kept per run (the run's
+age, its deepest floor), so both first need proof that the bot is following
+that run right now (`run_followed`): a level reading no older than 120 s
+(`detect_level.current_level`) that can belong to the tracker's run
+(`run_tracker.level_in_run`: not more than 5 levels below the run's best).
+A prestige the tracker has not seen yet (the owner's own, while the HUD was
+hidden) shows as no reading, or as a low one for the three readings the
+tracker takes to confirm the drop; in that window the old run's age and
+deepest floor are still stored and are not facts about the new run (review of
+PR #300). Then, per limit:
 
-  after_minutes  needs the run's age from the run tracker *and* a level
-                 reading no older than 120 s (`detect_level.current_level`).
-                 The run clock is only as good as the tracker's view of the
-                 run: a prestige it has not seen yet (the owner's own, while
-                 the HUD was hidden) shows as a level it cannot read or
-                 confirm, and until it can, the old run's age is not a fact.
+  after_minutes  needs the run's age from the run tracker.
   at_floor       needs the run's deepest floor (`econ.deepest_floor`, saved
                  with the run and cleared by a prestige), an exact current
                  floor (`state.current_floor` set and not stale) and a run at
@@ -55,10 +59,11 @@ RULES = ("level", "xp")
 @dataclass(frozen=True)
 class LimitFacts:
     """What the limits compare with. None means unknown, and unknown is never
-    due. `level_fresh` and `floor_exact` say whether the bot is following the
-    run right now; a remembered number without them is not a fact."""
+    due. `run_followed` (a fresh level reading that can belong to the
+    tracker's run) and `floor_exact` say whether the bot is following the run
+    right now; a remembered number without them is not a fact."""
     run_s: float | None = None
-    level_fresh: bool = False
+    run_followed: bool = False
     deepest_floor: int | None = None
     floor_exact: bool = False
 
@@ -67,7 +72,7 @@ def limit_facts(now=None):
     """The live facts. Never raises: a part that cannot be read stays unknown."""
     import time
     now = time.time() if now is None else float(now)
-    run_s, level_fresh, deepest, floor_exact = None, False, None, False
+    run_s, run_followed, deepest, floor_exact = None, False, None, False
     try:
         from features import run_tracker
         value = run_tracker.snapshot().get("run_s")
@@ -75,10 +80,11 @@ def limit_facts(now=None):
     except Exception:
         run_s = None
     try:
-        from features import detect_level
-        level_fresh = detect_level.current_level(now) is not None
+        from features import detect_level, run_tracker
+        level = detect_level.current_level(now)
+        run_followed = level is not None and run_tracker.level_in_run(level) is True
     except Exception:
-        level_fresh = False
+        run_followed = False
     try:
         import config.app_state as state
         floor_exact = (getattr(state, "current_floor", None) is not None
@@ -88,7 +94,7 @@ def limit_facts(now=None):
         deepest = value if value > 0 else None
     except Exception:
         deepest, floor_exact = None, False
-    return LimitFacts(run_s=run_s, level_fresh=level_fresh,
+    return LimitFacts(run_s=run_s, run_followed=run_followed,
                       deepest_floor=deepest, floor_exact=floor_exact)
 
 
@@ -118,12 +124,14 @@ def limits_due(prestige, facts=None, min_run_s=0.0):
             facts = limit_facts()
         run_s = facts.run_s if isinstance(facts.run_s, (int, float)) \
             and not isinstance(facts.run_s, bool) and facts.run_s >= 0 else None
+        if facts.run_followed is not True:
+            # One answer for both limits: without a level reading of this run
+            # no per-run number is trusted.
+            return False, "limit not checked: no recent level reading of this run"
         due, parts = False, []
         if minutes:
             if run_s is None:
                 parts.append(f"after {minutes} min: run age unknown")
-            elif facts.level_fresh is not True:
-                parts.append(f"after {minutes} min: no recent level reading")
             elif run_s >= minutes * 60.0:
                 due = True
                 parts.append(f"after {minutes} min: run {run_s / 60:.1f} min, reached")

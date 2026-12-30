@@ -471,8 +471,14 @@ preset like the level. Both are 0, off, until set:
 
 | Field | Prestige when | Needs, or it does not fire |
 |---|---|---|
-| `prestige.after_minutes` | the run is this many minutes old | the run age and a level reading no older than 120 s |
+| `prestige.after_minutes` | the run is this many minutes old | the run age |
 | `prestige.at_floor` | the deepest floor reached in this run is this floor | the deepest floor, an exact current floor, a run at least `min_run_s` (300 s) old |
+
+Both also need a level reading no older than 120 s that can belong to the run
+the tracker is timing (not more than 5 levels below its best). After a
+prestige by hand the tracker needs three low readings to start the new run;
+until then the old run's age and deepest floor are not used, and the line
+reads `limit not checked: no recent level reading of this run`.
 
 Whichever of level, time and floor comes first ends the run. A limit only
 counts while Auto-Prestige is on (rule `level` or `xp`); it does not override

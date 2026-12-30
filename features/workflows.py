@@ -1686,16 +1686,21 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     return True
 
 
-def _prestige_limits(due, why, min_run_s):
+def _prestige_limits(due, why, min_run_s, prestige=None):
     """Plan S2 (owner 2026-12-30): the strategy's two limits, "after minutes"
     and "at floor" (features/prestige_gate.limits_due). A limit can only make
     a check that is not due yet due; it runs before `_prestige_hold`, so the
     buff hold still applies, and after the target hold, which returns first.
     Both limits are 0 (off) unless the owner set one; an unknown fact is never
-    due. Returns (due, why)."""
+    due. `prestige` is the record the caller already decided on: one decision
+    reads one record, or a preset switch between two reads could pair one
+    preset's hard cap with another's limit (review of PR #300). Returns
+    (due, why)."""
     try:
-        from features.policy import strategy
-        hit, text = prestige_gate.limits_due(strategy.current().prestige, min_run_s=min_run_s)
+        if prestige is None:
+            from features.policy import strategy
+            prestige = strategy.current().prestige
+        hit, text = prestige_gate.limits_due(prestige, min_run_s=min_run_s)
     except Exception as exc:   # a limit failure never prestiges
         return due, f"{why}; limit check failed ({type(exc).__name__}: {exc})"
     if text:
@@ -1769,7 +1774,7 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
                        f"({'unread' if exp is None else exp} charges)")
         if not due and stall is not None and stall >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
-        due, why = _prestige_limits(due, why, min_run)
+        due, why = _prestige_limits(due, why, min_run, prestige)
         due, why = _prestige_hold(due, why, wf, hard=bool(top > target and best >= top))
         _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
         if not due:
@@ -1786,7 +1791,7 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
         snap = run_tracker.snapshot()
         if snap["stall_s"] is not None and snap["stall_s"] >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
-    due, why = _prestige_limits(due, why, min_run)
+    due, why = _prestige_limits(due, why, min_run, prestige)
     due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
     if not due:

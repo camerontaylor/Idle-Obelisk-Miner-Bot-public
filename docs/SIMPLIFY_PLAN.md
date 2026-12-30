@@ -235,10 +235,14 @@ As built:
   `prestige_check` step asks it on all three of its paths (level, XP, stall)
   after the target hold and before the buff hold. A limit only ever turns
   "not due" into "due", and only while the rule is `level` or `xp`.
-- What "fresh" means. After minutes: the run tracker's run age and a level
-  reading no older than 120 s. At floor: `econ.deepest_floor()` above 0, an
-  exact current floor (`state.current_floor` set and not stale) and a run at
-  least as old as the step's `min_run_s`. Anything else is not due.
+- What "fresh" means. Both limits first need a level reading no older than
+  120 s that can belong to the tracker's run (`run_tracker.level_in_run`: not
+  more than 5 levels below the run's best), because after a prestige the
+  tracker has not confirmed yet the old run's age and deepest floor are still
+  stored (PR #300 review). Then, after minutes: the run tracker's run age. At
+  floor: `econ.deepest_floor()` above 0, an exact current floor
+  (`state.current_floor` set and not stale) and a run at least as old as the
+  step's `min_run_s`. Anything else is not due.
 - `prestige.mode_level`: the check always prestiged at `at_level`, so the
   migration keeps every saved `at_level` as it is and drops the second number
   (the live store had pets at 180 beside a `mode_level` of 163). **One

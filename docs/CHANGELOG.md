@@ -28,9 +28,10 @@ Local, unversioned changes (`config/user_workflows.json`,
   ("Prestige at floor", 0 to 999). Both are 0, off, in every preset, so nothing changes
   until one is set. `prestige_gate.limits_due` reads them; the check step applies them
   after the target hold and before the buff hold, only while the rule is `level` or `xp`.
-  A missing fact is never due: the time limit needs the run age and a level reading no
-  older than 120 s; the floor limit needs the run's deepest floor, an exact current floor
-  and a run at least `min_run_s` old. The card's summary line names a set limit
+  A missing fact is never due: both need a level reading no older than 120 s that can
+  belong to the run the tracker is timing; the time limit then needs the run age, the
+  floor limit the run's deepest floor, an exact current floor and a run at least
+  `min_run_s` old. The card's summary line names a set limit
   ("prestiges at level 160, or after 240 min").
 - `prestige.mode_level` merged into `prestige.at_level` (store version 7). The check
   always prestiged at `at_level`, so every saved `at_level` stays as it is and the second
@@ -49,7 +50,15 @@ Local, unversioned changes (`config/user_workflows.json`,
   set. New cases 19 to 24: both limits default to never in every preset; each fires only
   when set, with the rule allowing a prestige and its fact fresh; the real check step
   takes a limit behind the target hold and in front of the buff hold.
-- Verified: `tools/run_tests.sh` on `test_prestige_safety` (41 tests), `test_strategy_store`,
+- Review of PR #300 (CodeRabbit and Codex, both taken). (1) After a prestige by hand
+  the tracker keeps the old run until three low level readings confirm the drop, while
+  the level reading is fresh at once, so a time or floor limit the old run had passed
+  could have ended the new run in its first seconds. Both limits now need a level
+  reading that can belong to the tracker's run (`run_tracker.level_in_run`, the
+  tracker's own 5-level drop margin); safety case 23a drives it through the real
+  tracker. (2) The limit check read the strategy record a second time; it now gets the
+  record the level/XP check decided on (case 23b).
+- Verified: `tools/run_tests.sh` on `test_prestige_safety` (43 tests), `test_strategy_store`,
   `test_strategy_adapter`, `test_settings_migration`, `test_prestige_hold`,
   `test_strategy_api`, `test_autoplay`, `test_workflow_engine`, `test_policy_journal`,
   `test_settings_patch_api`, `test_combos_store`, `test_combos_api`,
