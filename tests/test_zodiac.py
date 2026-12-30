@@ -369,7 +369,7 @@ class MaxedSignTest(unittest.TestCase):
             {"stats": {"stars_super_star_upgrades_array": {str(i): 1 for i in range(8)}}}), 0)
 
     def test_every_sign_is_labelled_priced_capped_and_selectable(self):
-        """What a newly discovered star needs (last: Hercules, 2026-12-28)."""
+        """What a newly discovered star needs (last: Draco, 2026-12-31)."""
         from config import registry
         from features import currency_panel
         from game import star_costs
@@ -409,6 +409,28 @@ class MaxedSignTest(unittest.TestCase):
         self.assertTrue(floors._floor_maxed(46, maxed))
         self.assertFalse(floors._floor_maxed(73, maxed))
         self.assertFalse(floors._floor_maxed(83, maxed))
+
+    def test_draco_glyph_of_another_floor_is_read(self):
+        """The template is the crop the bot saved on floor 86; this is the one
+        it saved on floor 82 (both 2026-12-31, read as "?" until then)."""
+        name, score = zodiac.classify(frame("floors/sign_draco_floor_82.png"))
+        self.assertEqual(name, "draco")
+        self.assertGreater(score, 0.95)
+        self.assertEqual(zodiac.SIGNS[15], "draco")      # its index in stars_star_level_array
+
+    def test_draco_differs_from_every_other_sign(self):
+        crop = zodiac.templates()["draco"]
+        for name, tpl in zodiac.templates().items():
+            if name != "draco":
+                self.assertLess(float(cv2.matchTemplate(crop, tpl, cv2.TM_CCOEFF_NORMED)[0][0]), 0.6, name)
+
+    def test_an_unread_glyph_may_be_draco_only_on_its_own_floors(self):
+        floors.S._sign_names = {46: None, 86: None, 90: None}
+        self.addCleanup(setattr, floors.S, "_sign_names", {})
+        maxed = set(zodiac.SIGNS) - {"draco"}
+        self.assertTrue(floors._floor_maxed(46, maxed))
+        self.assertFalse(floors._floor_maxed(86, maxed))
+        self.assertFalse(floors._floor_maxed(90, maxed))
 
     def test_a_frame_caught_while_the_tab_draws_loses_signs(self):
         """The defect, from two crops the live bot saved on 2026-12-25: an
@@ -533,8 +555,8 @@ class PreviousRunsExportTest(unittest.TestCase):
         self.assertEqual(zodiac.permanent_cap_bonus(), zodiac.cap_bonus())
 
     def test_every_sign_but_the_new_ones_is_maxed(self):
-        # Hercules was not discovered yet in this export (level 0)
-        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion", "hercules"})
+        # Hercules and Draco were not discovered yet in this export (level 0)
+        self.assertEqual(set(zodiac.SIGNS) - set(zodiac.maxed_signs()), {"orion", "hercules", "draco"})
 
     def test_star_chasing_skips_the_maxed_floors_and_takes_orions(self):
         # floor 69, not 67: STAR_AVOID_BOMB_PENALTY drops a star on 67-68

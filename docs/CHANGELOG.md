@@ -11,6 +11,36 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Draco, the sixteenth star: star priority could not see it (branch `feat/star-draco`)
+
+- Problem (owner 2026-12-31: "the star priority code doesn't appear to be respecting the
+  priorities", list `cheapest, roman, industrial, w1, w2`): the owner had discovered a new
+  star, Draco (floors 82, 84, 86, 88, 90: Roman and Industrial). The bot had no glyph
+  template, level, cap or cost for it, so the floor panel read its floor as "?" (22 reads
+  from 07:10, on 82, 86 and 90). `cheapest` drops a floor it cannot rank while another can
+  be ranked, so Draco's floor was out before `roman` and `industrial` were looked at, and
+  the bot parked on Orion (65, 69) or Hercules (76) although Draco's next level (422500) was
+  the cheapest of the three (Orion 8: 666095, Hercules 7: 806448). The rule itself did what
+  [STAR_PRIORITY.md](STAR_PRIORITY.md) says; the input was missing.
+- Change: Draco added everywhere a star is listed: `zodiac.SIGNS` (index 15 of
+  `stars_star_level_array`), `BASE_CAPS` 20, `SIGHTING_FLOORS`, `game/star_costs.py`
+  (wiki table, levels 2-22), the `draco` tag of `STAR_PRIORITY`, the Currencies row and its
+  label template, the dashboard icon, and the floor panel glyph
+  `images/floors/signs/draco.png` (a crop the bot saved on floor 86).
+  `MAXED_FOLLOW_FLOOR` 83 -> 90 (the deepest star floor, used without `veins_unlocked_to`).
+- Not changed: on floor 82 Draco is still ignored while `STAR_AVOID_BOMB_PENALTY` is on
+  (Arcusite, floors 79-82); and with `cheapest` first, the zone tags behind it only break
+  ties. A seventeenth star will read "?" the same way until it is added (the log line
+  `star floor panel refreshed` shows the "?").
+- Verified: `tests.test_star_priority` (the panel of 08:30 with the owner's list: 65 while
+  the glyph is unread, 86 once it is named), `tests.test_zodiac` (the floor-82 crop reads as
+  Draco at > 0.95, all 24 saved crops did by hand; no other sign above 0.6),
+  `tests.test_currency_panel` and `tests.test_star_levels` on frames captured by agent jobs
+  on 2026-12-31 09:26-09:27 (Draco 3/22, 192278 of 422500), `tests.test_resource_panel`,
+  `tests.test_policy_activities`, `tests.test_settings_patch_api`.
+- Unverified: a full floor panel frame with Draco is not in the tests (only the saved
+  crops); the live bot shows the result once deployed.
+
 ### Workflow editor: unused step types and conditions removed, Save writes only the differences (S7; branch `feat/simplify-s7-editor`)
 
 - Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) S7, editor item): the editor offered step

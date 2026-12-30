@@ -56,6 +56,14 @@ class ReadRowsTest(Clean):
         self.assertEqual([r["cost"] for r in rows], [524000, 175000])
         self.assertFalse(any(sl.affordable(r) for r in rows))
 
+    def test_draco_row_below_hercules(self):
+        """Frame of 2026-12-31 09:26: Hercules' row is scrolled half out and
+        is not read; Draco is 3/22 with 192278 of the 422500 its next level costs."""
+        rows = sl.read_rows(frame("draco"))
+        self.assertEqual([(r["sign"], r["level"], r["cap"], r["have"], r["cost"], r["lit"]) for r in rows],
+                         [("draco", 3, 22, 192278, 422500, False)])
+        self.assertFalse(sl.affordable(rows[0]))
+
     def test_a_row_flashing_after_its_purchase_is_not_offered(self):
         self.assertEqual([r["sign"] for r in sl.read_rows(frame("flash")) if sl.affordable(r)], ["aquarius"])
 

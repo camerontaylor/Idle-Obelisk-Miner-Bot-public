@@ -47,6 +47,19 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(choose(("orion", "hercules", "cheapest")), 59)
         self.assertEqual(choose(("orion", "hercules", "cheapest"), floors=[5, 22, 66]), 66)
 
+    def test_a_named_draco_is_the_cheapest_star_of_2026_12_31(self):
+        """The owner's list and the panel of 2026-12-31 08:30 (floor 68, Hercules,
+        already dropped for its bomb penalty). Draco 3 costs 422500 and Orion 8
+        666095, but the Draco glyph had no template, read "?" and was not
+        ranked, so the bot parked on Orion's floor 65 and the tags behind
+        `cheapest` never saw floor 86."""
+        tags = ("cheapest", "roman", "industrial", "w1", "w2")
+        levels = {"orion": 8, "hercules": 6, "draco": 3}
+        unread = sp.choose([65, 86], tags, signs={65: "orion", 86: None}, levels=levels, caps=CAPS)
+        named = sp.choose([65, 86], tags, signs={65: "orion", 86: "draco"}, levels=levels, caps=CAPS)
+        self.assertEqual((unread, named), (65, 86))
+        self.assertEqual(star_costs.cost("draco", 3), 422500)     # the Stars page, 2026-12-31
+
     def test_cheapest_is_the_lowest_cost_of_the_next_level(self):
         costs = {SIGNS[f]: star_costs.cost(SIGNS[f], LEVELS[SIGNS[f]]) for f in ALL if SIGNS[f]}
         self.assertEqual(costs, {"aries": 10408, "scorpio": 34939, "cancer": 469, "orion": 158750,
