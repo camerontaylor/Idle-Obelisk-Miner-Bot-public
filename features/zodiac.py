@@ -216,18 +216,10 @@ def cap(name, bonus=None):
 
 def maxed_signs(levels=None, bonus=None):
     """The signs at their effective level cap (BASE_CAPS plus the bought
-    "Star Level Caps" bonus), which star chasing skips. The STAR_SIGN choice
-    is never skipped. Empty when no export is read."""
+    "Star Level Caps" bonus), which star chasing skips, also when
+    STAR_PRIORITY names the sign (owner 2026-12-30). Empty when no export is
+    read."""
     levels = _read_levels() if levels is None else levels
     bonus = cap_bonus() if bonus is None else bonus
-    keep = wanted()
     return frozenset(name for name, level in (levels or {}).items()
-                     if name != keep and name in BASE_CAPS
-                     and level >= BASE_CAPS[name] + bonus)
-
-
-def wanted():
-    """settings STAR_SIGN (Floors, live): the sign star chasing goes for, or
-    None ("any": the zone / deepest rules alone)."""
-    value = str(getattr(s, "STAR_SIGN", "any") or "any").strip().lower()
-    return value if value in SIGNS else None
+                     if name in BASE_CAPS and level >= BASE_CAPS[name] + bonus)

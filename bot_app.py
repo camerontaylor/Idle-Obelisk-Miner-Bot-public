@@ -58,7 +58,11 @@ def run():
     start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
     state.detect_floor_enabled = bool(getattr(_settings_mod, "DETECT_FLOOR_ENABLED", True))
-    state.star_catcher_enabled = bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True))
+    # The dashboard's Stars switch is saved; the startup setting is only the
+    # default for an account that never switched it.
+    from features import stars as _stars_startup
+    state.star_catcher_enabled = _stars_startup.startup_enabled(
+        bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True)))
     state.gem_statistics_enabled = _settings_mod.GEM_STATISTICS_ENABLED_DEFAULT
     state.screenshot_visible = _settings_mod.SCREENSHOT_VISIBLE_DEFAULT
 

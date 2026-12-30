@@ -150,6 +150,16 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .run-label{min-width:0;cursor:pointer}
 .run-name{display:block;font-size:.96rem;font-weight:600;color:var(--text-hi)}
 .run-key{display:block;font-family:var(--font);font-size:.64rem;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A strategy row says what it does in plain words under its name (always shown: no tap needed on a phone). */
+.run-desc{display:block;font-size:.74rem;color:var(--text-dim);line-height:1.4}
+.strat-row .run-label{cursor:default}
+.strat-tag{margin-right:6px;font-size:.7rem;font-weight:700;color:var(--accent-hi);white-space:nowrap}
+.strat-row .run-ctl{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.strat-row .run-ctl input[type=number]{width:76px}
+[data-run-place]:not(:empty){border-top:1px solid var(--border)}
+/* A workflow row whose switch is an activity: the state, and where to change it. */
+.wf-policy{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 10px;border-radius:999px;border:1px solid var(--border-hi);background:transparent;color:var(--text-dim);font-family:var(--font-ui);font-size:.74rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.wf-policy.on{color:var(--green);border-color:rgba(34,197,94,.45)}
 .run-hint{grid-column:1/-1;font-size:.74rem;color:var(--text-dim);line-height:1.45;padding:2px 0 4px}
 .run-ctl{display:flex;align-items:center;gap:6px}
 .run-ctl select,.run-ctl input{min-height:40px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);font-size:16px;outline:none}
@@ -159,6 +169,18 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .run-ctl select:focus,.run-ctl input:focus{border-color:var(--accent)}
 .run-step{width:40px;height:40px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg-card2);color:var(--text-hi);font-size:1.25rem;line-height:1;cursor:pointer}
 .run-step:active{background:var(--border)}
+.run-row.run-wide{grid-template-columns:minmax(0,1fr)}
+/* Ordered tag list (dashboard-tags.js): chips in priority order and a grouped "Add" select */
+.tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.cfg-row.wide .tags{grid-column:1/-1}
+.tag{display:inline-flex;align-items:center;min-height:40px;border:1px solid var(--accent);border-radius:8px;background:rgba(59,130,246,.2);color:var(--text-hi);font-size:.82rem;overflow:hidden}
+.tag-name{padding:0 2px;white-space:nowrap}
+.tag-n{margin-right:5px;color:var(--text-dim);font-size:.72rem}
+.tag-btn{min-width:34px;min-height:40px;padding:0;border:0;background:transparent;color:var(--text-hi);font-size:1.15rem;line-height:1;cursor:pointer}
+.tag-btn:disabled{color:var(--text-dim);opacity:.35;cursor:default}
+.tag-tail{padding:0 10px;border-style:dashed;border-color:var(--border-hi);background:transparent;color:var(--text-dim)}
+.tags .tag-add{min-height:40px;max-width:140px;padding:0 8px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);font-size:16px;outline:none}
+.tags .tag-add:focus{border-color:var(--accent)}
 .run-row[data-state="saving"] .run-name::after{content:" …";color:var(--yellow)}
 .run-row[data-state="saved"] .run-name::after{content:" ✓";color:var(--green)}
 .run-row[data-state="error"] .run-name::after{content:" !";color:var(--red)}

@@ -53,8 +53,8 @@ test('typed values are checked before they are sent', async () => {
   assert.equal(v.sent.length, 0);
   assert.equal(v.toasts.filter(t => t[1]).length, 2);
   await input('farm_floor', 'int', ' 70 ');
-  await input('when_done', 'json', '{"stars":{"STAR_PREFER_ZONE":"deepest"}}');
-  assert.deepEqual(v.sent.map(s => s[2]), [{farm_floor: 70}, {when_done: {stars: {STAR_PREFER_ZONE: 'deepest'}}}]);
+  await input('when_done', 'json', '{"stars":{"STAR_PRIORITY":["deepest"]}}');
+  assert.deepEqual(v.sent.map(s => s[2]), [{farm_floor: 70}, {when_done: {stars: {STAR_PRIORITY: ['deepest']}}}]);
 });
 
 test('reordering the open targets leaves the done ones in their places', async () => {

@@ -468,7 +468,7 @@ the reasons change), `[PRESTIGE] prestige hold over after N min`,
 
 ### Limits: after minutes, at floor (2026-12-30)
 
-Two more ways to end a run, on the Strategy card (group Prestige), saved per
+Two more ways to end a run, in the Prestige section on Home, saved per
 preset like the level. Both are 0, off, until set:
 
 | Field | Prestige when | Needs, or it does not fire |
@@ -743,7 +743,7 @@ Coordinates are full-resolution screen pixels.
   a floor moves there at once, closes the panel and switches floor Auto off.
   Zodiac floors carry a teal square icon (BGR 128,128,0) beside the floor
   (2026-12-03: Taurus 3, Gemini 9, Aries 22); the icon holds the sign's coloured glyph
-  (read by `features/zodiac.py` for STAR_SIGN, 2026-12-13); on such a floor the HUD shows a
+  (read by `features/zodiac.py` for the star tags of `STAR_PRIORITY`, first built as STAR_SIGN on 2026-12-13); on such a floor the HUD shows a
   telescope + sign box at (0-90, 520-560) and gold sign stars drift across.
   The panel lists only floors reached in this run (17 rows of buttons at
   13 min after a prestige); until floor 42 is cleared the World 2 tab shows

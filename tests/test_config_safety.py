@@ -123,7 +123,7 @@ class SalvageTests(unittest.TestCase):
                 loaded = load_user_settings(root)
             self.assertEqual(caught, [])
             self.assertEqual(user_overrides.DROPPED, {})
-            self.assertEqual(loaded["stars"]["STAR_PREFER_ZONE"], "deepest")
+            self.assertEqual(loaded["stars"], {"STAR_PRIORITY": ["deepest"]})   # carried, old key gone
 
     def test_live_file_loads_without_drops(self):
         from config import user_overrides

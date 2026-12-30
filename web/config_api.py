@@ -475,20 +475,44 @@ def _strategy_needs_confirm(result):
                              + (f" at {level}" if rule == "level" else "") + ")"}), 409
 
 
+def _set_sell_mode(strategy, mode, kwargs):
+    """The Sell control: off / surplus / targets. The strategy holds whether
+    the run sells (`buy.sell_surplus`); the setting SELL_MODE holds how
+    (`pass` or `targets`). The setting is saved first: with it wrong the
+    switch would sell by the other rule."""
+    from config import strategies as strategy_schema
+    if mode not in strategy_schema.SELL_MODES:
+        raise ValueError(f"sell.mode: expected one of {', '.join(strategy_schema.SELL_MODES)}")
+    if mode != "off":
+        patch_settings({"selling": {"SELL_MODE": "targets" if mode == "targets" else "pass"}})
+    result = strategy.set_sell(mode != "off", **kwargs)
+    # The payload was built inside the commit; a no-op commit still answers it.
+    return result if result.get("needs_confirm") else strategy.payload()
+
+
 @config_bp.route("/api/strategy/field", methods=["POST"])
 def strategy_field():
     """Save one strategy field on the active preset ({"key", "value", "preset",
-    "confirm"}). `preset` is the active preset the card was showing; a stale
-    edit is refused instead of landing on another preset."""
+    "confirm"}), or one of the three controls (strategies.CONTROL_KEYS; the
+    Chain control also takes "floor"). `preset` is the active preset the card
+    was showing; a stale edit is refused instead of landing on another preset."""
+    from config import strategies as strategy_schema
     from features.policy import strategy
     try:
         body = _strategy_body()
         if body is None:
             return jsonify({"ok": False, "error": "expected a JSON object"}), 400
         confirm, expect = _strategy_confirmation(body)
-        result = strategy.set_field(body.get("key"), body.get("value"),
-                                    preset=body.get("preset"),
-                                    confirm=confirm, expect=expect)
+        key, value = body.get("key"), body.get("value")
+        kwargs = {"preset": body.get("preset"), "confirm": confirm, "expect": expect}
+        if key == strategy_schema.CONTROL_PRESTIGE:
+            result = strategy.set_prestige(value, **kwargs)
+        elif key == strategy_schema.CONTROL_CHAIN:
+            result = strategy.set_chain(value, body.get("floor") or 0, **kwargs)
+        elif key == strategy_schema.CONTROL_SELL:
+            result = _set_sell_mode(strategy, value, kwargs)
+        else:
+            result = strategy.set_field(key, value, **kwargs)
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})

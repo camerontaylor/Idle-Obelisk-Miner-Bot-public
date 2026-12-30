@@ -141,7 +141,6 @@ AF_NAMES = BOMB_NAMES
 VEIN_ICON = "workflows/bomb_interface/veinmorph_bomb_tpl.png"
 VEIN_ICON_ROI = (541, 1081, 641, 1171)
 VEIN_ICON_THR = 0.7       # a recharge timer may cover part of the icon
-STAR_PREFER_DEFAULT = "19-24"   # the floor manager's star_floor prefer_floors
 EARLY_BOMBS = bp.EARLY                  # Plenty and the Transmuter
 DESTRUCT_BOMBS = bp.DESTRUCT            # Mega and Infinity
 AF_SLOT_ROI = (60, 970, 160, 1050)
@@ -226,7 +225,7 @@ def star_target(maxed_ok=False):
     usable = [f for f in _sign_floors if cap is None or f <= cap]
     if active_priority() not in ("stars", "platinize"):
         usable = [f for f in usable if f >= 19]     # a buff park's floor minimum (activities.star_park)
-    return pick_sign(usable, star_prefer(STAR_PREFER_DEFAULT)[0], maxed_ok) if usable else None
+    return pick_sign(usable, None, maxed_ok) if usable else None
 
 
 def signs_outgrown():
@@ -344,7 +343,7 @@ _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
 _sign_floors_ts = 0.0  # when that read happened
 _sign_read_max = 0     # the deepest floor reached when the signs were read
 _sign_missing = False  # that read lacked a star that must be there (_missing_signs)
-_sign_names = {}       # {star floor: zodiac sign or None} from the same read (STAR_SIGN)
+_sign_names = {}       # {star floor: zodiac sign or None} from the same read (the sign tags of STAR_PRIORITY)
 SIGN_RECHECK_S = 600.0
 # A look whose panel did not open is retried after this, not SIGN_RECHECK_S:
 # 2026-12-18 the first look after a restart failed silently and the next was
@@ -1635,25 +1634,6 @@ def _mark_world1_done(log):
     log(f"[FLOORS] World 1 floor 42 reached ({minutes} min after the prestige)")
 
 
-def parse_range(text):
-    """"19-24" -> (19, 24); blank or bad -> None."""
-    try:
-        a, b = (int(x) for x in str(text).split("-", 1))
-        return (min(a, b), max(a, b))
-    except (TypeError, ValueError):
-        return None
-
-
-class StarPrefer(tuple):
-    """A star preference that keeps its direction through the tuple-based
-    helpers (`bomb_policy.prefer_ranges`): lowest means the first floor inside
-    the ranges instead of the deepest. Plain tuples and lists stay deepest."""
-    def __new__(cls, ranges, lowest=False):
-        obj = super().__new__(cls, ranges)
-        obj.lowest = bool(lowest)
-        return obj
-
-
 def sign_note():
     """ ' (59 sagittarius, 22 ?)' for the log: the signs of the last read."""
     if not _sign_names:
@@ -1662,11 +1642,6 @@ def sign_note():
     maxed = zodiac.maxed_signs()
     return " (" + ", ".join(f"{f} {n or '?'}" + (" maxed" if n in maxed else "")
                             for f, n in sorted(_sign_names.items())) + ")"
-
-
-def sign_floors_of(sign, usable):
-    """The floors in `usable` whose last read sign is `sign`."""
-    return [f for f in usable if _sign_names.get(int(f)) == sign]
 
 
 def sign_maxed(floor):
@@ -1696,58 +1671,6 @@ def _floor_maxed(floor, maxed):
     return bool(unnamed) and unnamed <= set(maxed)
 
 
-def star_rank_mode():
-    """settings STAR_PREFER_ZONE when it ranks star floors by the star's own
-    level instead of by floor range (owner 2026-12-25): "most_left" (the sign
-    with the most levels still to gain) or "least_level" (the lowest level).
-    None for every other choice, which keeps the zone rules."""
-    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
-    return zone if zone in ("most_left", "least_level") else None
-
-
-# STAR_PREFER_ZONE choices that order the star floors by floor band: the
-# deepest usable floor inside the first band that has one, then the deepest
-# outside every band. Owner 2026-12-29, "roman_or_w2w1": floors 79 and deeper
-# (Roman on) first, then 66 and shallower, and 67-78 last (the lower bound was
-# 72 until the owner moved it on 2026-12-30).
-STAR_FLOOR_TIERS = {
-    "roman_or_w2w1": ((79, 10 ** 6), (1, 66)),
-}
-
-
-def star_floor_tiers():
-    """The floor bands of the STAR_PREFER_ZONE choice, in order, or None when
-    the choice is not one of STAR_FLOOR_TIERS."""
-    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
-    return STAR_FLOOR_TIERS.get(zone)
-
-
-def _rank_by_level(usable, mode):
-    """The star floor in `usable` whose sign has the most levels left to gain
-    ("most_left") or sits at the lowest level ("least_level"); the deepest
-    floor breaks a tie. None when no usable floor carries a readable sign with
-    a known cap, or when no export has been read: the caller then falls back
-    to the zone and deepest rules."""
-    from features import zodiac
-    levels = zodiac.levels()
-    if not levels:
-        return None
-    bonus = zodiac.cap_bonus()
-    best = None
-    for floor in usable:
-        name = _sign_names.get(int(floor))
-        if not name or name not in zodiac.BASE_CAPS:
-            continue
-        level = levels.get(name)
-        if level is None:
-            continue
-        left = zodiac.BASE_CAPS[name] + bonus - level
-        key = left if mode == "most_left" else -level
-        if best is None or (key, int(floor)) > best[:2]:
-            best = (key, int(floor))
-    return best[1] if best else None
-
-
 def bomb_penalty_floor(floor):
     """settings.STAR_AVOID_BOMB_PENALTY (live; owner 2026-12-30) is on and the
     floor has an ore with a bomb recharge penalty (ore_map.bomb_recharge_factor
@@ -1759,132 +1682,58 @@ def bomb_penalty_floor(floor):
     return factor is not None and factor < 1
 
 
-def pick_sign(usable, prefer=None, maxed_ok=False):
-    """The star floor to park on: the deepest one inside `prefer` (owner
-    2026-12-04: the Virtual zone 19-24 first, for its veins), else the
-    deepest. Several ranges (STAR_PREFER_ZONE "virtual+cloud"): the deepest
-    inside any of them. A `StarPrefer(lowest=True)` (Stone-lowest, platinize)
-    takes the first inside instead.
+def pick_sign(usable, priority=None, maxed_ok=False):
+    """The star floor to go to, by the tag list `priority` (None: the live
+    one, star_priority()); docs/STAR_PRIORITY.md has the rule.
 
-    STAR_SIGN (owner 2026-12-13: "chases a particular star. In this case
-    scorpio") comes first: a usable floor with that sign wins (the deepest
-    of them), whatever the zone; when no usable floor has it, the rules
-    above pick as before.
+    Two filters come before the list. With STAR_AVOID_BOMB_PENALTY (owner
+    2026-12-30) a star on a floor whose ore slows the bomb recharge
+    (bomb_penalty_floor) is not a star floor at all: None when only such
+    floors are left. A star at its level cap (zodiac.maxed_signs, owner
+    2026-12-18) is none either, also when the list names its sign: None when
+    only maxed star floors are left, unless `maxed_ok` (STAR_CHASE_MAXED,
+    owner 2026-12-27, for super stars), and then the list picks among them.
 
-    Owner 2026-12-18: a star at its level cap (zodiac.maxed_signs, from the
-    stats export) is not a star floor here, unless it is the STAR_SIGN
-    choice. None when only maxed star floors are left, unless `maxed_ok`
-    (STAR_CHASE_MAXED, owner 2026-12-27, for super stars): then the rules here
-    pick among the maxed ones.
-
-    Owner 2026-12-25: STAR_PREFER_ZONE "most_left" / "least_level" rank the
-    usable floors by the star's own level (star_rank_mode), after STAR_SIGN
-    and instead of the zone; the deepest floor breaks a tie. A floor whose
-    glyph is unread is skipped by the ranking, and only when NO usable floor
-    can be ranked do the rules above pick instead. An explicit `prefer`
-    (platinize, stone_lowest) wins over the level order.
-
-    Owner 2026-12-29: a STAR_PREFER_ZONE in STAR_FLOOR_TIERS ("roman_or_w2w1")
-    orders the floors by band: the deepest inside the first band that has a
-    usable floor, else the deepest. After STAR_SIGN, and an explicit `prefer`
-    wins over it too.
-
-    Owner 2026-12-30: with STAR_AVOID_BOMB_PENALTY a star on a floor whose ore
-    slows the bomb recharge (bomb_penalty_floor) is not a star floor at all:
-    it is dropped first, before STAR_SIGN and `maxed_ok`. None when only such
-    floors are left."""
-    from features import zodiac
-    usable = [f for f in usable if not bomb_penalty_floor(f)]
+    Then features/star_priority.py `choose` walks the tags: a filter (zone,
+    world, sign, target_veins) keeps its floors when it has any, an order
+    (cheapest, most_left, least_level, shallowest) keeps the best, and the
+    deepest floor still in is the answer."""
+    from features import star_priority as sp, zodiac
+    usable = [int(f) for f in usable if not bomb_penalty_floor(f)]
     if not usable:
         return None
     maxed = zodiac.maxed_signs()
     if maxed:
-        left = [f for f in usable if not _floor_maxed(int(f), maxed)]
+        left = [f for f in usable if not _floor_maxed(f, maxed)]
         if not left and not maxed_ok:
             return None
         usable = left or usable
-    sign = zodiac.wanted()
-    if sign:
-        mine = sign_floors_of(sign, usable)
-        if mine:
-            return mine[-1]
-    mode = star_rank_mode()
-    if mode and not prefer:
-        # Only when nothing stronger asked for a range. platinize returns its
-        # own StarPrefer(lowest=True) from star_prefer() whatever the setting
-        # says, and the level order must not drag it off the Stone floors.
-        ranked = _rank_by_level(usable, mode)
-        if ranked is not None:
-            return ranked
-    if prefer:
-        inside = [f for f in usable if bp.in_prefer(prefer, f)]
-        if inside:
-            return inside[0] if getattr(prefer, "lowest", False) else inside[-1]
-    elif star_floor_tiers():
-        for first, last in star_floor_tiers():
-            inside = [f for f in usable if first <= int(f) <= last]
-            if inside:
-                return inside[-1]
-    return usable[-1]
+    tags = star_priority() if priority is None else tuple(priority)
+    target = None
+    if sp.TARGET_VEINS in tags:
+        try:
+            from features import targets
+            target = targets.vein_prefer()
+        except Exception:
+            target = None
+    bonus = zodiac.cap_bonus()
+    caps = {name: base + bonus for name, base in zodiac.BASE_CAPS.items()}
+    return sp.choose(usable, tags, signs=_sign_names, levels=zodiac.levels(), caps=caps, target=target)
 
 
-def star_prefer(default=None):
-    """The star tracking preference: ((first, last) or None, log note).
-    settings STAR_PREFER_ZONE names the zone outright (owner 2026-12-05);
-    with "auto", the zone a waiting target is short of (owner 2026-12-04
-    23:10), else the deepest star floor (owner 2026-12-12; was `default`,
-    the floor manager's prefer_floors, "19-24").
-    The platinize mode always asks for the LOWEST Stone floor (owner
-    2026-12-12: "more time on 2 and less on 5").
-    Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
-    prefer = parse_range(default)
-    note = ""
-    vein = None
-    mode = policy.current().floor_mode
-    if mode == "platinize":
-        from features import ore_map
-        rng = ore_map.zone_floors("stone") or (1, 8)
-        return StarPrefer(rng, lowest=True), " (lowest Stone floor: platinize)"
-    try:
-        from features import targets
-        vein = targets.vein_prefer()
-        if vein:
-            prefer, note = vein, f" (prefer {vein[0]}-{vein[1]}: {targets.vein_short_zone()} veins short)"
-    except Exception:
-        pass
-    zone = str(getattr(s, "STAR_PREFER_ZONE", "auto") or "auto").strip().lower()
-    if zone == "auto" and not vein:
-        # Owner 2026-12-12: "Make auto fallback deepest" (was `default`, 19-24).
-        return None, " (deepest star floor: STAR_PREFER_ZONE auto, no target short of veins)"
-    if zone == "deepest":
-        # Owner 2026-12-10: "Set star chasing target to simply the highest":
-        # no zone, no waiting target's zone; the deepest star floor (<= veins_unlocked_to).
-        return None, " (deepest star floor: STAR_PREFER_ZONE deepest)"
-    if zone in ("most_left", "least_level"):
-        # Owner 2026-12-25: rank by the star's own level, not by a zone;
-        # pick_sign() does the ranking, so no range is preferred here.
-        return None, f" (star level order: STAR_PREFER_ZONE {zone})"
-    if zone in STAR_FLOOR_TIERS:
-        # Owner 2026-12-29: floor bands in order; pick_sign() does the
-        # ordering. No range here, so the Veinmorpher saves as with deepest.
-        return None, f" (floor bands {bp.prefer_text(STAR_FLOOR_TIERS[zone])}, in that order: STAR_PREFER_ZONE {zone})"
-    if zone == "stone_lowest":
-        # Owner 2026-12-12: Stone's cheap floors, but start at the LOWEST.
-        from features import ore_map
-        rng = ore_map.zone_floors("stone") or (1, 8)
-        return StarPrefer(rng, lowest=True), " (lowest Stone floor: STAR_PREFER_ZONE stone_lowest)"
-    if zone == "stone_2_7":
-        # Owner 2026-12-13 (replaces the strict stone_2_6): "change the 2-6
-        # stone target to 2-7 ... Outside of 2-7 just fall back as usual":
-        # the deepest star floor 2-7, else the deepest (like any zone).
-        return (2, 7), " (prefer 2-7: STAR_PREFER_ZONE stone_2_7)"
-    if zone != "auto":
-        from features import ore_map
-        rngs = [ore_map.zone_floors(z) for z in zone.split("+")]
-        if rngs and all(rngs):
-            rng = rngs[0] if len(rngs) == 1 else tuple(sorted(rngs))
-            prefer, note = rng, f" (prefer {bp.prefer_text(rng)}: STAR_PREFER_ZONE {zone})"
-    return prefer, note
+# The platinize mode always asks for the LOWEST Stone floor (owner 2026-12-12:
+# "more time on 2 and less on 5"), whatever the setting says.
+PLATINIZE_PRIORITY = ("stone", "shallowest")
+
+
+def star_priority():
+    """The tag list star chasing picks its floor by: the setting
+    STAR_PRIORITY (live; owner 2026-12-30, replaces STAR_PREFER_ZONE and
+    STAR_SIGN), or PLATINIZE_PRIORITY in the platinize floor mode."""
+    if policy.current().floor_mode == "platinize":
+        return PLATINIZE_PRIORITY
+    from features import star_priority as sp
+    return sp.clean(getattr(s, "STAR_PRIORITY", ()))
 
 
 def star_max_floor():

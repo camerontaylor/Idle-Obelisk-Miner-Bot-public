@@ -40,6 +40,85 @@ Local, unversioned changes (`config/user_workflows.json`,
   skip.
 - **Unverified.** Not deployed.
 
+### Live star priority set to `cheapest` (local config)
+
+- Owner 2026-12-30: a "cheapest star" selection mode; #306 (9fce426f) added
+  `stars.STAR_PRIORITY` as an ordered tag list, default `target_veins`.
+- After the 01:44 deploy the live value was set through
+  `/api/config/settings/patch` (applied live, no restart). Log:
+  `[SETTINGS] STAR_PRIORITY: ['neon', 'warfront', 'industrial', 'roman', 'jungle',
+  'valley', 'beach', 'deepsea', 'w1'] -> ['cheapest'] (dashboard)`. The pick then
+  moved `star_park` to floor 65 (orion), the cheapest rankable star.
+- Stored in `config/user_settings.json` under `stars`:
+
+| File | Key | Before | After |
+| --- | --- | --- | --- |
+| `config/user_settings.json` | `stars.STAR_PRIORITY` | `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1` | `cheapest` |
+
+### Activities card and sections: one switch per feature, shown on Home and beside its settings (S3a; branch `feat/simplify-s3-switches`)
+
+- Problem (owner decision 5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), 2026-12-30: "Name
+  them intuitively ... have the main overall activities all in one place ... Also put
+  these toggles where the individual settings are located."): the Strategy card listed
+  23 fields under their store keys, four of them also had a second switch in the
+  Workflows list, the star settings sat on another card, and the Stars switch went back
+  to its default at every restart.
+- Home now has an **Activities** card: the preset selector and one switch per activity
+  with the plan's name and one line saying what it does (Build targets, Park on star
+  buffs, Follow star floors, Contract farming, Contract buys, Hold a floor, Prestige,
+  Buy upgrades, Sell surplus ore). Under it, closed, with a summary in each header:
+  **Stars** (the two star switches, zone, sign, chase maxed, avoid bomb penalty, chase
+  from floor), **Contracts** (farming, buys, plan), **Prestige** (the switch, At level
+  with "by XP" beside a 0, At the latest level, After minutes, At floor, the bomb before
+  prestige, Wait for buffs), **Buying** (upgrades, Buy All passes, Sell, Exp Gain rush and
+  target) and **Chain and drones**. Build targets is repeated at the top of the Targets
+  tab. Store keys are no longer printed.
+- One stored value per switch: every copy of a row is drawn from the same payload and
+  re-drawn from the answer of each save. The four workflow rows that are activities
+  (Build Targets, Deep Delve, Contracts, Auto-Prestige) show On/Off and lead to the one
+  control; they have no switch of their own. Their run buttons stay.
+- Three controls over stored fields, each one row:
+  - **Prestige** on/off. On is the preset's rule, or the owner's arming of a preset that
+    never prestiges; off is never. Switching it on is refused by the store until the
+    owner confirmed the candidate shown (the same 409 as a preset switch, now also for
+    the switch itself: before, only the browser asked). Switching it off asks nothing.
+    `prestige.rule` is still not a field anyone can post.
+  - **Sell surplus ore**: off / surplus / targets, over `buy.sell_surplus` and the
+    setting `SELL_MODE` (off keeps the mode for next time).
+  - **Chain**: running / paused / running from floor N, over `chain.default`,
+    `chain.run_floor` and `chain.always_running`. It reads the three fields as the Chain
+    table does; choosing "running" clears a floor row and an always-running row that
+    the choice makes redundant. No behaviour change for any stored combination.
+- Drone swapping is on the Bombs & drones card only (its duplicate row is gone).
+- The **Stars** switch is saved with the workflow switches (`temp/workflow_auto.json`,
+  key `stars`); `STAR_CATCHER_ENABLED` is only the default for an account that never
+  used the switch. **Behaviour change:** a Stars switch turned off now stays off across
+  a restart.
+- No store change: every field keeps its key, so a saved strategy loads as before. Still
+  on the Activities card until S3b: Floor mode. Left for S3c: Exp Gain rush.
+- New: `strategies.LAYOUT`, `CONTROL_KEYS`, `chain_mode`, `chain_fields`;
+  `strategy.set_prestige`, `set_chain`, `set_sell`; the payload's `layout` and
+  `controls`; `registry.QUICK_PLACE` (`place` in `/api/config/live`) with two more quick
+  settings, `STAR_CHASE_FROM_FLOOR` and `PRESTIGE_HOLD_MAX_MIN`.
+- Files: `config/strategies.py`, `config/registry.py`, `features/policy/strategy.py`,
+  `features/stars.py`, `bot_app.py`, `web/config_api.py`, `web/templates/index.html`,
+  `web/static/js/dashboard-strategy.js`, `dashboard-run.js`, `dashboard-status.js`,
+  `web/static/css/dashboard.css`.
+- Verified: `tools/run_tests.sh` on `test_activity_switches` (new, 24 cases: layout,
+  names, the controls over the API, the confirm step, the saved Stars switch),
+  `test_strategy_store`, `test_strategy_api`, `test_strategy_adapter`,
+  `test_prestige_safety` (no case removed), `test_prestige_hold`, `test_registry`,
+  `test_settings_patch_api`, `test_stars`, `test_floor_priority_api`, the `test_policy_*`
+  files, `test_dashboard_state`, `test_settings_layout`, `test_settings_migration`,
+  `test_autoplay`; `node --test tests/*.cjs` (206; twelve new in
+  `test_dashboard_strategy.cjs`). `tools/dashboard_preview.py` with
+  `tools/dashboard_shots.mjs` at 390x844: a switch flipped on Home changes its copy on
+  the Targets tab and back; Prestige on asks, declining leaves it off, confirming turns
+  both copies on, off asks nothing; Chain and Sell store the expected fields; scroll
+  width 390.
+- Not verified: the live dashboard and the real bot (not touched). Needs a bot restart
+  (the page template changed; a fast-forward alone would serve new scripts to the old
+  page).
 ### A watcher records the bomb panel; the floor check compares its own reads with it (branch `feat/simplify-s6-hud-record`)
 
 - Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) ("watchers that record
@@ -69,6 +148,50 @@ Local, unversioned changes (`config/user_workflows.json`,
   texts, the shadow's counters and journal entry. `tests/test_watch_list.py`
   runs the new row on real frames with the others.
 - **Unverified.** Not deployed; the watcher's load on the live frame loop.
+### Star priority: one ordered tag list replaces Star zone and Star sign (branch `feat/star-priority`)
+
+- Owner 2026-12-30: "Add and choose a new star zone selection mode which chooses the
+  cheapest star", then the preferred form: a grouped select (meta references, vein
+  locations, stars, worlds) feeding an ordered multiselect, the logic consolidated to
+  priorities, bomb penalty and maxed stars still respected, a later tag disambiguating an
+  earlier one, and "deepest" always the last entry. Spec: [STAR_PRIORITY.md](STAR_PRIORITY.md).
+- New live setting `stars.STAR_PRIORITY` (Home card "Run settings" as "Star priority",
+  default `target_veins`, which is what `auto` was). `STAR_PREFER_ZONE` and `STAR_SIGN`
+  are gone, with `floors.star_prefer`, `StarPrefer`, `star_rank_mode`, `STAR_FLOOR_TIERS`,
+  `parse_range`, `zodiac.wanted` and `bomb_policy.prefer_ranges / in_prefer / prefer_text`.
+- New order `cheapest`: the star whose next level costs the fewest stars
+  (`game/star_costs.py` at the level of the stats export). New `shallowest`. The five
+  missing vein zones (Jurassic, Roman, Industrial, Warfront, Neon) and the worlds
+  (`w1`, `w2`, `w3`) are tags. Removed choices: `stone_lowest`, `stone_2_7`,
+  `virtual+cloud`, `valley+stone`, `roman_or_w2w1` (each is a list now).
+- The rule is pure, `features/star_priority.py` `choose`; `floors.pick_sign` keeps the
+  bomb penalty and level cap filters in front of it and gathers the live facts.
+- Behaviour changes, both intended: (1) a star named in the list is skipped at its level
+  cap like any other (`STAR_SIGN` was chased past it); (2) with `stone`, `shallowest`
+  (platinize, or a saved `stone_lowest`) and no Stone star floor, the shallowest star
+  floor is picked where the deepest was.
+- New registry kind `tags` (`groups=`), validated as a list of distinct known tags, also
+  in a build target's `when_done`. Widget `web/static/js/dashboard-tags.js`: numbered
+  chips with "earlier" and "remove", a grouped "Add" select, on the Settings tab and the
+  Run settings card. `index.html` loads a new script file, so the deploy needs a restart.
+- Migration (`config/settings_migration.py`): a saved zone and sign become the list on
+  load (sign first), the old keys are RETIRED rows; `roman_or_w2w1` becomes
+  `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1`, which is the
+  same floor order. A posted old key (stale tab) changes nothing once the list is saved.
+- CRQ review of dc56b2a0 (request 190e1d58): two minor findings, both fixed. The widget
+  gives the focus back to the control that was used after its redraw (or to "Add"), and
+  the Run settings card sends one save per field at a time: an edit made while a save is
+  on its way is kept (the latest only) and sent after it, so undoing an edit mid-save is
+  no longer dropped. This holds for every Run settings field, not only the tag list.
+- Verified: `tests.test_star_priority` (new), `tests.test_zodiac`, `test_veinmorph`,
+  `test_policy_activities`, `test_policy_facts`, `test_arbiter`, `test_targets`,
+  `test_build_targets`, `test_config_safety`, `test_settings_retired`,
+  `test_settings_migration`, `test_settings_patch_api`, `test_settings_layout`,
+  `test_watch_display`, `test_autoplay` (one timing test there,
+  `test_next_frame_is_taken_during_the_hold`, failed once under load and is not touched
+  by this change); `node --test tests/*.cjs` (203, with the new
+  `test_dashboard_tags.cjs`); the widget at 390 px in `tools/dashboard_preview.py` on both
+  cards (no horizontal overflow). Not verified in game: the pick on live star floors.
 
 ### Mine holds can take the frame loop's frame; a capture of their own stays the default (branch `feat/simplify-s6-mine-holds-frames`)
 
@@ -253,6 +376,24 @@ Local, unversioned changes (`config/user_workflows.json`,
   upgrade to version 8 has not run on the live file (it runs at the next start after a
   deploy; this PR was not deployed). The deploy changes what the bot does, so the
   automator is told first.
+### Leftovers of PRs #279, #290 and #291 (branch `fix/leftovers-290-291-statues`)
+
+- Problem: PR #298 brought `runtime` into `main`, but three older PRs held more than
+  `runtime` did. #290 had a rounding fix (a tie in a target amount rounds as the dashboard
+  does), #291 the results of the 2026-12-29 20:02 trial ("prediction stays off"), and #279
+  an open CodeRabbit finding: on a panel without a level box (Statues, Research,
+  Monuments) a purchase counted only when Buy went dark. With resources for the next one
+  too, Buy stays lit, the build went uncounted and the next check could build again.
+- Change: the two commits are cherry-picked (their entries are under 2026-12-29).
+  `check_page` reads the cost amounts before the tap and after it; on a page without a
+  level box, a cost read on both frames that asks for another amount counts as the
+  purchase (`_needs_moved`). The "have" side is not compared: it moves while the bot mines.
+- Behavior change: such a purchase is now counted at once instead of at the next export
+  or by hand. An unread amount on either frame is no evidence, as before.
+- Verified: `tests.test_targets` (new
+  `test_a_lit_buy_counts_when_the_panel_asks_for_the_next_amounts`),
+  `tests.test_upgrade_targets`, `tests.test_build_targets`, `tests.test_game_data`.
+  Simulated only: no build with Buy still lit was seen in game. Deploy: bot restart.
 
 ### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
 
@@ -826,8 +967,17 @@ Local, unversioned changes (`config/user_workflows.json`,
 - `trial` without `--floor` counts each sample for the floor it was taken on, once a later panel line confirms the
   floor; before, a star park that moved the bot made it drop every sample. New test file in the run: `tests.test_pulse_tool`.
 - Live since 18:29 on `runtime`. Floor 73: both marks react 93 of 95 sets, with prediction 149 of 154; a second Fire tap
-  40-60 ms after the first tagged 7 of 8. Open: the trial on floors 87 and 90. Tables and choices:
+  40-60 ms after the first tagged 7 of 8. Tables and choices:
   [TRANSMUTE_REACT_PLAN.md](TRANSMUTE_REACT_PLAN.md), "Second build".
+- Trial 20:02-20:13 (floor 87 held, then floor 60; three arms): sets with both marks, prediction off 100 % of 42 on 87 and
+  96 % of 269 on 60, aim 15 95 % of 80 and 89 % of 315, aim 25 99 % of 82 and 94 % of 298. **Prediction stays off**; if it
+  is ever switched on, aim 25. A predicted tap lands before the refill and marks nothing: `tap without tag` scales with the
+  aim (20 / 12 / 9 on floor 60). The record's model held out of sample on floor 60 (period 372 / 372, R 286 / 284 ms,
+  n=918/802), and `used["repeat"]` was 75-84 ms throughout, the touch delay's p95 plus two frames.
+- Not decided by the trial: floor 90 (another actor set `activities.star_park` and `target_farm` back to `True` at 20:05
+  through the dashboard, so the held floor was lost; a second attempt gave up after 30 min of unbroken star buff), and
+  whether the game takes a second tap inside 100 ms (9 of 42 tagged, but mostly the blind repeat on sets the first tap may
+  already have tagged). No live setting was changed: settings, preset and combo rows were verified back at the baseline.
 
 ### The instant crosshair mode is on while the Digsite shows
 

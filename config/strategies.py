@@ -177,96 +177,163 @@ class Field:
         return out
 
 
+# Names and descriptions are the dashboard's (docs/SIMPLIFY_PLAN.md section 3,
+# owner decision 5): what the owner reads, not how it is built. `group` is the
+# section the field belongs to; `LAYOUT` below says where each is shown.
 FIELDS = (
-    # The rule is not editable on the card: only the Auto-Prestige switch (or
-    # the preset itself) sets it (plan section 5 task 5, coordinator decision C).
+    # The rule is not editable as a field: only the Prestige switch (or the
+    # preset itself) sets it (plan section 5 task 5, coordinator decision C).
     Field("prestige.rule", "Prestige rule", "choice", "never, level or xp", "Prestige",
           choices=PRESTIGE_RULES, editable=False),
-    Field("prestige.at_level", "Prestige at level", "int",
-          "The level the Auto-Prestige switch prestiges at. 0: prestige by the XP-bar rule.", "Prestige",
+    Field("prestige.at_level", "At level", "int",
+          "Prestige at this level. 0: by the XP bar instead of a level.", "Prestige",
           min=0, max=999),
-    Field("prestige.latest_level", "Prestige at the latest", "int",
-          "0: off. Otherwise the prestige waits above the target while the Exp Bomb has charges "
-          "and prestiges at this level at the latest.", "Prestige", min=0, max=999),
-    Field("prestige.after_minutes", "Prestige after minutes", "int",
-          "0: off. Otherwise prestige once the run is this many minutes old, whatever the level. "
-          "Only while Auto-Prestige is on.", "Prestige", min=0, max=PRESTIGE_AFTER_MINUTES_MAX),
-    Field("prestige.at_floor", "Prestige at floor", "int",
+    Field("prestige.latest_level", "At the latest, level", "int",
+          "0: off. Otherwise the prestige waits above its level while the Exp Bomb has charges, "
+          "and happens at this level at the latest.", "Prestige", min=0, max=999),
+    Field("prestige.after_minutes", "After minutes", "int",
+          "0: off. Otherwise prestige once the run is this many minutes old, whatever the level.",
+          "Prestige", min=0, max=PRESTIGE_AFTER_MINUTES_MAX),
+    Field("prestige.at_floor", "At floor", "int",
           "0: off. Otherwise prestige once the deepest floor reached in this run is this floor, "
-          "whatever the level. Only while Auto-Prestige is on.", "Prestige", min=0, max=999),
+          "whatever the level.", "Prestige", min=0, max=999),
     Field("floor_mode", "Floor mode", "choice",
-          "Who decides the floor (transitional until phase 4). setting: keep today's FLOOR_PRIORITY.",
-          "Floor", choices=FLOOR_MODE_CHOICES),
-    Field("activities.target_farm", "Target farming", "bool",
-          "Farm the bars of an armed target and buy it (workflow Targeted Upgrade).", "Activities"),
-    Field("activities.delve", "Deep Delve", "bool",
-          "Jump to contract floors and spend Plenty / the Transmuter there (workflow Contracts: Deep Delve).",
-          "Activities"),
+          "Who decides the floor. It also supplies the defaults of the star and hold switches.",
+          "Activities", choices=FLOOR_MODE_CHOICES),
+    Field("activities.target_farm", "Build targets", "bool",
+          "Farm what the next target costs, then buy it.", "Activities"),
+    Field("activities.delve", "Contract farming", "bool",
+          "Jump to contract floors and clear them.", "Contracts"),
     # Phase 4a: the floor activities the transitional floor modes stand for.
     # The record derives them from the effective floor mode unless one is
-    # overridden here; phase 4b reads these fields instead of the mode.
-    Field("activities.star_park", "Star park", "bool",
-          "Park on a star floor while the star buff runs, ahead of target farming (owner 2026-12-12).",
-          "Activities"),
-    Field("activities.star_follow", "Star floors", "bool",
-          "Follow the deepest star floor when no buff needs parking, in the strategy's zone.",
-          "Activities"),
+    # overridden here.
+    Field("activities.star_park", "Park on star buffs", "bool",
+          "Stay on a star floor while a star buff runs.", "Stars"),
+    Field("activities.star_follow", "Follow star floors", "bool",
+          "Between buffs, move to the best star floor of the chosen zone.", "Stars"),
     Field("activities.hold", "Hold a floor", "bool",
-          "Hold the run's climb floor after it is reached (prestige runs); DEEP_HOLD_FLOOR in "
-          "never-prestige runs.",
+          "Stay on the run's climb floor once it is reached. In a run that never prestiges: "
+          "the Deep hold floor of the settings.",
           "Activities"),
     Field("buy.upgrades", "Buy upgrades", "bool",
-          "Let Craft + Buy buy on the Upgrades page. Off: it only crafts.", "Buying"),
+          "Buy on the Upgrades page during Craft + Buy. Off: craft only.", "Buying"),
     Field("buy.buy_all_passes", "Buy All passes (0 = no limit)", "int",
-          "Stored limit for Buy All on World 2 floors: 0 means no limit (econ.buy_all_spent). "
-          "Separate from Buy All every pass, which the pets and Happy-Bot floor modes derive.",
+          "How many Craft + Buy passes of a run may use Buy All on World 2 floors. 0: no limit.",
           "Buying", min=0, max=1000),
     Field("buy.contracts", "Contract plan", "choice",
-          "Contracts buy order: prestige (default), deep (deep-farm build) or fight (damage first, then deep).",
-          "Buying", choices=CONTRACT_PLANS),
+          "The order contract rows are bought in: prestige (default), deep (deep-farm build) "
+          "or fight (damage first, then deep).",
+          "Contracts", choices=CONTRACT_PLANS),
     Field("buy.contracts_on", "Contract buys", "bool",
-          "Run the Contracts buy workflow (Complete and the plan's rows).", "Buying"),
+          "Complete contracts and buy the plan's rows.", "Contracts"),
     Field("buy.sell_surplus", "Sell surplus ore", "bool",
-          "Sell the World 2 ores an earlier Craft + Buy pass of this run already crafted.", "Buying"),
+          "Sell ore the run has no further use for.", "Buying"),
     Field("buy.prestige_transmuter", "Bomb before prestige", "bool",
-          "Put a bomb (Bomb before prestige: which) on auto-fire while the prestige workflow runs.", "Buying"),
+          "Put a bomb on auto-fire while the prestige runs.", "Prestige"),
     Field("buy.prestige_bomb", "Bomb before prestige: which", "choice",
-          "The bomb the prestige workflow puts on auto-fire: transmuter or plenty (Bomb of Plenty).",
-          "Buying", choices=PRESTIGE_BOMBS),
+          "The bomb put on auto-fire while the prestige runs: transmuter or plenty.",
+          "Prestige", choices=PRESTIGE_BOMBS),
     Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
-          "Run Craft + Buy every 2 minutes while Exp Gain is below EXP_GAIN_TARGET on Sandcasium floors.",
+          "Run Craft + Buy every 2 minutes while Exp Gain is below its target on Sandcasium floors.",
           "Buying"),
-    # Phase 4c: the Chain and drone rows (design 7.3, 7.4 and owner decision
-    # f). The old CHAIN_RUN_FLOOR / chain_kept_running keys stay in the settings
-    # file until phase 6 and are retired from the form; the migration carries
-    # their explicit values here.
+    # The Chain rows (design 7.3). The dashboard shows them as one control,
+    # `chain.mode` below; the three stored fields stay.
     Field("chain.run_floor", "Chain from floor", "int",
-          "0: no floor row (the default below decides). Otherwise Chain runs from this floor down; "
-          "a migrated CHAIN_RUN_FLOOR also sets the default to paused, so the old pause above the floor "
-          "is kept. Crit-requirement floors always run Chain.",
-          "Chain", min=0, max=1000),
+          "0: no floor row. Otherwise Chain runs from this floor down.",
+          "Chain and drones", min=0, max=1000),
     Field("chain.default", "Chain otherwise", "choice",
-          "What Chain does when no row applies. Owner 2026-12-11: running unless set.",
-          "Chain", choices=CHAIN_STATES),
+          "What Chain does when no row applies.",
+          "Chain and drones", choices=CHAIN_STATES),
     Field("chain.always_running", "Chain always running", "bool",
-          "Run Chain on every exact floor (the old no-upgrades challenge rule, now a stored row). "
-          "It no longer follows the buying switch.",
-          "Chain"),
+          "Run Chain on every exact floor.",
+          "Chain and drones"),
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not
     # optimal to switch). I request a new toggle that turns such switching on
     # and off." Off: no suit changes at all; the combo rows keep their drones
-    # for when it is switched back on.
+    # for when it is switched back on. Shown on the Bombs & drones card only.
     Field("drones.switching", "Drone swapping", "bool",
-          "On: the drone suits are swapped as the Bombs & drones rows say. Off: no suit changes at all, "
-          "e.g. while there is no drone fuel; the rows keep their drones for when it is back on.",
-          "Drones"),
-    Field("drones.pause_below_floor", "Pause all drones below", "int",
-          "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
-          "floor below this one (owner 2026-12-12: 55, the first floor where a bomb no longer "
-          "one-shots the ore and drones interfere with it). A guessed floor leaves the toggle as it is.",
-          "Drones", min=0, max=1000),
+          "Change drone suits as the rows on the Bombs & drones card say. Off: no suit changes at all.",
+          "Chain and drones"),
+    Field("drones.pause_below_floor", "Pause all drones below floor", "int",
+          "0: off. Otherwise all drones are paused on an exactly read floor below this one.",
+          "Chain and drones", min=0, max=1000),
 )
 FIELD_BY_KEY = {field.key: field for field in FIELDS}
+
+
+# ---- Where the dashboard shows each field (docs/SIMPLIFY_PLAN.md section 3) ----
+#
+# One stored value per switch, shown in two places: the Activities card on
+# Home and the section that holds the feature's own settings. A row named in
+# two sections is the same field drawn twice, so the two cannot disagree.
+#
+# Three rows are controls over stored fields, not fields of their own:
+# - `prestige.on`: the Prestige switch. On is the preset's rule (or the owner's
+#   arming of a preset that never prestiges), off is `prestige.rule` never.
+# - `sell.mode`: off / surplus / targets over `buy.sell_surplus` and the
+#   setting SELL_MODE.
+# - `chain.mode`: running / paused / running from a floor over the three
+#   `chain.*` fields.
+CONTROL_PRESTIGE = "prestige.on"
+CONTROL_SELL = "sell.mode"
+CONTROL_CHAIN = "chain.mode"
+CONTROL_KEYS = (CONTROL_PRESTIGE, CONTROL_SELL, CONTROL_CHAIN)
+SELL_MODES = ("off", "surplus", "targets")
+CHAIN_MODES = ("running", "paused", "from_floor")
+CONTROL_TEXT = {
+    CONTROL_PRESTIGE: ("Prestige", "Prestige by itself when the rule below is met."),
+    CONTROL_SELL: ("Sell surplus ore",
+                   "Sell ore the run has no further use for. targets: keep an ore until its "
+                   "bar target is reached."),
+    CONTROL_CHAIN: ("Chain", "Run the Chain bomb always, never, or from a floor down. "
+                             "Floors with a crit requirement always run it."),
+}
+# The stored fields each control stands for (they have no row of their own).
+CONTROL_FIELDS = {
+    CONTROL_PRESTIGE: ("prestige.rule",),
+    CONTROL_SELL: ("buy.sell_surplus",),
+    CONTROL_CHAIN: ("chain.default", "chain.run_floor", "chain.always_running"),
+}
+# Fields shown on another card: Drone swapping is on Bombs & drones only.
+SHOWN_ELSEWHERE = ("drones.switching",)
+
+SECTION_ACTIVITIES = "Activities"
+LAYOUT = (
+    (SECTION_ACTIVITIES, ("activities.target_farm", "activities.star_park",
+                          "activities.star_follow", "activities.delve", "buy.contracts_on",
+                          "activities.hold", CONTROL_PRESTIGE, "buy.upgrades", CONTROL_SELL,
+                          "floor_mode")),
+    ("Stars", ("activities.star_park", "activities.star_follow")),
+    ("Contracts", ("activities.delve", "buy.contracts_on", "buy.contracts")),
+    ("Prestige", (CONTROL_PRESTIGE, "prestige.at_level", "prestige.latest_level",
+                  "prestige.after_minutes", "prestige.at_floor",
+                  "buy.prestige_transmuter", "buy.prestige_bomb")),
+    ("Buying", ("buy.upgrades", "buy.buy_all_passes", CONTROL_SELL, "buy.exp_gain_rush")),
+    ("Chain and drones", (CONTROL_CHAIN, "drones.pause_below_floor")),
+)
+
+
+def chain_mode(default, run_floor, always_running):
+    """The one Chain control's value for the three stored fields, by what the
+    Chain table does with them (features/policy/chain.py): a floor row only
+    matters under a paused default."""
+    if always_running or default != "paused":
+        return "running"
+    return "from_floor" if int(run_floor or 0) > 0 else "paused"
+
+
+def chain_fields(mode, floor=0):
+    """The three stored fields for a Chain control value."""
+    if mode not in CHAIN_MODES:
+        raise ValueError(f"chain.mode: expected one of {', '.join(CHAIN_MODES)}")
+    if mode == "running":
+        return {"chain.default": "running", "chain.run_floor": 0, "chain.always_running": False}
+    if mode == "paused":
+        return {"chain.default": "paused", "chain.run_floor": 0, "chain.always_running": False}
+    floor = check_field("chain.run_floor", floor)
+    if floor <= 0:
+        raise ValueError("chain.mode: running from a floor needs a floor from 1 to 1000")
+    return {"chain.default": "paused", "chain.run_floor": floor, "chain.always_running": False}
 
 
 # Owner rationale per preset (from DECISION_INVENTORY.md "Conceptual modes the

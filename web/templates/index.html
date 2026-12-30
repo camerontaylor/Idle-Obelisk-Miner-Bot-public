@@ -74,26 +74,81 @@
     </div>
   </div>
 
-  <!-- STRATEGY: the active preset and its fields (dashboard-strategy.js) -->
-  <div class="card" id="card-strat">
-    <div class="card-hdr" onclick="toggleCard('strat')">
-      <div class="card-title">Strategy <span class="why-sub">the mode: one preset, changed from it where you like</span></div>
-      <span class="card-toggle" id="tog-strat">&#x2212;</span>
+  <!-- ACTIVITIES: what the run does, one switch each (dashboard-strategy.js).
+       The same switches are repeated in the sections below and on the Targets
+       tab; every copy is the one stored value (docs/SIMPLIFY_PLAN.md section 3). -->
+  <div class="card" id="card-act">
+    <div class="card-hdr" onclick="toggleCard('act')">
+      <div class="card-title">Activities <span class="why-sub">what the run does</span></div>
+      <span class="card-toggle" id="tog-act">&#x2212;</span>
     </div>
-    <div class="card-body" id="body-strat">
+    <div class="card-body" id="body-act">
       <div id="strat-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
-      <div id="strat-rows"></div>
+      <div id="strat-act" data-strat-section="Activities"></div>
     </div>
   </div>
 
-  <!-- RUN SETTINGS: targets, modes and priorities, applied live (dashboard-run.js) -->
+  <div class="card" id="card-stars">
+    <div class="card-hdr" onclick="toggleCard('stars')">
+      <div class="card-title">Stars <span class="why-sub" data-strat-summary="Stars"></span></div>
+      <span class="card-toggle" id="tog-stars">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-stars">
+      <div id="strat-stars" data-strat-section="Stars"></div>
+      <div data-run-place="stars"></div>
+    </div>
+  </div>
+
+  <div class="card" id="card-contracts">
+    <div class="card-hdr" onclick="toggleCard('contracts')">
+      <div class="card-title">Contracts <span class="why-sub" data-strat-summary="Contracts"></span></div>
+      <span class="card-toggle" id="tog-contracts">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-contracts">
+      <div id="strat-contracts" data-strat-section="Contracts"></div>
+    </div>
+  </div>
+
+  <div class="card" id="card-prestige">
+    <div class="card-hdr" onclick="toggleCard('prestige')">
+      <div class="card-title">Prestige <span class="why-sub" data-strat-summary="Prestige"></span></div>
+      <span class="card-toggle" id="tog-prestige">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-prestige">
+      <div id="strat-prestige" data-strat-section="Prestige"></div>
+      <div data-run-place="prestige"></div>
+    </div>
+  </div>
+
+  <div class="card" id="card-buying">
+    <div class="card-hdr" onclick="toggleCard('buying')">
+      <div class="card-title">Buying <span class="why-sub" data-strat-summary="Buying"></span></div>
+      <span class="card-toggle" id="tog-buying">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-buying">
+      <div id="strat-buying" data-strat-section="Buying"></div>
+      <div data-run-place="buying"></div>
+    </div>
+  </div>
+
+  <div class="card" id="card-chain">
+    <div class="card-hdr" onclick="toggleCard('chain')">
+      <div class="card-title">Chain and drones <span class="why-sub" data-strat-summary="Chain and drones"></span></div>
+      <span class="card-toggle" id="tog-chain">+</span>
+    </div>
+    <div class="card-body collapsed" id="body-chain">
+      <div id="strat-chain" data-strat-section="Chain and drones"></div>
+    </div>
+  </div>
+
+  <!-- RUN SETTINGS: the values that change between runs, applied live (dashboard-run.js) -->
   <div class="card" id="card-run">
     <div class="card-hdr" onclick="toggleCard('run')">
       <div class="card-title">Run settings <span class="why-sub">applied at once, no restart</span></div>
       <span class="card-toggle" id="tog-run">&#x2212;</span>
     </div>
     <div class="card-body" id="body-run">
-      <div id="run-rows"><div class="scr-placeholder">Loading&#x2026;</div></div>
+      <div id="run-rows" data-run-place="run"><div class="scr-placeholder">Loading&#x2026;</div></div>
     </div>
   </div>
 
@@ -125,6 +180,7 @@
       <div class="card-title">Build targets <span class="why-sub">drag a number to reorder</span></div>
     </div>
     <div class="card-body" id="body-targets">
+      <div id="strat-targets" data-strat-rows="activities.target_farm"></div>
       <div class="tgt-error" id="tgt-error" role="alert" hidden></div>
       <div id="tgt-rows"></div>
       <div class="scr-placeholder" id="tgt-empty" hidden>Nothing left to do. Add a target or raise a level under Done.</div>
@@ -474,6 +530,7 @@
 <script src="/static/js/dashboard-format.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-log.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-status.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-tags.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-settings.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-run.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-strategy.js?v={{ v }}"></script>

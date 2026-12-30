@@ -467,7 +467,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
-  Views: **Home** (status tiles and runtime line, Strategy, Run settings,
+  Views: **Home** (status tiles and runtime line, Activities and its sections, Run settings,
   Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
   **Arch** (the stat build buttons, the last Archaeology read, the crosshair
   workflows and the optimizer, [ARCH_PLAN.md](ARCH_PLAN.md)),
@@ -525,7 +525,28 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   change, steppers 0.7 s after the last tap, through
   `POST /api/config/settings/patch`; a failed save restores the control. The
   card refreshes every 30 s unless a number is being edited.
-- **Strategy** (`dashboard-strategy.js`, `GET /api/strategy`, phase 2 of the
+- **Activities and sections** (`dashboard-strategy.js`, `GET /api/strategy`;
+  docs/SIMPLIFY_PLAN.md section 3, 2026-12-31): one stored value per switch,
+  drawn wherever a mount names it. A mount is an element with an id and
+  `data-strat-section="Stars"` (the rows of that section of
+  `config/strategies.LAYOUT`) or `data-strat-rows="key, key"`. Home has the
+  Activities card (preset selector and the main switches) and the sections
+  Stars, Contracts, Prestige, Buying, Chain and drones (closed, with a
+  summary in the header); the Targets tab repeats Build targets. Every copy
+  of a row is re-drawn from the response of each save, so two copies cannot
+  disagree. Three rows are controls over stored fields
+  (`strategies.CONTROL_KEYS`, in the payload's `controls`): `prestige.on`
+  (`strategy.set_prestige`), `sell.mode` (off / surplus / targets over
+  `buy.sell_surplus` and the setting `SELL_MODE`) and `chain.mode` (running /
+  paused / running from a floor over the three `chain.*` fields,
+  `strategy.set_chain`); all post to `POST /api/strategy/field`. A workflow
+  row whose switch is an activity (`STRAT_WORKFLOW_ROWS`: Build Targets,
+  Deep Delve, Contracts, Auto-Prestige) shows On/Off and leads to the
+  control; it has no switch. The live settings of a section
+  (`registry.QUICK_PLACE`) are drawn in it by `dashboard-run.js`
+  (`data-run-place`). The Stars switch is saved in
+  `temp/workflow_auto.json` under `stars` (`stars.startup_enabled`).
+- **Strategy store actions** (phase 2 of the
   redesign): the preset selector and the active preset's fields generated
   from `config/strategies.FIELDS`. Each field changed from the preset shows a
   `not preset` mark, its preset value and a reset; the header shows the
@@ -1486,9 +1507,13 @@ never raised. Phase 4b applies the winning claim through
   whenever its switch is on and the resource bombs are in excess.
   `StrategySwitchClaimTest` drives the real `_step_star_floor`.
 - **Floors come from the live pickers**: `floors.pick_sign` over
-  `floors.star_prefer(...)[0]` for `star_park` / `star_follow`. The
-  activities do not parse `STAR_PREFER_ZONE`; the belief carries the ranges,
-  including the several-range forms (`virtual+cloud`, `valley+stone`). The
+  `floors.star_priority()` for `star_park` / `star_follow`. The setting
+  `STAR_PRIORITY` (owner 2026-12-30; it replaced `STAR_PREFER_ZONE` and
+  `STAR_SIGN`) is one ordered list of tags (vein zones, worlds, stars, and
+  the orders `cheapest`, `most_left`, `least_level`, `deepest`, `shallowest`):
+  an earlier tag decides and a later one chooses among the floors it left;
+  [STAR_PRIORITY.md](STAR_PRIORITY.md) has the rule. The activities do not
+  parse the tags; the belief carries the list (`cfg["star_priority"]`). The
   star floors are the ones remembered from the last floor-panel look
   (`floors._sign_floors`), so the claim can be based on a stale list. Phase 4b
   refreshes that list through `floors.refresh_sign_floors()`: while a

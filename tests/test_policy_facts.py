@@ -251,7 +251,7 @@ class ConfigBeliefTest(unittest.TestCase):
         cfg = self.cfg()
         self.assertEqual(set(cfg), {"stocks_start", "destruct_min", "mine_holds",
                                     "mine_holds_min_floor", "star_max_floor",
-                                    "star_chase_maxed", "star_zone", "veins_last_floor",
+                                    "star_chase_maxed", "star_priority", "veins_last_floor",
                                     "vein_swap", "delve_hold_s", "deep_hold_floor",
                                     "climb_floor"})
 
