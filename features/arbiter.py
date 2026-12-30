@@ -41,6 +41,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 
+from core.rotate import rotate
 from features.policy import activities as claims_policy
 from features.policy import chain, combos, drones, facts, mine_holds
 
@@ -310,16 +311,7 @@ def _journal_path():
 
 
 def _rotate(path):
-    try:
-        if os.path.getsize(path) < JOURNAL_MAX_BYTES:
-            return
-    except OSError:
-        return
-    for i in range(JOURNAL_KEEP - 1, 0, -1):
-        src = f"{path}.{i}"
-        if os.path.exists(src):
-            os.replace(src, f"{path}.{i + 1}")
-    os.replace(path, f"{path}.1")
+    rotate(path, JOURNAL_MAX_BYTES, JOURNAL_KEEP)
 
 
 def write_journal(record, path=None):
