@@ -812,3 +812,34 @@ def schema():
                              "restart_required": any(f["restart_required"] for f in fields),
                              "fields": fields}
     return out
+
+
+# Settings tab, default view (docs/SIMPLIFY_PLAN.md S4, owner 2026-12-30: "Advanced
+# fold enough"): Account, the Strategy sections and this short list are shown; every
+# other setting sits under one closed "Advanced" fold. The list is what the owner
+# changed in practice (the local-configuration tables of docs/CHANGELOG.md), as
+# (section, key, label). A key may come from a hand-written section, so the pairs are
+# checked against the API's defaults in tests/test_settings_layout.py, not here.
+TUNING = (
+    ("transmute_hold", "GAME_SPEED", "Game speed"),
+    ("stocks", "stocks.excess", "Bomb excess count"),
+    ("stocks", "stocks.start", "Bomb start count"),
+    ("stocks", "stocks.band", "Bomb excess band"),
+    ("mine_holds", "MINE_HOLDS", "Mine holds"),
+    ("mine_holds", "DEEP_HOLD_FLOOR", "Deep hold floor"),
+    ("tapping", "TAP_HOLD_MS", "Tap press time"),
+    ("tapping", "INPUT_MIN_GAP_MS", "Gap between taps"),
+    ("star_stream", "STAR_CATCH_LEAD_MS", "Star catch lead"),
+    ("operation", "AUTO_RESUME_PAUSE_MIN", "Auto-resume after a pause"),
+)
+
+# Tiers of the default view; a section of any other tier (and every hand-written
+# section) is under the Advanced fold.
+DEFAULT_TIERS = ("Account", "Strategy")
+
+
+def layout():
+    """JSON-serialisable layout of the Settings tab for /api/config/layout."""
+    return {"default_tiers": list(DEFAULT_TIERS),
+            "tuning": [{"section": section, "key": key, "label": label}
+                       for section, key, label in TUNING]}

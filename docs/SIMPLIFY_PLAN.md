@@ -243,8 +243,16 @@ buy halves of R13, change 2 of R8 and most of R12's readers.
 
 ### S4. Settings
 
+Status: the default view and the Advanced fold are built (2026-12-30, first
+PR). The retirements, the migration's file drop and the route removal follow
+in a second PR.
+
 - Default view: Account, Strategy and a short Tuning list. Everything else
-  under an **Advanced** fold, closed, searchable.
+  under an **Advanced** fold, closed, searchable. **Built:** the list is
+  `registry.TUNING` (ten settings, chosen from the local-configuration tables
+  of the changelog and the names of the live bot's saved keys), served by
+  `/api/config/layout`; 38 controls are in the default view and 221 under the
+  fold, 259 in all as before.
 - Retire: keys with no reader; the `*_LOG_LEVEL*` family becomes one level per
   component; `CONTRACT_FLOOR_FOLLOW`.
 - Old R12: readers use the new names, the migration drops moved and retired
