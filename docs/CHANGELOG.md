@@ -15,6 +15,19 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Star levels: a Stars page left at its end hid the stars above (branch `fix/star-page-from-top`)
+
+- Problem (live 10:40, two minutes after the deploy of the cap read below): the game opens
+  the Stars list where it was left. The cap read of 10:39 left it at its end (Draco); the
+  purchase visit a minute later swiped once, saw nothing move and gave up: `gemini looked
+  affordable but was not bought (no row on the page); next try in 60 min`.
+- Change (`features/star_levels.py` `collect`): where the list ends, or the swipes run out,
+  without every wanted sign, it is followed back up to its top, once. A cap read therefore
+  ends at the top, and a purchase visit finds a star whichever way the list was left.
+- Verified: `tests.test_star_levels` (the list opened at its end and the wanted star above;
+  a visit that finds nothing swipes up, down, down and stops; a cap read ends at the top).
+  Unverified in the game until deployed.
+
 ### Star priority skipped Draco (unknown star) and every star with a raised cap (branch `feat/star-draco`)
 
 - Problem (owner 2026-12-31: "the star priority code doesn't appear to be respecting the

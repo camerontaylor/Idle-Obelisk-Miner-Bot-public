@@ -188,7 +188,8 @@ class CalculationTest(Clean):
 
     def test_a_cap_read_follows_the_list_past_the_usual_scrolls(self):
         """One row a frame and a list that keeps moving: a purchase visit
-        stops after MAX_SCROLLS swipes, a cap read goes on."""
+        turns back after MAX_SCROLLS swipes, a cap read goes on to the end;
+        both leave the list at its top."""
         names = [n for n in zodiac.SIGNS[:sl.MAX_SCROLLS + 4]]
         at = [0]
         row = sl.read_rows(frame("draco"))[0]
@@ -196,8 +197,8 @@ class CalculationTest(Clean):
         def rows(_img):
             return [{**row, "sign": names[min(at[0], len(names) - 1)], "lit": False, "cap": 30}]
 
-        def swipe(*_a, **_k):
-            at[0] += 1
+        def swipe(direction, **_k):
+            at[0] = at[0] + 1 if direction == "up" else max(0, at[0] - 1)
             return True
         with mock.patch.object(sl.targets, "_open_page", return_value=frame("draco")), \
                 mock.patch.object(sl.ui_nav, "back_to_mine", return_value="mine"), \
@@ -206,9 +207,9 @@ class CalculationTest(Clean):
                 mock.patch.object(sl, "scroll", side_effect=swipe):
             io = (lambda: frame("draco"), mock.Mock(), lambda _s: None, self.logs.append)
             _bought, seen = sl.collect(zodiac.SIGNS, *io)
-            self.assertEqual(len(seen), sl.MAX_SCROLLS + 1)
-            at[0] = 0
+            self.assertEqual((len(seen), at[0]), (sl.MAX_SCROLLS + 1, 0))
             sl.tick(*io, caps_read_s=1800)
+            self.assertEqual(at[0], 0)
         self.assertEqual(zodiac._noted_caps, {name: 30 for name in names})
         self.assertEqual(sum("read off the page" in line for line in self.logs), len(names))
 
@@ -405,8 +406,26 @@ class PageFlowTest(Clean):
             short[y:y + 86, 608:758] //= 2              # both buttons dark
         (bought, seen), taps, scrolled = self.run_page([short], ["aquarius"], {})
         self.assertEqual((bought, taps), ([], []))
-        self.assertEqual(scrolled.call_count, 1)        # nothing moved: the end
+        # nothing moved: the end; then back up until nothing moves there either
+        self.assertEqual([c.args[0] for c in scrolled.call_args_list], ["up", "down", "down"])
         self.assertNotIn("aquarius", seen)
+
+    def test_a_list_left_at_its_end_is_followed_back_to_the_top(self):
+        """Live 2026-12-31 10:40: a cap read had left the list at Draco, the
+        game opened it there again, and Gemini (the second row) had "no row
+        on the page": blocked for an hour."""
+        frames, at, moves = {"end": frame("draco"), "top": frame("orion")}, ["end"], []
+
+        def swipe(direction, **_k):
+            moves.append(direction)
+            at[0] = "top" if direction == "down" else "end"
+            return True
+        with mock.patch.object(sl.targets, "_open_page", return_value=frames["end"]), \
+                mock.patch.object(sl.ui_nav, "back_to_mine", return_value="mine"), \
+                mock.patch.object(sl, "scroll", side_effect=swipe):
+            bought, seen = sl.collect(["orion"], lambda: frames[at[0]], mock.Mock(), lambda _s: None,
+                                      self.logs.append)
+        self.assertEqual((bought, seen, moves), ([], {"draco", "orion"}, ["up", "down"]))
 
 
 class ZodiacNotesTest(Clean):

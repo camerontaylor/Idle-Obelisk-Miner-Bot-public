@@ -342,7 +342,7 @@ def collect(wanted, screen, tap, sleep, log, cancelled=None, max_scrolls=MAX_SCR
     Returns (["libra 19 -> 20", ...], the `wanted` signs dealt with or seen
     unaffordable). (None, set()) when the page did not open. The list is
     followed down until every `wanted` sign was seen, it stops moving or
-    `max_scrolls` swipes are done."""
+    `max_scrolls` swipes are done, and then back up to its top."""
     stop = cancelled or (lambda: False)
     img = targets._open_page(screen, tap, sleep, PAGE)
     if img is None:
@@ -350,7 +350,12 @@ def collect(wanted, screen, tap, sleep, log, cancelled=None, max_scrolls=MAX_SCR
         return None, set()
     bought, seen = [], set()
     try:
-        scrolls, last = 0, None
+        # The game opens the list where it was left (a cap read leaves it at
+        # its end; live 2026-12-31 10:40: Gemini, the second row, had "no row
+        # on the page" a minute after one). So the list is followed down, and
+        # where it ends without every wanted sign it is followed back up to
+        # the top, once.
+        scrolls, last, direction, limit = 0, None, "up", max_scrolls
         while len(bought) < MAX_BUYS and not stop():
             rows = _settled_rows(screen, sleep, cancelled)
             _note_rows(rows, log)
@@ -368,10 +373,14 @@ def collect(wanted, screen, tap, sleep, log, cancelled=None, max_scrolls=MAX_SCR
                 bought.append(step)
                 continue
             here = [(r["sign"], r["y"]) for r in rows]
-            if set(wanted) <= seen or scrolls >= max_scrolls or (scrolls and here == last) or not rows:
+            if set(wanted) <= seen:
                 break
+            if scrolls >= limit or (scrolls and here == last) or not rows:
+                if direction == "down":
+                    break
+                scrolls, here, direction, limit = 0, None, "down", CAPS_SCROLLS
             last, scrolls = here, scrolls + 1
-            if not scroll("up", area=SCROLL_AREA, distance=SCROLL_PX, duration_ms=SCROLL_MS):
+            if not scroll(direction, area=SCROLL_AREA, distance=SCROLL_PX, duration_ms=SCROLL_MS):
                 break
     finally:
         ui_nav.back_to_mine(screen, tap, sleep, log)
@@ -396,7 +405,8 @@ def read_caps(screen, tap, sleep, log, caps_read_s, cancelled=None):
     did not open."""
     global _next_caps
     # every sign is "wanted": no visit sees them all (a star at its cap has no
-    # row), so the list is followed to its end
+    # row), so the list is followed to its end and back to its top, where the
+    # next visit finds it
     bought, seen = collect(zodiac.SIGNS, screen, tap, sleep, log, cancelled, max_scrolls=CAPS_SCROLLS)
     if bought is None:
         _next_caps = time.time() + RETRY_S
