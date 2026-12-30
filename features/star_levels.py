@@ -8,7 +8,9 @@ The calculation (`plan`), without any input:
 
     level    the stats export (`stars_star_level_array`, permanent, so an
              export from before a prestige counts) or a later read off the page
-    cap      zodiac.BASE_CAPS + the bought "Star Level Caps"
+    cap      zodiac.BASE_CAPS + the bought "Star Level Caps", or the higher
+             cap a row of the page showed (zodiac.note_cap: other sources
+             raise single stars and the export has none of them)
     cost     game/star_costs.py
     balance  the Currencies panel's stars tab, shared with every other reader
 
@@ -300,6 +302,8 @@ def _note_rows(rows):
             continue
         if row["level"] is not None:
             zodiac.note_level(row["sign"], row["level"])
+        if row["cap"] is not None:
+            zodiac.note_cap(row["sign"], row["cap"])
         if row["have"] is not None:
             note_balance(row["sign"], row["have"], now)
 

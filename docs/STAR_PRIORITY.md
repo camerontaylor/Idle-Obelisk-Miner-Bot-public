@@ -47,6 +47,11 @@ Start with the usable star floors (the last panel read, up to
    `STAR_CHASE_MAXED` allows the maxed ones, and then the rule goes on among
    them. A star named in the list is **not** exempt: a maxed star is skipped
    like any other (this is a change, `STAR_SIGN` was chased past its cap).
+   The cap is the base cap plus the bought "Star Level Caps", or the higher
+   cap the star's row on the Stars page showed (`zodiac.note_cap`, kept in
+   `temp/star_caps.json`): other sources raise single stars, and until the
+   bot has read such a row it takes the star for maxed (2026-12-31: Aries
+   24/28 and Gemini 22/28 were skipped with a calculated cap of 22).
 3. Walk the list in order. Each tag narrows the floors that are still in:
    - a **filter** keeps the floors that match it. When none of the remaining
      floors match, the tag is skipped and the floors stay as they are.

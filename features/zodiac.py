@@ -131,6 +131,15 @@ SIGHTING_FLOORS = {"orion": (65, 67, 69, 73, 75), "hercules": (68, 73, 76, 78, 8
 CAP_BONUS_INDEX = 5
 _levels_cache = {"mtime": None, "levels": {}}
 _noted = {}      # {sign: level} read off the Stars page since (features/star_levels.py)
+# {sign: cap} read off the Stars page ("Lvl 24/28"). BASE_CAPS plus the bought
+# cap levels is only the least a cap can be: other sources raise single stars
+# (2026-12-31 in game: Aries and Gemini 28, Cancer 38, Capricorn 23, Aquarius
+# 24, Ophiuchus 7, with a calculated 22, 22, 22, 22, 12 and 4), and the export
+# has none of them. So a cap seen on the page counts, and is kept across a
+# restart (the page is opened only to buy, features/star_levels.py).
+_noted_caps = {}
+_CAPS_PATH = None        # tests set a path; None = temp/star_caps.json
+_caps_loaded = [False]
 
 
 def levels_from_export(data):
@@ -178,6 +187,57 @@ def note_level(name, level):
         _noted[name] = int(level)
 
 
+def _caps_file():
+    """Where the seen caps are kept; None under OBELISK_NO_DEVICE unless a
+    test set _CAPS_PATH (tests must not read or write the live file)."""
+    if _CAPS_PATH is not None:
+        return Path(_CAPS_PATH)
+    return None if os.environ.get("OBELISK_NO_DEVICE") else Path(s.TEMP_DIR) / "star_caps.json"
+
+
+def _seen_caps():
+    """{sign: cap} seen on the Stars page, with the saved ones read once."""
+    if not _caps_loaded[0]:
+        _caps_loaded[0] = True
+        path = _caps_file()
+        try:
+            from config import json_store
+            saved = json_store.read_json(path) if path is not None and path.exists() else {}
+            for name, value in (saved if isinstance(saved, dict) else {}).items():
+                if name in SIGNS and isinstance(value, int) and not isinstance(value, bool):
+                    _noted_caps[name] = max(value, _noted_caps.get(name, 0))
+        except Exception:
+            pass            # an unreadable file: the calculated caps, as before
+    return _noted_caps
+
+
+def note_cap(name, cap):
+    """A cap seen on the Stars page ("Lvl 24/28" -> 28). Caps only rise, so a
+    lower one than known is ignored; a new one is saved."""
+    if name not in SIGNS or not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
+        return
+    seen = _seen_caps()
+    if cap <= seen.get(name, 0):
+        return
+    seen[name] = cap
+    path = _caps_file()
+    if path is None:
+        return
+    try:
+        from config import json_store
+        path.parent.mkdir(parents=True, exist_ok=True)
+        json_store.atomic_write_json(path, dict(sorted(seen.items())))
+    except Exception:
+        pass                # not saved: still known until the restart
+
+
+def forget_noted():
+    """Drop what was read off the Stars page (tests)."""
+    _noted.clear()
+    _noted_caps.clear()
+    _caps_loaded[0] = False
+
+
 def _with_noted(levels):
     return {name: max(level, _noted.get(name, 0)) for name, level in levels.items()}
 
@@ -209,19 +269,27 @@ def cap_bonus():
 
 
 def cap(name, bonus=None):
-    """The effective level cap of `name`, or None when it has no base cap."""
+    """The effective level cap of `name`, or None when it has no base cap:
+    the base cap plus the bought cap levels, or the cap its row on the Stars
+    page showed when that is higher (note_cap)."""
     base = BASE_CAPS.get(name)
     if base is None:
         return None
-    return base + (cap_bonus() if bonus is None else bonus)
+    return max(base + (cap_bonus() if bonus is None else bonus), _seen_caps().get(name, 0))
+
+
+def caps(bonus=None):
+    """{sign: effective level cap} of every sign; see cap."""
+    bonus = cap_bonus() if bonus is None else bonus
+    return {name: cap(name, bonus) for name in BASE_CAPS}
 
 
 def maxed_signs(levels=None, bonus=None):
-    """The signs at their effective level cap (BASE_CAPS plus the bought
-    "Star Level Caps" bonus), which star chasing skips, also when
-    STAR_PRIORITY names the sign (owner 2026-12-30). Empty when no export is
-    read."""
+    """The signs at their effective level cap (`cap`: BASE_CAPS plus the
+    bought "Star Level Caps" bonus, or the higher cap seen on the Stars
+    page), which star chasing skips, also when STAR_PRIORITY names the sign
+    (owner 2026-12-30). Empty when no export is read."""
     levels = _read_levels() if levels is None else levels
     bonus = cap_bonus() if bonus is None else bonus
     return frozenset(name for name, level in (levels or {}).items()
-                     if name in BASE_CAPS and level >= BASE_CAPS[name] + bonus)
+                     if name in BASE_CAPS and level >= cap(name, bonus))

@@ -32,9 +32,9 @@ def brief(img):
 class Clean(unittest.TestCase):
     def setUp(self):
         sl.reset()
-        zodiac._noted.clear()
+        zodiac.forget_noted()
         self.addCleanup(sl.reset)
-        self.addCleanup(zodiac._noted.clear)
+        self.addCleanup(zodiac.forget_noted)
         self.logs = []
 
 
@@ -63,6 +63,18 @@ class ReadRowsTest(Clean):
         self.assertEqual([(r["sign"], r["level"], r["cap"], r["have"], r["cost"], r["lit"]) for r in rows],
                          [("draco", 3, 22, 192278, 422500, False)])
         self.assertFalse(sl.affordable(rows[0]))
+
+    def test_the_caps_of_the_rows_read_are_kept(self):
+        """Draco reads 3/22, what the calculation gives with two bought cap
+        levels; a cap above it (28 here, as Aries had on 2026-12-31) is the
+        one that then counts."""
+        rows = sl.read_rows(frame("draco"))
+        sl._note_rows(rows)
+        self.assertEqual(zodiac._noted_caps, {"draco": 22})
+        sl._note_rows([{**rows[0], "sign": "aries", "level": 24, "cap": 28}])
+        self.assertEqual(zodiac.cap("aries", 2), 28)
+        self.assertNotIn("aries", zodiac.maxed_signs({"aries": 24}, 2))
+        self.assertIn("aries", zodiac.maxed_signs({"aries": 28}, 2))
 
     def test_a_row_flashing_after_its_purchase_is_not_offered(self):
         self.assertEqual([r["sign"] for r in sl.read_rows(frame("flash")) if sl.affordable(r)], ["aquarius"])
@@ -93,8 +105,10 @@ class CostTableTest(unittest.TestCase):
         for sign, base in zodiac.BASE_CAPS.items():
             for level in range(1, base + 2):
                 self.assertIsNotNone(star_costs.cost(sign, level), (sign, level))
-            self.assertIsNone(star_costs.cost(sign, base + 2), sign)
             table = star_costs.COSTS[sign]
+            # every level the wiki lists (a real cap can be far above base + 2), and none after
+            self.assertIsNotNone(star_costs.cost(sign, len(table)), sign)
+            self.assertIsNone(star_costs.cost(sign, len(table) + 1), sign)
             self.assertEqual(list(table), sorted(set(table)), sign)
 
 

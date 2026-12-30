@@ -567,6 +567,46 @@ class PreviousRunsExportTest(unittest.TestCase):
         # with no Orion floor in reach there is no star floor worth parking on
         self.assertIsNone(floors.pick_sign([8, 28, 41]))
 
+    def test_a_cap_seen_on_the_stars_page_beats_the_calculated_one(self):
+        """Owner 2026-12-31: Aries 24/28 and Gemini 22/28 were not chosen. The
+        calculated cap (base + bought cap levels) made them maxed; other
+        sources raise single stars and only the page shows the real cap."""
+        self.addCleanup(zodiac.forget_noted)
+        floors.S._sign_names = {8: "aries", 28: "cancer", 69: "orion"}
+        calculated = zodiac.cap("aries")
+        self.assertIn("aries", zodiac.maxed_signs())
+        self.assertIsNone(floors.pick_sign([8, 28]))
+        zodiac.note_cap("aries", calculated + 6)
+        self.assertEqual(zodiac.cap("aries"), calculated + 6)
+        self.assertEqual(zodiac.caps()["aries"], calculated + 6)
+        self.assertNotIn("aries", zodiac.maxed_signs())
+        self.assertIn("cancer", zodiac.maxed_signs())
+        self.assertEqual(floors.pick_sign([8, 28]), 8)
+        # caps only rise, and a level at the seen cap is maxed again
+        zodiac.note_cap("aries", calculated)
+        self.assertEqual(zodiac.cap("aries"), calculated + 6)
+        self.assertIn("aries", zodiac.maxed_signs({"aries": calculated + 6}))
+        for bad in (("aries", None), ("aries", 0), ("aries", True), ("aries", "30"), ("nosign", 30)):
+            zodiac.note_cap(*bad)
+        self.assertEqual(zodiac._noted_caps, {"aries": calculated + 6})
+
+    def test_seen_caps_survive_a_restart(self):
+        import tempfile
+        from pathlib import Path
+        self.addCleanup(zodiac.forget_noted)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "star_caps.json"
+            with mock.patch.object(zodiac, "_CAPS_PATH", path):
+                zodiac.forget_noted()
+                zodiac.note_cap("gemini", 28)
+                zodiac.forget_noted()                   # the restart
+                self.assertEqual(zodiac.cap("gemini", 2), 28)
+                path.write_text("not json", encoding="utf-8")
+                zodiac.forget_noted()
+                self.assertEqual(zodiac.cap("gemini", 2), 22)      # unreadable: calculated
+        zodiac.forget_noted()
+        self.assertIsNone(zodiac._caps_file())          # tests never touch the live file
+
 
 if __name__ == "__main__":
     unittest.main()

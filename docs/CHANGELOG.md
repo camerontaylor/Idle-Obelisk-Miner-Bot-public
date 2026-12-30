@@ -11,7 +11,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
-### Draco, the sixteenth star: star priority could not see it (branch `feat/star-draco`)
+### Star priority skipped Draco (unknown star) and every star with a raised cap (branch `feat/star-draco`)
 
 - Problem (owner 2026-12-31: "the star priority code doesn't appear to be respecting the
   priorities", list `cheapest, roman, industrial, w1, w2`): the owner had discovered a new
@@ -28,6 +28,21 @@ Local, unversioned changes (`config/user_workflows.json`,
   label template, the dashboard icon, and the floor panel glyph
   `images/floors/signs/draco.png` (a crop the bot saved on floor 86).
   `MAXED_FOLLOW_FLOOR` 83 -> 90 (the deepest star floor, used without `veins_unlocked_to`).
+- Second defect, same report (owner: Aries 24/28 and Gemini 22/28 "both appear to be
+  cheaper. Why are they not chosen?"): the bot calculated every cap as base cap + the bought
+  "Star Level Caps" (22 for both) and so took them, and Cancer (23/38), Capricorn (22/23),
+  Aquarius (12/24) and Ophiuchus (4/7), for maxed. Maxed stars are dropped before the list
+  is walked, and `star_levels` never collected for them either. Other sources raise single
+  stars and the stats export has none of them. Change: the cap of a row read on the Stars
+  page ("Lvl 24/28") is kept (`zodiac.note_cap`, saved in `temp/star_caps.json`, so a
+  restart keeps it) and `zodiac.cap` / `caps` / `maxed_signs` use it when it is higher than
+  the calculated one. A star whose row the bot has not passed yet keeps the calculated cap:
+  the page is opened only to buy, and its list is read from the top down to the star that
+  is bought.
+- Costs: `game/star_costs.py` stopped at base cap + 2, so Aries at 24 had no cost: not
+  rankable by `cheapest`, never collected for. It now has every level the wiki lists
+  (read 2026-12-31; the old values are an unchanged prefix, and the six costs above the old
+  tables seen in game that day agree).
 - Not changed: on floor 82 Draco is still ignored while `STAR_AVOID_BOMB_PENALTY` is on
   (Arcusite, floors 79-82); and with `cheapest` first, the zone tags behind it only break
   ties. A seventeenth star will read "?" the same way until it is added (the log line
