@@ -62,6 +62,20 @@ class ExportTest(unittest.TestCase):
         self.assertIsNone(game_data.export_value("flag"))          # a bool is no count
         self.assertIsNone(game_data.export_value("missing"))
 
+    def test_world3_statues_are_counted_from_their_stages(self):
+        # 2026-12-29: one statue built by hand; the bot still said 0 and put the
+        # amounts of statue 2 beside the bars of statue 1.
+        stages = {f"statue_{i}_set{s}": v for i in range(9) for s, v in ((1, 3.0), (2, 0.0), (3, 0.0))}
+        self.write(stages)
+        self.assertEqual(targets.level_of("build_w3_statues"), 0)
+        self.write({**stages, "statue_0_set2": 1.0, "statue_4_set2": 3.0})     # a later stage is one statue too
+        game_data.reset_export_cache()
+        self.assertEqual(game_data.export_value("statue_*_set2>=1"), 2.0)
+        self.assertEqual(targets.level_of("build_w3_statues"), 2)
+        self.write({"other": 1.0})
+        game_data.reset_export_cache()
+        self.assertIsNone(game_data.export_value("statue_*_set2>=1"))
+
     def test_no_export_is_none(self):
         self.assertIsNone(game_data.export())
         self.assertIsNone(game_data.export_value("vein_researched_array"))
@@ -173,6 +187,37 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         # the purchase spent from the panel: nobody shares the old balances
         self.assertEqual(game_data.stale_tabs(["ores_w2"], 60), ["ores_w2"])
 
+    def test_given_amounts_fill_what_the_page_read_leaves_empty(self):
+        # 2026-12-30: "48.91e12/5.500e15" runs into "(0.89%)", the read gives None.
+        targets._note_needs("x", [1700.0, None, None])
+        targets.give_needs("x", [None, 350.5e12, 350.5e12])
+        self.assertEqual(targets.stored_needs("x"), [1700.0, 350.5e12, 350.5e12])
+        targets._note_needs("x", [1800.0, None, 9.0])       # the next page read keeps them; a read wins
+        self.assertEqual(targets.stored_needs("x"), [1800.0, 350.5e12, 9.0])
+        targets.give_needs("y", [250.5e6, 5.5e15, 5.5e15])  # never read yet
+        self.assertEqual(targets.stored_needs("y"), [250.5e6, 5.5e15, 5.5e15])
+        targets.give_needs("y", [])
+        self.assertEqual(targets.stored_needs("y"), [None, None, None])
+        targets._add_bought("x")                            # they belong to the level
+        targets._note_needs("x", [1900.0, None, None])
+        self.assertEqual(targets.stored_needs("x"), [1900.0, None, None])
+
+    def test_a_page_read_merges_the_given_amounts_inside_its_own_write(self):
+        # An amount given, or taken back, between a page read and its write must stand.
+        targets._note_needs("x", [1700.0, None])
+        real = targets._editing
+
+        def late(*a, **k):
+            targets._editing = real
+            targets.give_needs("x", [None, 5.0])        # lands just before the read is written
+            return real(*a, **k)
+        targets._editing = late
+        try:
+            targets._note_needs("x", [1800.0, None])
+        finally:
+            targets._editing = real
+        self.assertEqual(targets.stored_needs("x"), [1800.0, 5.0])
+
     def test_unseen_gems_do_not_open_the_page(self):
         # The bars are farmed while gems are short, so gems nobody has read do
         # not matter; an unread bar or vein cost still needs the page.
@@ -226,7 +271,7 @@ class TargetDataTest(PanelStateMixin, unittest.TestCase):
         result, row = out
         self.assertEqual(row["met"], [False, True, True])
         self.assertIn("short by the data", result)
-        self.assertIn("Jungle veins 2e5/5.85e5", result)
+        self.assertIn("Jungle veins 200e3/585e3", result)
 
     def test_the_page_opens_to_buy_or_when_unknown(self):
         name = VOLCANO["name"]

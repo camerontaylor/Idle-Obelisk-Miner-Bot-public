@@ -622,6 +622,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
+- **Amounts** (`dashboard-format.js`, `fmtGame`): the Resources and Targets views
+  write amounts in the game's engineering notation (plain integer below 1e5,
+  otherwise three digits and an exponent that is a multiple of 3: `13.6e12`).
+  `features/targets.py` `_fmt_amount` writes status and log text the same way.
 - **Resources** (`dashboard-resources.js`, `web/resources.py`,
   `GET /api/resources`): gold, gems, level and XP, bomb charges, chests, points
   and veins, ores and bars per world, stars (with their level from the stats

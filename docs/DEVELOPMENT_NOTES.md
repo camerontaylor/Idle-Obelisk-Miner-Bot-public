@@ -788,12 +788,16 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   45-50. Plenty's landing alone kills ~78 % of the sets there.
 - Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
   fixed R after the death. Time kills from the landing, not from the tag.
-- Open (reactive pulse): a second Fire within ~160 ms, whether a hold strikes repeatedly.
+- Transmuter icons come on the frame on which the Fire button goes dark (36 of 36); a press on the
+  refill's own frame marks nothing (0 of 9). A second Fire tap 40-60 ms after the first tagged 7 of 8
+  sets live (floor 73, 2026-12-29); 100 ms after it, 24 of 24 (floor 90).
+- Open (reactive pulse): whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
   it, at a ~546 ms auto-fire period. A set finished late comes back late.
-  That is 1.0 s / game speed, as the older measurements are.
+  Measured on more floors since: 0.819 x period - 18.5 ms, about 1.02 s / speed - 18 ms
+  ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md), "Period and refill").
 - **Free Cherry charges**: the green number over the Cherry's icon is how many are
   pending (`floors.cherry_stack`). One Fire tap in slow mode spends one, whatever
   bomb is selected; the selection keeps the fire mode. Frogger can add a charge
@@ -1592,6 +1596,14 @@ permanent features that cannot be had otherwise preferred over buying time
 - Workshop list (maxed rows hidden): World 1 "Transmuter Bomb Multi - 9x > 10x" 8/9 (Beepboopium 32733/4.96m, Radion-73 0/3.86m, Cranium 0/2.75m at level 129 mid-run); World 2 "Bomb Damage +105% > +140%" 3/24 (220k/176k/132k), "Megabomb Damage Mark 1x > 2x" 0/7 (2.00m/1.90m/1.80m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (44.4m/22.2m/11.1m; two-line label); World 3 locked. Owner: the remaining rows are the ones a run's leftovers could not buy; extra levels appeared from a skill.
 - 2026-12-04 10:58 (deep run, level 159): World 1 "All World 1 Upgrades Maxed!"; World 2 "Bomb Damage +315% > +350%" 9/24 (icons blue swirl Lapis 883k/1.06m, pink capsule Quartz 8.87m/848k, blue shard Glacialite 17.5m/636k), "Megabomb Damage Mark - 2x > 3x" 1/7 (pink star Twinklestone 663k/2.60m short, grey Sandcasium 12.1m/2.47m, lavender Clamite 23.6m/2.34m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (yellow-black, red, white icons: by the floor order Thunderstone, Crabrock, Hailstone? unverified). Icon -> bar names follow the ore order of `features/ore_map.py` (Lapis and Quartz confirmed by the Deepsea unlock, Glacialite + Twinklestone by the Spawn Rate purchase); Sandcasium/Clamite still inferred. Frame: `tests/data/targets/workshop_world2_megabomb_1_7.png`.
 - Cost text colour: grey (128,128,128) when short, white when met (seen on Construct Research: veins 8750/7550 white; not yet seen on a Workshop row). Buy buttons: dark mean BGR about (26,20,83), lit (50,39,164).
+- 2026-12-28 (owner's frame): Construct -> Statues is one list, the World 1 grid
+  first and the World 3 grid with "Build Statue" below it. First World 3 statue:
+  5.5e6 Jurassic veins, 95e12 Infernite, 65e12 Blood-Onyx, 25e12 Omeletite, 10e12
+  Resinite, 4000 gems, equal to row 1 of the wiki
+  ([Construct](https://shminer.miraheze.org/wiki/Construct), World 3 "Normal",
+  read 2026-12-28; the wiki says the statue built is random).
+- Stats export, statues: `statue_<n>_set1` is World 1 (2 gilded, 3 platinized),
+  `statue_<n>_set2` World 3 (0 not built, 1 built; 2026-12-29, after the first build).
 - 2026-12-07 21:02 (bot page image): in World 3 the Construct -> Statues tab shows only "Build World 3 Monument To Unlock (Ob42)"; the World 2 gild row is not shown. Inference (unverified): the Statues tab shows the current world's statues.
 - Gild Statue is a two-tap button: the first tap turns it orange (armed), the second gilds (2026-12-03 21:41, Statue of Appetite: Bomb Cap Multiplier 1.5x, Banked Freebie Cap +2; cost 1300 gems). The next gild shows new costs (another statue).
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.

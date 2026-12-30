@@ -25,10 +25,11 @@ from features import hold_phase, transmute_marks, transmute_stats
 
 # ts: when the emulator drew the frame. on_mine: the bomb panel is uncovered.
 # gap: frames are missing before this one, so nothing before it counts.
-# icons: Transmuter icons, None when not read. rise: rocks died on this frame.
+# icons: Transmuter icons, None when not read. rise: the dark share gained when rocks died
+# on this frame, else 0 (a dead vein portal can flicker by 0.012-0.018 too).
 # pressed: the Fire button is down (True), up (False), unreadable (None).
 Seen = namedtuple("Seen", "ts on_mine gap refill icons landing rise pressed",
-                  defaults=(True, False, False, None, False, False, None))
+                  defaults=(True, False, False, None, False, 0.0, None))
 
 # (x, y, RGB) on the bomb panel's fixed parts, no bomb icon, count or text: the face
 # of the red button, the description box, the panel itself. All 573 mine frames have
@@ -66,8 +67,8 @@ def change(before, now):
     diff = now - before
     share = np.minimum(np.maximum(diff, -ROW_CAP), ROW_CAP).sum() / (len(diff) * len(range(x1, x2, STEP)))
     if share <= -REFILL_DROP:
-        return bool(np.count_nonzero(diff <= -ROW_MIN) >= REFILL_ROWS), False
-    return False, share >= RISE and np.count_nonzero(diff >= ROW_MIN) >= RISE_ROWS
+        return bool(np.count_nonzero(diff <= -ROW_MIN) >= REFILL_ROWS), 0.0
+    return False, float(share) if share >= RISE and np.count_nonzero(diff >= ROW_MIN) >= RISE_ROWS else 0.0
 
 
 def count_icons(rgb):
@@ -97,7 +98,7 @@ class RockFrame:
         dark = dark_rows(rgb)
         bgr = rgb[..., ::-1]         # a view: the two readers below take BGR and touch few pixels
         fill = hold_phase.read_fill(bgr)
-        refill, rise = (False, False) if gap else change(self.dark, dark)
+        refill, rise = (False, 0.0) if gap else change(self.dark, dark)
         if refill and ts - self.came >= APART_S:
             self.came = ts
         else:
@@ -112,4 +113,4 @@ class RockFrame:
         self.bare = 0 if icons or not self.had_icons else self.bare + 1
         self.ts, self.dark = ts, dark
         self.fill = fill if gap or fill is not None else self.fill
-        return Seen(ts, True, gap, refill, icons, landing, bool(rise), transmute_stats.fire_pressed(bgr))
+        return Seen(ts, True, gap, refill, icons, landing, rise, transmute_stats.fire_pressed(bgr))

@@ -121,7 +121,7 @@ class TrialTest(unittest.TestCase):
         stream = mock.MagicMock()
         for patch in (mock.patch.object(tool, "Bot", return_value=self.bot), mock.patch.object(tool, "SETTLE_S", 0),
                       mock.patch.object(emu_grpc, "get_client", return_value=stream),
-                      mock.patch.object(self.bot, "now", return_value=(87, "x:tapping"))):
+                      mock.patch.object(self.bot, "now", return_value=(87, "x:tapping", 1e12))):
             patch.start()
             self.addCleanup(patch.stop)
         self.seen = []
@@ -133,7 +133,7 @@ class TrialTest(unittest.TestCase):
     def note(self, stream, bot, name, *a, **k):
         self.assertTrue(os.path.exists(os.path.join(self.out, "restore.json")))      # written before the first change
         self.seen.append((name, bot.settings["TRANSMUTE_HOLD_PULSE_TIMING"], bot.rows["other"]["extra"]["clicks"]))
-        return tool.Counter(set=10, tag=9, plenty=9, both=8, cycle_ms=5400)
+        return {87: tool.Counter(set=10, tag=9, plenty=9, both=8, cycle_ms=5400), None: tool.Counter(dropped=3)}
 
     def test_the_arms_rotate_and_everything_is_restored(self):
         text = self.trial(self.note)
@@ -228,20 +228,44 @@ class TrialTest(unittest.TestCase):
 
 
 class MeasureTest(unittest.TestCase):
-    def test_samples_of_another_floor_or_tag_are_dropped(self):
+    def measure(self, floor, now, cycles):
+        """The arm "react" over a stream of sets; now(time) is the bot's last panel line then.
+        [(start of the record, floor)]"""
         from tests.test_transmute_stats import AGAIN, FRAME_S, SET, FakeStream, frame
-        steps, frames, n = (SET + AGAIN) * 6, [], 0
-        for count, kw in steps:
+        frames, out, at = [], [], [100.0]
+        for count, kw in (SET + AGAIN) * cycles:
+            image = frame(**kw)
             for _ in range(count):
-                frames.append((frame(**kw), 100 + n * FRAME_S))
-                n += 1
-        for now, counted in (((87, "pulse@react+taps:tapping"), True), ((88, "pulse@react+taps:tapping"), False),
-                             ((87, "pulse@phase-15:tapping"), False)):
-            stream, out = FakeStream(frames), []
-            bot = mock.Mock(now=mock.Mock(return_value=now))
-            with self.assertRaises(RuntimeError):                    # the stream's end is an error for a trial
-                tool.measure(stream, bot, "react", 87, 99, 60, out.append)
-            self.assertEqual(bool(out), counted, now)
+                frames.append((image, 100 + len(frames) * FRAME_S))
+        stream = FakeStream(frames)
+        real = stream.next
+
+        def follow(**kw):                                            # the clock runs with the frames
+            got = real(**kw)
+            at[0] = got[2] if got else at[0]
+            return got
+        stream.next = follow
+        with self.assertRaises(RuntimeError):                        # the stream's end is an error for a trial
+            tool.measure(stream, mock.Mock(now=lambda: now(at[0])), "react", floor, 999, 60,
+                         lambda rec, on: out.append((rec["ts"], on)), clock=lambda: at[0])
+        return out
+
+    def test_samples_of_another_floor_or_tag_are_dropped(self):
+        for floor, tag, counted in ((87, "pulse@react+taps:tapping", True), (88, "pulse@react+taps:tapping", False),
+                                    (87, "pulse@phase-15:tapping", False)):
+            out = self.measure(87, lambda t: (floor, tag, t), 8)
+            self.assertEqual({on for _t, on in out}, {87} if counted else set(), (floor, tag))
+
+    def test_without_a_floor_each_sample_counts_for_the_one_it_was_taken_on(self):
+        """The bot moves from 84 to 73 while its panel lines come once a second, a second late."""
+        moved = 106.3
+
+        def now(t):
+            line = int(t) - 1.0
+            return 84 if line < moved else 73, "pulse@react+taps:tapping", line
+        out = self.measure(None, now, 26)
+        self.assertEqual({on for _t, on in out}, {84, 73})
+        self.assertTrue(all((t < moved) == (on == 84) for t, on in out), out)
 
 
 class ReportTest(unittest.TestCase):
