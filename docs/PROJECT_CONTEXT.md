@@ -1451,6 +1451,11 @@ protocols of phase 4d); they are the combo row's `drones` now.
   live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
   loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
   the five-minute summary says how often the shared frame was fresh and agreed.
+- **`features/hud_record.py`** (2026-12-31, shadow): the watcher `hud_record`
+  keeps a passive record of the auto-fire slot, five bomb counts and the
+  drone toggles from the frame loop's frame (every 2 s, at most 6 s old).
+  Nothing acts on it; the floor check compares its own slot and counts with
+  it and journals differences (stage `hud_record`).
 - **`features/drone_suits.py`**: `settle(want, blocked)` wears the decision's
   suits at once (owner 2026-12-16: no hold, no interval); only a
   failed visit waits 120 s, repeated failures double to a 30 min cap, suits

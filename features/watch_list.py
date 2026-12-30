@@ -24,7 +24,7 @@ _LIST = None
 def _build():
     from core import game_state
     from features import (arch_crosshairs_fast, buff_zone, catcher, challenges, detect_floor, detect_level,
-                          drone_pause, floors, founders, freebies, lootbug, notices,
+                          drone_pause, floors, founders, freebies, hud_record, lootbug, notices,
                           resource_panel, stars)
     W = host.Watcher
     return [
@@ -60,6 +60,8 @@ def _build():
           says="buff column captured for learning"),
         W("drone_pause", drone_pause.detect, every_s=2,
           says="drone pause mode changed"),
+        W("hud_record", hud_record.detect, every_s=hud_record.EVERY_S,
+          says="auto-fire slot, bomb counts and drone toggles recorded"),
         W("super_star_log", catcher.super_star_detect, every_s=2,
           says="super star on the mine"),
         W("rainbow", catcher.rainbow_detect, every_s=2,

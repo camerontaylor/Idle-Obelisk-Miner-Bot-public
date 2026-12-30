@@ -264,7 +264,7 @@ icons on floors 87-90 are unlabelled, so compare by icon id.
 | 2 | Loop, Fire taps on sight, no clicks | live on a held floor: >= 85 % of sets tagged; touch delay measured; simulation rerun with it |
 | 3 | Clicks from Plenty's landing on, late sets on sight; prediction if phase 2 shows the need | >= 80 % of sets carry both marks on 87 and 90 |
 | 4 | Clicks against hold on a tough floor (96); easy floors | click style and `TRANSMUTE_REACT_FROM` chosen from data |
-| 5 | Prediction again: retry by feedback, later aim, timing record | built, live on 73; trial on 87 and 90 open ("Second build") |
+| 5 | Prediction again: retry by feedback, later aim, timing record | built, live; trial says prediction off, floor 90 open ("Second build") |
 
 **Main trial** (floors 87 and 90, >= 200 sets an arm, 3 rounds, ~12 minutes a floor):
 today's clicks, clicks off, the best clock settings of phase 0a, react without clicks,
@@ -431,8 +431,9 @@ Share of sets with both marks, and such sets a minute. "Clock" is phase 0a's set
 - Floor 96: a set needs about three clicks and lives ~183 ms with them, so its cycle (~600 ms)
   is longer than the period (533) and it cannot stay in step.
 - Taps against hold on 96: level (47 and 41 %, same income), so taps stay.
-- Prediction is better on 87 and worse on 90: off ("Second build" below answers this). It is the first thing to try if the
-  touch delay ever rises towards 50 ms (`touch_ms` in `temp/pulse_react.jsonl`).
+- Prediction is better on 87 and worse on 90: off. The 2026-12-29 trial ("Second build") kept it off: on 87 and 60
+  prediction is equal or worse, and aim 15 is the worst value of the three. It is still the first thing to try if the
+  touch delay ever rises towards 50 ms (`touch_ms` in `temp/pulse_react.jsonl`), with aim 25.
 - Touch delay: 41-43 ms median, 45-50 p95. Frame to DOWN: 8-10 ms.
 - Not tested live: floors 97 and up, Worlds 1 and 2, a real stream failure.
 
@@ -490,8 +491,53 @@ prediction 86 % on 87 and 94 % on 90, live was 97 and 85-90 %. So it shows that 
 the share to expect.
 
 **Live, first numbers** (2026-12-29 evening, floor 73, star park): both marks react 93 of 95 sets, with prediction
-149 of 154. **The game takes a quick second tap:** 40-60 ms after the first, 7 of 8 tagged. Period 531.2 against
-the model's 531.5 ms, R 416.9 against 416.8. Still open: floors 87 and 90 with prediction, R above floor 96.
+149 of 154. 40-60 ms after the first tap, 7 of 8 second taps tagged. Period 531.2 against
+the model's 531.5 ms, R 416.9 against 416.8.
+
+### Live trial (2026-12-29 20:02-20:13): prediction loses on both floors measured
+
+Partial: one round on floor 87, then another actor set `activities.star_park` and `target_farm` back to `True`
+through the dashboard at 20:05:27 and 20:05:32 (`[STRATEGY] owner: ... (dashboard)`). The bot left the held floor
+for 60 and **floor 90 never ran**; a second attempt for 90 alone gave up after 30 minutes of unbroken star buff
+(`STAR_CHASE_MAXED` holds star floors often). `hold.py` left the two keys someone else had changed alone, and the
+settings, preset and combo rows were back at the baseline afterwards.
+
+Sets with both marks. Floor 60 is an accident worth keeping: the arms set `TRANSMUTE_REACT_FROM` to 0, so react
+ran there too, with the clicks of a row the trial does not write (0) instead of 4.
+
+| Arm | Floor 87 (trial, clicks 4) | Floor 60 (bot record, clicks 0) |
+|---|---|---|
+| `react`, prediction off | 42 sets, **100 %** | 269 sets, **96 %** |
+| `react-predict`, aim 15 | 80 sets, 95 % | 315 sets, 89 % |
+| `react-predict25`, aim 25 | 82 sets, 99 % | 298 sets, 94 % |
+
+Both floors order the arms the same way, and the reason is systematic, not noise: `tap without tag` is the
+dominant loss and scales with the aim (floor 60: 20 at aim 15, 12 at aim 25, 9 with prediction off). A predicted
+tap that lands before the set refills marks nothing and the set is one tap down. On floor 87 two of the aim-15
+taps came back `empty`, none of the aim-25 ones.
+
+**Recommendation: prediction off; if it is ever switched on, aim 25, not 15.** This does not cover floor 90, the
+split-R floor the build was aimed at, which the trial never reached. That is the one open question.
+
+**The model held out of sample.** Floor 60 is not one of the floors `hold_phase.refill_s` was fitted on
+(39/41, 78-87, 90), and nothing was flagged:
+
+| Floor | Period, model / measured | R, model / measured |
+|---|---|---|
+| 87 | 532 / 531 ms (n=239) | 417 / 417 ms (n=225) |
+| 60 | 372 / 372 ms (n=918) | 286 / 284 ms (n=802) |
+
+**The measured wait is live:** `used["repeat"]` was 75-84 ms on every record line, the touch delay's p95 plus two
+frames, always under 100 ms.
+
+**A quick second tap: not settled.** Over 42 second taps on floor 60, 9 tagged (40-60 ms: 0 of 1; 60-80 ms: 8 of
+40; 80-100 ms: 1 of 1). This does **not** overturn the 7-of-8 above. Those 60-80 ms taps are mostly the blind
+repeat (no press seen, so fire after `repeat`), and a blind repeat can hit a set the first tap had already
+tagged, which is counted here as "did not tag" although nothing was lost; the 7 of 8 were the feedback path at a
+shorter gap. With one sample in the 40-60 ms bucket this run cannot decide it. To decide it, a run needs second
+taps whose first tap's press was seen.
+
+Still open: floor 90 with prediction, R above floor 96, and whether the game takes a second tap inside 100 ms.
 
 ## Risks and open questions
 
