@@ -114,7 +114,10 @@ def main() -> int:
         print(f"ERROR: {PY_PATH} not found", file=sys.stderr)
         return 1
 
-    data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+    sys.path.insert(0, str(BASE_DIR))
+    from config.config_workflows import full_collection
+    # The file holds only what differs from the shipped workflows (format 2).
+    data = full_collection(json.loads(JSON_PATH.read_text(encoding="utf-8")))
     if not isinstance(data, dict):
         print("ERROR: user_workflows.json must contain a JSON object", file=sys.stderr)
         return 1

@@ -194,7 +194,6 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         with legacy_modes.floors_as(floors, "contracts"), \
                 self.strategy(*on), \
                 mock.patch.object(floors, "delve_on", return_value=True), \
-                mock.patch.object(workflows, "_floor_held", return_value=False), \
                 mock.patch.object(targets, "_armed", kw.get("armed", False)), \
                 mock.patch.object(floors.state, "target_hold", kw.get("hold", ""), create=True), \
                 mock.patch.object(floors, "star_buff_active", return_value=kw.get("buff", False)), \

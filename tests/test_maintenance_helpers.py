@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from core.image_io import read_image
-from core import file_logger, vision, rotation_cache
+from core import file_logger, vision
 from tools import python_environment
 from core.notice_detection import detect_notice
 
@@ -31,17 +31,13 @@ class UnicodeImagesTests(unittest.TestCase):
             self.assertTrue(match["found"])
             self.assertEqual(match["variant"], "level")
 
-    def test_template_loading_and_rotation_support_unicode_paths(self):
+    def test_template_loading_supports_unicode_paths(self):
         with tempfile.TemporaryDirectory(dir=ROOT, prefix="unicode_\u00e4_") as directory:
             path = Path(directory) / "template.png"
             image = np.arange(144, dtype=np.uint8).reshape(12, 12)
             path.write_bytes(cv2.imencode(".png", image)[1].tobytes())
             self.assertTrue(np.array_equal(read_image(path, cv2.IMREAD_GRAYSCALE), image))
             self.assertTrue(np.array_equal(vision._load_template_gray(str(path)), image))
-            with patch.object(rotation_cache, "_cache", {}):
-                rotations, mask = rotation_cache.get_rotated_templates(str(path), 4)
-                self.assertEqual(len(rotations), 4)
-                self.assertEqual(mask.shape, image.shape)
             path.write_bytes(b"not an image")
             self.assertIsNone(read_image(path))
             self.assertIsNone(read_image(path.with_name("missing.png")))

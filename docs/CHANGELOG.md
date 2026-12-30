@@ -11,6 +11,44 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Workflow editor: unused step types and conditions removed, Save writes only the differences (S7; branch `feat/simplify-s7-editor`)
+
+- Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) S7, editor item): the editor offered step
+  types and condition kinds that no shipped workflow used, with their engine code; and one
+  Save wrote the whole collection to `config/user_workflows.json`, after which no shipped
+  change to any workflow reached that install.
+- Check of saved workflows: the live install has no `config/user_workflows.json`, so nothing
+  saved names a removed kind.
+- **Step types removed:** `rainbow_check`, `item_cooldown`, `click_rotating` (and
+  `core/rotation_cache.py`), `hold_and_wiggle`, `read_number`, with their handlers,
+  validation rows and editor fields. `features/items.py` lost `block()` and the cooldown
+  state; a saved `cooldown_key` on `use_items` loads and has no effect. A saved workflow
+  that has such a step loses only that step at load, with a warning.
+- **Kept although unused by shipped workflows:** `tap_xy`, `tap_roi`, `wait_stable` (what a
+  hand-written workflow is made of) and `trigger_workflow` (a prestige-safety case covers it).
+- **Condition kinds retired (15):** `star_floor_active`, `star_floor_inactive`,
+  `target_active`, `target_inactive`, `target_farming_w2`, `target_collecting`, `floor_free`,
+  `delve_on`, `upgrades_buy_on`, `upgrades_buy_off`, `exp_gain_pending`,
+  `exp_bomb_gate_unmet`, `w2_rows_unread`, `buy_all_spent`, `contract_follow_on`
+  (`config/validation.RETIRED_CONDITION_KINDS`). A saved workflow that names one still
+  validates; the kind is never true (so `not` of it is always true), the load warns, and the
+  editor shows "(removed, never true) kind" instead of offering it or silently changing it.
+  Kept unused: `template_not_visible`, `level_*`, `floor_*`, `last_step_failed`.
+- **Save:** `POST /api/config/workflows/full` writes
+  `{"format": 2, "workflows": {...}, "removed": [...]}`: only the workflows that differ from
+  the shipped ones or are not shipped, and the shipped slugs the posted collection lacks
+  (`config_workflows.saved_form`). `load_workflow_definitions` lays that over the shipped
+  definitions (`full_collection`). A file without `format` is the whole collection, as
+  saved before, and loads exactly as it did; the next Save rewrites it in the new form.
+  `tools/sync_workflows.py` reads both forms.
+- Behaviour change for an install with a saved file: none until the next Save; after it,
+  the workflows left as shipped follow later shipped changes. No setting changed.
+- Verified: `tests.test_workflow_saved_form` (new: differences only, a shipped change
+  reaches an unedited workflow, old file unchanged, broken file refused, route and load
+  round trip, removed steps dropped, removed conditions load with a warning), the 18
+  affected Python test files and all JavaScript tests (see the PR). Not verified in the
+  game: nothing here runs in a shipped workflow.
+
 ### Docs: finished plans moved to `docs/archive/`, the binding rules to `STANDING_RULES.md` (S7; branch `docs/simplify-s7-archive`)
 
 - Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) S7, docs item): `docs/` and the list in

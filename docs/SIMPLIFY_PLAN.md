@@ -441,6 +441,17 @@ difference disappears with the second path.
 - Editor: unused conditions and step types removed after a check of saved
   workflows; saving writes only the workflows that differ from the shipped
   ones, so shipped changes keep reaching an install.
+  **Built 2026-12-31.** Check: the live install has no
+  `config/user_workflows.json`. Removed step types: `rainbow_check`,
+  `item_cooldown`, `click_rotating` (with `core/rotation_cache.py`),
+  `hold_and_wiggle`, `read_number`. Kept although no shipped workflow uses
+  them: `tap_xy`, `tap_roi`, `wait_stable` (what a hand-written workflow is
+  made of) and `trigger_workflow` (a prestige-safety case covers it). Removed
+  condition kinds: the fifteen of `config/validation.RETIRED_CONDITION_KINDS`;
+  kept unused: `template_not_visible`, `level_*`, `floor_*`,
+  `last_step_failed`. A saved workflow keeps loading: a step of a removed type
+  is dropped with a warning, a removed condition kind is never true. The file
+  holds `format` 2 (`config_workflows.saved_form` / `full_collection`).
 - Docs: finished plans move to `docs/archive/`; the changelog is split by
   month; the list in `AGENTS.md` names only current documents.
   **Archive built 2026-12-31** (the changelog split is its own, last PR): nine

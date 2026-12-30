@@ -32,7 +32,7 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `config/config_workflows.py` | Default workflows, logging configuration and loading of local workflow definitions. |
 | `core/adb_helper.py` | ADB discovery, connection, emulator port scanning and reconnection for certain errors; used by screenshot and input helpers. |
 | `core/screen_cache.py`, `game_state.py` | Isolated full-device Android captures, atomic per-slot screenshot files in `temp/`, validated cache and serialized game detection. `core/screenshot.py` uses the same capture pipeline as a compatibility helper. |
-| `core/vision.py`, `rotation_cache.py` | Grayscale image matching, cached rotated templates, masking and downscaled matching. Templates reside in `images/`. |
+| `core/vision.py` | Grayscale image matching, masking and downscaled matching. Templates reside in `images/`. (`rotation_cache.py` went with the `click_rotating` step, 2026-12-31.) |
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. `INPUT_METHOD` picks the backend below them: `adb` (default) or `grpc`. |
@@ -196,7 +196,7 @@ conditions read these values.
     its nearest reference is within `_GLYPH_MAX_RATIO` (0.75) and clearly
     closer than any other character; unknown glyphs or stray blobs (e.g.
     "1.2k") make the whole number unreadable, and the caller skips that row.
-    Used by the `read_number` workflow step, the Skill Tree reader
+    Used by the Skill Tree reader
     (`features/skill_tree.py`, skill points) and the Freebies banked counter
     (`features/freebies.py`).
   - the floor Auto toggle reader (`floor_auto_state`, `patch_kind`, `auto_kind`):
@@ -259,9 +259,14 @@ conditions read these values.
 - **Workflows:** per-workflow `triggers` (watcher hits and at most one timer
   with optional random variance), automatic/manual execution, per-workflow
   Auto and activation, status and counters. There is no master switch.
-  Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `click_rotating`, `wait`,
-  `rainbow_check`, `call_workflow`, `trigger_workflow`, `hold_and_wiggle` and
-  `if` (plus the game-specific steps of this fork).
+  Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `wait`, `wait_stable`,
+  `call_workflow`, `trigger_workflow` and `if` (plus the game-specific steps of
+  this fork). Removed 2026-12-31 (docs/SIMPLIFY_PLAN.md S7; no shipped workflow
+  used them): `rainbow_check`, `item_cooldown`, `click_rotating`,
+  `hold_and_wiggle`, `read_number`; a saved workflow loses only such a step at
+  load, with a warning. Fifteen condition kinds went the same day
+  (`config/validation.RETIRED_CONDITION_KINDS`): a saved workflow that names
+  one still loads, the kind is never true, and the editor shows it as removed.
   Supports repeats, long presses, optional image matches and If/ElseIf/Else
   branches based on image visibility, level or the previous step result.
   Experiment branch `exp/workflow-engine` (not deployed): condition kinds in a
@@ -273,8 +278,8 @@ conditions read these values.
   re-tapped, then the step fails with an incident bundle; see RELIABILITY
   "Verified Taps".
   `settle` (2026-12-14): a
-  read-only post-step wait on `tap_roi`, `tap_xy`, `swipe`, `click_template`
-  and `click_rotating`: one condition polled on fresh frames up to
+  read-only post-step wait on `tap_roi`, `tap_xy`, `swipe` and
+  `click_template`: one condition polled on fresh frames up to
   `settle_timeout_s` (default 1.0, normally the fixed `sleep_after` it
   replaces); it never taps again and never fails the step. `core/poll.py`
   (`poll_frames`) is the shared read-only poll it uses; see
@@ -638,11 +643,15 @@ disabled states, compact times and tooltip details without game access.
   `config/user_settings.json`. Overrides mutate the settings module's globals
   at import time. Later assignments would not update values already copied
   through `from ... import ...`.
-- Workflows: after validation, `config/user_workflows.json` replaces the Python
-  defaults completely, without a deep merge, except that a saved collection
-  missing `founders`, `lootbug`, `freebies` or `notices` gets those shipped
-  definitions restored at load (a saved definition for the slug is kept) with
-  one warning. A missing file selects built-in defaults.
+- Workflows: `config/user_workflows.json` holds only the workflows that differ
+  from the shipped ones and the shipped slugs the user deleted (`format` 2,
+  written by `config_workflows.saved_form` since 2026-12-31); loading lays them
+  over the Python defaults per workflow, without a deep merge inside one
+  (`full_collection`). A file without `format` is the complete collection as
+  saved before, and replaces the defaults completely. In both forms a
+  collection missing `founders`, `lootbug`, `freebies`, `notices` or another
+  restored workflow gets the shipped definition back at load (a saved
+  definition for the slug is kept). A missing file selects built-in defaults.
 - **Reload only reloads workflows. General settings require a process restart.**
   The API initially saves only the JSON files.
 - Persistent statistics: `gem_statistics.json`; screenshots: `temp/`; file log:
@@ -723,11 +732,8 @@ rationale is not documented:
   takes the action lock must check the flag too.
 - Workflow `if` conditions accept `use_prev_screenshot` (reuse the workflow's
   last frame if it is at most `WORKFLOWS_SCREEN_REUSE_AGE_S` old) like click steps.
-- Workflow step `read_number` (`roi`, `key`, `expect`: store | increased |
-  changed, `optional`): reads digits with the screen reader (`features/screen_readers.py`) and
-  remembers them for the current top-level run; increased/changed compare with
-  the stored value. A failed read or comparison fails the step (with
-  `optional`: `last_step_failed` is true). Used for the drone point counter.
+- Workflow step `read_number`: removed on 2026-12-31 (no shipped workflow used
+  it); the screen reader it called stays for the readers below.
 - Items (`features/items.py`, Settings section `items`, `ITEMS_ENABLED` default
   off; 2026-11-25). The workflow `items` ("Items", `every_s` 60, step
   `items_cycle` -> `items.tick`; a thread of its own with the setting
@@ -783,10 +789,10 @@ rationale is not documented:
   `ITEMS_SKILL_TREE_DRY_RUN` (default on) selects nodes and logs affordable
   ones without pressing the cost button. Item count digits may have variants
   (`images/items/digits/4_2.png` etc.).
-- Workflow steps `use_items` (`items` comma-separated, `reserve`,
-  `cooldown_key`) and `item_cooldown` (`key`, `seconds`): use items inside a
-  workflow (its lock); skipped while `ITEMS_ENABLED` is off or the key is
-  blocked; never fail the workflow (no use -> `last_step_failed`).
+- Workflow step `use_items` (`items` comma-separated, `reserve`): use items
+  inside a workflow (its lock); skipped while `ITEMS_ENABLED` is off; never
+  fails the workflow (no use -> `last_step_failed`). The `item_cooldown` step
+  was removed on 2026-12-31; a saved `cooldown_key` loads and has no effect.
 - Frame loop and stars (`features/watch_loop.py`, `core/frames.py`,
   `features/stars.py`, `features/watch_list.py`, `features/watchers.py`): one
   daemon thread captures the mine every
@@ -1610,9 +1616,9 @@ never raised. Phase 4b applies the winning claim through
   `_farm_floor` mark only after a move succeeds. `contracts_buy` no longer
   taps the contract floor button (owner decision d); only the `delve` claim
   and the `contracts_delve` workflow move the miner for a contract.
-- **Conditions**: `floor_free` and `delve_active` remain leaf kinds so saved
-  user workflows keep validating, but they read the claim now. `floor_free`
-  is `not state.floor_claim_hold`; `delve_active` is the `delve` claim while
+- **Conditions**: `delve_active` remains a leaf kind and reads the claim
+  (`floor_free` was retired on 2026-12-31: it validates and is never true).
+  `delve_active` is the `delve` claim while
   Deep Delve is live and either the claim-owned run (`state.delve_claim_run`)
   or the elapsed contract hold allows it. A refusal logs its reason once
   (`[WF] delve_active: no contract jump (...)`); the Run button does not

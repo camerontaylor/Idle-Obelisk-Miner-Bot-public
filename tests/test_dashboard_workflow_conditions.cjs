@@ -44,8 +44,8 @@ function condBody(slug, condPath, kind, jsonKey, json){
 }
 
 const NESTED = {kind:'all', conditions:[
-  {kind:'delve_on'},
-  {kind:'not', condition:{kind:'any', conditions:[{kind:'star_floor_active'}, {kind:'target_farming'}]}},
+  {kind:'delve_active'},
+  {kind:'not', condition:{kind:'any', conditions:[{kind:'pets_mode'}, {kind:'target_farming'}]}},
   {kind:'floor_gte', value:30},
 ]};
 
@@ -56,14 +56,14 @@ test('combinator conditions render as JSON and round-trip unchanged through coll
   const html = ed.run(`renderConditionEditor(wfeData.wf.steps[0].branches[0].condition, '0.branches.0.condition')`);
   assert.match(html, /<textarea data-cond-json="conditions"/);
   assert.match(html, /data-prev-kind="all"/);
-  assert.match(html, /list stateful kinds \(delve_on\) first/);
+  assert.match(html, /list stateful kinds \(delve_active\) first/);
   assert.match(html, /<option value="all"\s+selected>/);
   area.value = unesc(html.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)[1]);
   const out = JSON.parse(ed.run('JSON.stringify(collectWorkflows())'));
   assert.deepEqual(out.wf.steps[0].branches[0].condition, NESTED);
   assert.equal(ed.run('wfeCondJsonError'), '');
   /* the not combinator edits its single child object */
-  const notHtml = ed.run(`renderConditionEditor({kind:'not', condition:{kind:'floor_free'}}, 'x')`);
+  const notHtml = ed.run(`renderConditionEditor({kind:'not', condition:{kind:'last_step_ok'}}, 'x')`);
   assert.match(notHtml, /<textarea data-cond-json="condition"/);
 });
 
@@ -77,16 +77,16 @@ test('invalid combinator JSON keeps the saved condition and blocks Save', () => 
   ed.run('saveWorkflows()');
   assert.equal(ed.posts.length, 0);
   assert.match(ed.toasts[0][0], /Not saved: condition/);
-  for(const bad of ['[]', '{"kind":"floor_free"}', '[1]']){
+  for(const bad of ['[]', '{"kind":"last_step_ok"}', '[1]']){
     area.value = bad;
     ed.run('collectWorkflows()');
     assert.match(ed.run('wfeCondJsonError'), /nonempty JSON list/);
   }
-  area.value = '[{"kind":"floor_free"}]';
+  area.value = '[{"kind":"last_step_ok"}]';
   ed.run('saveWorkflows()');
   assert.equal(ed.posts.length, 1);
   assert.deepEqual(JSON.parse(ed.posts[0][1].body).wf.steps[0].branches[0].condition,
-                   {kind:'all', conditions:[{kind:'floor_free'}]});
+                   {kind:'all', conditions:[{kind:'last_step_ok'}]});
 });
 
 test('changing the kind wraps and unwraps conditions without losing children', () => {
@@ -99,7 +99,7 @@ test('changing the kind wraps and unwraps conditions without losing children', (
   assert.deepEqual(morph(NESTED, 'all', 'any'), {...NESTED, kind:'any'});
   assert.deepEqual(morph(NESTED, 'all', 'not'), {kind:'not', condition:NESTED});
   assert.deepEqual(morph({kind:'not', condition:leaf}, 'not', 'all'), {kind:'all', conditions:[leaf]});
-  assert.deepEqual(morph(NESTED, 'all', 'floor_free'), {kind:'floor_free'});
+  assert.deepEqual(morph(NESTED, 'all', 'last_step_ok'), {kind:'last_step_ok'});
   assert.deepEqual(morph(leaf, 'floor_gte', 'floor_lte'), {kind:'floor_lte', value:30});
 });
 
@@ -113,7 +113,7 @@ test('if blocks nest up to the configured depth in the editor', () => {
   ed.run('wfeMaxIfDepth = 1');
   assert.deepEqual([0, 1].map(offersIf), [true, false]);
   ed.run('wfeMaxIfDepth = 3');
-  const twoLevels = {type:'if', branches:[{condition:{kind:'floor_free'}, steps:[{type:'if', branches:[], else_steps:[]}]}]};
+  const twoLevels = {type:'if', branches:[{condition:{kind:'last_step_ok'}, steps:[{type:'if', branches:[], else_steps:[]}]}]};
   assert.equal(ed.run(`_ifHeight(${JSON.stringify(twoLevels)})`), 2);
   assert.equal(ed.run(`_ifTooDeep(${JSON.stringify(twoLevels)}, 1)`), false);
   assert.equal(ed.run(`_ifTooDeep(${JSON.stringify(twoLevels)}, 2)`), true);
@@ -141,7 +141,7 @@ test('max_times and on_error render on steps and if blocks and blanks are not sa
   step = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.steps[0])'));
   assert.equal(step.max_times, 2);
   assert.equal(step.on_error, 'continue');
-  const ifHtml = ed.run(`renderIfStep({type:'if', branches:[{condition:{kind:'floor_free'}, steps:[]}]}, '1', 'wf')`);
+  const ifHtml = ed.run(`renderIfStep({type:'if', branches:[{condition:{kind:'last_step_ok'}, steps:[]}]}, '1', 'wf')`);
   assert.match(ifHtml, /data-path="1\.on_error"/);
 });
 
@@ -219,9 +219,9 @@ test('settle fields: a read-only wait renders as JSON, round-trips, and bad JSON
   }
   ed.run('saveWorkflows()');
   assert.equal(ed.posts.length, 0);
-  for(const kind of ['tap_roi', 'tap_xy', 'swipe', 'click_template', 'click_rotating'])
+  for(const kind of ['tap_roi', 'tap_xy', 'swipe', 'click_template'])
     assert.ok(ed.run(`STEP_FIELDS[${JSON.stringify(kind)}].some(f=>f.k==='settle')`), kind);
-  assert.equal(ed.run(`Object.keys(STEP_FIELDS).filter(k=>STEP_FIELDS[k].some(f=>f.k==='settle')).length`), 5);
+  assert.equal(ed.run(`Object.keys(STEP_FIELDS).filter(k=>STEP_FIELDS[k].some(f=>f.k==='settle')).length`), 4);
 });
 
 test('trigger editor renders watcher and timer rows and collects every trigger field', () => {
@@ -305,4 +305,16 @@ test('an empty every_s still identifies a timer row', () => {
   sel.value = 'watcher';
   ed.run('onTriggerKindChange("wf", 0, "timer", sel)');
   assert.equal(sel.value, 'timer');
+});
+
+test('a removed condition kind of a saved workflow is shown, not offered and not changed', () => {
+  const ed = editor([]);
+  const html = ed.run(`renderConditionEditor({kind:'floor_free'}, 'x')`);
+  assert.match(html, /<option value="floor_free" selected>\(removed, never true\) floor_free<\/option>/);
+  const fresh = ed.run(`renderConditionEditor({kind:'last_step_ok'}, 'x')`);
+  assert.doesNotMatch(fresh, /floor_free|removed, never true/);
+  for(const gone of ['delve_on', 'star_floor_active', 'contract_follow_on', 'upgrades_buy_on'])
+    assert.equal(ed.run(`wfeKnownConditionKind('${gone}')`), false, gone);
+  for(const gone of ['rainbow_check', 'item_cooldown', 'click_rotating', 'hold_and_wiggle', 'read_number'])
+    assert.equal(ed.run(`STEP_TYPES.some(t=>t.value === '${gone}') || '${gone}' in STEP_FIELDS`), false, gone);
 });

@@ -299,7 +299,7 @@ Validation reports invalid values. Reload distinguishes pending, applied and err
 | `config/settings.py` | Central defaults, followed by local overrides at import. |
 | `config/user_settings.json` | Local settings saved through the WebUI. |
 | `config/config_workflows.py` | Built-in workflows used when the local workflow file is missing. |
-| `config/user_workflows.json` | Complete local workflow collection, replacing the defaults, except that a missing `founders`, `lootbug`, `freebies` or `notices` definition is added back when it loads. Switch those off with Auto; deleting them does not last. |
+| `config/user_workflows.json` | The local workflow changes, laid over the shipped workflows: only the workflows that differ from the shipped ones (or are your own) and the shipped ones you deleted (`{"format": 2, "workflows": {...}, "removed": [...]}`). A workflow you did not change keeps following the shipped definition. A file saved before 2026-12-31 (no `format`) is the complete collection and loads as before; the next Save writes the new form. `founders`, `lootbug`, `freebies`, `notices` and the other restored workflows cannot be deleted: switch them off with Auto. |
 | `gem_statistics.json` | Persistent estimated gems, uptime and rolling buckets. |
 | `temp/notices/` | Notice images and dismissal bookkeeping; preserve during temporary-file cleanup. |
 | `config/web_secret.json` | Automatically generated per-installation Flask signing key. Keep private. |
