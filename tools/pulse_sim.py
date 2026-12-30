@@ -31,8 +31,10 @@ class Game:
     the loop's stream (take, frame, on_mine, error, rec)."""
 
     def __init__(self, period=0.54, refill=0.43, life=0.18, touch=0.035, kill=True, deaf=0, phase=0.0,
-                 plenty_kills=0.0, touch_sd=0.0, disturbed=0.0, hits=1, missed=0.0, cuts=0.0, seed=1):
+                 plenty_kills=0.0, touch_sd=0.0, disturbed=0.0, hits=1, missed=0.0, cuts=0.0, seed=1, refuses=0.0):
         self.t, self.period, self.refill, self.life, self.touch = 1000.0, period, refill, life, touch
+        self.frames = refill if isinstance(refill, dict) else None     # refill: seconds, or {frames: share}
+        self.refuses, self.took = refuses, -1e9    # no second Fire tap takes effect this soon after one did
         self.kill, self.deaf = kill, deaf          # clicks kill | Fire taps that mark nothing
         self.plenty_kills = plenty_kills           # share of landings that kill the set by themselves
         self.touch_sd, self.disturbed, self.hits = touch_sd, disturbed, hits     # hits: landings a set survives, clicks or not
@@ -41,6 +43,7 @@ class Game:
         self.starts = []                           # when each of `sets` came
         self.missed = missed                       # share of Fire taps that mark nothing
         self.rnd, self.left, self.cut = random.Random(seed), hits, None
+        self._next_refill()
         self.next_frame, self.next_landing = self.t, self.t + 0.1 + phase
         self.alive, self.tag, self.changed, self.down_until = False, False, self.t, 0.0
         self.effects, self.queue, self.sent, self.lines = [], deque(), [], []
@@ -51,6 +54,10 @@ class Game:
         self.rec = pulse_record.Recorder(self.lines.append, self.lines.append, lambda: (87, "react", "t"))
         self.here = True
 
+    def _next_refill(self):
+        if self.frames:                            # half a frame less: the sum of 1/60 s steps is not exact
+            self.refill = (self.rnd.choices(list(self.frames), list(self.frames.values()))[0] - 0.5) * F
+
     def _frame(self, t):
         landing = t >= self.next_landing
         if landing:
@@ -58,6 +65,7 @@ class Game:
         refill = rise = False
         if not self.alive and t - self.changed >= self.refill:
             self.alive, self.tag, self.changed, refill = True, False, t, True
+            self._next_refill()
             self.sets.append([False, False])
             self.starts.append(t)
             if self.rnd.random() < self.cuts and not (self.menu and t < self.menu[1]):
@@ -71,11 +79,16 @@ class Game:
             self.left -= 1
             if self.rnd.random() < self.plenty_kills:
                 self.alive, rise, self.changed = False, True, t
-        for at, kind in [e for e in self.effects if e[0] <= t]:
-            self.effects.remove((at, kind))
-            if kind == "fire":
-                self.down_until = t + 0.16
-                if self.deaf:
+        for effect in [e for e in self.effects if e[0] <= t]:
+            self.effects.remove(effect)
+            _at, kind, ms = effect
+            if kind == "fire" and t - self.took < self.refuses - 0.001:
+                pass
+            elif kind == "fire":
+                self.down_until, self.took = t + 0.065 + ms / 1000, t      # clips: 5-6 frames at 25 ms, 10-11 at 100
+                if refill:
+                    pass                           # a press on the refill's own frame marks nothing
+                elif self.deaf:
                     self.deaf -= 1
                 elif self.rnd.random() < self.missed:
                     pass
@@ -156,14 +169,14 @@ class Game:
         self.to(max(self.t, self.lift + (gap or 25) / 1000))       # the tapper's own pacing
         self.down = self.t
         self.sent.append((kind, self.t, ms))
-        self.effects.append((self.t + max(0.02, self.rnd.gauss(self.touch, self.touch_sd)), kind))
+        self.effects.append((self.t + max(0.02, self.rnd.gauss(self.touch, self.touch_sd)), kind, ms))
         self.to(self.t + ms / 1000)
         self.lift = self.t
         return "tapped"
 
     def hold(self, x, y, since, stop, max_s):
         began = self.down = self.t
-        self.effects.append((self.t + max(0.02, self.rnd.gauss(self.touch, self.touch_sd)), "click"))
+        self.effects.append((self.t + max(0.02, self.rnd.gauss(self.touch, self.touch_sd)), "click", 0))
         while self.t - began < max_s and not stop():
             self.to(self.t + 0.004)
         self.sent.append(("hold", began, 1000 * (self.t - began)))
@@ -198,11 +211,11 @@ SETTINGS = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, 
             "TRANSMUTE_HOLD_PULSE_OFFSET_MS": -15, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 0,
             "TRANSMUTE_HOLD_TAP_EVERY_MS": 607}
 CLICKS = 4     # the clicks of the combo row in charge (the Bombs & drones card's default)
-# Measured: period, R, a set's life without clicks, share of landings that kill it.
-FLOORS = {"81 (live 2026-12-29)": dict(period=0.5314, refill=0.417, life=None, plenty_kills=0.78),
-          "84, 87": dict(period=0.5314, refill=0.417, life=0.183),
-          "90": dict(period=0.7086, refill=0.566, life=0.233),
-          "tough: 4 landings": dict(period=0.5314, refill=0.417, life=None, hits=4)}
+# Measured: period, R (in frames, with their shares), a set's life without clicks, share of landings that kill it.
+FLOORS = {"81 (live 2026-12-29)": dict(period=0.5314, refill={25: 1}, life=None, plenty_kills=0.78),
+          "84, 87": dict(period=0.5314, refill={25: 0.86, 26: 0.10, 27: 0.04}, life=0.183),
+          "90": dict(period=0.7086, refill={33: 0.41, 34: 0.59}, life=0.233),
+          "tough: 4 landings": dict(period=0.5314, refill={25: 1}, life=None, hits=4)}
 NOISE = dict(touch_sd=0.004, disturbed=0.05, missed=0.05)     # fitted to the live trial on floor 81
 ARMS = {"fast": {"TRANSMUTE_HOLD_PULSE_TIMING": "phase"}, "react-off": {"clicks": 0},
         "react-predict": {"TRANSMUTE_REACT_PREDICT": "on"}, "react": {}}
@@ -244,12 +257,12 @@ def play(game, seconds, speed_off=1.0, clicks=CLICKS, **over):
             60 * both / n * len(game.sets) / seconds, len(sets))
 
 
-def shares(floor, seconds, touch=0.042, runs=12, speed_off=1.0, **over):
+def shares(floor, seconds, touch=0.042, runs=12, speed_off=1.0, refuses=0.0, **over):
     """play() over `runs` short runs that start at random points of Plenty's cycle."""
     out = []
     for seed in range(runs):
         phase = random.Random(seed).uniform(0, FLOORS[floor]["period"])
-        out.append(play(Game(touch=touch, phase=phase, seed=seed, **FLOORS[floor], **NOISE), seconds / runs, speed_off, **over))
+        out.append(play(Game(touch=touch, phase=phase, seed=seed, refuses=refuses, **FLOORS[floor], **NOISE), seconds / runs, speed_off, **over))
     total = sum(x[4] for x in out) or 1
     return [sum(x[i] * x[4] for x in out) / total for i in range(3)] + [sum(x[3] for x in out) / runs]
 
@@ -269,6 +282,9 @@ def main():
             for aim in (5, 15, 25):
                 line(f"react, touch {1000 * touch:.0f} ms, click aim {aim}",
                      shares(floor, args.seconds, touch, TRANSMUTE_REACT_CLICK_AIM_MS=aim))
+        for predict in ("off", "on"):
+            line(f"react, prediction {predict}, no 2nd tap within 100 ms",
+                 shares(floor, args.seconds, refuses=0.1, TRANSMUTE_REACT_PREDICT=predict))
         for off in (0.98, 1.02):
             line(f"react, GAME_SPEED {off - 1:+.0%} off", shares(floor, args.seconds, speed_off=off))
 

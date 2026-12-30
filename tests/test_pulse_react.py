@@ -13,11 +13,11 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from core import adb_helper
-from features import pulse_react as pr, pulse_record, rock_frame, transmute_hold as th
+from features import hold_phase, pulse_react as pr, pulse_record, rock_frame, transmute_hold as th
 from features.rock_frame import Seen
 from tests.test_pulse_clicks import _Env
 from tests.test_transmute_hold import NO_PULSE_ROW, decision, pulse_row
-from tools import pulse_clip, pulse_sim
+from tools import pulse_clip, pulse_sim, transmute_stats as tool
 from tools.pulse_sim import F, Game
 
 DATA = Path(__file__).parent / "data"
@@ -80,7 +80,9 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(rock_frame.change(ground, banner), (False, False))
         self.assertEqual(rock_frame.change(banner, ground), (False, False))
         self.assertEqual(rock_frame.change(rocks, ground), (True, False))
-        self.assertEqual(rock_frame.change(ground, rocks), (False, True))
+        refill, rise = rock_frame.change(ground, rocks)
+        self.assertFalse(refill)
+        self.assertGreater(rise, pr.BIG_RISE)
 
     def test_no_menu_frame_is_the_mine(self):
         """Every committed full frame without the mine's floor arrows."""
@@ -167,6 +169,57 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.kinds(act), ("fire", "no tag"))
         st = play(st, pr.Sent("fire", T + 0.12))[0]
         self.assertIsNone(play(st, T + 0.2)[1])
+
+    def test_a_press_that_shows_without_an_icon_is_repeated_on_the_next_frame(self):
+        st, act = play(fired(), Seen(T + 0.05, icons=0, pressed=True))
+        self.assertIsNone(act)                                                 # one frame more for the icon
+        st, act = play(st, Seen(T + 0.05 + F, icons=0, pressed=True))
+        self.assertEqual(self.kinds(act), ("fire", "no tag"))
+        # the second one's press is hidden by the first's: the time decides, then no third
+        st, act = play(st, pr.Sent("fire", T + 0.075), Seen(T + 0.09, icons=0, pressed=True))
+        self.assertIsNone(act)
+        act = play(st, Seen(T + 0.13, icons=0, pressed=False), T + 0.18)[1]
+        self.assertNotEqual((act or ("",))[0], "fire")
+
+    def test_a_press_with_its_icon_is_not_repeated(self):
+        for frames in ([Seen(T + 0.05, icons=12, pressed=True)],
+                       [Seen(T + 0.05, icons=0, pressed=True), Seen(T + 0.05 + F, icons=12, pressed=True)]):
+            self.assertNotEqual((play(fired(), *frames)[1] or ("",))[0], "fire")
+
+    def test_a_press_that_does_not_show_is_repeated_after_the_measured_delay(self):
+        k = K._replace(repeat=pr.repeat_after(0.047))
+        self.assertIsNone(play(fired(), T + 0.01 + 0.079, k=k)[1])
+        self.assertEqual(self.kinds(play(fired(), T + 0.01 + 0.081, k=k)[1]), ("fire", "no tag"))
+        self.assertEqual((pr.repeat_after(None), pr.repeat_after(0.3)), (pr.NO_TAG_S, pr.NO_TAG_S))
+
+    def test_a_late_shown_press_waits_for_the_frame_after_it(self):
+        """The press shows just before the time for an unseen one is up: the icon has a frame more."""
+        k = K._replace(repeat=0.08)
+        st = play(fired(), Seen(T + 0.085, icons=0, pressed=True), k=k)[0]
+        self.assertIsNone(play(st, T + 0.095, k=k)[1])
+        self.assertEqual(self.kinds(play(st, Seen(T + 0.085 + F, icons=0, pressed=True), k=k)[1]), ("fire", "no tag"))
+
+    def test_a_press_on_a_field_that_may_be_dark_is_not_repeated_at_once(self):
+        """The refill was not seen and we fired anyway: no icon there says nothing about the tap."""
+        st = play(fired(), Seen(T + 0.06, icons=9), Seen(T + 0.1, icons=0), Seen(T + 0.12, icons=0), pr.Gate(T + 0.13))[0]
+        down = T + 0.64
+        st = play(st, pr.Sent("fire", down), Seen(down + 0.045, icons=0, pressed=True), Seen(down + 0.062, icons=0, pressed=True))[0]
+        self.assertTrue(st.missed)
+        self.assertIsNone(play(st, down + 0.07)[1])
+        self.assertEqual(self.kinds(play(st, down + 0.101)[1]), ("fire", "no tag"))
+
+    def test_the_first_taps_press_is_not_the_second_ones(self):
+        st = play(fired(), pr.Sent("fire", T + 0.09))[0]
+        early = play(st, Seen(T + 0.105, icons=0, pressed=True), Seen(T + 0.12, icons=0, pressed=True))[0]
+        self.assertEqual((early.shown, early.missed, early.unseen_tap), (None, False, T + 0.09))
+        self.assertEqual(play(st, Seen(T + 0.125, icons=0, pressed=True))[0].shown, T + 0.125)
+        # on the refill's frame too: the later tap may still mark the new set
+        sent = pr.Rocks(since=T, dead=T, tag=T, lost="", gated=T, pressed=False, unseen_tap=T + 0.41, fires=(T + 0.41,))
+        self.assertEqual(play(sent, Seen(T + 0.43, refill=True, icons=0, pressed=True))[0].fires, (T + 0.41,))
+
+    def test_a_press_older_than_the_tap_is_not_its_press(self):
+        st = play(fired(), Seen(T + 0.005, icons=0, pressed=True), Seen(T + 0.02, icons=0, pressed=True))[0]
+        self.assertEqual((st.unseen_tap, st.shown, st.missed), (T + 0.01, None, False))
 
     def test_a_death_stops_the_second_tap(self):
         st = play(fired(), Seen(T + 0.08, icons=0, rise=True))[0]
@@ -271,6 +324,20 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(st.dead)
         self.assertEqual(play(st, Seen(T + 0.24, icons=0))[0].dead, T + 0.17)
 
+    def test_a_portals_flicker_does_not_move_the_death(self):
+        """Floor 90: the rocks at 34 frames before the refill, then small rises."""
+        dead = play(fired(), Seen(T + 0.08, icons=0, rise=0.057))[0]
+        for after in (2, 3, 13, 28):
+            st = play(dead, *[Seen(T + 0.08 + i * F, icons=0, rise=0.015 if i == after else 0.0) for i in range(1, 33)])[0]
+            self.assertEqual((st.rise, st.dead), (T + 0.08, T + 0.08), after)
+
+    def test_a_last_small_rock_moves_the_death(self):
+        """Floor 96: the last rock dies 5-10 frames after the others, by as little as 0.016."""
+        for after, size in ((5, 0.016), (10, 0.017), (3, 0.03), (20, 0.03)):
+            st = play(fired(), Seen(T + 0.08, icons=0, rise=0.05),
+                      *[Seen(T + 0.08 + i * F, icons=0, rise=size if i == after else 0.0) for i in range(1, after + 6)])[0]
+            self.assertAlmostEqual(st.dead, T + 0.08 + after * F, msg=str(after))
+
     def test_back_on_the_mine_waits_one_refill_time_then_fires_once(self):
         st, act = play(pr.Rocks(), Seen(T, on_mine=False))
         self.assertEqual(self.kinds(act), ("end", "off the mine"))
@@ -301,11 +368,27 @@ class DecideTest(unittest.TestCase):
         sent = play(dead, Seen(due - 0.01, pressed=False), pr.Sent("fire", due), k=k)[0]
         self.assertIsNone(play(sent, due + 0.005, k=k)[1])                          # one only
         back = T + 0.53
-        # the button darkens on the refill's frame: it counts
-        self.assertIsNone(play(sent, Seen(back, refill=True, icons=0, pressed=True), k=k)[1])
-        # before it: it marked nothing, Fire at once
-        early = play(sent, Seen(back - F, pressed=True), k=k)[0]
-        self.assertEqual(self.kinds(play(early, Seen(back, refill=True, icons=0, pressed=True), k=k)[1]),
+        # the button darkens after the refill's frame: it counts
+        st, act = play(sent, Seen(back, refill=True, icons=0, pressed=False), k=k)
+        self.assertEqual((act, st.fires), (None, (due,)))
+        self.assertNotEqual((play(st, Seen(back + F, icons=12, pressed=True), k=k)[1] or ("",))[0], "fire")
+        # before it, or on it without an icon: it marked nothing, Fire at once, and once more if that misses
+        sent = play(dead, Seen(back - 0.06, pressed=False), pr.Sent("fire", back - 0.05), k=k)[0]
+        for early in (play(sent, Seen(back - F, pressed=True), k=k)[0], sent):
+            st, act = play(early, Seen(back, refill=True, icons=0, pressed=True), k=k)
+            self.assertEqual(self.kinds(act), ("fire", "refill"))
+            st, act = play(st, pr.Sent("fire", back + 0.01), back + 0.12, k=k)
+            self.assertEqual(self.kinds(act), ("fire", "no tag"))
+        st, act = play(sent, Seen(back, refill=True, icons=12, pressed=True), k=k)     # should it ever mark
+        self.assertNotEqual((act or ("",))[0], "fire")
+
+    def test_no_prediction_from_an_untagged_death(self):
+        st = play(fired(), Seen(T + 0.08, icons=0, rise=True), Seen(T + 0.15, icons=0), pr.Gate(T + 0.16))[0]
+        self.assertEqual(st.dead, T + 0.08)
+        k = K._replace(predict=True, aim=0.015)
+        self.assertIsNone(play(st, T + 0.2, k=k)[1])
+        self.assertIsNone(play(st, T + 0.5, k=k)[1])
+        self.assertEqual(self.kinds(play(st, Seen(T + 0.53, refill=True, icons=0, pressed=False), k=k)[1]),
                          ("fire", "refill"))
 
     def test_decide_reads_no_clock_and_changes_no_state_in_place(self):
@@ -318,6 +401,52 @@ class DecideTest(unittest.TestCase):
 
     def test_mono_of(self):
         self.assertAlmostEqual(pr.mono_of(time.time() - 1), time.monotonic() - 1, places=2)
+
+
+class MemoryTest(unittest.TestCase):
+    def learn(self, mem, frames, tag=1.0):
+        for n in frames:
+            before = pr.Rocks(refill=T, tag=tag, dead=T + 0.2, lost="")
+            mem.learn(before, pr.Rocks(refill=T + 0.2 + n * F, lost=""))
+
+    def test_a_small_period_change_moves_the_model_and_keeps_the_sets(self):
+        mem = pr.Memory()
+        mem.rules(0.7086)
+        self.learn(mem, [33] * 4)
+        self.assertEqual(mem.rules(0.72).refill, hold_phase.refill_s(0.72))    # within 5%
+        self.learn(mem, [33])
+        self.assertAlmostEqual(mem.rules(0.72).refill, 33 * F)                 # the sets were kept
+        self.assertEqual(mem.rules(0.9).refill, hold_phase.refill_s(0.9))      # another floor
+
+    def test_the_model_until_enough_sets_were_seen(self):
+        mem = pr.Memory()
+        self.assertEqual(mem.rules(0.7086).refill, hold_phase.refill_s(0.7086))
+        self.learn(mem, [33] * 4)
+        self.assertEqual(mem.rules(0.7086).refill, hold_phase.refill_s(0.7086))
+        self.learn(mem, [33])
+        self.assertAlmostEqual(mem.rules(0.7086).refill, 33 * F)
+
+    def test_a_split_refill_is_taken_at_its_later_frame(self):
+        mem = pr.Memory()
+        mem.rules(0.7086)
+        for frames in ([33, 34] * 8, [33] * 11 + [34] * 4, [34] * 4 + [33] * 11):
+            self.learn(mem, frames)
+            self.assertAlmostEqual(mem.rules(0.7086).refill, 34 * F)
+        self.learn(mem, [33] * 13 + [34] * 2)                      # rare: a second tap is cheaper
+        self.assertAlmostEqual(mem.rules(0.7086).refill, 33 * F)
+
+    def test_outliers_and_untagged_sets_do_not_count(self):
+        mem = pr.Memory()
+        mem.rules(0.7086)
+        self.learn(mem, [33] * 10 + [40] * 5)
+        self.assertAlmostEqual(mem.rules(0.7086).refill, 33 * F)
+        self.learn(mem, [30] * 15, tag=None)
+        self.assertAlmostEqual(mem.rules(0.7086).refill, 33 * F)
+        self.assertEqual(mem.rules(0.5314).refill, hold_phase.refill_s(0.5314))        # another floor's speed
+
+    def test_the_model_meets_the_measured_means(self):
+        for period, refill in ((0.3715, 0.2843), (0.5313, 0.4178), (0.5418, 0.4262), (0.7084, 0.5602)):
+            self.assertAlmostEqual(hold_phase.refill_s(period), refill, delta=0.003)
 
 
 # ------------------------------------------------------------------ the loop
@@ -433,7 +562,7 @@ class LoopTest(unittest.TestCase):
         """docs/TRANSMUTE_REACT_PLAN.md, "Simulated game": both marks, by floor model."""
         floors = list(pulse_sim.FLOORS)
         for floor, predict, least in ((floors[0], "off", 0.84), (floors[1], "off", 0.75), (floors[1], "on", 0.84),
-                                      (floors[2], "off", 0.84), (floors[3], "off", 0.90)):
+                                      (floors[2], "off", 0.88), (floors[2], "on", 0.88), (floors[3], "off", 0.90)):
             both = pulse_sim.shares(floor, 180, runs=6, TRANSMUTE_REACT_PREDICT=predict)[2]
             self.assertGreater(both, least, (floor, predict))
 
@@ -585,7 +714,7 @@ class LoopTest(unittest.TestCase):
         self.run_game(1.6, g)
         kinds = [k for k, *_ in g.sent]
         self.assertEqual(kinds[:3], ["fire", "fire", "click"])
-        self.assertGreaterEqual(g.sent[1][1] - g.sent[0][1], 0.1)
+        self.assertLess(g.sent[1][1] - g.sent[0][1], 0.08)         # its press showed, no icon came: at once
 
     def test_a_tough_set_is_clicked_across_landings_and_gates(self):
         g = self.run_game(4, Game(life=None, kill=False))
@@ -718,6 +847,60 @@ class LoopTest(unittest.TestCase):
         self.assertIsNotNone(rec["predict_error_ms"])
         self.assertGreater(sum(a and b for a, b in g.sets[12:-1]) / len(g.sets[12:-1]), 0.9)
 
+    def test_a_predicted_tap_that_came_too_early_is_repeated_at_the_refill(self):
+        """Refills that come two frames late now and then: the tap follows on that frame."""
+        g = self.run_game(60, Game(refill={26: 0.9, 28: 0.1}, touch=0.04), TRANSMUTE_REACT_PREDICT="on")
+        rec = [x for x in g.lines if isinstance(x, dict)]
+        early = sum(x.get("early", 0) for x in rec)
+        self.assertGreater(early, 3)
+        self.assertGreater(sum(tagged for x in rec for _n, tagged in x["second_taps"].values()), 0.8 * early)
+        self.assertGreater(sum(a and b for a, b in g.sets[12:-1]) / len(g.sets[12:-1]), 0.9)
+
+    def test_the_loop_gets_the_measured_wait(self):
+        """p95 of the touch delays plus two frames; 100 ms while fewer than 5 are known."""
+        for measured, want in (([0.041] * 46 + [0.047] * 4, 80), ([0.041] * 4, 100), ([0.09] * 50, 100)):
+            g = Game()
+            g.rec._delays["touch"].extend(measured)
+            with mock.patch.object(g.rec, "_shown"):                       # no more are measured
+                self.run_game(3, g)
+            self.assertEqual([x for x in g.lines if isinstance(x, dict)][-1]["used"]["repeat"], want)
+
+    def test_a_tap_that_never_shows_is_repeated_after_the_measured_delay(self):
+        """Every fifth Fire tap is lost on its way: no press, no icon. The loop waits for the
+        measured touch delay's p95 and two frames, not the 100 ms of an unmeasured one."""
+        g, lost = Game(life=None, touch=0.03), []
+        real, count = g.press, [0]
+
+        def ptap(x, y, since, ms, gap=0):
+            result = real(x, y, since, ms, gap)
+            count[0] += 1
+            if count[0] > 10 and count[0] % 5 == 0:                # the delay is measured by then
+                g.effects = [e for e in g.effects if e[1] != "fire"]
+                lost.append(g.down)
+            return result
+        self.run_game(30, g, io={"ptap": ptap})
+        fires = [t for _k, t, _ms in self.of("fire")]
+        waits = [min(t for t in fires if t > at) - at for at in lost[:-1]]
+        self.assertGreater(len(waits), 5)
+        self.assertLess(max(waits), pr.NO_TAG_S - 0.005)
+        self.assertGreater(min(waits), 0.05)
+
+    def test_the_record_tells_a_game_that_refuses_quick_second_taps(self):
+        got = []
+        for refuses in (0.0, 0.15):
+            g = self.run_game(60, Game(missed=0.2, refuses=refuses, touch=0.04))
+            got.append([sum(x) for x in zip(*(v for r in g.lines if isinstance(r, dict) for v in r["second_taps"].values()))])
+        self.assertGreater(got[0][1] / got[0][0], 0.6)
+        self.assertGreater(got[1][0], 5)
+        self.assertLess(got[1][1] / got[1][0], 0.2)
+
+    def test_the_record_names_the_estimate_with_prediction_off(self):
+        g = self.run_game(20, Game(refill={26: 1}))
+        rec = [x for x in g.lines if isinstance(x, dict)][-1]
+        self.assertEqual(rec["used"], {"refill": 433, "aim": 15, "repeat": rec["used"]["repeat"], "predict": False})
+        self.assertLessEqual(rec["used"]["repeat"], 100)
+        self.assertEqual(max(rec["refill"]["frames"], key=rec["refill"]["frames"].get), "26")
+
     def test_the_refusal_check_is_quick(self):
         with _Env(floor=87, TRANSMUTE_HOLD_PULSE_TIMING="react", clicks=4):
             took, row = [], th._row()
@@ -780,6 +963,68 @@ class RecorderTest(unittest.TestCase):
                                       "no tap: none planned": 1, "no tap: lock": 1})
         self.assertEqual(got["to_step"], [6])
 
+    def test_the_times_of_the_floor_beside_the_models(self):
+        """For `phase` too: from the frames alone."""
+        self.rec._model = lambda floor: (0.5, 0.28) if floor == 87 else None
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        for i in range(6):
+            self.cycle(T + 0.5 * i, i != 3, True)
+        got = self.line()
+        self.assertEqual(got["period"], {"ms": 500.0, "n": 5, "model": 500.0, "frames": {"30": 5}})
+        self.assertEqual(got["refill"], {"ms": 300.0, "n": 4, "model": 280.0, "frames": {"18": 4}})     # tagged sets only
+        self.assertEqual((got["life"], got["used"], got["second_taps"]), ({"ms": 200.0, "n": 4}, None, {}))
+
+    def test_a_time_without_its_outliers(self):
+        self.assertIsNone(pulse_record.timing([]))
+        got = pulse_record.timing([33 * F, 34 * F, 34 * F, 67 * F, 3 * F])
+        self.assertEqual((got["ms"], got["n"], got["model"]), (561.1, 3, None))
+        self.assertEqual(got["frames"], {"3": 1, "33": 1, "34": 2, "67": 1})
+
+    def test_the_model_of_a_floor(self):
+        with mock.patch.object(s, "GAME_SPEED", 3.36, create=True):
+            period, refill = pulse_record._model(87)
+        self.assertAlmostEqual(period, 0.5314, places=3)
+        self.assertEqual(refill, hold_phase.refill_s(period))
+        self.assertIsNone(pulse_record._model(None))
+
+    def test_second_taps_by_their_gap(self):
+        def second(first, then, why="no tag"):
+            def note(t):
+                self.rec.note("pulse", down=t + first, why="predicted" if why == "refill" else "refill")
+                self.rec.note("pulse", down=t + then, why=why)
+            return note
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        self.cycle(T, True, True)
+        self.cycle(T + 0.5, True, True, second(-0.03, 0.01, "refill"))         # the icon comes 67 ms after the refill
+        self.cycle(T + 1.0, False, True, second(0.0, 0.03))
+        self.cycle(T + 1.5, True, True, second(-0.03, 0.06))                   # too soon: the first tap's icon
+        self.cycle(T + 2.0, True, True)
+        got = self.line()
+        self.assertEqual((got["second_taps"], got["early"]), ({"20": [1, 0], "40": [1, 1]}, 1))
+
+    def test_a_second_tap_on_a_set_that_died_before_it_acted_is_not_counted(self):
+        def note(second):                                          # the set dies 200 ms after its refill
+            return lambda t: [self.rec.note("pulse", down=t + at, why=why)
+                              for at, why in ((second - 0.05, "refill"), (second, "no tag"))]
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        self.cycle(T, True, True)
+        self.cycle(T + 0.5, False, True, note(0.17))
+        self.cycle(T + 1.0, True, True)
+        self.cycle(T + 1.5, False, True, note(0.10))
+        self.cycle(T + 2.0, True, True)
+        got = self.line()["second_taps"]
+        self.assertEqual([tuple(v) for v in got.values()], [(1, 0)])
+
+    def test_a_failed_second_tap_counts_when_a_third_tags_the_set(self):
+        def note(t):
+            for at, why in ((-0.05, "predicted"), (-0.02, "refill"), (0.03, "no tag")):
+                self.rec.note("pulse", down=t + at, why=why)
+        self.rec.frame(Seen(T - F, icons=0, pressed=False))
+        self.cycle(T, True, True)
+        self.cycle(T + 0.5, True, True, note)                      # the icon comes at 67 ms
+        self.cycle(T + 1.0, True, True)
+        self.assertEqual(self.line()["second_taps"], {"20": [1, 0], "40": [1, 1]})
+
     def test_a_set_across_a_change_of_the_tag_counts_for_neither(self):
         tag = ["a"]
         self.rec = pulse_record.Recorder(self.out.append, self.out.append, lambda: (87, "react", tag[0]))
@@ -833,6 +1078,26 @@ class RecorderTest(unittest.TestCase):
             self.assertEqual(pulse_record._sinks, [])
         finally:
             pulse_record._sinks = old
+
+
+class ReportTest(unittest.TestCase):
+    LINE = {"ts": 1.0, "seconds": 60.0, "armed_s": 60.0, "floor": 90, "timing": "phase", "tag": "t", "to_step": [], "why": {}}
+
+    def test_the_model_against_the_measured_times(self):
+        new = {**self.LINE, "period": {"ms": 700.0, "n": 10, "model": 708.0, "frames": {"42": 10}},
+               "refill": {"ms": 590.0, "n": 10, "model": 562.0, "frames": {"35": 6, "36": 4}},
+               "life": {"ms": 150.0, "n": 10}, "used": {"refill": 567, "aim": 15}, "second_taps": {"40": [3, 2]}}
+        rec = tool.merge_pulse([self.LINE, new, {**new, "period": {**new["period"], "ms": 730.0, "n": 30}}])
+        self.assertEqual((rec["period"]["ms"], rec["period"]["n"], rec["second_taps"]), (722.5, 40, {"40": (6, 4)}))
+        out = []
+        tool.show_model({90: rec, 84: tool.merge_pulse([self.LINE])}, out.append)
+        self.assertEqual(len(out), 3)                              # an old line has no times
+        self.assertRegex(out[-1], r"90 +708 / 722 \(40\) +562 / 590 \(20\) ! +150 \(20\) +567 \+ 15 +35: 60%, 36: 40%")
+        tool.show_pulse(rec, "t", out=out.append)
+        self.assertTrue(any("40-60: 4 of 6" in x for x in out))
+        out.clear()
+        tool.show_model({84: tool.merge_pulse([self.LINE])}, out.append)
+        self.assertEqual(out, [])
 
 
 class CollectorTest(unittest.TestCase):

@@ -125,6 +125,33 @@ class TargetPageTest(unittest.TestCase):
         self.assertFalse(row["lit"])
         self.assertLess(abs(row["buy"][1] - 665), 6)
 
+    def test_build_w3_statue_row(self):
+        # 2026-12-28: Jurassic veins 1.838e6/5.500e6 (read as 5.500e8 from the
+        # narrowest box), Infernite and Blood-Onyx met, Omeletite short, Resinite met
+        tpl = "workflows/targets/statues_gem_icon_tpl.png"
+        img = _img("statues_build_w3_unmet.png")
+        row = targets.read_row(img, tpl, "construct_platinize")
+        self.assertEqual((row["met"], row["buy"], bool(row["lit"])),
+                         ([False, True, True, False, True, False], (708, 800), False))
+        self.assertEqual([float(f"{v:.4g}") for v in targets.read_needs(img, row, "construct_platinize")],
+                         [5.5e6, 95e12, 65e12, 25e12, 10e12, 4000.0])
+
+    def test_statue_list_scrolls_from_the_top_to_the_build_panel(self):
+        tpl = "workflows/targets/statues_gem_icon_tpl.png"
+        panel = _img("statues_build_w3_unmet.png")
+        blank, top = panel.copy(), panel.copy()
+        blank[690:940, 60:840] = 0                 # scrolled, no panel in view
+        top[690:940, 60:840] = 0
+        top[104:1360, 886:900] = 0
+        top[105:549, 886:900] = 90                 # the thumb at the top of the list
+        for start, want in ((panel, []), (blank, ["down", "up", "up"])):
+            frames, drags = [top, blank, panel], []
+            with mock.patch.object(targets, "scroll", side_effect=lambda d, **k: drags.append(d)):
+                img, missing = targets._list_view(lambda: frames.pop(0) if len(frames) > 1 else frames[0],
+                                                  lambda s: None, start, tpl, "construct_platinize")
+            self.assertEqual((missing, drags), ("", want))
+            self.assertIs(img, panel)
+
     def test_restore_skips_a_disabled_step(self):
         # 2026-12-11: the Jungle step was switched off while armed; a restart must not
         # restore its floor hold (now with the Platinize step, which is buy-only and
