@@ -33,7 +33,7 @@ shows the list as numbered chips with a grouped "Add" select beside them.
 | Meta | `deepest` | order | the deepest floor |
 | Meta | `shallowest` | order | the shallowest floor |
 | Vein zones | `stone` ... `neon` (all 16 of `game/zones.py`) | filter | floors of that zone |
-| Stars | `aries` ... `hercules` (all of `features/zodiac.py` `SIGNS`) | filter | floors whose glyph reads as that sign |
+| Stars | `aries` ... `draco` (all of `features/zodiac.py` `SIGNS`) | filter | floors whose glyph reads as that sign |
 | Worlds | `w1`, `w2`, `w3` | filter | floors 1-42, 43-72, 73-102 |
 
 ## The Rule
@@ -47,6 +47,13 @@ Start with the usable star floors (the last panel read, up to
    `STAR_CHASE_MAXED` allows the maxed ones, and then the rule goes on among
    them. A star named in the list is **not** exempt: a maxed star is skipped
    like any other (this is a change, `STAR_SIGN` was chased past its cap).
+   The cap is the base cap plus the bought "Star Level Caps", or the higher
+   cap the star's row on the Stars page showed (`zodiac.note_cap`, kept in
+   `temp/star_caps.json`): other sources raise single stars, and until the
+   bot has read such a row it takes the star for maxed (2026-12-31: Aries
+   24/28 and Gemini 22/28 were skipped with a calculated cap of 22). The
+   workflow "Star Levels" reads the whole page every 30 minutes for this
+   (`caps_read_s`).
 3. Walk the list in order. Each tag narrows the floors that are still in:
    - a **filter** keeps the floors that match it. When none of the remaining
      floors match, the tag is skipped and the floors stay as they are.
@@ -115,6 +122,12 @@ old value that is not a tag today is left out.
 | Migration | `config/settings_migration.py` |
 | Chip list widget | `web/static/js/dashboard-tags.js` (Settings tab and Run settings card) |
 | Tests | `tests/test_star_priority.py`, `tests/test_dashboard_tags.cjs` |
+
+A newly discovered star is unread until it is added (2026-12-31, Draco): its
+floor reads "?", a sign tag cannot name it and an order drops it while another
+star can be ranked, so `cheapest` never goes to it. `tests/test_zodiac.py`
+`test_every_sign_is_labelled_priced_capped_and_selectable` lists what a star
+needs.
 
 Adding a star or a vein zone: add its tag to `STAR_TAG_GROUPS`;
 `tests/test_star_priority.py` fails while the registry and

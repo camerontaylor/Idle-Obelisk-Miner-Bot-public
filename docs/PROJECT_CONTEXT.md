@@ -173,8 +173,11 @@ conditions read these values.
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
   Currencies panel's stars tab (balance, read every 5 to 30 min depending on
-  the income) and `game/star_costs.py`; the Stargazing page is opened only to
-  buy. The page's own numbers decide each tap.
+  the income) and `game/star_costs.py`; the Stargazing page is opened to buy,
+  and every `caps_read_s` (30 min, a step field; 2026-12-31) to read the level
+  cap of every row, because the export has no caps and other sources raise
+  single stars (`zodiac.note_cap`, kept in `temp/star_caps.json`). The page's
+  own numbers decide each tap.
 - **Shared game data** (2026-12-19, `features/game_data.py`): the one reader
   of the latest stats export and of the Currencies panel balances (one
   timestamp per tab), so one grab serves every user: the targets (cost

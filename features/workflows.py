@@ -1284,7 +1284,8 @@ def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
 def _step_star_levels(step: dict, wf: dict) -> bool:
     """Buy the next level of every star that has collected enough of its stars
     (features/star_levels.py). Calculates from the Currencies panel's balances
-    and the stats export; opens the Stargazing page only for a purchase and
+    and the stats export; opens the Stargazing page for a purchase and every
+    `caps_read_s` to read the caps of its rows (0: never), and
     the panel at the earliest `min_read_s`, at the latest `max_read_s` after
     the last read. Never fails."""
     from features import star_levels
@@ -1296,7 +1297,8 @@ def _step_star_levels(step: dict, wf: dict) -> bool:
 
     bought = star_levels.tick(screen, tap_, sleep, lambda m: _log_step(m, wf),
                               min_read_s=_opt("min_read_s", star_levels.MIN_READ_S),
-                              max_read_s=_opt("max_read_s", star_levels.MAX_READ_S), cancelled=_cancelled)
+                              max_read_s=_opt("max_read_s", star_levels.MAX_READ_S), cancelled=_cancelled,
+                              caps_read_s=_opt("caps_read_s", star_levels.CAPS_READ_S))
     if bought:
         _note_hit("star levels: " + ", ".join(bought))
     return True

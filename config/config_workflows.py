@@ -760,7 +760,7 @@ WORKFLOWS = {
     # enough for a level. Don't poll/check the page. Base the calculation off
     # the resources and open when needed." The minute timer only calculates.
     'star_levels': {
-        'description': 'Buys the next level of a star (Stargazing -> Stars) once enough of its stars are collected. Calculated from the star balances of the Currencies panel, the levels of the stats export and the known costs; the Stargazing page is opened only for a purchase. Never taps "Discover New Star" (gems)',
+        'description': 'Buys the next level of a star (Stargazing -> Stars) once enough of its stars are collected. Calculated from the star balances of the Currencies panel, the levels of the stats export and the known costs; the Stargazing page is opened for a purchase, and every 30 minutes to read the level cap of each star (the stats export has no caps). Never taps "Discover New Star" (gems)',
         'enabled_default': True,
         'triggers': [{'every_s': 60}],
         'log_level': 'TXT',
@@ -768,7 +768,7 @@ WORKFLOWS = {
         'log_level_step': 'TXT',
         'name': 'Star Levels',
         'order': 17,
-        'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800}],
+        'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800, 'caps_read_s': 1800}],
     },
     # The item bag rules (features/items.py). A thread of its own until
     # 2026-12-31 (SIMPLIFY_PLAN S6); the step does nothing while the master
