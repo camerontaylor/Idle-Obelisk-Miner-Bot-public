@@ -11,8 +11,8 @@ journal line describes a check.
     decide(beliefs, now) -> Decision
 
 - beliefs: features/beliefs.snapshot() (typed, with source, age, exact flag)
-- the activity claim: `activities.claims`, highest first; nothing here
-  decides the floor
+- the activity claim: `activities.claims`, highest first, computed before
+  anything else in `decide`; nothing here decides the floor
 - the bomb, the hand and the suits: `combos.decide` on the row that claim
   selects. No rows, a row that does not validate or a table error leaves
   `bomb=None`: the caller keeps the applied bomb, no pulse goes out and the
@@ -189,6 +189,22 @@ def decide(beliefs, now, claim_memory=None):
            and not beliefs[f"bombs.{n}"].exact]
     if old:
         why.append(f"bomb counts {', '.join(old)} too old: unknown")
+    # First, who owns the miner: the activity claim. Everything below is
+    # decided for that one claim, so the tables, the row and the journal can
+    # never name different activities. An error is journaled, never raised.
+    # `claim_memory` is the run state (contract hold).
+    used_memory = dict(claim_memory or {})
+    try:
+        params = claims_policy.params_from(
+            _v(beliefs, "strategy"), beliefs, now=now, memory=used_memory)
+        found = claims_policy.claims(beliefs, params)
+        d.claims = tuple(claim.activity for claim in found)
+        d.claim = found[0].to_json() if found else None
+        d.claim_memory = used_memory
+    except Exception as exc:
+        d.claims, d.claim = (), None
+        d.claim_error = f"{type(exc).__name__}: {exc}"
+    d.activity = (d.claim or {}).get("activity")
     # The Chain, the pause mode, the fixed toggles, the right toggle and the
     # mine-hold field, on the same beliefs. A malformed strategy or belief
     # must degrade to "no table answer", never raise.
@@ -210,20 +226,6 @@ def decide(beliefs, now, claim_memory=None):
     why.append(f"Chain {d.chain or 'left as is'} ({d.chain_because})")
     why.append(f"drone pause mode {d.drone_mode or 'left as is'} ({d.drone_because})")
     why.append(f"right toggle {d.right_toggle or 'left as is'} ({d.right_because})")
-    # The activity claim on the same beliefs. An error is journaled, never
-    # raised. `claim_memory` is the run state (contract hold).
-    used_memory = dict(claim_memory or {})
-    try:
-        params = claims_policy.params_from(
-            _v(beliefs, "strategy"), beliefs, now=now, memory=used_memory)
-        found = claims_policy.claims(beliefs, params)
-        d.claims = tuple(claim.activity for claim in found)
-        d.claim = found[0].to_json() if found else None
-        d.claim_memory = used_memory
-    except Exception as exc:
-        d.claims, d.claim = (), None
-        d.claim_error = f"{type(exc).__name__}: {exc}"
-    d.activity = (d.claim or {}).get("activity")
     # The combo row for that claim decides the bomb, the hand and the suits
     # (docs/COMBO_ROWS_PLAN.md section 11.4). Without rows, with a row that
     # fails or after a table error nothing is decided: `bomb` stays None, so
@@ -295,6 +297,11 @@ def compare(decision, trace, applied, observed_drone=None, now=None):
     if trace.get("drone") is not None and trace.get("drone") == decision.drone_mode \
             and observed_drone is not None and observed_drone != decision.drone_mode and not settling:
         diffs.append(f"drone state shows {observed_drone}, both want {decision.drone_mode}")
+    # The Chain, the pause mode, the toggles and the mine-hold field are still
+    # decided by the floor check itself, before it asks for the decision. Where
+    # the decision's own answers differ, the check says so here (shadow before
+    # control, docs/SIMPLIFY_PLAN.md S5): nothing actuates from this.
+    diffs.extend(trace.get("decision_vs_live") or ())
     return diffs, []
 
 
@@ -391,6 +398,60 @@ def _journal_state(stage, legacy, snap):
     return out
 
 
+ERROR_KINDS = ("tables", "claim", "rows")
+
+
+def decision_errors(decision):
+    """{kind: message} for what this decision could not decide: a table that
+    raised ("tables"), the activity claim ("claim"), the combo rows ("rows").
+    A forced or paused decision without a row is no error."""
+    out = {}
+    for name in ("chain_because", "drone_because", "toggles_because", "right_because"):
+        text = str(getattr(decision, name, None) or "")
+        if text.startswith("table error"):
+            out["tables"] = text
+            break
+    if getattr(decision, "claim_error", None):
+        out["claim"] = str(decision.claim_error)
+    combo = getattr(decision, "combo", None)
+    if isinstance(combo, dict) and combo.get("error"):
+        out["rows"] = str(combo["error"])
+    return out
+
+
+def note_errors(decision, stage, now, log=None):
+    """Count this decision's errors in `state.policy_errors` and log each new
+    message once (it used to be visible only as a `because` line of one check).
+    Returns the errors."""
+    found = decision_errors(decision)
+    if not found:
+        return found
+    try:
+        import config.app_state as state
+        seen = state.policy_errors if isinstance(getattr(state, "policy_errors", None), dict) else {}
+        for kind, message in found.items():
+            entry = seen.get(kind) or {"count": 0, "last": None, "ts": 0.0}
+            new = entry["last"] != message
+            seen[kind] = {"count": int(entry["count"]) + 1, "last": message, "ts": round(now, 1),
+                          "stage": stage}
+            if new and log:
+                log(f"[ARBITER] decision error ({kind}, {stage}): {message}")
+        state.policy_errors = seen
+    except Exception:
+        pass
+    return found
+
+
+def policy_errors():
+    """A copy of the error counts for the dashboard."""
+    try:
+        import config.app_state as state
+        seen = getattr(state, "policy_errors", None)
+        return {kind: dict(entry) for kind, entry in seen.items()} if isinstance(seen, dict) else {}
+    except Exception:
+        return {}
+
+
 def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated, log, mode="shadow"):
     """Journal the check, remember it for the dashboard, log a changed set of
     differences (repeats are counted in the journal, not logged). `mode`
@@ -418,6 +479,9 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
               "beliefs": beliefs_json,
               "strategy": (snap.get("strategy").value if snap.get("strategy") is not None else None)}
     record.update(_journal_state(stage, legacy, snap))
+    errors = note_errors(decision, stage, now, log)
+    if errors:
+        record["errors"] = errors
     # Phase 4c: the Chain, drone, suit, toggle and mine-hold answers.
     record["chain_table"] = getattr(decision, "chain", None)
     record["chain_because"] = getattr(decision, "chain_because", None)
@@ -516,12 +580,15 @@ def shadow_check(pre, result="", log=None, now=None):
         return None
 
 
-def shadow_star(pre, result="", log=None, now=None):
-    """After the star_floor step: journal the activity claim the step decided
-    on (from the beliefs it started with, `pre`). Never raises, never taps."""
+def shadow_star(pre, result="", log=None, now=None, decision=None):
+    """After the star_floor step: journal the decision the step acted on
+    (`decision`, made on the beliefs `pre`). A step that failed before it
+    decided passes none, and the journal gets a decision on those beliefs.
+    Never raises, never taps."""
     try:
         now = time.time() if now is None else now
-        decision = decide(pre, now, claim_memory=claims_policy.memory())
+        if decision is None:
+            decision = decide(pre, now, claim_memory=claims_policy.memory())
         record = _finish("star_floor", now, result, {"star_result": str(result)}, decision, [], [],
                          pre, ["claim"], log)
         # No `claims_policy.remember` here: the claim memory is the floor
@@ -545,9 +612,11 @@ def latest(now=None):
         snap = bl.snapshot(now, remember=False)
         return {"ts": round(now, 1), "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
                 "stage": "live (no shadow check yet)", "legacy": {}, "differs": [], "notes": [],
-                "decision": decide(snap, now).to_json(), "beliefs": bl.to_json(snap, now)}
+                "decision": decide(snap, now).to_json(), "beliefs": bl.to_json(snap, now),
+                "policy_errors": policy_errors()}
     record, snap = held
     out = dict(record)
     out["beliefs"] = bl.to_json(snap, now)
     out["age_s"] = round(now - record["ts"], 1)
+    out["policy_errors"] = policy_errors()
     return out

@@ -2290,8 +2290,8 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] floor claim skipped: beliefs unavailable "
                   f"({type(exc).__name__}: {exc})", wf)
         return True
-    shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
+    decision = None      # the one decision this step acts on; decided again only on new observations
     try:
         decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         # Phase 4b parity: the live star step re-read the floor panel every
@@ -2328,7 +2328,9 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     except Exception as exc:
         _log_step(f"[WF] floor claim failed: {type(exc).__name__}: {exc}", wf)
         result = f"error: {type(exc).__name__}"
-    shadow(result)
+    # The journal gets the decision the step acted on, with the beliefs it was
+    # made on, instead of a second decision made after the move.
+    arbiter.shadow_star(pre, result, lambda m: _log_step(m, wf), now, decision=decision)
     # Review follow-up 1 (CR F4): only an actual move is a watch hit; an
     # "on floor" confirmation is not a move.
     if str(result).startswith("moved"):
