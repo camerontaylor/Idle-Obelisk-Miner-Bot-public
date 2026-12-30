@@ -359,6 +359,14 @@ def patch_settings(patch, source="dashboard"):
         atomic_write_json(_settings_path(), merged)
         for change in live:
             setattr(s, change.pop("name"), change["new"])
+    if any(change["key"] == "EXP_GAIN_TARGET" for change in live):
+        # The target is the Exp Gain rush's switch: mirror the workflow now.
+        try:
+            from features.policy import strategy
+            strategy.sync_policy_switches()
+        except Exception as exc:
+            _push_log(f"[CONFIG] could not mirror the Exp Gain rush switch: "
+                      f"{type(exc).__name__}: {exc}")
     if changes:
         # bot.log, not only the dashboard (inv. 5.16): a run review can see when a mode changed.
         from core.file_logger import bot_log
