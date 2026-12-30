@@ -9,7 +9,7 @@ from unittest import mock
 import config.settings as s
 from config import registry, settings_migration, strategies
 from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
-from config.validation import CONDITION_LEAF_KINDS, validate_workflows
+from config.validation import CONDITION_LEAF_KINDS, RETIRED_CONDITION_KINDS, validate_workflows
 from features import founders, freebies, lootbug, workflows
 from features.policy import strategy
 from web.config_api import settings_defaults
@@ -77,12 +77,13 @@ class ContractFollowConditionTest(unittest.TestCase):
 
     WORKFLOW = {"saved_contracts": {"steps": [
         {"type": "if", "branches": [{
-            "condition": {"kind": "all", "conditions": [{"kind": "floor_free"},
+            "condition": {"kind": "all", "conditions": [{"kind": "last_step_ok"},
                                                          {"kind": "contract_follow_on"}]},
             "steps": [{"type": "tap_xy", "x": 100, "y": 200}]}]}]}}
 
     def test_a_saved_workflow_with_the_condition_still_validates(self):
-        self.assertIn("contract_follow_on", CONDITION_LEAF_KINDS)
+        self.assertIn("contract_follow_on", RETIRED_CONDITION_KINDS)
+        self.assertNotIn("contract_follow_on", CONDITION_LEAF_KINDS)
         clean = validate_workflows(json.loads(json.dumps(self.WORKFLOW)))
         condition = clean["saved_contracts"]["steps"][0]["branches"][0]["condition"]
         self.assertEqual(condition["conditions"][1], {"kind": "contract_follow_on"})

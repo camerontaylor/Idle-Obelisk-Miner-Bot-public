@@ -1347,11 +1347,6 @@ class CraftBuySettingTest(unittest.TestCase):
         self.assertNotIn("buy_all_tpl", str([st for st in steps if st is not gate[0]]))
         self.assertIn("craft_all_tpl", str(steps))
 
-    def test_condition_follows_the_setting(self):
-        for value in (True, False):
-            with patch.object(workflows.s, "CRAFT_BUY_UPGRADES", value, create=True):
-                self.assertEqual(workflows._cond_upgrades_buy({}, "upgrades_buy_on", None)[0], value)
-                self.assertEqual(workflows._cond_upgrades_buy({}, "upgrades_buy_off", None)[0], not value)
 
 class BuyRowsTest(unittest.TestCase):
     """Contracts page frames from 2026-12-03 (Buy 1 mode unless noted)."""
@@ -2412,14 +2407,6 @@ class AutofireAndXpTest(unittest.TestCase):
             self.assertTrue(workflows._step_star_floor({"type": "star_floor", "mode": "always"}, {}))
         reconcile.assert_not_called()
         self.assertTrue(any("beliefs unavailable" in m for m in logs))
-
-    def test_star_floor_conditions(self):
-        state.floor_applied = floor_view.record("star_park")
-        try:
-            self.assertEqual(workflows._eval_condition({"kind": "star_floor_active"}, {}, True, "false"), (True, False))
-            self.assertEqual(workflows._eval_condition({"kind": "star_floor_inactive"}, {}, True, "false"), (False, False))
-        finally:
-            state.floor_applied = None
 
 
 class StarBuffParkTest(unittest.TestCase):

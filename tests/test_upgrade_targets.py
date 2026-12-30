@@ -953,8 +953,6 @@ class UpgradesBuyGuardTest(_Base):
         self.assertTrue(targets.armed_pickaxe_only())
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"),
                          (True, False))
-        self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"),
-                         (True, False))
         record = SimpleNamespace(buy=SimpleNamespace(upgrades=True, buy_all_passes=0,
                                                      buy_all_unlimited=False, before_prestige=None))
         beliefs = buy.Beliefs(target_armed=NAME, target_pickaxe_only=True, target_floor=0)

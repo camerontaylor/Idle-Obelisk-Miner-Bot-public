@@ -156,26 +156,6 @@ class LockAtInputTest(unittest.TestCase):
         self.assertEqual(self.seen, [("look", False), ("tap", True)])
         self.assertFalse(self.lock.locked())
 
-    def test_a_restart_forgets_the_abandoned_pass_numbers(self):
-        """CodeRabbit (PR #39): a read_number value from the abandoned pass
-        must not be the baseline of the second one."""
-        cleared = []
-        real = self.w._reset_defer
-
-        def screen(*_a, **_k):
-            self.seen.append(("look", self.lock.locked()))
-            if len(self.seen) == 1:
-                self.w._numbers["gold"] = 100
-                self.inputs[0] += 1
-            else:
-                cleared.append(dict(self.w._numbers))
-            return (object(), 900, 1600)
-
-        self.w.get_screen.side_effect = screen
-        with patch.object(self.w, "_reset_defer", side_effect=real):
-            self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}), "ok")
-        self.assertEqual(cleared, [{}])
-
     def test_prestige_running_needs_the_lock_and_counts_a_nested_prestige(self):
         from features import beliefs
         import config.app_state as app_state

@@ -223,14 +223,10 @@ function _defaultStep(type){
   /* click_template intentionally starts with an empty template so the picker
      opens on a fully collapsed tree; user must pick one explicitly. */
   if(type==='click_template')  Object.assign(s, {template:'', roi:[0,0,900,1600], threshold:0.8, offset_x:0, offset_y:0, jitter:4, clicks:1, click_interval_s:0.5, optional:false, use_prev_screenshot:false});
-  if(type==='click_rotating')  Object.assign(s, {template:'', roi:[0,0,900,1600], threshold:0.95, rotations:24, mask:'circle', downscale:2, offset_x:0, offset_y:0, jitter:4, clicks:1, click_interval_s:0.5, optional:false, use_prev_screenshot:false, log_mode:'both'});
   if(type==='wait')            Object.assign(s, {seconds:1.0});
   if(type==='wait_stable')     Object.assign(s, {roi:[], threshold:2.0, stable_s:0.5, timeout_s:5, interval_s:0.2, required:false});
   if(type==='defer')           Object.assign(s, {seconds:900});
-  if(type==='use_items')       Object.assign(s, {items:'', reserve:0, cooldown_key:'', ignore_items_enabled:false, ignore_throttle:false});
-  if(type==='item_cooldown')   Object.assign(s, {key:'', seconds:7200});
-  if(type==='read_number')     Object.assign(s, {roi:[0,0,900,1600], key:'value', expect:'store', optional:false, use_prev_screenshot:false});
-  if(type==='rainbow_check')   Object.assign(s, {roi:[115,269,813,1041], sat_min:180, val_min:150, min_sat_pixels:40000, min_hue_buckets:5, min_pixels_per_bucket:200, hue_buckets:12, min_hue_entropy:1.5, optional:false, use_prev_screenshot:false});
+  if(type==='use_items')       Object.assign(s, {items:'', reserve:0, ignore_items_enabled:false, ignore_throttle:false});
   if(type==='call_workflow')   Object.assign(s, {target:''});
   if(type==='trigger_workflow') Object.assign(s, {target:'', priority:'normal', expires_s:600});
   if(type==='event_collect')   Object.assign(s, {mode:'click', hold_ms:500, max_holds:6, max_hold_ms:2000, dwell_ms:260, max_passes:8, max_seconds:60, threshold:0.3, optional:true, snowflakes:true, arrive_s:4, field_cap:20});
@@ -240,7 +236,6 @@ function _defaultStep(type){
   if(type==='buy_rows') Object.assign(s, {templates:'', locked_template:'', roi:[0,500,900,1390], button_x1:640, button_x2:870, threshold:0.85, min_red:130, max_scrolls:12, max_taps_per_row:25, area:[850,420,900,1380], distance_px:350, duration_ms:900, wait_s:0.7, strict_order:false});
   if(type==='bomb_chain')      Object.assign(s, {bombs:'battery,gem,cherry,battery,d20', arm_interval_s:0.5, after_fire_s:0.1});
   if(type==='tap_lit_buttons') Object.assign(s, {roi:[640,150,870,1465], max_taps:10, min_red:130, wait_s:0.7});
-  if(type==='hold_and_wiggle') Object.assign(s, {roi:[123,247,768,1060], duration_s:5.0, step_ms:200, max_step_px:120});
   if(type==='if'){
     Object.assign(s, {
       on_missing_template: 'false',
@@ -301,9 +296,9 @@ function showWorkflowsHelp(e){
     + '&bull; <b>Last step OK / Last step FAILED</b> &mdash; functional result of the previous '
     + 'regular step. An <i>optional</i> click_template that missed counts as NOT OK.<br>'
     + '&bull; <b>ALL / ANY / NOT</b> &mdash; combine other conditions (edited as JSON, nest up to 6 levels), '
-    + 'e.g. <code>[{"kind":"delve_on"},{"kind":"floor_free"}]</code> under ALL. Children are checked in order and '
+    + 'e.g. <code>[{"kind":"delve_active"},{"kind":"floor_gte","value":30}]</code> under ALL. Children are checked in order and '
     + 'stop early (ALL at the first false, ANY at the first true), so list stateful kinds such as '
-    + '<code>delve_on</code> first.'
+    + '<code>delve_active</code> first.'
     + '</p>'
     + '<p><b>On missing template</b>: when a template-visible condition references a template '
     + 'that does not match, the default is to treat the condition as <i>false</i>. Switch to '

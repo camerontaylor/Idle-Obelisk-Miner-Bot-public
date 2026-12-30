@@ -199,7 +199,7 @@ class EconStateTest(unittest.TestCase):
         def unmet():
             return workflows._eval_condition({"kind": "exp_bomb_gate_unmet"}, {}, True, "false")[0]
 
-        self.assertIn("exp_bomb_gate_unmet", validation.CONDITION_LEAF_KINDS)
+        self.assertIn("exp_bomb_gate_unmet", validation.RETIRED_CONDITION_KINDS)
         with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
             for floor in (42, 43, 80):
                 floors._max_floor = floor

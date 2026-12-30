@@ -584,13 +584,15 @@ def workflows_get():
 
 @config_bp.route("/api/config/workflows/full", methods=["POST"])
 def workflows_save():
-    """Save workflow definitions to user_workflows.json."""
+    """Save the workflows that differ from the shipped ones to user_workflows.json."""
     try:
-        from config.config_workflows import max_if_depth, check_watcher_names
+        from config.config_workflows import max_if_depth, check_watcher_names, saved_form
         data = validate_workflows(request.json, max_if_depth=max_if_depth())
         check_watcher_names(data)
         override_path = BASE_DIR / "config" / "user_workflows.json"
-        atomic_write_json(override_path, data)
+        # Only what differs from the shipped workflows is written, so a shipped
+        # change keeps reaching this install (docs/SIMPLIFY_PLAN.md S7).
+        atomic_write_json(override_path, saved_form(data))
         _push_log("[CONFIG] Workflows saved - Use Reload to apply")
         return jsonify({"ok": True, "apply": "reload"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:

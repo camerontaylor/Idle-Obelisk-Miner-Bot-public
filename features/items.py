@@ -23,7 +23,7 @@ Policy (user, 2026-11-25), all switchable in the WebUI:
 - Blue Cow (2x game speed) as soon as one is held.
 - Pickaxe items (Primal Meat, Rock Cake, Juicy Plums, Apple, Pike) and Chaos
   Totem are used by workflows through the `use_items` step (obelisk fight,
-  bomb rotation); `item_cooldown` blocks a step's items for a while.
+  bomb rotation).
 - Every ITEMS_CHESTS_INTERVAL_S item chests and relic chests are opened. The
   bag is read before and after, and the difference is recorded as the chest
   yield in item_record.json (next to gem_statistics.json).
@@ -124,9 +124,6 @@ _RECORD_KEEP = 1000
 _templates = {}        # key -> gray template
 _digits = {}           # "0".."9" -> [gray reference cells (19 x 11)]; variants: digit_n.png
 _next_check = {}       # key -> earliest time worth opening the bag for it again
-_blocked_until = {}    # item_cooldown key -> time
-_key_used_ts = {}      # cooldown_key -> last time use_items used an item for it
-_BLOCK_WINDOW_S = 300.0  # item_cooldown only blocks after a real use this recently
 _last_chests_ts = 0.0
 _next_tree_ts = 0.0
 _SKILL_BITS_PER_POINT = 10
@@ -494,16 +491,12 @@ def _run_uses(keys, reserve, reason, img, gray):
     return used, bag
 
 
-def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_throttle=False) -> list:
+def use_items(keys, reserve=0, reason="workflow", ignore_throttle=False) -> list:
     """For the `use_items` workflow step (the workflow holds the action lock).
     Opens the bag only when one of the items may need it (`ignore_throttle`
     skips the per-item _next_check wait; a running buff is still not reused).
     Returns used keys."""
     keys = [k for k in keys if k in ITEMS]
-    if cooldown_key and time.time() < _blocked_until.get(cooldown_key, 0.0):
-        _log(f"[ITEMS] {reason}: items blocked ({cooldown_key}) until "
-             f"{time.strftime('%H:%M:%S', time.localtime(_blocked_until[cooldown_key]))}")
-        return []
     if not _templates:
         load_templates()
     if not ignore_throttle and not _due(keys, time.time()):
@@ -511,8 +504,6 @@ def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_thro
     try:
         img, gray = _open_bag()
         used, bag = _run_uses(keys, int(reserve), reason, img, gray)
-        if used and cooldown_key:
-            _key_used_ts[cooldown_key] = time.time()
         _record_snapshot(bag)
         return used
     except _Abort as exc:
@@ -520,20 +511,6 @@ def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_thro
         return []
     finally:
         _close_bag()
-
-
-def block(key, seconds) -> bool:
-    """item_cooldown step: no use_items with this cooldown_key for `seconds`,
-    but only when that key's items were really used just before (the attempt
-    happened). Without a recent use (items off, none held, still running from
-    an earlier use) nothing is blocked. Returns True when blocked."""
-    key = str(key)
-    if time.time() - _key_used_ts.get(key, -1e18) > _BLOCK_WINDOW_S:
-        _log(f"[ITEMS] no items used for '{key}' just before -> not blocked")
-        return False
-    _blocked_until[key] = time.time() + max(0.0, float(seconds))
-    _log(f"[ITEMS] items for '{key}' blocked for {float(seconds):.0f}s")
-    return True
 
 
 # ============================================================

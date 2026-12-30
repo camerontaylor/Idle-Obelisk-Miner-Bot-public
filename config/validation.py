@@ -442,24 +442,14 @@ STEPS = {
               "area": optional_roi, "duration_ms": optional(number(1, integer=True)),
               "distance_px": optional(number(1, integer=True)), **REPEAT, **SETTLE},
     "click_template": {**MATCH, **EXPECT, **SETTLE},
-    "click_rotating": {**MATCH, "rotations": optional(number(1, 3600, integer=True)),
-                       "mask": choice("circle", "none"), "downscale": optional(number(1, integer=True)),
-                       "log_mode": choice("both", "hit_only", "miss_only", "none"), **SETTLE},
     "wait": {"seconds": N},
     "wait_stable": {"roi": optional_roi, "threshold": optional(number(0, 255)),
                     "stable_s": optional(number(0, 60)), "timeout_s": optional(number(0, 600)),
                     "interval_s": optional(number(0.02, 10)), "required": boolean},
     "defer": {"seconds": POS},
     "use_items": {"items": item_list, "reserve": optional(number(0, 100000, integer=True)),
-                  "cooldown_key": text, "ignore_items_enabled": boolean, "ignore_throttle": boolean},
-    "item_cooldown": {"key": text, "seconds": POS},
-    "read_number": {"roi": roi, "key": text, "expect": choice("store", "increased", "changed"),
-                    "optional": boolean, "use_prev_screenshot": boolean},
-    "rainbow_check": {"roi": roi, "sat_min": optional(number(0, 255, integer=True)),
-        "val_min": optional(number(0, 255, integer=True)), "min_sat_pixels": optional(I),
-        "min_hue_buckets": optional(number(1, 180, integer=True)),
-        "min_pixels_per_bucket": optional(I), "hue_buckets": optional(number(1, 180, integer=True)),
-        "min_hue_entropy": optional(N), "optional": boolean, "use_prev_screenshot": boolean},
+                  "cooldown_key": text,   # no effect since the item_cooldown step went (S7); saved steps keep loading
+                  "ignore_items_enabled": boolean, "ignore_throttle": boolean},
     "call_workflow": {"target": text},
     "trigger_workflow": {"target": text, "priority": optional(choice("normal", "urgent")),
                          "expires_s": optional(number(1, 86400))},
@@ -515,8 +505,6 @@ STEPS = {
     "sell_surplus": {},
     "exp_gain": {},
     "read_upgrade_rows": {"frames": optional(number(1, 10, integer=True)), "label": optional(text)},
-    "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),
-        "step_ms": optional(number(30, integer=True)), "max_step_px": optional(number(10, integer=True))},
     "if": {"on_missing_template": choice("false", "fail_wf"),
            "branches": lambda v, p: None, "else_steps": lambda v, p: None},
 }
@@ -556,16 +544,22 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
 # so validation does not import the engine, tests/test_workflow_engine.py
 # checks both lists are equal).
 CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", "level_gte",
-    "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active",
-    "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2", "target_collecting",
-    "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
+    "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed",
+    "target_farming", "delve_active", "bomb_count_gt",
     "buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all",
-    "exp_gain_pending", "exp_bomb_gate_unmet", "w2_rows_unread", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
+    "exp_gain_rush", "sell_surplus_on", "sell_targets_on", "prestige_transmuter_on",
     "pets_mode", "contract_plan_deep", "contract_plan_fight")
+# Removed with docs/SIMPLIFY_PLAN.md S7: no shipped workflow used them. A saved
+# workflow that names one still validates; the engine answers "never true" and
+# config_workflows.load_workflow_definitions warns. The editor does not offer them.
+RETIRED_CONDITION_KINDS = ("star_floor_active", "star_floor_inactive", "target_active",
+    "target_inactive", "target_farming_w2", "target_collecting", "floor_free", "delve_on",
+    "upgrades_buy_on", "upgrades_buy_off", "exp_gain_pending", "exp_bomb_gate_unmet",
+    "w2_rows_unread", "buy_all_spent", "contract_follow_on")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
 MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH
-CONDITION = {"kind": choice(*CONDITION_LEAF_KINDS), "template": text,
+CONDITION = {"kind": choice(*CONDITION_LEAF_KINDS, *RETIRED_CONDITION_KINDS), "template": text,
     "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity")),
     "roi": optional_roi, "threshold": UNIT,
     # bomb_count_gt also takes "excess" (settings.BOMB_EXCESS without the BOMB_EXCESS_CLEAR switch)
@@ -597,7 +591,7 @@ def _validate_condition(cond, path, enabled, depth=1):
             _error(f"{path}.condition", "'not' needs one condition object")
         _validate_condition(cond["condition"], f"{path}.condition", enabled, depth + 1)
         return
-    if not isinstance(kind, str) or kind not in CONDITION_LEAF_KINDS:
+    if not isinstance(kind, str) or kind not in CONDITION_LEAF_KINDS + RETIRED_CONDITION_KINDS:
         _error(f"{path}.kind", "expected " + "/".join(CONDITION_LEAF_KINDS + CONDITION_COMBINATORS))
     fields(cond, CONDITION, path)
     if enabled:
@@ -658,27 +652,20 @@ def _validate_steps(steps, path, definitions, depth=0, disabled=False, max_if_de
         step_disabled = disabled or step.get("_disabled", False)
         if not step_disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),
-                        "rainbow_check": ("roi",), "hold_and_wiggle": ("roi",),
                         "call_workflow": ("target",), "trigger_workflow": ("target",),
                         "use_items": ("items",),
-                        "item_cooldown": ("key",),
-                        "click_template": ("template",), "click_rotating": ("template",)}.get(kind, ()):
+                        "click_template": ("template",)}.get(kind, ()):
                 if step.get(key) is None or step.get(key) == "":
                     _error(f"{sp}.{key}", "required for enabled step")
             if kind in ("call_workflow", "trigger_workflow") and step["target"] not in definitions:
                 _error(f"{sp}.target", "unknown workflow")
-        if kind in ("click_template", "click_rotating") and step.get("template"):
+        if kind == "click_template" and step.get("template"):
             relative_path(step["template"], f"{sp}.template")
         if kind in ("click_template", "tap_xy") and step.get("expect") not in (None, ""):
             _validate_expect(step["expect"], f"{sp}.expect", not step_disabled)
-        if kind in ("click_template", "click_rotating", "tap_xy", "tap_roi", "swipe") \
+        if kind in ("click_template", "tap_xy", "tap_roi", "swipe") \
                 and step.get("settle") not in (None, ""):
             _validate_settle(step["settle"], f"{sp}.settle", not step_disabled)
-        if kind == "rainbow_check":
-            buckets = step.get("hue_buckets") or 12
-            minimum = step.get("min_hue_buckets") if step.get("min_hue_buckets") not in (None, "") else 5
-            if minimum > buckets:
-                _error(f"{sp}.min_hue_buckets", "must not exceed hue_buckets")
         if kind == "if":
             if depth >= max_if_depth:
                 _error(sp, f"if blocks nested deeper than {max_if_depth} levels "

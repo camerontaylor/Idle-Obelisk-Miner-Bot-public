@@ -49,12 +49,12 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from config import registry
+from config import validation as cfg_validation
 import config.config_workflows as cfg_wf
 
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
 from core.vision import find_template
-from core.rotation_cache import find_template_rotating
 from core.tapper import tap
 from core import stuck_guard
 from core.scroll import scroll
@@ -98,7 +98,6 @@ _call_stack = []                      # active call_workflow chain (recursion gu
 _run_top = [None]                     # slug of the running top-level workflow (its call chain is _call_stack)
 _queue_executing = [None]             # queue slug currently inside _run_workflow (not merely reserved)
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
-_numbers = {}                         # read_number values of the current top-level run (key -> int)
 _run_hits = []                        # what the check steps of the current top-level run found to do
 _run_decided_hit = [False]            # a step in the run recorded its own hit decision
 _run_input = threading.local()        # active: a queue run on this thread; sent: it sent an input
@@ -672,99 +671,6 @@ def _verify_bomb_selected(tpl_name, cx, cy, jitter, wf) -> bool:
     return False
 
 
-def _step_click_rotating(step: dict, wf: dict) -> bool:
-    """Like click_template, but the template is matched against N rotated
-    copies (cached in RAM via core/rotation_cache). Used for in-game
-    elements that spin around their own axis (e.g. star-sign templates
-    under images/workflows/stargazing/).
-
-    Click point = bbox center of the best-scoring rotation, in screen
-    coords; offsets are NOT rotated with the template.
-
-    log_mode (per-step): 'both' | 'hit_only' | 'miss_only' | 'none'
-    Gates whether the hit/miss line is emitted at all. The workflow's
-    log_level_step still controls FULL/TXT/UI routing as usual.
-    """
-    tpl_name = step.get("template", "")
-    if not tpl_name:
-        _log_step("[WF] click_rotating missing template name", wf)
-        return False
-    tpl_path = f"workflows/{tpl_name}" if not tpl_name.startswith("workflows/") else tpl_name
-    if not tpl_path.lower().endswith((".png", ".jpg", ".bmp")):
-        tpl_path += ".png"
-
-    use_prev = bool(step.get("use_prev_screenshot", False))
-    img = _wf_screen(force=not use_prev)
-    if img is None:
-        _log_step("[WF] click_rotating no screenshot", wf)
-        return False
-
-    roi = step.get("roi")
-    roi_t = tuple(int(v) for v in roi) if roi else None
-    thr = float(step.get("threshold", 0.8))
-    _rot = step.get("rotations")
-    rotations = max(1, int(_rot) if _rot not in (None, "") else 24)
-    mask_mode = str(step.get("mask", "circle")).lower()
-    _ds = step.get("downscale")
-    downscale = max(1, int(_ds) if _ds not in (None, "") else 2)
-
-    log_mode = str(step.get("log_mode", "both")).lower()
-    log_hit = log_mode in ("both", "hit_only")
-    log_miss = log_mode in ("both", "miss_only")
-
-    m = find_template_rotating(img, tpl_path, roi=roi_t,
-                                threshold=thr, rotations=rotations,
-                                early_exit=True, mask_mode=mask_mode,
-                                downscale=downscale)
-
-    if not m["found"]:
-        global _last_click_template_missed
-        _last_click_template_missed = True
-        optional = bool(step.get("optional", False))
-        if log_miss:
-            reason = m.get("reason") or ""
-            reason_s = f" reason={reason}" if reason else ""
-            _log_step(
-                f"[WF] click_rotating '{tpl_name}' NOT found "
-                f"(best_score={m['score']:.3f} thr={thr} "
-                f"best_angle={m['angle']:.1f}° rotations={rotations}){reason_s}"
-                + (" [optional]" if optional else " [FAIL]"),
-                wf,
-            )
-        return optional
-
-    ox = int(step.get("offset_x", 0))
-    oy = int(step.get("offset_y", 0))
-    cx = m["cx"] + ox
-    cy = m["cy"] + oy
-    j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
-    _cl = step.get("clicks")
-    clicks = max(1, int(_cl) if _cl not in (None, "") else 1)
-    _ci = step.get("click_interval_s")
-    click_interval = max(0.0, float(_ci) if _ci not in (None, "") else 0.5)
-    _hm = step.get("hold_ms")
-    hold_ms = int(_hm) if _hm not in (None, "") else None
-    hold_note = f" hold={hold_ms}ms" if hold_ms and hold_ms > 0 else ""
-    if log_hit:
-        _log_step(
-            f"[WF] click_rotating '{tpl_name}' hit @angle={m['angle']:.1f}° "
-            f"(score={m['score']:.3f} tried={m['rotations_tried']}/{rotations}) "
-            f"-> tap ({cx},{cy}) offset=({ox},{oy}) jitter=+/-{j}px "
-            f"clicks={clicks} interval={click_interval}s{hold_note}",
-            wf,
-        )
-    for i in range(clicks):
-        if i > 0:
-            _interruptible_sleep(click_interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
-                return False
-        if not _step_tap(i, cx, cy, jitter=j, hold_ms=hold_ms, name=tpl_name):
-            _log_step(f"[WF] click_rotating '{tpl_name}' tap failed", wf)
-            return False
-    _settle_after(step, wf)
-    return True
-
-
 def _step_defer(step: dict, wf: dict) -> bool:
     """Postpone the next automatic run of the top-level workflow (also when
     reached inside a call_workflow) to at least `seconds` from now. The current
@@ -775,52 +681,6 @@ def _step_defer(step: dict, wf: dict) -> bool:
     _log_step(f"[WF] defer: next automatic run not before "
               f"{time.strftime('%H:%M:%S', time.localtime(_defer_until))} (+{secs:.0f}s)", wf)
     return True
-
-
-def _read_number_in(img_gray, roi):
-    """Digits in roi via the pixel-font glyph reader, or None."""
-    from features import screen_readers
-    if not screen_readers._glyphs:
-        screen_readers.load_templates()
-    text = screen_readers.read_text(img_gray, roi)
-    return screen_readers.parse_int(text) if text else None
-
-
-def _step_read_number(step: dict, wf: dict) -> bool:
-    """Read a number inside `roi` and remember it as `key` for this run.
-    expect: "store" (default) | "increased" | "changed" - compare with the value
-    stored earlier in the same run. A failed read or expectation fails the step;
-    with `optional` it is skipped instead (last_step_failed is then true)."""
-    global _last_click_template_missed
-    key = str(step.get("key", "")).strip() or "value"
-    expect = str(step.get("expect", "store"))
-    optional = bool(step.get("optional", False))
-    roi = tuple(int(v) for v in step.get("roi", ()))
-    img = _wf_screen(force=not bool(step.get("use_prev_screenshot", False)))
-    value = None
-    if img is not None and len(roi) == 4:
-        gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        value = _read_number_in(gray, roi)
-    before = _numbers.get(key)
-    if value is None:
-        ok, why = False, "unreadable"
-    elif expect == "store":
-        ok, why = True, "stored"
-    elif before is None:
-        ok, why = False, "nothing stored to compare with"
-    elif expect == "increased":
-        ok, why = value > before, f"{'increased' if value > before else 'did not increase'} from {before}"
-    else:
-        ok, why = value != before, f"{'changed' if value != before else 'unchanged'} from {before}"
-    if value is not None and expect == "store":
-        _numbers[key] = value
-    _log_step(f"[WF] read_number {key}={value} ({why})" + ("" if ok else (" [optional]" if optional else " [FAIL]")), wf)
-    if ok:
-        return True
-    if optional:
-        _last_click_template_missed = True
-        return True
-    return False
 
 
 def _step_items_cycle(step: dict, wf: dict) -> bool:
@@ -841,8 +701,8 @@ def _step_items_cycle(step: dict, wf: dict) -> bool:
 def _step_use_items(step: dict, wf: dict) -> bool:
     """Use items from the item bag (features/items.py) while the workflow holds
     the action lock: each listed item that is held above `reserve` and whose
-    buff is not running. Does nothing while ITEMS_ENABLED is off or the
-    `cooldown_key` is blocked; the step flag `ignore_items_enabled` overrides
+    buff is not running. Does nothing while ITEMS_ENABLED is off; the step
+    flag `ignore_items_enabled` overrides
     the master switch and `ignore_throttle` the per-item check wait. Never fails the workflow; when no item was used,
     last_step_failed is true."""
     global _last_click_template_missed
@@ -853,7 +713,6 @@ def _step_use_items(step: dict, wf: dict) -> bool:
         _log_step("[WF] use_items: ITEMS_ENABLED is off -> skipped", wf)
     elif keys:
         used = items.use_items(keys, int(step.get("reserve") or 0), reason=f"workflow {wf.get('name', '?')}",
-                               cooldown_key=str(step.get("cooldown_key") or "") or None,
                                ignore_throttle=bool(step.get("ignore_throttle")))
         _log_step(f"[WF] use_items {', '.join(keys)}: used {', '.join(used) or 'none'}", wf)
     if not used:
@@ -924,16 +783,6 @@ def _step_dismiss_notices(step: dict, wf: dict) -> bool:
     return outcome in ("dismissed", "none", "more", "unchanged")
 
 
-def _step_item_cooldown(step: dict, wf: dict) -> bool:
-    """Block `use_items` steps with this cooldown_key for `seconds`, when such a
-    step used an item in the last few minutes (the attempt really happened)."""
-    from features import items
-    blocked = items.block(str(step.get("key", "")), float(step.get("seconds", 0.0)))
-    _log_step(f"[WF] item_cooldown {step.get('key')}: "
-              + (f"{float(step.get('seconds', 0.0)):.0f}s" if blocked else "no recent use, not blocked"), wf)
-    return True
-
-
 def _step_wait(step: dict, wf: dict) -> bool:
     secs = float(step.get("seconds", 0.0))
     _log_step(f"[WF] wait {secs}s", wf)
@@ -1002,101 +851,6 @@ def _step_wait_stable(step: dict, wf: dict) -> bool:
         if _cancelled():
             return True               # the step loop reports the cancellation
         _interruptible_sleep(interval_s)
-
-
-def _step_rainbow_check(step: dict, wf: dict) -> bool:
-    """Detect Rainbow Floor via HSV saturation + hue diversity.
-
-    Required fields:
-        roi                     [x1,y1,x2,y2]
-    Optional:
-        sat_min                 S threshold (0..255, default 180)
-        val_min                 V threshold (0..255, default 150)
-        min_sat_pixels          min. saturated pixel count (default 40000)
-        min_hue_buckets         min. active hue buckets (default 5)
-        min_pixels_per_bucket   pixels for bucket to count (default 200)
-        hue_buckets             number of buckets over 0..180 (default 12)
-        optional                True => miss treated as "ok" (default False: miss => fail => WF aborts)
-        use_prev_screenshot     reuse cached color PNG instead of fresh pull
-    """
-    roi = step.get("roi")
-    if not roi or len(roi) != 4:
-        _log_step("[WF] rainbow_check missing roi", wf)
-        return False
-
-    # Get color from the same validated snapshot; never re-read a stale file
-    # after a failed capture.
-    slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
-    age = float(getattr(s, "WORKFLOWS_SCREEN_REUSE_AGE_S", 2.0))
-    use_prev = bool(step.get("use_prev_screenshot", False))
-    img, _, _ = get_screen(slot, max_age=(0.0 if not use_prev else age),
-                           force=not use_prev, color=True)
-    if img is None:
-        _log_step("[WF] rainbow_check no screenshot", wf)
-        return False
-
-    x1, y1, x2, y2 = [int(v) for v in roi]
-    h_img, w_img = img.shape[:2]
-    x1 = max(0, min(x1, w_img)); x2 = max(x1, min(x2, w_img))
-    y1 = max(0, min(y1, h_img)); y2 = max(y1, min(y2, h_img))
-    if x2 <= x1 or y2 <= y1:
-        _log_step(f"[WF] rainbow_check invalid ROI {roi}", wf)
-        return False
-
-    crop = img[y1:y2, x1:x2]
-    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-
-    def _num(key, default, caster=float):
-        v = step.get(key)
-        if v is None or v == "":
-            return caster(default)
-        try:
-            return caster(v)
-        except (TypeError, ValueError):
-            return caster(default)
-
-    sat_min = _num("sat_min", 180, int)
-    val_min = _num("val_min", 150, int)
-    min_sat_pixels = _num("min_sat_pixels", 40000, int)
-    min_hue_buckets = _num("min_hue_buckets", 5, int)
-    min_per_bucket = _num("min_pixels_per_bucket", 200, int)
-    n_buckets = _num("hue_buckets", 12, int)
-    min_hue_entropy = _num("min_hue_entropy", 1.5, float)
-
-    mask = (hsv[..., 1] >= sat_min) & (hsv[..., 2] >= val_min)
-    sat_count = int(mask.sum())
-    hues = hsv[..., 0][mask]
-    edges = np.linspace(0, 180, n_buckets + 1)
-    counts, _ = np.histogram(hues, bins=edges)
-    active = int((counts >= min_per_bucket).sum())
-
-    # Shannon entropy over the hue histogram: rainbows spread across all
-    # buckets (high entropy); colorful-but-concentrated scenes (flowers,
-    # single-color objects) stay low even when total sat_px is high.
-    probs = counts.astype(np.float64)
-    if probs.sum() > 0:
-        probs /= probs.sum()
-        nz = probs[probs > 0]
-        entropy = float(-(nz * np.log2(nz)).sum())
-    else:
-        entropy = 0.0
-
-    found = (
-        sat_count >= min_sat_pixels
-        and active >= min_hue_buckets
-        and entropy >= min_hue_entropy
-    )
-    _log_step(
-        f"[WF] rainbow_check sat_px={sat_count} (thr={min_sat_pixels}) "
-        f"buckets={active} (thr={min_hue_buckets}) "
-        f"entropy={entropy:.3f} (thr={min_hue_entropy:.2f}) "
-        f"-> {'RAINBOW' if found else 'no rainbow'}",
-        wf,
-    )
-    if found:
-        return True
-    optional = bool(step.get("optional", False))
-    return optional  # miss: optional => skip ok, else => fail => abort WF
 
 
 def _step_call_workflow(step: dict, wf: dict) -> bool:
@@ -1170,95 +924,6 @@ def _step_trigger_workflow(step: dict, wf: dict) -> bool:
     if not queue_run(target, priority=step.get("priority") or "normal",
                      expires_s=step.get("expires_s"), source=source):
         _log_step(f"[WF] trigger_workflow '{target}' refused", wf)
-    return True
-
-
-def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
-    """Chain many short swipes inside ROI to approximate a held-finger wiggle.
-
-    We cannot truly keep the finger down across `adb input swipe` calls, so we
-    chain swipes back-to-back: the endpoint of swipe N becomes the start of
-    swipe N+1, with no gap. Most games treat rapid re-touch as a continuous
-    drag.
-
-    Fields:
-        roi             [x1,y1,x2,y2]
-        duration_s      total wiggle duration (default 5.0)
-        step_ms         per-swipe duration (default 200)
-        max_step_px     max random step size (default 120)
-    """
-    roi = step.get("roi")
-    if not roi or len(roi) != 4:
-        _log_step("[WF] hold_and_wiggle missing roi", wf)
-        return False
-    x1, y1, x2, y2 = [int(v) for v in roi]
-    if x2 <= x1 or y2 <= y1:
-        _log_step(f"[WF] hold_and_wiggle invalid ROI {roi}", wf)
-        return False
-
-    def _n(k, d, cast):
-        v = step.get(k)
-        if v is None or v == "":
-            return cast(d)
-        try:
-            return cast(v)
-        except (TypeError, ValueError):
-            return cast(d)
-    total = max(0.1, _n("duration_s", 5.0, float))
-    step_ms = max(30, _n("step_ms", 200, int))
-    max_step = max(10, _n("max_step_px", 120, int))
-
-    # Start near center of ROI
-    cx = (x1 + x2) // 2 + random.randint(-20, 20)
-    cy = (y1 + y2) // 2 + random.randint(-20, 20)
-    cx = max(x1, min(x2, cx))
-    cy = max(y1, min(y2, cy))
-
-    _log_step(
-        f"[WF] hold_and_wiggle roi=({x1},{y1},{x2},{y2}) duration={total}s "
-        f"step_ms={step_ms} max_step={max_step}px",
-        wf,
-    )
-
-    # Per iteration: pick a uniformly-random target point anywhere in the ROI,
-    # then step toward it at most `max_step_px` — ensures full-ROI coverage
-    # (pure delta-walks bias toward the center because reflecting boundaries).
-    end_ts = time.monotonic() + total
-    swipes = 0
-    tgt_x = random.randint(x1, x2)
-    tgt_y = random.randint(y1, y2)
-    while time.monotonic() < end_ts:
-        if _cancel_evt.is_set() or _stop_evt.is_set():
-            break
-        # Re-pick target if we're close to the current one
-        dx = tgt_x - cx
-        dy = tgt_y - cy
-        dist = (dx * dx + dy * dy) ** 0.5
-        if dist < max_step * 0.5:
-            tgt_x = random.randint(x1, x2)
-            tgt_y = random.randint(y1, y2)
-            dx = tgt_x - cx
-            dy = tgt_y - cy
-            dist = (dx * dx + dy * dy) ** 0.5 or 1.0
-        # Cap step length to max_step_px
-        if dist > max_step:
-            scale = max_step / dist
-            nx = int(cx + dx * scale)
-            ny = int(cy + dy * scale)
-        else:
-            nx = tgt_x
-            ny = tgt_y
-        nx = max(x1, min(x2, nx))
-        ny = max(y1, min(y2, ny))
-        try:
-            from core.tapper import send_input  # shared input gate
-            send_input("swipe", cx, cy, nx, ny, step_ms)
-        except Exception as e:
-            _log_step(f"[WF] hold_and_wiggle adb error: {e}", wf)
-            return False
-        cx, cy = nx, ny
-        swipes += 1
-    _log_step(f"[WF] hold_and_wiggle done ({swipes} swipes)", wf)
     return True
 
 
@@ -3321,17 +2986,12 @@ _STEP_EXECUTORS = {
     "tap_while_lit": _step_tap_while_lit,
     "swipe": _step_swipe,
     "click_template": _step_click_template,
-    "click_rotating": _step_click_rotating,
     "wait": _step_wait,
     "wait_stable": _step_wait_stable,
     "defer": _step_defer,
-    "read_number": _step_read_number,
     "use_items": _step_use_items,
-    "item_cooldown": _step_item_cooldown,
-    "rainbow_check": _step_rainbow_check,
     "call_workflow": _step_call_workflow,
     "trigger_workflow": _step_trigger_workflow,
-    "hold_and_wiggle": _step_hold_and_wiggle,
     "event_collect": _step_event_collect,
     "stats_export": _step_stats_export,
     "arch_read": _step_arch_read,
@@ -3417,27 +3077,17 @@ def condition(*kinds):
     return register
 
 
-def _floor_held() -> bool:
-    # Phase 4b: one value from the floor actuator, not the legacy flags.
-    return bool(getattr(state, "floor_claim_hold", False))
+@condition(*cfg_validation.RETIRED_CONDITION_KINDS)
+def _cond_retired(cond, kind, ctx):
+    """Never true. These kinds were removed with docs/SIMPLIFY_PLAN.md S7 (no
+    shipped workflow used them). A saved workflow that still names one loads
+    (config/validation.py) and skips that branch; the load warns once."""
+    return False, False
 
 
 @condition("last_step_ok", "last_step_failed")
 def _cond_last_step(cond, kind, ctx):
     return (bool(ctx.last_ok) if kind == "last_step_ok" else not bool(ctx.last_ok)), False
-
-
-@condition("star_floor_active", "star_floor_inactive")
-def _cond_star_floor(cond, kind, ctx):
-    from features import floor_view
-    active = floor_view.star_active()
-    return (active if kind == "star_floor_active" else not active), False
-
-
-@condition("target_active", "target_inactive")
-def _cond_target(cond, kind, ctx):
-    active = bool(getattr(state, "target_hold", ""))
-    return (active if kind == "target_active" else not active), False
 
 
 @condition("target_farming")
@@ -3449,71 +3099,11 @@ def _cond_target_farming(cond, kind, ctx):
     return bool(getattr(state, "target_floor", None)) or targets.armed_pickaxe_only(), False
 
 
-@condition("target_collecting")
-def _cond_target_collecting(cond, kind, ctx):
-    # Owner 2026-12-12 ("Disable auto-buy during active target seeking. Not when
-    # they are queued but waiting on gems, when they are actually collecting
-    # resources"): a target is armed (holding a farm floor or yielded to a star
-    # buff / the Veinmorpher, targets.yield_floor) and not waiting for a
-    # veins/gems cost. 2026-12-12 10:04-10:14: Buy All ran while the armed
-    # Jungle target had yielded and spent the Cocore it had collected.
-    from features import targets
-    name = targets.armed_name()
-    return bool(name) and not targets.waiting_nonbar(name), False
-
-
-@condition("target_farming_w2")
-def _cond_target_farming_w2(cond, kind, ctx):
-    # ... on a World 2+ floor (World 1 keeps Buy All), and for a page
-    # `upgrades` target armed on any floor (owner 2026-12-16).
-    from features import targets
-    return (getattr(state, "target_floor", None) or 0) > 42 or targets.armed_pickaxe_only(), False
-
-
-@condition("upgrades_buy_on", "upgrades_buy_off")
-def _cond_upgrades_buy(cond, kind, ctx):
-    # strategy buy.upgrades (was CRAFT_BUY_UPGRADES; owner 2026-12-08): the Buy part of Craft + Buy.
-    from features.policy import strategy
-    on = bool(strategy.current().buy.upgrades)
-    return (on if kind == "upgrades_buy_on" else not on), False
-
-
-@condition("exp_gain_pending")
-def _cond_exp_gain_pending(cond, kind, ctx):
-    # settings EXP_GAIN_TARGET (owner 2026-12-09): World 2 reached, Exp Gain below target.
-    from features import econ
-    return econ.exp_gain_pending(), False
-
-
-@condition("exp_bomb_gate_unmet")
-def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
-    # Retired (PR 5 of docs/COMBO_ROWS_PLAN.md): the Exp Bomb waited for an Exp
-    # Gain level only under the old bomb table. The kind stays registered and
-    # always answers no, so a saved workflow that still names it validates and
-    # simply skips its branch.
-    return False, False
-
-
-@condition("w2_rows_unread")
-def _cond_w2_rows_unread(cond, kind, ctx):
-    # 2026-12-26: World 2 reached and no upgrade-row scan yet this run, so the
-    # World 2 total can still account for the rows the game hides at their cap.
-    from features import econ
-    return econ.w2_rows_unread(), False
-
-
 @condition("exp_gain_rush")
 def _cond_exp_gain_rush(cond, kind, ctx):
     # Owner 2026-12-09 21:45: Exp Gain pending and Sandcasium floors reached.
     from features import econ
     return econ.exp_gain_rush(), False
-
-
-@condition("buy_all_spent")
-def _cond_buy_all_spent(cond, kind, ctx):
-    # settings BUY_ALL_PASSES (owner 2026-12-09 21:15): World 2 Buy All passes used up.
-    from features import econ
-    return econ.buy_all_spent(), False
 
 
 @condition("buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all")
@@ -3540,15 +3130,6 @@ def _cond_sell_targets(cond, kind, ctx):
     return econ.sell_mode() == "targets", False
 
 
-@condition("contract_follow_on")
-def _cond_contract_follow(cond, kind, ctx):
-    """Never true. The setting it read, CONTRACT_FLOOR_FOLLOW, is retired
-    (docs/SIMPLIFY_PLAN.md S4): no shipped workflow jumps to a contract's
-    floor from `contracts_buy` any more. The kind stays registered so a saved
-    workflow that names it still loads and runs; its branch is skipped."""
-    return False, False
-
-
 @condition("contract_plan_deep", "contract_plan_fight")
 def _cond_contract_plan(cond, kind, ctx):
     # strategy buy.contracts (was CONTRACT_PLAN, owner 2026-12-11): the Contracts buy order;
@@ -3568,14 +3149,6 @@ def _cond_pets_mode(cond, kind, ctx):
     # "Buy All every pass" (the old pets floor mode, owner 2026-12-10): Buy All once more before the prestige.
     from features.policy import strategy
     return strategy.current().buy.craft_buy_before_prestige, False
-
-
-@condition("delve_on")
-def _cond_delve_on(cond, kind, ctx):
-    # Deep Delve on and Plenty/Transmuter past the excess count (hysteresis
-    # in features/floors.py), regardless of floor holds.
-    from features import floors
-    return bool(floors.delve_on()), False
 
 
 @condition("delve_active")
@@ -3612,12 +3185,6 @@ def _cond_delve_active(cond, kind, ctx):
 
 
 _delve_waiter = ""
-
-@condition("floor_free")
-def _cond_floor_free(cond, kind, ctx):
-    # No star-floor or targeted-upgrade floor hold;
-    # same as not(any[star_floor_active, target_farming]).
-    return (not _floor_held()), False
 
 
 @condition("bomb_count_gt")
@@ -4455,7 +4022,6 @@ def _reset_defer():
     no hits."""
     global _defer_until
     _defer_until = 0.0
-    _numbers.clear()
     _run_hits.clear()
     _run_decided_hit[0] = False
 

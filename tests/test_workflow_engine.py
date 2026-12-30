@@ -12,12 +12,16 @@ import numpy as np
 import config.app_state as app_state
 import features
 from config.validation import (CONDITION_COMBINATORS, CONDITION_LEAF_KINDS, MAX_CONDITION_DEPTH,
-                               validate_workflows)
+                               RETIRED_CONDITION_KINDS, validate_workflows)
 import test_workflow_safety as safety
 
-DELVE_AS_COMBINATOR = {"kind": "all", "conditions": [{"kind": "delve_on"}, {"kind": "floor_free"}]}
+DELVE_AS_COMBINATOR = {"kind": "all", "conditions": [{"kind": "delve_active"}, {"kind": "last_step_ok"}]}
 FLOOR_FREE_AS_COMBINATOR = {"kind": "not", "condition": {"kind": "any", "conditions": [
-    {"kind": "star_floor_active"}, {"kind": "target_farming"}]}}
+    {"kind": "pets_mode"}, {"kind": "target_farming"}]}}
+
+# A kind only these tests register (`_Engine.setUp`): true whatever the state.
+# It does not validate, so it is for runs that start at `_run_workflow`.
+ALWAYS = {"kind": "always"}
 
 
 def _if(condition, steps, else_steps=None, **extra):
@@ -27,17 +31,20 @@ def _if(condition, steps, else_steps=None, **extra):
     return step
 
 
-def _nest(levels, inner):
+def _nest(levels, inner, condition=ALWAYS):
     """`levels` if blocks inside each other (condition always true) around `inner`."""
     steps = inner
     for _ in range(levels):
-        steps = [_if({"kind": "floor_free"}, steps)]
+        steps = [_if(condition, steps)]
     return steps
 
 
 class _Engine(unittest.TestCase):
     def setUp(self):
         safety.WorkflowSafetyTests.setUp(self)
+        always = patch.dict(self.w._CONDITIONS, {"always": lambda cond, kind, ctx: (True, False)})
+        always.start()
+        self.addCleanup(always.stop)
         self.w.state.floor_applied = None
         self.w.state.target_floor = None
         self.w.state.floor_claim_activity = ""
@@ -55,11 +62,13 @@ class _Engine(unittest.TestCase):
 
 class ConditionRegistryTests(_Engine):
     def test_registry_matches_validation_kinds(self):
-        self.assertEqual(set(self.w._CONDITIONS),
-                         set(CONDITION_LEAF_KINDS) | set(CONDITION_COMBINATORS))
+        self.assertEqual(set(self.w._CONDITIONS) - {"always"},
+                         set(CONDITION_LEAF_KINDS) | set(RETIRED_CONDITION_KINDS)
+                         | set(CONDITION_COMBINATORS))
+        self.assertFalse(set(CONDITION_LEAF_KINDS) & set(RETIRED_CONDITION_KINDS))
         self.assertEqual(self.w.MAX_CONDITION_DEPTH, MAX_CONDITION_DEPTH)
         with self.assertRaises(ValueError):
-            self.w.condition("floor_free")(lambda c, k, x: (True, False))
+            self.w.condition("last_step_ok")(lambda c, k, x: (True, False))
 
     def test_delve_active_reads_the_floor_claim_and_its_hold(self):
         # Phase 4b: the condition waits for the delve claim and the contract
@@ -79,13 +88,13 @@ class ConditionRegistryTests(_Engine):
         with patches[0], patches[1]:
             self.assertEqual(self.cond({"kind": "delve_active"}), (False, False))
 
-    def test_floor_free_reads_the_floor_claim_hold(self):
-        for hold in (True, False):
-            with self.subTest(hold=hold):
-                self.w.state.floor_claim_hold = hold
-                # The applied star claim and the target must not compete with the claim.
-                self.w.state.floor_applied, self.w.state.target_floor = (None if hold else floor_view.record("star_park")), (None if hold else 12)
-                self.assertEqual(self.cond({"kind": "floor_free"}), (not hold, False))
+    def test_a_removed_kind_still_validates_and_is_never_true(self):
+        # docs/SIMPLIFY_PLAN.md S7: a saved workflow that names one keeps loading.
+        for kind in RETIRED_CONDITION_KINDS:
+            with self.subTest(kind=kind):
+                validate_workflows({"wf": {"steps": [_if({"kind": kind}, [])]}})
+                self.assertEqual(self.cond({"kind": kind}), (False, False))
+                self.assertEqual(self.cond({"kind": "not", "condition": {"kind": kind}}), (True, False))
 
     def test_delve_workflow_runs_only_while_claimed(self):
         stub, patches = self.floors_stub(True)
@@ -144,9 +153,9 @@ class ConditionRegistryTests(_Engine):
         self.assertEqual(self.cond({"kind": "not"}), (True, False))   # not(invalid) like not(False)
 
     def test_describe_combinators(self):
-        self.assertEqual(self.w._describe_condition(DELVE_AS_COMBINATOR), "all[delve_on, floor_free]")
+        self.assertEqual(self.w._describe_condition(DELVE_AS_COMBINATOR), "all[delve_active, last_step_ok]")
         self.assertEqual(self.w._describe_condition(FLOOR_FREE_AS_COMBINATOR),
-                         "not(any[star_floor_active, target_farming])")
+                         "not(any[pets_mode, target_farming])")
 
 
 class ConditionValidationTests(unittest.TestCase):
@@ -163,11 +172,11 @@ class ConditionValidationTests(unittest.TestCase):
         cases = [
             ({"kind": "all", "conditions": []}, "conditions: 'all' needs a nonempty list"),
             ({"kind": "any"}, "conditions: 'any' needs a nonempty list"),
-            ({"kind": "not", "condition": [{"kind": "floor_free"}]}, "condition: 'not' needs one condition object"),
+            ({"kind": "not", "condition": [{"kind": "last_step_ok"}]}, "condition: 'not' needs one condition object"),
             ({"kind": "all", "conditions": [{"kind": "typo"}]}, "conditions[0].kind: expected template_visible"),
             ({"kind": "all", "conditions": [{"kind": "level_eq", "value": None}]}, "conditions[0].value"),
-            ({"kind": "not", "condition": {"kind": "floor_free"}, "value": 3}, "condition.value: unknown"),
-            ({"kind": "all", "conditions": [{"kind": "floor_free"}], "template": "x"}, "template: unknown"),
+            ({"kind": "not", "condition": {"kind": "last_step_ok"}, "value": 3}, "condition.value: unknown"),
+            ({"kind": "all", "conditions": [{"kind": "last_step_ok"}], "template": "x"}, "template: unknown"),
             ({"kind": "not", "condition": {"kind": "template_visible", "template": "../x"}}, "condition.template"),
         ]
         for condition, message in cases:
@@ -176,7 +185,7 @@ class ConditionValidationTests(unittest.TestCase):
             self.assertIn(message, str(caught.exception))
 
     def test_condition_depth_limit(self):
-        deep = {"kind": "floor_free"}
+        deep = {"kind": "last_step_ok"}
         for _ in range(MAX_CONDITION_DEPTH - 1):
             deep = {"kind": "not", "condition": deep}
         self.check(deep)
@@ -191,18 +200,18 @@ class ConditionValidationTests(unittest.TestCase):
 
     def test_nested_if_limit_is_configurable(self):
         tap = [{"type": "tap_xy", "x": 1, "y": 1}]
-        validate_workflows({"wf": {"steps": _nest(3, tap)}})
+        validate_workflows({"wf": {"steps": _nest(3, tap, {"kind": "last_step_ok"})}})
         with self.assertRaises(ValueError) as caught:
-            validate_workflows({"wf": {"steps": _nest(4, tap)}})
+            validate_workflows({"wf": {"steps": _nest(4, tap, {"kind": "last_step_ok"})}})
         self.assertIn("nested deeper than 3 levels", str(caught.exception))
-        validate_workflows({"wf": {"steps": _nest(4, tap)}}, max_if_depth=4)
+        validate_workflows({"wf": {"steps": _nest(4, tap, {"kind": "last_step_ok"})}}, max_if_depth=4)
         with self.assertRaises(ValueError):
-            validate_workflows({"wf": {"steps": _nest(2, tap)}}, max_if_depth=1)
+            validate_workflows({"wf": {"steps": _nest(2, tap, {"kind": "last_step_ok"})}}, max_if_depth=1)
 
     def test_step_attributes_and_wait_stable(self):
         validate_workflows({"wf": {"steps": [
             {"type": "tap_xy", "x": 1, "y": 1, "max_times": 2, "on_error": "continue"},
-            dict(_if({"kind": "floor_free"}, []), on_error="abort", max_times=None),
+            dict(_if({"kind": "last_step_ok"}, []), on_error="abort", max_times=None),
             {"type": "wait_stable", "roi": [0, 0, 10, 10], "threshold": 1.5, "stable_s": 0.4,
              "timeout_s": 4, "interval_s": 0.2, "required": True, "on_error": ""},
             {"type": "wait_stable", "roi": []}]}})
@@ -315,7 +324,7 @@ class StepAttributeTests(_Engine):
         self.w.get_screen.return_value = (object(), 900, 1600)
         self.w.find_template.return_value = {"found": False, "score": 0}
         inner = dict(_if({"kind": "template_visible", "template": "x"}, []), on_missing_template="fail_wf")
-        steps = [_if({"kind": "floor_free"}, [inner], on_error="continue"), {"type": "tap_xy", "x": 1, "y": 1}]
+        steps = [_if(ALWAYS, [inner], on_error="continue"), {"type": "tap_xy", "x": 1, "y": 1}]
         self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "error")
         self.w.tap.assert_not_called()
 
@@ -342,7 +351,7 @@ class StepAttributeTests(_Engine):
         self.assertEqual(self.w.tap.call_count, 2)
 
     def test_max_times_on_an_if_block(self):
-        helper = {"steps": [_if({"kind": "floor_free"}, [{"type": "tap_xy", "x": 5, "y": 5}], max_times=1)]}
+        helper = {"steps": [_if(ALWAYS, [{"type": "tap_xy", "x": 5, "y": 5}], max_times=1)]}
         self.w.cfg_wf.WORKFLOWS = {"helper": helper}
         parent = {"steps": [{"type": "call_workflow", "target": "helper"}] * 2}
         self.assertEqual(self.w._run_workflow("parent", parent), "ok")
@@ -441,17 +450,17 @@ class SettleTests(_Engine):
 
     def test_settle_polls_until_the_condition_holds(self):
         ok, evals, elapsed, taps = self.run_tap(
-            {"type": "tap_xy", "x": 1, "y": 1, "settle": {"kind": "floor_free"}},
+            {"type": "tap_xy", "x": 1, "y": 1, "settle": {"kind": "last_step_ok"}},
             [False, False, True])
         self.assertTrue(ok)
         self.assertEqual(taps, 1)                     # never tapped again
         self.assertEqual(len(evals), 3)               # polls at 0.1 s
         self.assertAlmostEqual(elapsed, 0.3)
-        self.assertEqual(evals[0], {"kind": "floor_free"})
+        self.assertEqual(evals[0], {"kind": "last_step_ok"})
 
     def test_settle_timeout_continues_and_never_fails(self):
         ok, evals, elapsed, taps = self.run_tap(
-            {"type": "tap_xy", "x": 1, "y": 1, "settle": {"kind": "floor_free"},
+            {"type": "tap_xy", "x": 1, "y": 1, "settle": {"kind": "last_step_ok"},
              "settle_timeout_s": 0.5},
             [False] * 20)
         self.assertTrue(ok)
@@ -481,14 +490,14 @@ class SettleTests(_Engine):
                 patch.object(self.w, "_interruptible_sleep", slow_sleep), \
                 patch.object(self.w, "_eval_condition", evaluate):
             ok = self.w._step_tap_xy({"type": "tap_xy", "x": 1, "y": 1,
-                                      "settle": {"kind": "floor_free"}}, {})
+                                      "settle": {"kind": "last_step_ok"}}, {})
         self.assertTrue(ok)                        # never fails the step
         self.assertLessEqual(len(evals), 3)        # 1.0 s / 0.4 s, not 10 polls
         self.assertLessEqual(clock["t"], 1.0 + 0.4)
 
     def test_a_zero_settle_timeout_never_waits(self):
         ok, evals, elapsed, taps = self.run_tap({"type": "tap_xy", "x": 1, "y": 1,
-                                                 "settle": {"kind": "floor_free"},
+                                                 "settle": {"kind": "last_step_ok"},
                                                  "settle_timeout_s": 0}, [])
         self.assertTrue(ok)
         self.assertEqual((evals, elapsed, taps), ([], 0.0, 1))
@@ -520,7 +529,7 @@ class SettleTests(_Engine):
         self.assertTrue(self.w._cond_uses_template({"kind": "not", "condition": templ}))
         self.assertTrue(self.w._cond_uses_template({"kind": "all", "conditions": [
             {"kind": "last_step_ok"}, templ]}))
-        self.assertFalse(self.w._cond_uses_template({"kind": "floor_free"}))
+        self.assertFalse(self.w._cond_uses_template({"kind": "last_step_ok"}))
         self.assertFalse(self.w._cond_uses_template({"kind": "all", "conditions": [
             {"kind": "last_step_ok"}, {"kind": "floor_gte", "value": 3}]}))
         self.assertFalse(self.w._cond_uses_template(None))
@@ -529,11 +538,11 @@ class SettleTests(_Engine):
         self.assertIsNone(self.w._settle_spec({"settle": None}))
         self.assertIsNone(self.w._settle_spec({"settle": ""}))
         self.assertIsNone(self.w._settle_spec({"settle": {}}))
-        spec = self.w._settle_spec({"settle": {"kind": "floor_free"}, "settle_timeout_s": ""})
+        spec = self.w._settle_spec({"settle": {"kind": "last_step_ok"}, "settle_timeout_s": ""})
         self.assertEqual(spec["timeout"], self.w.SETTLE_TIMEOUT_S)
-        self.assertEqual(self.w._settle_spec({"settle": {"kind": "floor_free"},
+        self.assertEqual(self.w._settle_spec({"settle": {"kind": "last_step_ok"},
                                              "settle_timeout_s": "2.5"})["timeout"], 2.5)
-        self.assertEqual(self.w._settle_spec({"settle": {"kind": "floor_free"},
+        self.assertEqual(self.w._settle_spec({"settle": {"kind": "last_step_ok"},
                                              "settle_timeout_s": "bad"})["timeout"],
                          self.w.SETTLE_TIMEOUT_S)
 
@@ -543,21 +552,20 @@ class SettleValidationTests(unittest.TestCase):
         for step in ({"type": "tap_roi", "roi": [0, 0, 10, 10]},
                      {"type": "tap_xy", "x": 1, "y": 1},
                      {"type": "swipe"},
-                     {"type": "click_template", "template": "menu/close_menu_tpl"},
-                     {"type": "click_rotating", "template": "menu/close_menu_tpl"}):
+                     {"type": "click_template", "template": "menu/close_menu_tpl"}):
             with self.subTest(kind=step["type"]):
                 validate_workflows({"wf": {"steps": [dict(
-                    step, settle={"kind": "floor_free"}, settle_timeout_s=1.5)]}})
+                    step, settle={"kind": "last_step_ok"}, settle_timeout_s=1.5)]}})
 
     def test_settle_rejects_bad_values(self):
         good = {"type": "tap_xy", "x": 1, "y": 1}
-        for settle in ("changed", "x", 5, [], {"kind": "floor_free", "settle_timeout_s": 2},
+        for settle in ("changed", "x", 5, [], {"kind": "last_step_ok", "settle_timeout_s": 2},
                        {"kind": "template_visible", "template": "menu/close_menu_tpl",
                         "use_prev_screenshot": True}):
             with self.subTest(settle=settle), self.assertRaises(ValueError):
                 validate_workflows({"wf": {"steps": [dict(good, settle=settle)]}})
         for step in (dict(good, settle_timeout_s=-1), dict(good, settle_timeout_s="x"),
-                     {"type": "wait", "seconds": 1, "settle": {"kind": "floor_free"}}):
+                     {"type": "wait", "seconds": 1, "settle": {"kind": "last_step_ok"}}):
             with self.subTest(step=step), self.assertRaises(ValueError):
                 validate_workflows({"wf": {"steps": [step]}})
 
