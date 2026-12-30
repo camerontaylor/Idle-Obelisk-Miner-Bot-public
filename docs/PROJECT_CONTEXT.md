@@ -995,7 +995,7 @@ rationale is not documented:
     workflow and ignored; settings `stocks.excess` / `stocks.band` are the
     default of `bomb_count_gt` and Deep Delve's threshold), `star_floor` (`mode` immediate / after_world1 /
     buff_only, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
-    while `state.star_floor_active` and the HUD shows the zodiac telescope;
+    while a star claim is applied (`features/floor_view.star_active()`) and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
   - `build_targets` (no fields; the only step of the workflow
@@ -1492,7 +1492,7 @@ never raised. Phase 4b applies the winning claim through
   target farming, not a park. In the `_buff_only` modes
   (progression/pets/happybot/contracts)
   `buff_park=True` and an existing park holds even when a deeper star floor is
-  known. The actuator uses the flag for the legacy `_buff_parked` view; old
+  known. The actuator notes the flag with the applied claim (`features/floor_view.py`, `buff_parked()`); old
   journal claims without the field keep the previous park reading.
 - **No star floor known, remembered park**: while the star activity is
   latched (`star_floor_active`) and `parked_floor` is set but the last panel
@@ -1521,9 +1521,16 @@ never raised. Phase 4b applies the winning claim through
   `reconcile()` runs inside the
   `floor_manager` workflow under the action lock, publishes
   `state.floor_claim` / `floor_claim_activity` / `floor_claim_hold`, and
-  syncs the legacy views the rest of the bot still reads
-  (`star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
-  `floor_hold_until`, `target_floor`). The `star_floor` step is now only a
+  once the action succeeded, notes the claim as applied in
+  `features/floor_view.py` (`state.floor_applied`, `state.floor_star_floor`).
+  The questions the rest of the bot asks are views of that one record
+  (`star_active()`, `buff_parked()`, `parked_final()`, `parked_floor()`);
+  the four flags they replace (`state.star_floor_active`,
+  `floors._buff_parked`, `_parked_final`, `_parked_floor`) and the
+  actuator's `_sync_legacy` are gone since 2026-12-30 (SIMPLIFY_PLAN S5c).
+  The record is memory only, so after a restart nothing is parked until
+  the first claim is applied, as before. The actuator still clears
+  `target_floor` while another activity holds the floor. The `star_floor` step is now only a
   call to the claim and the actuator; its old `mode`/`prefer_floors` fields
   remain valid JSON but decide nothing.
   A resume marks the floor stale and asks `floor_confirm` to read at once

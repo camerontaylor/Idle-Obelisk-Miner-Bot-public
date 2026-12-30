@@ -1,3 +1,4 @@
+from features import floor_view
 import threading
 import time
 import types
@@ -688,10 +689,9 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         taps = []
         record = strategy.current_snapshot_context()[0]
         patches = [mock.patch.object(s, "DEEP_HOLD_FLOOR", 65, create=True),
-                   mock.patch.object(state, "star_floor_active", True, create=True),
+                   mock.patch.object(state, "floor_applied", floor_view.record("star_follow"), create=True),
                    mock.patch.object(state, "target_floor", None, create=True),
-                   mock.patch.object(floors, "_parked_final", True),
-                   mock.patch.object(floors, "_parked_floor", 65),
+                   mock.patch.object(state, "floor_star_floor", 65, create=True),
                    mock.patch.object(floors, "_applied", "veinmorph"),
                    mock.patch.dict(floors._last_early, {"plenty": 2700, "transmuter": 2700}),
                    mock.patch("features.drone_suits.settle", return_value={"status": "ok"}),

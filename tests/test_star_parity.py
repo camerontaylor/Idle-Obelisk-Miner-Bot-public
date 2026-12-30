@@ -1,4 +1,5 @@
 """Phase 4b star parity: the sign refresh and mode-aware buff parks."""
+from features import floor_view
 import time
 import unittest
 from unittest import mock
@@ -209,7 +210,7 @@ class OnlyMaxedSignsTest(unittest.TestCase):
                       mock.patch.object(floors, "active_priority", return_value="stars"),
                       mock.patch.object(floors, "star_buff_active", return_value=True),
                       mock.patch.object(zodiac, "maxed_signs", return_value=others),
-                      mock.patch.object(state, "star_floor_active", False, create=True)):
+                      mock.patch.object(state, "floor_applied", None, create=True)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -579,9 +580,9 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
         self._missing = object()
         self._saved_floors = {name: getattr(floors, name) for name in
                               ("_sign_floors", "_sign_floors_ts", "_sign_looked",
-                               "_max_floor", "_parked_floor", "_parked_final")}
+                               "_max_floor")}
         self._saved_state = {name: getattr(state, name, self._missing) for name in
-                             ("star_floor_active", "policy_claims", "current_floor",
+                             ("floor_applied", "floor_star_floor", "policy_claims", "current_floor",
                               "current_floor_stale", "current_floor_stale_since",
                               "current_floor_ts", "current_floor_source",
                               "floor_recheck_now", "floor_claim", "floor_claim_activity",
@@ -591,9 +592,8 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
         floors._sign_floors_ts = now
         floors._sign_looked = now
         floors._max_floor = 60
-        floors._parked_floor = 60
-        floors._parked_final = True
-        state.star_floor_active = True
+        state.floor_star_floor = 60
+        state.floor_applied = floor_view.record("star_follow")
         state.policy_claims = {}
         state.current_floor = 60
         state.current_floor_stale = False
@@ -773,9 +773,9 @@ class _ColdStartBase:
         self._missing = object()
         self._saved_floors = {name: getattr(floors, name) for name in
                               ("_sign_floors", "_sign_floors_ts", "_sign_looked",
-                               "_max_floor", "_parked_floor", "_parked_final")}
+                               "_max_floor")}
         self._saved_state = {name: getattr(state, name, self._missing) for name in
-                             ("star_floor_active", "policy_claims", "current_floor",
+                             ("floor_applied", "floor_star_floor", "policy_claims", "current_floor",
                               "current_floor_stale", "current_floor_ts",
                               "current_floor_source")}
         self._cold()
@@ -795,9 +795,8 @@ class _ColdStartBase:
         floors._sign_floors_ts = 0.0
         floors._sign_looked = 0.0
         floors._max_floor = 60
-        floors._parked_floor = None
-        floors._parked_final = False
-        state.star_floor_active = False
+        state.floor_star_floor = None
+        state.floor_applied = None
         state.policy_claims = {}
         state.current_floor = 48
         state.current_floor_stale = False

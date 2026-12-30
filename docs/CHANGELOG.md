@@ -82,6 +82,43 @@ Local, unversioned changes (`config/user_workflows.json`,
   deploy; this PR was not deployed). The deploy changes what the bot does, so the
   automator is told first.
 
+### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
+
+- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5c. Nothing the bot taps
+  changes.
+- **Problem.** "Is the miner parked on a star floor, and how?" was four
+  variables: `state.star_floor_active`, `floors._buff_parked`,
+  `floors._parked_final` and `floors._parked_floor`. The floor actuator's
+  `_sync_legacy` kept them in step by hand, `release_buff_park` and
+  `reset_after_prestige` wrote two or three of them each, and nine readers
+  combined them in their own ways.
+- **Change.** New `features/floor_view.py`: the actuator notes the claim it
+  applied (`state.floor_applied` = activity, whether the action was floor
+  Auto, the claim's `buff_park`; `state.floor_star_floor` = the last star
+  floor a held star claim named). `star_active()`, `buff_park()`,
+  `parked_final()`, `parked_floor()` and `buff_parked()` are derived from
+  it; `release_buff_park()` and `reset()` are the only other writers. The
+  four old variables and `_sync_legacy` are deleted; `floors.py`,
+  `beliefs.py`, `floor_auto.py`, `detect_level.py` and the workflow
+  conditions `star_floor_active` / `star_floor_inactive` read the views. The
+  belief key and the condition name `star_floor_active` are unchanged, so
+  saved workflows and the journal keep their shape.
+- **Deviation from the plan text.** The plan says "views of
+  `state.floor_claim`". That field is published before the action; the flags
+  were written after it succeeded. The views therefore hang on the applied
+  record, or a failed move would read as a park.
+- **Not done on purpose.** `release_buff_park` still ends the park itself at
+  the buff end (requesting the run only would delay the drone unpause), and
+  the actuator still clears `target_floor` while another activity holds the
+  floor.
+- **Verified.** `_sync_legacy` could produce six flag combinations;
+  `tests/test_floor_view.py` pins each of them against the views, plus the
+  cold start, a broken record, the star floor outliving its claim, the
+  release and the prestige reset; `tests/test_floor_actuator.py` checks that
+  a move that did not happen notes nothing. Tests that set the old flags by
+  hand now set the record. Full Python suite and the JavaScript tests pass
+  locally with `OBELISK_NO_DEVICE=1`.
+- **Unverified.** Not deployed; no run in the game.
 ### Old attribute names removed: settings are read under their keys (S4, third PR; branch `feat/simplify-s4-rename`)
 
 - Problem (old phase R12, left open by the second S4 PR until combo rows PR 5 had deleted

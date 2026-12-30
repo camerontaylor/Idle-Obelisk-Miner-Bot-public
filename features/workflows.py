@@ -2179,7 +2179,8 @@ def _sign_rotation_on_park(floors):
         return False
     try:
         from features import detect_floor
-        parked = getattr(floors, "_parked_floor", None)
+        from features import floor_view
+        parked = floor_view.parked_floor()
         here = detect_floor.known_floor()
         if parked is None or here is None or int(here) != int(parked):
             return False
@@ -3412,7 +3413,8 @@ def _cond_last_step(cond, kind, ctx):
 
 @condition("star_floor_active", "star_floor_inactive")
 def _cond_star_floor(cond, kind, ctx):
-    active = bool(getattr(state, "star_floor_active", False))
+    from features import floor_view
+    active = floor_view.star_active()
     return (active if kind == "star_floor_active" else not active), False
 
 

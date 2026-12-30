@@ -1,4 +1,5 @@
 """Phase 4b: the floor actuator turns the activity claim into an action."""
+from features import floor_view
 import unittest
 from unittest import mock
 
@@ -41,7 +42,7 @@ class ReconcileTest(unittest.TestCase):
         self._saved = {name: getattr(state, name, None) for name in
                        ("floor_claim", "floor_claim_activity", "floor_claim_hold",
                         "floor_hold_until", "target_floor", "target_hold",
-                        "automation_paused", "star_floor_active",
+                        "automation_paused", "floor_applied", "floor_star_floor",
                         "floor_recheck_now",
                         "star_buff_seen_ts", "buff_frame_ts",
                         "delve_claim_token",
@@ -53,7 +54,8 @@ class ReconcileTest(unittest.TestCase):
         state.target_floor = None
         state.target_hold = ""
         state.automation_paused = False
-        state.star_floor_active = False
+        state.floor_applied = None
+        state.floor_star_floor = None
         state.floor_recheck_now = False
         state.star_buff_seen_ts = 0.0
         state.buff_frame_ts = 0.0
@@ -61,12 +63,10 @@ class ReconcileTest(unittest.TestCase):
         state.delve_claim_run = None
         state.delve_claim_landed = 0.0
         self.logs = []
-        self._floors = (floors._buff_parked, floors._parked_final, floors._parked_floor)
 
     def tearDown(self):
         for name, value in self._saved.items():
             setattr(state, name, value)
-        floors._buff_parked, floors._parked_final, floors._parked_floor = self._floors
 
     def _reconcile(self, claim, beliefs=None, now=1000.0, buff=None):
         # A `star_park` move only lands while the star buff is still running
@@ -108,8 +108,8 @@ class ReconcileTest(unittest.TestCase):
         self.assertFalse(auto.call_args[0][0])                   # _auto(on=False)
         self.assertTrue(state.floor_claim_hold)
         self.assertEqual(state.floor_claim_activity, "star_park")
-        self.assertTrue(state.star_floor_active)
-        self.assertTrue(floors._buff_parked)
+        self.assertTrue(floor_view.star_active())
+        self.assertTrue(floor_view.buff_parked())
 
     def test_a_stars_star_park_is_a_follow_hold_not_a_buff_park(self):
         # `star_park` is only the priority label in `stars`; the legacy view
@@ -117,9 +117,9 @@ class ReconcileTest(unittest.TestCase):
         claim = Claim("star_park", HOLD, why="star buff: following", buff_park=False)
         result, _auto = self._reconcile(claim)
         self.assertEqual(result, "auto")
-        self.assertTrue(state.star_floor_active)
-        self.assertFalse(floors._buff_parked)
-        self.assertTrue(floors._parked_final)
+        self.assertTrue(floor_view.star_active())
+        self.assertFalse(floor_view.buff_parked())
+        self.assertTrue(floor_view.parked_final())
 
     def test_no_star_move_while_a_menu_hides_the_buff_column(self):
         # The buff counts as on behind the menu, but only a buff seen recently
@@ -131,14 +131,17 @@ class ReconcileTest(unittest.TestCase):
         move.assert_not_called()
         auto.assert_not_called()
         self.assertFalse(state.floor_claim_hold)
+        # An action that did not happen is not an applied claim.
+        self.assertFalse(floor_view.star_active())
+        self.assertIsNone(floor_view.parked_floor())
 
     def test_a_happybot_star_park_is_a_buff_park(self):
         claim = Claim("star_park", HOLD, why="star buff: keeping the park", buff_park=True)
         result, _auto = self._reconcile(claim)
         self.assertEqual(result, "auto")
-        self.assertTrue(state.star_floor_active)
-        self.assertTrue(floors._buff_parked)
-        self.assertFalse(floors._parked_final)
+        self.assertTrue(floor_view.star_active())
+        self.assertTrue(floor_view.buff_parked())
+        self.assertFalse(floor_view.parked_final())
 
     def test_move_reaches_the_target_floor(self):
         state.target_hold = "gild"
@@ -298,8 +301,8 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(result, "moved to floor 46")
         self.assertEqual(move.call_args[0][3], 46)
         self.assertFalse(auto.call_args[0][0])                    # Auto off after the move
-        self.assertEqual(floors._parked_floor, 46)
-        self.assertTrue(state.star_floor_active)
+        self.assertEqual(floor_view.parked_floor(), 46)
+        self.assertTrue(floor_view.star_active())
 
     def test_the_same_star_park_holds_on_the_read_floor(self):
         from tests.test_policy_activities import NOW, belief, make

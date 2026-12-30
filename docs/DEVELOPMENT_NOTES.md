@@ -3173,7 +3173,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     d). The jump stays in `contracts_delve`; removing the branch from
     `_DEFAULT_WORKFLOWS` does not remove the `contract_follow_on` leaf kind,
     because a saved user workflow may still use it.
-  - The old flags stay as views: the actuator's `_sync_legacy()` sets
+  - (Replaced 2026-12-30, SIMPLIFY_PLAN S5c: one applied-claim record in
+    `features/floor_view.py`; the flags and `_sync_legacy()` are gone.)
+    The old flags stay as views: the actuator's `_sync_legacy()` sets
     `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
     `floor_hold_until` and clears `target_floor` while another activity owns
     the floor. The auto-fire chain and `detect_level` still read them, so

@@ -9,6 +9,7 @@
 - `ReadyTest`: `tools/arbiter_journal.py --ready` still reads the journals
   written during the shadow phases.
 """
+from features import floor_view
 import os
 import tempfile
 import time
@@ -91,7 +92,7 @@ class _Check:
             p(mock.patch("features.metrics.record"))
             p(mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")))
             for name, value in (("current_floor", exact), ("current_floor_stale", not exact),
-                                ("star_floor_active", star), ("target_floor", target_floor),
+                                ("floor_applied", floor_view.record("star_park") if star else None), ("target_floor", target_floor),
                                 ("target_hold", ""),
                                 ("floor_hold_until", time.time() + 120 if held else 0.0),
                                 ("automation_paused", False),

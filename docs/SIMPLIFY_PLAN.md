@@ -330,7 +330,7 @@ Shadow first where a tap could change, as the old plan says.
 | --- | --- | --- |
 | S5a | The claim before the tables; the star step journals the decision it acted on (no second `decide`); `auto_floor` is a belief, so `facts.build` and `facts.live` answer alike; table, claim and row errors counted in `state.policy_errors` and shown on the Why? card; the floor check compares its own Chain, pause mode, toggles, right toggle and mine-hold answers with the Decision and journals differences as `decision_vs_live` | built 2026-12-30, **comparing only** |
 | S5b | `_manage_autofire` actuates the Decision for those controls; its own `facts.live` call goes | not built: needs a deployed day of `decision_vs_live` in `temp/decisions.jsonl` first |
-| S5c | The legacy flags as views of `state.floor_claim`; `_sync_legacy` goes | not built |
+| S5c | The legacy flags as views; `_sync_legacy` goes. Built as views of the claim the actuator last **applied** (`features/floor_view.py`: `state.floor_applied`, `state.floor_star_floor`), not of `state.floor_claim`: that one is published before the action and would call a failed move a park. `state.star_floor_active`, `floors._buff_parked`, `_parked_final` and `_parked_floor` are deleted. Not done on purpose: `release_buff_park` still ends the park itself (the old plan's "only request the run" would change when the drones unpause), and the actuator still clears `target_floor` | built 2026-12-30, same answers as the flags |
 | S5d | The Floor Auto guard requests an urgent `floor_manager` run instead of tapping (shadow `would_request` first) | not built |
 
 Why S5a only compares: a parity grid (`tests/test_one_decision.py`, about 4,000
