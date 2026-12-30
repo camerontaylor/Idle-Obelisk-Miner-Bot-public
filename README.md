@@ -365,7 +365,7 @@ Template matching searches fixed ROIs, level detection assembles digit templates
 - [Notices](docs/NOTICES.md): masked detection, scheduling, storage and acknowledgement.
 - [Autoplay on saturn](docs/AUTOPLAY.md): where this copy runs, the core loop, prestige timing, the game screen map and save recovery.
 - [Development notes](docs/DEVELOPMENT_NOTES.md): game facts verified in game, game wiki references, local workflow setup and open items.
-- [Change log](docs/CHANGELOG.md): dated changes on this fork and local configuration changes.
+- [Change log](docs/changelog.d/README.md): dated changes on this fork and local configuration changes, one file per change; [docs/CHANGELOG.md](docs/CHANGELOG.md) holds the entries before 2026-12-31.
 - [Notice template guide](tools/CREATE_NOTICE_TEMPLATE.md): creating and sanitizing frame/mask pairs.
 
 ## Limitations and responsible use

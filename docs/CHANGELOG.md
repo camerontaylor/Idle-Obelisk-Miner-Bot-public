@@ -7,51 +7,26 @@ changed for the user, and how it was verified. Game facts and research behind
 the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 
+**Closed on 2026-12-31.** New entries are files in
+[changelog.d/](changelog.d/README.md), one per change, so that two open PRs
+never edit the same lines. Do not add entries here.
+
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
-### One evaluation per floor check; the close button has one definition (S5b clean-up; branch `refactor/simplify-s5b-cleanup`)
+### Star levels: a Stars page left at its end hid the stars above (branch `fix/star-page-from-top`)
 
-- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), the end of S5b, and one
-  item of S7.
-- **Evidence for the clean-up.** With `FLOOR_CHECK_USES_DECISION` on, the
-  live bot ran 507 floor checks from 03:45 to 08:02 on 2026-12-31, 490 of
-  them switched from the Decision (the rest skipped with the mine hidden):
-  no difference from the check's own tables, no table or decision error.
-  Before that: 253 checks comparing only, and 35 in test window A over
-  `climb`, `target_farm`, `delve` and `star_park`.
-- **Change.** `floors._manage_autofire` no longer asks the Chain, pause-mode,
-  toggle and mine-hold tables itself (`facts.live`). It reads, makes the one
-  Decision, then switches the toggles, the pause mode and the bomb, in that
-  order. Deleted: the own table call, `decision_vs_live` and its journal
-  entries, the trace key `controls_from`, `_table_cfg`, and the setting
-  `FLOOR_CHECK_USES_DECISION` (in `settings_migration.RETIRED`; the live
-  file loses the key at the next start, with the usual backup).
-- **Two cases worth knowing.** A Decision that names no bomb (no row, a row
-  error) still gives the Chain, the toggles and the pause mode; only the
-  slot is kept. Without a usable Decision at all (the decision raised, or
-  its tables failed) the strategy's run-floor rule keeps the Chain, the
-  pause mode is off, the right toggle and the mine holds are left alone,
-  and the trace carries `table_error`: the old fallback, unchanged.
-- **Behaviour change.** None against the live bot as it has run since
-  03:45 with the setting on.
-- **Also.** `config/screens.py` defines the close button once (`CLOSE_TPL`,
-  `CLOSE_ROI`, `PANEL_CLOSE_TPL`, `PANEL_CLOSE_ROI`); `ui_nav`, `targets`,
-  `items` and `freebies` reference it. The three close functions are not
-  merged, on purpose (the plan's S7 table says why).
-- **Checked and left.** The digit reader in `features/screen_readers.py`
-  still has two callers after the `read_number` step went (`freebies`: the
-  banked pack count; `skill_tree`: the points), and the rest of the module
-  serves the floor Auto toggle. Nothing to delete.
-- **Verified.** `tests/test_autoplay.py`: the controls come from the
-  Decision, toggles before the bomb, a Decision without a bomb still gives
-  them, no usable Decision falls back. `tests/test_transmute_hold.py`: the
-  check makes no `facts.live` call and never decides as a leave.
-  `tests/test_one_decision.py`: the setting and the comparison are gone.
-  Full Python suite and JavaScript tests.
-- **Deploy note.** The settings migration drops
-  `operation.FLOOR_CHECK_USES_DECISION` from `config/user_settings.json`.
+- Problem (live 10:40, two minutes after the deploy of the cap read below): the game opens
+  the Stars list where it was left. The cap read of 10:39 left it at its end (Draco); the
+  purchase visit a minute later swiped once, saw nothing move and gave up: `gemini looked
+  affordable but was not bought (no row on the page); next try in 60 min`.
+- Change (`features/star_levels.py` `collect`): where the list ends, or the swipes run out,
+  without every wanted sign, it is followed back up to its top, once. A cap read therefore
+  ends at the top, and a purchase visit finds a star whichever way the list was left.
+- Verified: `tests.test_star_levels` (the list opened at its end and the wanted star above;
+  a visit that finds nothing swipes up, down, down and stops; a cap read ends at the top).
+  Unverified in the game until deployed.
 
 ### Star priority skipped Draco (unknown star) and every star with a raised cap (branch `feat/star-draco`)
 
