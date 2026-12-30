@@ -129,16 +129,12 @@ class WatchDisplayTests(unittest.TestCase):
                 "star_catcher", count=1, reason="tapped 1 star", min_interval_s=5.0))
             saved = json.loads((Path(tmp) / "watch_hits.json").read_text())
             self.assertEqual(saved["@stars"]["hits_today"], 2)
-            self.assertTrue(self.w.record_watch_hit("smart_craft", reason="cycle started"))
             self.w.state.watch_hits = {}
             self.w.state.workflows = {}
             self.w._load_hits()
             star = self.w.state.watch_hits["@stars"]
-            craft = self.w.state.watch_hits["@smart_craft"]
             self.assertEqual((star["hits_today"], star["last_hit"]), (3, "tapped 1 star"))
-            self.assertEqual((craft["hits_today"], craft["last_hit"]), (1, "cycle started"))
             self.assertGreater(star["last_hit_ts"], 0)
-            self.assertGreater(craft["last_hit_ts"], 0)
 
     def test_star_hit_throttle_window_ends(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -151,7 +147,7 @@ class WatchDisplayTests(unittest.TestCase):
             self.assertEqual(self.w.state.watch_hits["@stars"]["hits_today"], 2)
 
     def test_feature_hit_keys_do_not_collide_with_same_named_workflows(self):
-        for slug, key in (("star_catcher", "@stars"), ("smart_craft", "@smart_craft")):
+        for slug, key in (("star_catcher", "@stars"),):
             with self.subTest(slug=slug), tempfile.TemporaryDirectory() as tmp:
                 self.w.s.TEMP_DIR = Path(tmp)
                 self.w.state.watch_hits = {}

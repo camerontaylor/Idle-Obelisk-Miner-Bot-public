@@ -25,15 +25,13 @@ let queuedCommands=[];           // {command, at, want}
    is refused while the bot's state is unknown, and a queued one is dropped once
    the bot already agrees with it. */
 function isSwitchCommand(command){
-  return command==='star_catcher_toggle' || command==='smart_craft_toggle'
-      || command.startsWith('wf_auto:');
+  return command==='star_catcher_toggle' || command.startsWith('wf_auto:');
 }
 /* The switch's current value, or undefined for anything that is not a switch
    (those are explicit and always replayed). */
 function switchValue(command,state){
   const d=state||{};
   if(command==='star_catcher_toggle') return !!(d.star_catcher||{}).enabled;
-  if(command==='smart_craft_toggle') return !!(d.smart_craft||{}).enabled;
   if(command.startsWith('wf_auto:')){
     const slug=command.slice('wf_auto:'.length);
     const wf=(Array.isArray(d.workflows)?d.workflows:[]).find(row=>row && String(row.slug)===slug);

@@ -103,7 +103,7 @@ def _owner_from_guard(blocked):
     if blocked.startswith("holding the floor for "):
         name = blocked[len("holding the floor for "):].strip()
         return CLAIM_LEGACY_OWNER.get(name, "floor_auto")
-    for prefix, owner in (("floor trip", "smart_craft"), ("automation paused", "paused"),
+    for prefix, owner in (("automation paused", "paused"),
                           ("staying on a star", "star"), ("holding the contract", "contract"),
                           ("farming floor", "target")):
         if blocked.startswith(prefix):
@@ -318,8 +318,7 @@ def replay_one(record, memory=None):
         blocked = (record.get("legacy") or {}).get("floor_guard")
         if blocked is not None:
             legacy_owner = _owner_from_guard(blocked)
-    paused = bool((beliefs.get("automation_paused") and beliefs["automation_paused"].value)
-                  or (beliefs.get("smart_craft_trip") and beliefs["smart_craft_trip"].value))
+    paused = bool(beliefs.get("automation_paused") and beliefs["automation_paused"].value)
     owner_agree = None
     activity_name = (claim or {}).get("activity")
     mapped_owner = CLAIM_LEGACY_OWNER.get(activity_name)

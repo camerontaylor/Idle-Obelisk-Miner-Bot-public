@@ -59,6 +59,8 @@ EXPECTED_MOVED = {
     ('floors', 'TRANSMUTE_HOLD_PHASE_OFFSET_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_OFFSET_MS'),
     ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
     ('floors', 'VEINMORPH_MIN_FLOOR'): ('stars', 'VEINMORPH_MIN_FLOOR'),
+    ('smart_craft', 'FLOOR_AUTO_CHECK_INTERVAL_S'): ('operation', 'FLOOR_AUTO_CHECK_INTERVAL_S'),
+    ('smart_craft', 'FLOOR_AUTO_GUARD'): ('operation', 'FLOOR_AUTO_GUARD'),
 }
 EXPECTED_RETIRED = {
     ('floors', 'BUY_ALL_PASSES'),
@@ -128,6 +130,39 @@ EXPECTED_RETIRED = {
     ('bombs', 'BOMB_GRAINBOW_MAX_FLOOR'),
     ('bombs', 'BOMB_GRAINBOW_PAUSE_MODE'),
     ('bombs', 'BOMB_GRAINBOW_FROZEN_PX'),
+    # S6 (docs/SIMPLIFY_PLAN.md): the Smart Craft worker and its settings
+    ('startup_defaults', 'SMART_CRAFT_ENABLED'),
+    ('smart_craft', 'SMART_CRAFT_BUSY_RETRY_S'),
+    ('smart_craft', 'SMART_CRAFT_BUTTON_THRESHOLD'),
+    ('smart_craft', 'SMART_CRAFT_BUY_GOLD_UPGRADES'),
+    ('smart_craft', 'SMART_CRAFT_BUY_UPGRADES'),
+    ('smart_craft', 'SMART_CRAFT_CRAFT_TAP_GAP_S'),
+    ('smart_craft', 'SMART_CRAFT_CRAFT_TARGET'),
+    ('smart_craft', 'SMART_CRAFT_FLOOR_TRIPS'),
+    ('smart_craft', 'SMART_CRAFT_FLOOR_TRIP_S'),
+    ('smart_craft', 'SMART_CRAFT_GLYPH_MAX_RATIO'),
+    ('smart_craft', 'SMART_CRAFT_ICON_THRESHOLD'),
+    ('smart_craft', 'SMART_CRAFT_INTERVAL_S'),
+    ('smart_craft', 'SMART_CRAFT_LIST_ROI'),
+    ('smart_craft', 'SMART_CRAFT_LOG_LEVEL'),
+    ('smart_craft', 'SMART_CRAFT_MAX_BATCH'),
+    ('smart_craft', 'SMART_CRAFT_MAX_BUYS'),
+    ('smart_craft', 'SMART_CRAFT_MAX_PRESSES_PER_BAR'),
+    ('smart_craft', 'SMART_CRAFT_MAX_ROUNDS'),
+    ('smart_craft', 'SMART_CRAFT_MAX_SCROLL_PAGES'),
+    ('smart_craft', 'SMART_CRAFT_SCROLL_MS'),
+    ('smart_craft', 'SMART_CRAFT_SCROLL_PX'),
+    ('smart_craft', 'SMART_CRAFT_SCROLL_SETTLE_S'),
+    ('smart_craft', 'SMART_CRAFT_SELL_SURPLUS_ORE'),
+    ('smart_craft', 'SMART_CRAFT_TAP_JITTER_PX'),
+    ('smart_craft', 'SMART_CRAFT_TIMING_LOG'),
+    ('smart_craft', 'SMART_CRAFT_TIMING_SCALE'),
+    ('smart_craft', 'SMART_CRAFT_UI_DELAY_S'),
+    ('smart_craft', 'SMART_CRAFT_USE_5X'),
+    ('smart_craft', 'SMART_CRAFT_WORKSHOP'),
+    ('smart_craft', 'SMART_CRAFT_YIELD'),
+    ('smart_craft', 'SMART_CRAFT_YIELD_MIN_WAIT_S'),
+    ('smart_craft', 'SMART_CRAFT_YIELD_PRIORITY'),
 }
 
 
@@ -167,8 +202,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 40)
-        self.assertEqual(len(EXPECTED_RETIRED), 66)
+        self.assertEqual(len(EXPECTED_MOVED), 42)
+        self.assertEqual(len(EXPECTED_RETIRED), 98)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -196,6 +231,7 @@ class MigrateSectionsTest(unittest.TestCase):
         for section, key in RETIRED:
             self.assertNotIn(key, clean.get(section, {}), key)
         self.assertNotIn("floors", clean)
+        self.assertNotIn("smart_craft", clean)
         self.assertNotIn("SUIT_SWAP_MIN_INTERVAL_S", clean.get("tuning", {}))
 
     def test_new_value_wins_over_old(self):

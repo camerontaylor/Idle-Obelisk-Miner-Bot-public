@@ -41,7 +41,7 @@ class ReconcileTest(unittest.TestCase):
         self._saved = {name: getattr(state, name, None) for name in
                        ("floor_claim", "floor_claim_activity", "floor_claim_hold",
                         "floor_hold_until", "target_floor", "target_hold",
-                        "automation_paused", "smart_craft_trip", "star_floor_active",
+                        "automation_paused", "star_floor_active",
                         "floor_recheck_now",
                         "star_buff_seen_ts", "buff_frame_ts",
                         "delve_claim_token",
@@ -53,7 +53,6 @@ class ReconcileTest(unittest.TestCase):
         state.target_floor = None
         state.target_hold = ""
         state.automation_paused = False
-        state.smart_craft_trip = None
         state.star_floor_active = False
         state.floor_recheck_now = False
         state.star_buff_seen_ts = 0.0
@@ -184,17 +183,6 @@ class ReconcileTest(unittest.TestCase):
         move.assert_not_called()
         auto.assert_not_called()                                  # no Auto on or off
         self.assertIsNone(state.floor_claim)                      # nothing published
-
-    def test_a_smart_craft_trip_holds_instead_of_moving(self):
-        # Review follow-up 1 (Muse B4): never tap the floor panel while Smart
-        # Craft owns the screen.
-        state.smart_craft_trip = "crafting"
-        claim = Claim("target_farm", 40)
-        with mock.patch.object(targets, "move_to") as move:
-            result, auto = self._reconcile(claim, _beliefs(39))
-        self.assertIn("Smart Craft trip", result)
-        move.assert_not_called()
-        self.assertFalse(auto.call_args[0][0])
 
     def test_a_confirmed_floor_skips_the_panel_until_the_recheck(self):
         # 2026-12-20: the target claim opened Floor Select every ~31 s on its
@@ -472,16 +460,12 @@ class ReconcileTest(unittest.TestCase):
                          set(strategy_replay.CLAIM_LEGACY_OWNER) - {"rainbow"})
         self.assertEqual(strategy_replay.CLAIM_LEGACY_OWNER["rainbow"], "grainbow")
 
-    def test_trip_and_pause_outrank_the_claim_hold(self):
+    def test_pause_outranks_the_claim_hold(self):
         # Review follow-up 1 (Muse M4).
         from features import floor_auto
         from tools.strategy_replay import _owner_from_guard
         state.floor_claim_activity = "star_park"
         state.floor_claim_hold = True
-        state.smart_craft_trip = "crafting"
-        self.assertEqual(floor_auto._blocked(), "floor trip active")
-        self.assertEqual(_owner_from_guard(floor_auto._blocked()), "smart_craft")
-        state.smart_craft_trip = None
         state.automation_paused = True
         self.assertEqual(floor_auto._blocked(), "automation paused")
         self.assertEqual(_owner_from_guard(floor_auto._blocked()), "paused")
@@ -496,13 +480,12 @@ class ClaimMemoryTest(unittest.TestCase):
     def setUp(self):
         self._saved = {name: getattr(state, name, None) for name in
                        ("floor_hold_until", "automation_paused", "floor_recheck_now",
-                        "delve_claim_token", "delve_claim_landed", "smart_craft_trip")}
+                        "delve_claim_token", "delve_claim_landed")}
         state.floor_hold_until = 0.0
         state.automation_paused = False
         state.floor_recheck_now = False
         state.delve_claim_token = None
         state.delve_claim_landed = 0.0
-        state.smart_craft_trip = None
         self.memory = {}
         self._patch = mock.patch("features.policy.activities.memory", return_value=self.memory)
         self._patch.start()

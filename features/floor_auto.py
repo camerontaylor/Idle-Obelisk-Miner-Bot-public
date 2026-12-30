@@ -12,9 +12,8 @@ park cannot show the old floor. Only when the toggle reads "off" it takes
 the action lock, confirms on a fresh frame and taps the toggle once, then
 verifies it turned green.
 
-Never acts while a Smart Craft floor trip is active (the trip switches Auto off
-on purpose and restores it itself), while "Pause after current" is set, or when
-the button is not visible (a menu or popup is open).
+Never acts while the owner's pause is set or the button is not visible (a menu
+or popup is open).
 """
 import threading
 import time
@@ -101,8 +100,7 @@ def restore_target_once() -> bool:
     global _target_restored
     if _target_restored:
         return False
-    if getattr(state, "smart_craft_trip", None) \
-            or getattr(state, "automation_paused", False):
+    if getattr(state, "automation_paused", False):
         return False
     settled = True
     try:
@@ -121,11 +119,9 @@ def _blocked() -> str:
     # Pure read (audit B7): the saved target is restored by
     # `restore_target_once`, from `check_once` and the star step, not from
     # this predicate.
-    # Review follow-up 1 (Muse M4): trip and pause outrank the claim hold, so
-    # the reverse shadow sees the real reason and never reports a trip/pause
-    # as a floor claim.
-    if getattr(state, "smart_craft_trip", None):
-        return "floor trip active"
+    # Review follow-up 1 (Muse M4): the pause outranks the claim hold, so the
+    # reverse shadow sees the real reason and never reports a pause as a floor
+    # claim.
     if getattr(state, "automation_paused", False):
         return "automation paused"
     # Phase 4b: one value from the floor actuator. The legacy star, contract

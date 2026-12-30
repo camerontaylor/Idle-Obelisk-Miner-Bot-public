@@ -169,10 +169,8 @@ def hold_pulse(now=None):
 def flag_beliefs(r):
     out = {}
     for name in ("star_floor_active", "target_hold", "target_floor", "target_veins", "target_saves_gems", "target_ore",
-                 "smart_craft_trip", "automation_paused"):
+                 "automation_paused"):
         value = _get(name)
-        if name == "smart_craft_trip":
-            value = bool(value)
         out[name] = r.memory(name, value, f"state.{name}")
     until = float(_get("floor_hold_until", 0.0) or 0.0)
     out["floor_hold_until"] = Belief(until, "state.floor_hold_until", until or None)

@@ -475,14 +475,13 @@ class StrategySwitchClaimTest(unittest.TestCase):
                               floors._sign_looked)
         self._saved_state = {name: getattr(state, name, None) for name in
                              ("policy_claims", "automation_paused",
-                              "smart_craft_trip", "floor_recheck_now")}
+                              "floor_recheck_now")}
         now = time.time()
         floors._sign_floors = (55, 59)
         floors._sign_floors_ts = now
         floors._sign_looked = now
         state.policy_claims = {}
         state.automation_paused = False
-        state.smart_craft_trip = None
         state.floor_recheck_now = False
 
     def tearDown(self):
@@ -764,13 +763,12 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
         move.assert_called_once()
         self.assertEqual(decide.call_count, 1)
 
-    def test_a_pause_or_a_craft_trip_opens_nothing(self):
-        for name, value in (("automation_paused", True), ("smart_craft_trip", "crafting")):
-            with self.subTest(name), mock.patch.object(state, name, value, create=True):
-                self._stale()
-                _logs, opened, move, _decide = self._pass(42)
-                opened.assert_not_called()
-                move.assert_not_called()
+    def test_a_pause_opens_nothing(self):
+        with mock.patch.object(state, "automation_paused", True, create=True):
+            self._stale()
+            _logs, opened, move, _decide = self._pass(42)
+            opened.assert_not_called()
+            move.assert_not_called()
 
 
 class _ColdStartBase:

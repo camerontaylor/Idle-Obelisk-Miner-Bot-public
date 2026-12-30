@@ -54,7 +54,6 @@ def run():
 
     # Apply startup defaults to runtime state
     import config.settings as _settings_mod
-    state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     from features import auto_resume
     start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
@@ -67,7 +66,6 @@ def run():
     from features import workflows as workflows_feature
     from features import detect_level as detect_level_feature
     from features import detect_floor as detect_floor_feature
-    from features import smart_craft as smart_craft_feature
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
     from features import emulator_restart as emulator_restart_feature
@@ -82,7 +80,6 @@ def run():
     workflows_feature.start()
     detect_level_feature.start()
     detect_floor_feature.start()
-    smart_craft_feature.start()
     floor_auto_feature.start()
     items_feature.start()
     emulator_restart_feature.start()
@@ -109,8 +106,6 @@ def run():
         bot_log(f"[CMD] {c} ({source})")
         if c == "star_catcher_toggle":
             stars_feature.toggle()
-        elif c == "smart_craft_toggle":
-            smart_craft_feature.toggle()
         elif c == "detect_level_toggle":
             detect_level_feature.toggle()
         elif c == "detect_level_now":

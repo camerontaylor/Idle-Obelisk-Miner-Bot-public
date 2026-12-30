@@ -21,7 +21,7 @@ CFG = {"tiers": None, "resource_bombs": True, "resource_min": None, "excess": 10
 def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, transmuter=None, mega=None,
          infinity=None, star=False, parked=None, target_floor=None, target_hold="", hold_until=0.0,
          drone_mode=None, wf=None, cfg=None, saving="", world1_done=False, delve_live=False,
-         trip=False, paused=False, stale_counts=False, slot=None, memory=None):
+         paused=False, stale_counts=False, slot=None, memory=None):
     """Beliefs as features.beliefs.snapshot() returns them."""
     wf = dict(wf or {})
     b = {
@@ -36,7 +36,7 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
         "floor_hold_until": Belief(hold_until, "state", hold_until or None),
         "drone_mode": Belief(drone_mode, "drone_pause", NOW),
         "saving": Belief(saving, "targets", NOW), "world1_done": Belief(world1_done, "floors", NOW),
-        "delve_live": Belief(delve_live, "floors", NOW), "smart_craft_trip": Belief(trip, "state", NOW),
+        "delve_live": Belief(delve_live, "floors", NOW),
         "automation_paused": Belief(paused, "state", NOW),
         "cfg": Belief({**CFG, **(cfg or {})}, "test", None),
     }

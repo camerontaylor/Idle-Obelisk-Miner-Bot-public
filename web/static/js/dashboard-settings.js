@@ -98,20 +98,6 @@ const FIELD_HINTS={
   'FOUNDERS_TAP_JITTER_PX':'random +/- pixel jitter on Founders taps',
   'FOUNDERS_LOG_LEVEL':'general workflow and detection logs — FULL | TXT | UI',
   'FOUNDERS_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
-  /* smart craft */
-  'SMART_CRAFT_ENABLED':'auto-start Smart Craft on bot launch (requires restart)',
-  'SMART_CRAFT_INTERVAL_S':'seconds between Smart Craft cycles',
-  'SMART_CRAFT_BUSY_RETRY_S':'retry delay when another feature holds the action lock',
-  'SMART_CRAFT_BUY_UPGRADES':'after crafting, tap Buy on each affordable upgrade that costs bars; each purchase is verified on a fresh screenshot; gold-cost upgrades only with SMART_CRAFT_BUY_GOLD_UPGRADES',
-  'SMART_CRAFT_MAX_BUYS':'maximum upgrade purchases per cycle (1-200)',
-  'SMART_CRAFT_MAX_ROUNDS':'read -> craft -> buy rounds per cycle (1-20); another round runs only while purchases still happen',
-  'SMART_CRAFT_FLOOR_TRIPS':'when bars are short only because their ore does not drop on the current floor (World 1 floors 1-20, Tin through VR-Amethyst), move to the lower floor that drops it, switch floor Auto off, and return (Auto restored) after the trip time; turning Smart Craft off also returns',
-  'SMART_CRAFT_FLOOR_TRIP_S':'seconds spent mining on the lower floor per trip (60-7200)',
-  'SMART_CRAFT_SELL_SURPLUS_ORE':'after buying, lock the ores that buyable bar-cost upgrades still need (plus ores without a known bar), press Sell All twice, then unlock them again; rows you locked yourself stay locked; gold is not spent (drone points are bought only right before a prestige)',
-  'SMART_CRAFT_BUY_GOLD_UPGRADES':'also buy upgrades that cost gold (Pickaxe Crit Damage, Free Bomb Chance, ...) after the bar upgrades, whenever their Buy button is lit (affordable); each purchase is verified on a fresh screenshot. Off = Smart Craft never spends gold, so it stays available for drone points before a prestige',
-  'SMART_CRAFT_CRAFT_TARGET':'next | all. next (default): per bar type, craft only what the cheapest upgrade still lacking that bar needs, buy it, and craft for the following one in the next round (short cycles, ore stays as ore). all: craft for the sum of every visible upgrade, which usually turns all ore into bars and keeps Smart Craft busy for minutes',
-  'SMART_CRAFT_YIELD_PRIORITY':'comma-separated workflow slugs (and lootbug) Smart Craft pauses for as soon as they wait, e.g. obelisk_fight,auto_prestige,lootbug',
-  'SMART_CRAFT_YIELD_MIN_WAIT_S':'other waiting workflows (e.g. the bomb rotation) make Smart Craft pause only after they have waited this long (0 = at once, the old behaviour); fewer pauses keep cycles short',
   'EMULATOR_RESTART_ENABLED':'restart BlueStacks (only the instance on the bot ADB port) and relaunch the game when HD-Player has run EMULATOR_RESTART_INTERVAL_H hours or uses EMULATOR_RESTART_MEMORY_GB private memory; waits for the action lock, one retry, switches itself off after a second failure',
   'EMULATOR_RESTART_INTERVAL_H':'restart after HD-Player has run this many hours',
   'EMULATOR_RESTART_MEMORY_GB':'restart when the HD-Player private memory (commit) reaches this many GB',
@@ -133,27 +119,6 @@ const FIELD_HINTS={
   'ITEMS_SKILL_TREE':'spend Skill Points in the Skill Tree after a combine and every ITEMS_SKILL_TREE_INTERVAL_S: buyable nodes (children of owned ones) top-down, left to right, each when its cost button is lit',
   'ITEMS_SKILL_TREE_INTERVAL_S':'seconds between Skill Tree visits (a visit with 0 points only reads the counter)',
   'ITEMS_SKILL_TREE_DRY_RUN':'only select and log affordable nodes (frames in temp/skill_tree_debug/), never press the cost button',
-  'FLOOR_AUTO_GUARD':'keep auto-descend on: when the floor Auto toggle (below the floor button) shows dark red, take the game, confirm on a fresh screenshot and tap it back to green. Works whether Smart Craft is on or off; never during a Smart Craft floor trip or while paused',
-  'FLOOR_AUTO_CHECK_INTERVAL_S':'seconds between floor Auto checks; a check only reads the latest screenshot unless Auto is off',
-  'SMART_CRAFT_YIELD':'between pages and bars, pause when auto workflows (obelisk fight, bombs, ...) are waiting for the game: close the menu, let them run, then continue with the same scan instead of holding the game for the whole cycle',
-  'SMART_CRAFT_WORKSHOP':'also read the permanent Workshop upgrades (Permanent -> Workshop, up to three bar costs per row): their costs join the crafting targets, and after the regular Upgrades are bought every Workshop row whose costs are all met is bought; surplus-ore selling keeps their ores',
-  'SMART_CRAFT_USE_5X':'switch the Craft page to 5x before crafting (about five times faster); the game keeps the mode afterwards',
-  'SMART_CRAFT_MAX_PRESSES_PER_BAR':'maximum Craft presses per bar type and cycle (1-1000)',
-  'SMART_CRAFT_MAX_BATCH':'Craft presses between two verification screenshots (1-100)',
-  'SMART_CRAFT_MAX_SCROLL_PAGES':'Upgrades list pages scanned per cycle (0-50)',
-  'SMART_CRAFT_SCROLL_PX':'drag distance per list scroll',
-  'SMART_CRAFT_SCROLL_MS':'drag duration per list scroll; too short is ignored by the game',
-  'SMART_CRAFT_UI_DELAY_S':'wait after navigation taps and craft batches',
-  'SMART_CRAFT_SCROLL_SETTLE_S':'wait after a list drag before checking (two equal frames) that the list stands still',
-  'SMART_CRAFT_CRAFT_TAP_GAP_S':'gap between Craft presses of one batch; too short shows as "no progress" retries in the log',
-  'SMART_CRAFT_TIMING_SCALE':'multiplies the fixed waits (1 = normal, 0.5 = half); each wait is followed by a screen check, so too short shows as retries or skips',
-  'SMART_CRAFT_TIMING_LOG':'log how long pages, scrolls and purchases take to show, with a summary per cycle',
-  'SMART_CRAFT_LIST_ROI':'x1,y1,x2,y2 scrollable list area on Upgrades and Craft',
-  'SMART_CRAFT_ICON_THRESHOLD':'0.0-1.0 match score for bar icons',
-  'SMART_CRAFT_BUTTON_THRESHOLD':'0.0-1.0 match score for menu tiles and buttons',
-  'SMART_CRAFT_GLYPH_MAX_RATIO':'digit acceptance (0.1-1): nearest/second-nearest distance; lower is stricter, unreadable numbers are skipped',
-  'SMART_CRAFT_TAP_JITTER_PX':'random +/- pixel jitter on Smart Craft taps',
-  'SMART_CRAFT_LOG_LEVEL':'FULL | TXT | UI',
   /* lootbug */
   'LOOTBUG_DETECT_ROI':'x1,y1,x2,y2 search area for the lootbug',
   'LOOTBUG_MATCH_THRESHOLD':'0.0-1.0 template match score',
@@ -215,9 +180,6 @@ const FIELD_UNITS={
   'DETECT_FLOOR_INTERVAL_S':'s',
   'LOOTBUG_POST_CLICK_DELAY_S':'s',
   'LOOTBUG_TAP_JITTER_PX':'px',
-  /* smart craft */
-  'SMART_CRAFT_INTERVAL_S':'s','SMART_CRAFT_BUSY_RETRY_S':'s','SMART_CRAFT_UI_DELAY_S':'s','SMART_CRAFT_SCROLL_SETTLE_S':'s','SMART_CRAFT_CRAFT_TAP_GAP_S':'s',
-  'SMART_CRAFT_SCROLL_PX':'px','SMART_CRAFT_SCROLL_MS':'ms','SMART_CRAFT_TAP_JITTER_PX':'px',
   /* workflows */
   'WF_INTERVAL_VARIANCE_PCT':'%',
   'WORKFLOWS_TAP_JITTER_PX':'px',
@@ -241,7 +203,6 @@ const SECTION_NOTES={
   'freebies':'<b>Freebies</b>: the <code>freebie_gauge</code> watcher reads the green gauge on the bottom-right shop button every 10 seconds. The <code>freebies</code> workflow triggers on the gauge (5 minute cooldown while it stays high) and on a 3 hour safety timer. It opens the main menu and the <b>Store</b> on fresh workflow frames, finds the <b>Freebie Pack</b> row (scrolling through <b>CLAIM_ROI</b> if needed), reads <b>Banked N/M</b> and claims every banked pack (one tap normally takes all), each claim confirmed by a lower banked count, then closes the menu. <b>GAUGE_TRIGGER</b> sets the gauge level that triggers a visit. The workflow owns timing, its Auto switch and the shared action lock.',
   'founders':'<b>Founders Bundle</b>: the <code>founders_crate</code> watcher checks a shared frame every 10 seconds for the crate colour emblem (and no open menu). The <code>founders</code> workflow claims visible crates on fresh workflow frames, up to <b>MAX_CLAIMS_PER_CYCLE</b> per run, verifies each fresh frame before tapping and queues the urgent bomb rotation after each claim. The workflow owns timing, its Auto switch and the action lock. Only enable it if you own the Founders Bundle.',
   'lootbug':'<b>Lootbug</b>: the <code>lootbug_visible</code> watcher checks a shared frame every 2 seconds for a Lootbug, an open Buy dialog or a banked counter, and skips a rainbow floor while a drone pause mode is set. The <code>lootbug</code> workflow buys the visible Lootbug on fresh workflow frames, verifies the Buy box on fresh screenshots and runs a bounded Buy search up to <b>BUY_MAX_ATTEMPTS</b> attempts. Existing Buy dialogs are resumed; successful buys and exhausted searches close the popup only with <b>CLOSE_POPUP</b>. The workflow owns timing, its Auto switch and the action lock.<br><b>Gem-Bonus selection</b>: disable the workflow, wait for a Lootbug popup, select the bonuses you want in-game, then click <b>Buy</b>. The game remembers your selection. Enable the workflow again afterwards.<br><b>Required in-game setting</b>: enable <b>Remove lootbug gem confirmation</b> so buying requires only one click.',
-  'smart_craft':'<b>Smart Craft</b>: opens Upgrades, scrolls through the list and reads each buyable upgrade that costs bars (bar icon + have/need). Per bar type the target is the sum of all needs. On the Craft page it presses that bar\'s Craft button in batches, verifying the bar count with a fresh screenshot after each batch; it stops at the target, when ore runs out, or when a batch shows no progress. Then (optional) it taps Buy on each affordable bar-cost upgrade, verifying every purchase on a fresh screenshot, and closes the menu. The in-game Buy All button (first tap arms it, second tap buys every affordable upgrade) is never tapped. Numbers that cannot be read with certainty are skipped, never guessed. Templates live in <code>images/smart_craft/</code>; layout targets 900x1600 portrait, English UI. Bars are never sold. Auto-start is configured under Startup Defaults. Settings require a bot restart.',
   'workflows':'<b>Workflows</b>: user-defined step sequences (taps, swipes, template clicks). Edit them in the <b>Workflows</b> tab above. Each workflow runs from its watcher and timer triggers or the Run button; Pause stops all automation. Timers get a global variance (set here) plus an optional per-trigger override.',
   'detect_level':'<b>Detect Level</b>: the level watcher reads <b>ROI</b> from the frame loop every 5 s for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
   'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
@@ -304,7 +265,7 @@ function renderSettings(data){
     /* The strategy store (nested rows and overrides) is edited on the Home cards; the
        settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
     if(section==='strategy')continue;
-    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
+    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     const sch=settingsSchema[section];
     const label=sch?esc(sch.label):sectionLabel;
     let h=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields">`;

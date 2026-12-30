@@ -171,11 +171,11 @@ workflows_running = None
 # workflows_running alone no longer says who holds the lock.
 workflow_lock_holder = None
 # Auto workflows whose last attempt found the action lock busy:
-# slug -> time of that attempt. Long lock holders (Smart Craft) pause for them.
+# slug -> time of that attempt. Long lock holders pause for them.
 workflows_waiting = {}
-workflows_waiting_since = {}   # slug -> first busy attempt of the current wait (Smart Craft yield policy)
-# Urgent triggered runs (trigger queue) that wait: Smart Craft yields for them
-# at once, like SMART_CRAFT_YIELD_PRIORITY. Replaced as a whole (frozenset).
+workflows_waiting_since = {}   # slug -> first busy attempt of the current wait
+# Urgent triggered runs (trigger queue) that wait: a long lock holder yields to
+# them at once. Replaced as a whole (frozenset).
 workflows_waiting_urgent = frozenset()
 
 # ========= Feature flags =========
@@ -222,12 +222,6 @@ detect_floor_last_error = ""
 detect_floor_checks = {}             # panel-read audit since start: {"agree": n, "wrong": n, ...}
 floor_banner_unusual = None          # {"floor", "ts", "diff", "file"}: a banner unlike the floor's usual one
 
-# ========= Smart Craft feature =========
-smart_craft_enabled = False
-smart_craft_bars_crafted = 0         # verified bar-count increases only
-smart_craft_upgrades_bought = 0      # purchases verified on a fresh frame
-smart_craft_next_check_ts = 0.0
-smart_craft_last_status = ""
 items_last_status = ""               # features/items.py: last cycle result
 items_used = 0                       # confirmed item uses
 items_chest_batches = 0              # item chest openings
@@ -240,14 +234,13 @@ star_catcher_taps = 0                # passive taps sent on moving stars
 star_catcher_skipped = 0             # taps dropped because other input may have changed the screen
 star_catcher_status = ""             # last check: watching / not on the mine / paused / ...
 watcher_status = []                  # features/watchers.py: per watcher runs, hits, last hit, last error
-watch_hits = {}                      # features/workflows.py: Stars/Smart Craft hits in the shared record
+watch_hits = {}                      # features/workflows.py: Stars hits in the shared record
 # Left buff column (features/floors.note_buffs, owner 2026-12-11): fed by the star
 # stream frames (buff_zone watcher) and the floor manager's own frame.
 buff_frame_ts = 0.0                  # last mine frame whose buff column was looked at
 starburst_buff_on = False           # Starburst drone fuel buff on (buff_zone.starburst_detect): star logic skipped
 exp_buff_seen_ts = 0.0               # last frame that showed the Elixir 3x Experience buff
 star_buff_seen_ts = 0.0              # last frame that showed a star buff (telescope 2x or 3x Super Star)
-smart_craft_trip = None              # {"origin", "floor", "until", "auto_was_on"} during a floor trip
 
 # ========= Notices feature =========
 # Emulator restart (features/emulator_restart.py)

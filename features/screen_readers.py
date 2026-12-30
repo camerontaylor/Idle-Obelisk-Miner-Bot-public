@@ -35,6 +35,7 @@ _TPL_DIR = "screen_readers"
 _GLYPH_MIN_H, _GLYPH_MAX_H, _GLYPH_MAX_W = 12, 28, 18
 _GLYPH_CORE_FRACTION = 0.45  # brightness share above background that counts as ink
 _GLYPH_MAX_DIST = 0.7        # correct glyphs measured <= 0.56; misreads ~1.0+
+_GLYPH_MAX_RATIO = 0.75      # accept a digit only if clearly nearest; lower = stricter
 
 _glyphs = []   # [(char, zone feature vector)] - several variants per char
 
@@ -116,8 +117,7 @@ def classify_glyph(mask):
     if len(ranked) == 1:
         return ranked[0][0]
     (char, dist), (_other, other_dist) = ranked[0], ranked[1]
-    max_ratio = float(getattr(s, "SMART_CRAFT_GLYPH_MAX_RATIO", 0.75))
-    return char if dist <= _GLYPH_MAX_DIST and dist <= max_ratio * other_dist else None
+    return char if dist <= _GLYPH_MAX_DIST and dist <= _GLYPH_MAX_RATIO * other_dist else None
 
 
 def read_text(gray, roi):
@@ -142,12 +142,12 @@ def parse_int(text):
 FLOOR_BUTTON_ROI = (760, 600, 900, 720)   # right-side HUD button that opens the panel
 FLOOR_BUTTON_TEMPLATE = f"{_TPL_DIR}/floors/floor_button.png"
 AUTO_OFFSET_Y = 209                       # floor Auto toggle below the panel button
+_BUTTON_THRESHOLD = 0.8                   # find_template score a button must reach
 
 
 def find_button(gray, template, roi):
     """find_template at the button threshold: {"found", "cx", "cy", ...}."""
-    return find_template(gray, template, roi=roi,
-                         threshold=float(getattr(s, "SMART_CRAFT_BUTTON_THRESHOLD", 0.8)))
+    return find_template(gray, template, roi=roi, threshold=_BUTTON_THRESHOLD)
 
 
 def patch_kind(img, cx, cy, half_w=30, half_h=8):
@@ -178,11 +178,11 @@ def auto_kind(img, cx, cy, half_w=26, half_h=15):
 
 
 def floor_auto_state(img, gray):
-    """(on: True/False/None, tap position) for a colour and gray frame pair.
+    """Read the floor Auto toggle on a mine frame: (on: True/False/None, position).
 
-    The toggle's position comes from the panel button above it; the whole
-    button is tapped (text covers the centre), so the position is the button
-    centre plus AUTO_OFFSET_Y, never a read of its colour."""
+    The toggle's position comes from the Floor Select HUD button above it: the
+    whole button is tapped (its label covers the centre), at the button's
+    centre plus AUTO_OFFSET_Y. The colour there is read on the colour frame."""
     button = find_button(gray, FLOOR_BUTTON_TEMPLATE, FLOOR_BUTTON_ROI)
     if not button["found"]:
         return None, None
