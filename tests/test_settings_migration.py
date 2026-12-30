@@ -824,7 +824,6 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         self.assertEqual(record.name, "deep")       # auto-prestige is off in this file
         self.assertEqual(record.floor_mode, "pets")
         self.assertEqual(record.prestige.at_level, 140)
-        self.assertEqual(record.prestige.mode_level, 140)
         self.assertFalse(record.buy.upgrades)
         self.assertEqual(record.buy.contracts, "deep")
         self.assertEqual(record.buy.buy_all_passes, 2)

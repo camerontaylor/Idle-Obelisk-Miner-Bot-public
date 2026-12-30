@@ -2134,8 +2134,8 @@ Pitfalls:
   and size, so an in-place edit or a replacing write with a restored mtime is
   read again. If you change what the store reads, keep a change time in the
   key.
-- A present but invalid `prestige.at_level` / `prestige.mode_level` in the
-  file means `never` for that preset (an absent one still inherits); the same
+- A present but invalid `prestige.at_level` / `prestige.after_minutes` /
+  `prestige.at_floor` in the file means `never` for that preset (an absent one still inherits); the same
   applies to a negative legacy level in the migration, which is dropped with a
   `[STRATEGY] migration:` warning rather than blocking the candidate.
 - While the store is unavailable (`store_unavailable()`) the six Auto

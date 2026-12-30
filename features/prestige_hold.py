@@ -42,32 +42,10 @@ GAP_S = 300.0             # checks further apart than this do not add their gap 
 _hold = {"run": None, "held_s": 0.0, "last_ts": 0.0, "holding": False, "reason": "", "since": 0.0,
          "capped": False}
 
-# The reasons the most recent `check` used, so the phase 5 shadow (which runs
-# right after it in the same step) can answer with the live check's own view
-# instead of guessing without a screen.
-_last = {"ts": None, "reasons": (), "source": ""}
-
 
 def reset():
     """Forget the hold clock (a new run, tests)."""
     _hold.update(run=None, held_s=0.0, last_ts=0.0, holding=False, reason="", since=0.0, capped=False)
-    _last.update(ts=None, reasons=(), source="")
-
-
-def _remember(now, reasons, source):
-    _last.update(ts=now, reasons=tuple(reasons), source=source)
-
-
-def last_reasons(now=None, max_age_s=5.0):
-    """(reasons, source) the last `check` used, or None when there is no
-    recent one. A shadow runs immediately after its live check, so an answer
-    older than a few seconds belongs to another moment and must not be
-    reused."""
-    now = time.time() if now is None else now
-    ts = _last["ts"]
-    if ts is None or now - ts > max_age_s:
-        return None
-    return tuple(_last["reasons"]), _last["source"]
 
 
 def _log(text):
@@ -111,19 +89,12 @@ def xp_reason(now, reading=None, level=None, level_ts=0.0, threshold=None):
     return f"XP bar {frac:.0%} to level {int(lvl) + 1}"
 
 
-NO_CAPTURE = "unknown (no capture in shadow)"
-
-
-def buff_reasons(now, screen=None, capture=True):
+def buff_reasons(now, screen=None):
     """(reasons, source): the valuable buffs showing now. `screen` returns a
     fresh colour frame or None (tests inject it); by default one capture in
-    the workflow slot, taken only when no fresh star stream frame exists.
-    `capture=False` (the phase 5 shadow) never reads the screen: without a
-    fresh star stream frame the buffs are unknown, not captured."""
+    the workflow slot, taken only when no fresh star stream frame exists."""
     from features import floors
     if not floors.buff_frame_fresh(now):
-        if not capture and screen is None:
-            return [], NO_CAPTURE
         if screen is None:
             from core.screen_cache import get_screen
 
@@ -150,10 +121,10 @@ def buff_reasons(now, screen=None, capture=True):
     return out, source
 
 
-def reasons_now(now, screen=None, capture=True):
+def reasons_now(now, screen=None):
     """(reasons, source): every hold reason that applies now, in the order the
-    log names them. Read-only; `check` and `would_hold` share it."""
-    reasons, source = buff_reasons(now, screen, capture=capture)
+    log names them. Read-only."""
+    reasons, source = buff_reasons(now, screen)
     from features import detect_level
     level = detect_level.current_level(now)
     xp = xp_reason(now, level=level,
@@ -179,35 +150,6 @@ def held_s_at(now):
     return held
 
 
-def would_hold(now=None, hard=False, screen=None, capture=True, reasons=None, source=None):
-    """The answer `check` would give for this moment, without changing the
-    hold clock or logging. Phase 5's prestige shadow reads this so the table
-    can decide on the same hold rules as the live check while only the check
-    commits the clock. `capture=False` never reads the screen; without a
-    fresh star stream frame the answer is `NO_CAPTURE` (no hold) unless the
-    caller hands over the reasons the live check just used (`reasons`), in
-    which case those decide and no screen is read at all."""
-    now = time.time() if now is None else now
-    cap = cap_s()
-    if hard or cap <= 0:
-        return False, ("no hold at PRESTIGE_MAX_LEVEL" if hard else "")
-    if reasons is None:
-        reasons, source = reasons_now(now, screen, capture=capture)
-        if source == NO_CAPTURE:
-            return False, NO_CAPTURE
-    else:
-        reasons = list(reasons)
-        if source is None:
-            source = "from the live check"
-    if not reasons:
-        return False, f"nothing to wait for ({source})"
-    reason = ", ".join(reasons)
-    held = held_s_at(now)
-    if held >= cap:
-        return False, f"hold cap {cap / 60:.0f} min used ({reason})"
-    return True, f"held: {reason} ({held / 60:.1f}/{cap / 60:.0f} min this run)"
-
-
 def check(now=None, hard=False, screen=None, log=_log):
     """Called with a due prestige. Returns (hold, text): hold True postpones
     it; text explains either way ("" when nothing applied)."""
@@ -219,10 +161,8 @@ def check(now=None, hard=False, screen=None, log=_log):
         _hold["run"] = run
     cap = cap_s()
     if hard or cap <= 0:
-        _remember(now, (), "no hold")
         return release(now, log, "" if cap <= 0 else "max level", hard)
     reasons, source = reasons_now(now, screen)
-    _remember(now, reasons, source)
     if not reasons:
         return release(now, log, f"nothing to wait for ({source})")
     _hold["held_s"] = held_s_at(now)

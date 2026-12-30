@@ -278,19 +278,24 @@ def level_detect(frame):
 
 def prestige_level_detect(frame):
     """Watcher check: compare the run tracker snapshot with the strategy's
-    floor-mode prestige level. Never reads digits; the `level` watcher runs
-    before this one on the same Frame and feeds run_tracker.note_level once.
-    Returns a hit only while the prestige interlock allows a prestige and
-    the current level reading is fresh (within 120 s)."""
+    prestige level (`prestige_gate.early_check_level`: the level rule's level,
+    or its "at the latest" level when that is higher). Never reads digits; the
+    `level` watcher runs before this one on the same Frame and feeds
+    run_tracker.note_level once. Returns a hit only while the prestige
+    interlock allows a prestige and the current level reading is fresh
+    (within 120 s). A hit only queues the `auto_prestige` check."""
     from features import prestige_gate
     from features.policy import strategy
     if not prestige_gate.prestige_allowed()[0]:
         return None
-    target = strategy.current().prestige.mode_level
+    target = prestige_gate.early_check_level(strategy.current().prestige)
     if not target:
         return None
     now = float(getattr(frame, "ts", time.time()) or time.time())
-    if current_level(now) is None:
+    level = current_level(now)
+    if level is None or run_tracker.drop_pending(level):
+        # No reading, or one far below the tracked run's best: a prestige the
+        # tracker has not confirmed yet. The best level is then the old run's.
         return None
     snap = run_tracker.snapshot()
     if (snap.get("best_level") or 0) >= target and (snap.get("run_s") or 0) >= PRESTIGE_LEVEL_MIN_RUN_S:
