@@ -174,28 +174,30 @@ class SettingsPatchApiTest(unittest.TestCase):
                          (100, 450, 2.12))
         self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_PHASE_LATENCY_MS"], 450)
 
-    def test_a_full_settings_save_keeps_the_strategy_store(self):
+    def test_a_settings_save_keeps_the_strategy_store(self):
         self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},
                                          "strategy": {"active": "leveling", "overrides": {}}}),
                              encoding="utf-8")
-        r = self.client.post("/api/config/settings", json={"account": {"veins_unlocked_to": 50}})
+        r = self.post({"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
+        self.assertEqual(self.saved()["stars"], {"STAR_SIGN": "scorpio"})
         # A posted strategy section is ignored, not written (follow-up 3, CR F5).
-        posted = self.client.post("/api/config/settings", json={
-            "account": {"veins_unlocked_to": 50},
-            "strategy": {"active": "deep", "overrides": {}}})
+        posted = self.post({"account": {"veins_unlocked_to": 52},
+                            "strategy": {"active": "deep", "overrides": {}}})
         self.assertEqual(posted.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
+        self.assertEqual(self.saved()["account"], {"veins_unlocked_to": 52})
 
-    def test_a_full_settings_save_with_an_unreadable_store_writes_nothing(self):
+    def test_a_settings_save_on_an_unreadable_file_writes_nothing(self):
         from features.policy import strategy
         self.path.write_text("{not json", encoding="utf-8")
         with patch.object(strategy, "_initialized_dir", str(Path(self.folder.name))):
-            r = self.client.post("/api/config/settings", json={"account": {"veins_unlocked_to": 50}})
-        self.assertEqual(r.status_code, 500)
+            r = self.post({"account": {"veins_unlocked_to": 50}})
+        self.assertGreaterEqual(r.status_code, 400)
         self.assertFalse(r.get_json()["ok"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
+        self.assertEqual(s.STAR_MAX_FLOOR, 48)       # nothing applied either
 
     def test_whole_number_floats_are_stored_and_applied_as_integers(self):
         self.post({"stocks": {"stocks.excess": 1500.0}})
@@ -287,11 +289,16 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertNotIn("arbiter", saved)
         self.assertEqual(saved["account"]["veins_unlocked_to"], 48)
 
-    def test_full_document_route_still_replaces_the_file_without_applying(self):
+    def test_the_full_replace_route_is_gone(self):
+        """POST /api/config/settings made its body the whole file, so a partial
+        body wiped every other saved setting (2026-12-10). Removed in S4 of
+        docs/SIMPLIFY_PLAN.md; the patch route is the one way to save."""
+        before = self.path.read_text(encoding="utf-8")
         r = self.client.post("/api/config/settings", json={"stars": {"STAR_SIGN": "leo"}})
-        self.assertEqual(r.get_json(), {"ok": True, "apply": "restart"})
-        self.assertEqual(self.saved(), {"stars": {"STAR_SIGN": "leo"}})
+        self.assertEqual(r.status_code, 405)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(s.STAR_SIGN, "scorpio")
+        self.assertEqual(self.client.get("/api/config/settings").status_code, 200)
 
 
 class SettingsStrategyIsolationTest(unittest.TestCase):
@@ -330,9 +337,20 @@ class SettingsStrategyIsolationTest(unittest.TestCase):
     def saved(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
 
-    def test_a_full_replace_cannot_arm_prestige(self):
+    def test_the_removed_full_replace_route_cannot_arm_prestige(self):
         from features import prestige_gate
+        before = self.path.read_text(encoding="utf-8")
         r = self.client.post("/api/config/settings", json={
+            "account": {"veins_unlocked_to": 50},
+            "strategy": {"active": "deep",
+                         "overrides": {"deep": {"prestige.armed_by_owner": True}}}})
+        self.assertEqual(r.status_code, 405)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertFalse(prestige_gate.prestige_allowed()[0])
+
+    def test_a_patch_with_other_settings_cannot_arm_prestige_either(self):
+        from features import prestige_gate
+        r = self.client.post("/api/config/settings/patch", json={
             "account": {"veins_unlocked_to": 50},
             "strategy": {"active": "deep",
                          "overrides": {"deep": {"prestige.armed_by_owner": True}}}})

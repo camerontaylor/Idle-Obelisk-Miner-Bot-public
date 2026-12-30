@@ -36,9 +36,7 @@ class LootbugActionTests(unittest.TestCase):
             LOOTBUG_POPUP_CLOSE_ROI=(380, 960, 520, 1110),
             LOOTBUG_BANK_TEMPLATE="Lootbug/lootbug_bank_all.png",
             LOOTBUG_BANK_ROI=(0, 480, 160, 1000), LOOTBUG_BANK_THRESHOLD=0.85,
-            WORKFLOWS_OWN_SCREEN_SLOT="wf_scr", LOOTBUG_LOG_LEVEL="FULL",
-            LOOTBUG_LOG_LEVEL_DETECT="FULL", LOOTBUG_LOG_LEVEL_CLICK="FULL",
-            LOOTBUG_LOG_LEVEL_BUSY="FULL", LOOTBUG_LOG_LEVEL_BONUS="FULL")
+            WORKFLOWS_OWN_SCREEN_SLOT="wf_scr", LOOTBUG_LOG_LEVEL="FULL")
         stubs = {}
         for name, attrs in {
             "core.file_logger": {"bot_log": Mock()},

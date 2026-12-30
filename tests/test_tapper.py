@@ -701,7 +701,7 @@ class TapSettingsTests(unittest.TestCase):
                 defaults = client.get("/api/config/settings")
                 self.assertEqual(defaults.status_code, 200)
                 self.assertIn("TAP_HUMANIZE_ENABLED", defaults.json["tapping"])
-                response = client.post("/api/config/settings", json={"tapping": values})
+                response = client.post("/api/config/settings/patch", json={"tapping": values})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json["apply"], "restart")
                 self.assertEqual(client.get("/api/config/settings").json["tapping"], values)

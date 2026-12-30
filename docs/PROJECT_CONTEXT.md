@@ -1094,7 +1094,9 @@ rationale is not documented:
     `econ.BAR_COUNTS_MAX_AGE_S` 120 s old and no `currency_panel_last_error`; unknown keeps the ore); the
     `craft_and_buy` sell branch reads that tab first under condition
     `sell_targets_on`. Conditions `exp_gain_pending`, `sell_surplus_on`, `sell_targets_on`,
-    `contract_follow_on`, `prestige_transmuter_on`, `contract_plan_deep` /
+    `contract_follow_on` (kept so a saved workflow loads; never true since its
+    setting `CONTRACT_FLOOR_FOLLOW` was retired on 2026-12-30),
+    `prestige_transmuter_on`, `contract_plan_deep` /
     `contract_plan_fight` (settings `CONTRACT_PLAN`, the `contracts_buy`
     order; docs/CONTRACTS.md). `exp_autofire` takes
     `bomb` to force a bomb (the prestige's Transmuter); without it the bomb is
@@ -1286,9 +1288,12 @@ cannot combine two presets.
   Since phase 6 the old keys are moved to their tier sections and the
   retired ones leave the registry and the in-memory load
   (`config/settings_migration`, after the store has read them: one timestamped
-  backup, then one rewrite). The rewrite keeps the old keys in the file for
-  one release, so the previous commit starts on the migrated file and reads
-  the same values. `config/settings.py` keeps the old attribute names for one
+  backup, then one rewrite). Since 2026-12-30 (S4 of SIMPLIFY_PLAN.md, old
+  R12) the rewrite removes the moved and retired keys from the file once the
+  strategy store is saved at the current version; a build from before that
+  change needs the backup (`user_settings.json.phase6-<time>.bak`) to start
+  on the old values. While the store could not be saved the new names are
+  added and the old keys stay. `config/settings.py` keeps the old attribute names for one
   release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
   `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`). A save from the new WebUI
   writes the new names only, so a rollback after a settings change restores
@@ -1385,9 +1390,10 @@ cannot combine two presets.
   still allows a prestige only for `level` / `xp`, and the engine interlocks
   are unchanged (safety cases 10-16 cover the migration, the arming marker and
   the fallback).
-- **The settings endpoints never write the store**: a full replace
-  (`POST /api/config/settings`) and a patch (`/api/config/settings/patch`) drop
-  any `strategy` section in the request, log
+- **The settings endpoints never write the store**: a patch
+  (`/api/config/settings/patch`; the full replace `POST /api/config/settings`
+  was removed on 2026-12-30) drops
+  any `strategy` section in the request, logs
   `[STRATEGY] settings save: strategy section in the request ignored`, and
   carry the stored section over; if it cannot be read the save aborts and
   writes nothing (no strategyless document, no silent reset to `deep`). The

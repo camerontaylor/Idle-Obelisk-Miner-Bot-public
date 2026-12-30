@@ -12,7 +12,7 @@ from pathlib import Path
 
 import config.settings as s
 from tests.frame_helpers import isolate_temp
-from config import registry, settings_migration
+from config import registry, settings_migration, strategies
 from config.settings_migration import MOVED, RETIRED, migrate_sections
 from config.user_overrides import apply_overrides_to_settings, normalize_user_settings
 
@@ -22,7 +22,6 @@ EXPECTED_MOVED = {
     ('bombs', 'BOMB_EXCESS'): ('stocks', 'stocks.excess'),
     ('bombs', 'BOMB_EXCESS_RANGE'): ('stocks', 'stocks.band'),
     ('floors', 'AUTO_RESUME_PAUSE_MIN'): ('operation', 'AUTO_RESUME_PAUSE_MIN'),
-    ('floors', 'CONTRACT_FLOOR_FOLLOW'): ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
     ('floors', 'DEEP_HOLD_FLOOR'): ('mine_holds', 'DEEP_HOLD_FLOOR'),
     ('floors', 'EXP_GAIN_TARGET'): ('prestige', 'EXP_GAIN_TARGET'),
     ('floors', 'FLOOR_PANEL_READ'): ('operation', 'FLOOR_PANEL_READ'),
@@ -164,6 +163,18 @@ EXPECTED_RETIRED = {
     ('floors', 'TRANSMUTE_HOLD_MAX_S'),
     ('floors', 'TRANSMUTE_HOLD_CYCLE_MS'),
     ('floors', 'TRANSMUTE_HOLD_MINE_MS'),
+    # S4 of docs/SIMPLIFY_PLAN.md: one log level per component, and the
+    # contract floor follow switch
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_DETECT'),
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_CLICK'),
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_BUSY'),
+    ('lootbug', 'LOOTBUG_LOG_LEVEL_BONUS'),
+    ('founders', 'FOUNDERS_LOG_LEVEL_CLICK'),
+    ('freebies', 'FREEBIES_LOG_LEVEL_CLAIMED'),
+    ('workflows', 'WORKFLOWS_LOG_LEVEL_STEP'),
+    ('workflows', 'WORKFLOWS_LOG_LEVEL_BUSY'),
+    ('floors', 'CONTRACT_FLOOR_FOLLOW'),
+    ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
 }
 # The 28 settings that left the registry with the old bomb rules, the suit
 # protocols and the other hold modes, as (section, JSON key, a value the old
@@ -234,8 +245,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 20)
-        self.assertEqual(len(EXPECTED_RETIRED), 115)
+        self.assertEqual(len(EXPECTED_MOVED), 19)
+        self.assertEqual(len(EXPECTED_RETIRED), 125)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -348,22 +359,51 @@ class MigrationFileTest(unittest.TestCase):
         self.assertTrue(backup.exists())
         self.assertEqual(backup.read_text(encoding="utf-8"), before)
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        # The new names are added. The old keys stay in the file for one
-        # release so the previous commit can start on it (rollback path); the
-        # in-memory loader drops them before the settings module reads them.
+        # S4 (old R12): the new names are written and the old keys leave the
+        # file. The backup is the only copy of them.
+        self.assertEqual(rewritten["account"]["veins_unlocked_to"], 60)
+        self.assertEqual(rewritten["stocks"],
+                         {"stocks.excess": 4321, "stocks.band": 77, "stocks.start": 77})
+        self.assertNotIn("floors", rewritten)
+        for section, key in {*MOVED, *RETIRED}:
+            self.assertNotIn(key, rewritten.get(section, {}), (section, key))
+        self.assertEqual(rewritten, migrate_sections(_legacy_document())[0])
+        # An untouched section survives, and the file still loads.
+        self.assertEqual(rewritten["buff_zone"], {"BUFF_ZONE_MODE": "observe"})
+        normalize_user_settings(rewritten)
+        saved = json.loads(backup.read_text(encoding="utf-8"))
+        self.assertEqual(saved["floors"]["STAR_MAX_FLOOR"], 60)
+        self.assertEqual(saved["floors"]["FLOOR_PRIORITY"], "retired-FLOOR_PRIORITY")
+        # Idempotent: a second start finds nothing to move.
+        self.assertIsNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_without_drop_the_new_names_are_added_and_the_old_keys_stay(self):
+        """The caller's mode while the strategy store is not safely saved: the
+        store is seeded from some retired keys, so they must survive."""
+        self._write(_legacy_document())
+        backup = settings_migration.migrate_file(self.root, drop=False)
+        self.assertIsNotNone(backup)
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(rewritten["account"]["veins_unlocked_to"], 60)
         self.assertEqual(rewritten["floors"]["STAR_MAX_FLOOR"], 60)
         self.assertEqual(rewritten["floors"]["FLOOR_PRIORITY"], "retired-FLOOR_PRIORITY")
-        self.assertEqual({key: rewritten["stocks"][key] for key in
-                          ("stocks.excess", "stocks.band", "stocks.start")},
-                         {"stocks.excess": 4321, "stocks.band": 77, "stocks.start": 77})
-        # A retired key stays in the file as well.
-        self.assertEqual(rewritten["stocks"]["stocks.excess_overrides"],
-                         "retired-stocks.excess_overrides")
         self.assertEqual(rewritten["bombs"]["BOMB_EXCESS"], 4321)
-        self.assertEqual(rewritten["bombs"]["BOMB_EXCESS_RANGE"], 77)
-        # Idempotent: a second start finds nothing to move.
-        self.assertIsNone(settings_migration.migrate_file(self.root))
+        # Nothing more to add: no second rewrite in this mode.
+        self.assertIsNone(settings_migration.migrate_file(self.root, drop=False))
+        self.assertEqual(len(self._backups()), 1)
+        # The next start with a saved store removes them, with its own backup.
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        self.assertNotIn("floors", json.loads(self.path.read_text(encoding="utf-8")))
+        self.assertEqual(len(self._backups()), 2)
+
+    def test_a_file_holding_only_retired_keys_is_cleaned_too(self):
+        self._write({"lootbug": {"LOOTBUG_LOG_LEVEL_BUSY": "TXT", "LOOTBUG_TAP_JITTER_PX": 6},
+                     "workflows": {"WORKFLOWS_LOG_LEVEL_STEP": "TXT"},
+                     "contracts": {"CONTRACT_FLOOR_FOLLOW": False}})
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")),
+                         {"lootbug": {"LOOTBUG_TAP_JITTER_PX": 6}})
         self.assertEqual(len(self._backups()), 1)
 
     def test_normalize_applies_the_same_mapping_in_memory(self):
@@ -570,39 +610,61 @@ class MineHoldsFloorTest(unittest.TestCase):
 
 
 class RemovedSettingsFileTest(unittest.TestCase):
-    """`migrate_file` keeps retired keys in the file (the previous commit can
-    still start on it). A file that only has retired keys is therefore never
-    rewritten, and a rewritten file is not rewritten again."""
+    """`migrate_file` and the settings the combo rows retired: they leave the
+    file once, with one backup, and a migrated file is not rewritten again.
+    With `drop=False` (the strategy store could not be saved) they stay."""
 
     setUp = MigrationFileTest.setUp
     _write = MigrationFileTest._write
     _backups = MigrationFileTest._backups
 
-    def test_a_file_with_only_retired_keys_is_left_alone_on_every_start(self):
+    def _settled(self, drop=True):
+        after = self.path.read_text(encoding="utf-8")
+        for _start in range(3):
+            self.assertIsNone(settings_migration.migrate_file(self.root, drop=drop))
+        self.assertEqual(self.path.read_text(encoding="utf-8"), after)
+
+    def test_the_retired_keys_leave_the_file_once(self):
         document = {}
         for section, key, value in REMOVED_SETTINGS:
             document.setdefault(section, {})[key] = value
         document["mine_holds"]["MINE_HOLDS_MIN_FLOOR"] = 60
         self._write(document)
-        before = self.path.read_text(encoding="utf-8")
-        for _start in range(3):
-            self.assertIsNone(settings_migration.migrate_file(self.root))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertIsNotNone(settings_migration.migrate_file(self.root))
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(rewritten, {"mine_holds": {"MINE_HOLDS_MIN_FLOOR": 60}})
+        self._settled()
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_without_drop_a_file_with_only_retired_keys_is_left_alone(self):
+        document = {}
+        for section, key, value in REMOVED_SETTINGS:
+            document.setdefault(section, {})[key] = value
+        document["mine_holds"]["MINE_HOLDS_MIN_FLOOR"] = 60
+        self._write(document)
+        self._settled(drop=False)
         self.assertEqual(self._backups(), [])
 
-    def test_a_zero_mine_holds_floor_is_written_once(self):
+    def test_a_zero_mine_holds_floor_takes_the_saved_destruct_floor(self):
         document = {"mine_holds": {"MINE_HOLDS_MIN_FLOOR": 0},
                     "bombs": {"BOMB_DESTRUCT_FLOOR": 75, "PLENTY_FIRST": "on"},
                     "transmute_hold": {"TRANSMUTE_HOLD": "pulse"}}
         self._write(document)
         self.assertIsNotNone(settings_migration.migrate_file(self.root))
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        # Only the floor changed; the retired keys are still in the file.
+        self.assertEqual(rewritten, {"mine_holds": {"MINE_HOLDS_MIN_FLOOR": 75}})
+        self._settled()
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_without_drop_only_the_mine_holds_floor_changes(self):
+        document = {"mine_holds": {"MINE_HOLDS_MIN_FLOOR": 0},
+                    "bombs": {"BOMB_DESTRUCT_FLOOR": 75, "PLENTY_FIRST": "on"},
+                    "transmute_hold": {"TRANSMUTE_HOLD": "pulse"}}
+        self._write(document)
+        self.assertIsNotNone(settings_migration.migrate_file(self.root, drop=False))
+        rewritten = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(rewritten, {**document, "mine_holds": {"MINE_HOLDS_MIN_FLOOR": 75}})
-        after = self.path.read_text(encoding="utf-8")
-        for _start in range(3):
-            self.assertIsNone(settings_migration.migrate_file(self.root))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), after)
+        self._settled(drop=False)
         self.assertEqual(len(self._backups()), 1)
 
     def test_an_old_floors_file_is_rewritten_once(self):
@@ -611,19 +673,10 @@ class RemovedSettingsFileTest(unittest.TestCase):
         self._write(document)
         self.assertIsNotNone(settings_migration.migrate_file(self.root))
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(rewritten, {**document, "stars": {"STAR_SIGN": "leo"},
+        self.assertEqual(rewritten, {"stars": {"STAR_SIGN": "leo"},
                                      "mine_holds": {"MINE_HOLDS_MIN_FLOOR": 90}})
-        self.assertNotIn("transmute_hold", rewritten)
-        self.assertNotIn("bombs", rewritten)
-        after = self.path.read_text(encoding="utf-8")
-        for _start in range(3):
-            self.assertIsNone(settings_migration.migrate_file(self.root))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), after)
+        self._settled()
         self.assertEqual(len(self._backups()), 1)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class RetiredKeysSeedTheStoreTest(unittest.TestCase):
@@ -683,10 +736,19 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         self.assertTrue(record.buy.sell_surplus)
         self.assertEqual(record.buy.before_prestige, ("transmuter",))
         self.assertTrue(record.chain.always_running)   # challenge: no buying
-        # Retired keys are read from the raw document and left in place for the
-        # previous commit; there is no moved key here, so no rewrite is needed.
+        # Retired keys are read from the raw document into the store, which is
+        # saved; only then do they leave the file (S4), with a backup.
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
-        self.assertEqual(rewritten["floors"], document["floors"])
+        self.assertNotIn("floors", rewritten)
+        self.assertEqual(rewritten["strategy"]["version"], strategies.STORE_VERSION)
+        backups = list(self.path.parent.glob("user_settings.json.phase6-*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text(encoding="utf-8"))["floors"],
+                         document["floors"])
+        # The next start reads the same record from the store alone.
+        self.strategy._invalidate_store()
+        self.strategy.ensure_store(self.root)
+        self.assertEqual(self.strategy.current(), record)
 
     def test_a_file_with_the_new_sections_only_seeds_nothing_old(self):
         document = {"account": {"veins_unlocked_to": 48},
@@ -700,3 +762,7 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         rewritten = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(rewritten["account"], {"veins_unlocked_to": 48})
         self.assertEqual(rewritten["stars"], {"STAR_CHASE_FROM_FLOOR": 40})
+
+
+if __name__ == "__main__":
+    unittest.main()

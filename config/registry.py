@@ -97,9 +97,6 @@ _PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): the Exp Gain 
                   'levels are fields of the Home <b>Strategy</b> card; these are the remaining knobs the '
                   'prestige code reads. Saved changes apply at once.')
 
-_CONTRACTS_NOTE = ('<b>Contracts</b> (Strategy tier): the Contracts workflow\'s floor behaviour. The buy '
-                   'order is the Home Strategy card\'s contract plan. Saved changes apply at once.')
-
 _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): background holds on the deep '
                     'floors while nothing else needs the game. They do not choose a bomb. Saved changes '
                     'apply at once.')
@@ -165,7 +162,6 @@ SECTIONS = (
     Section("transmute_hold", "Transmuter pulse", _TRANSMUTE_HOLD_NOTE, "Tuning"),
     Section("stars", "Star chasing", _STARS_NOTE, "Strategy"),
     Section("prestige", "Prestige and experience", _PRESTIGE_NOTE, "Strategy"),
-    Section("contracts", "Contracts", _CONTRACTS_NOTE, "Strategy"),
     Section("selling", "Selling", _SELLING_NOTE, "Strategy"),
     Section("lootbug_rewards", "Lootbug rewards", _LOOTBUG_REWARDS_NOTE, "Strategy"),
     Section("tuning", "Tuning", _TUNING_NOTE, "Tuning"),
@@ -289,10 +285,6 @@ SETTINGS = (
                  'kept; an entry no unfinished target needs is ignored (sold like any ore). World 1 ores are '
                  'not accepted (never sold). Default: the World 2 bars of Platinize Statues 7 to 9 and the '
                  'Volcano unlock'),
-    # Owner 2026-12-09: contract floor jumps off; the Transmuter before prestige covers early contract bars.
-    Setting("CONTRACT_FLOOR_FOLLOW", "contracts", True, "bool",
-            hint='on (default): the Contracts workflow taps the contract\'s floor button (the miner goes to '
-                 'the floor whose bars the contract needs). Off: no floor jumps'),
     # Owner 2026-12-09 21:50: no active "max depth" check for now.
     Setting("FLOOR_PANEL_READ", "operation", False, "bool",
             hint='on: the floor manager opens Floor Select every 1-2 min (until World 1 is cleared or the '
@@ -504,7 +496,7 @@ SETTINGS = (
 # 2026-12-10. A setting that is not listed stays restart_required, which is always safe.
 LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
-    "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
+    "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
     "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",

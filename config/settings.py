@@ -106,8 +106,7 @@ FREEBIES_SCROLL_TO_TOP_COUNT = 6    # fast scrolls used to reach the top
 FREEBIES_POST_OPEN_DELAY_S = 1.0    # minimum wait for the Store page (polled, at least 3 s)
 FREEBIES_TAP_JITTER_PX = 4
 FREEBIES_DIAMONDS_PER_CLAIM = 10    # gems per claimed pack (Freebie Pack row shows 10 on 2026-12-05; 5 on 2026-11-24)
-FREEBIES_LOG_LEVEL = "TXT"
-FREEBIES_LOG_LEVEL_CLAIMED = "FULL"  # log level for "Freebie Claimed +X Diamonds" line
+FREEBIES_LOG_LEVEL = "TXT"          # lines outside a workflow run; a run logs at the workflow's level
 
 # Post-claim: close the menu
 FREEBIES_CLOSE_TEMPLATE = "close_menu.png"
@@ -138,19 +137,15 @@ LOOTBUG_CLOSE_POPUP = False           # tap the popup's X after a Buy or exhaust
 LOOTBUG_POPUP_CLOSE_TEMPLATE = "Lootbug/lootbug_popup_close.png"
 LOOTBUG_POPUP_CLOSE_ROI = (380, 960, 520, 1110)
 
-# Per-event log levels — set to FULL while testing, lower later.
-LOOTBUG_LOG_LEVEL = "TXT"             # general workflow / scan messages
-LOOTBUG_LOG_LEVEL_DETECT = "TXT"      # template-match outcomes
-LOOTBUG_LOG_LEVEL_CLICK = "FULL"       # actual taps performed
-LOOTBUG_LOG_LEVEL_BUSY = "FULL"        # postponed because action lock held
-LOOTBUG_LOG_LEVEL_BONUS = "FULL"       # bonus-purchase events
+# One log destination per component (docs/SIMPLIFY_PLAN.md S4). It applies to lines
+# written outside a workflow run; a run logs through the workflow's own level.
+LOOTBUG_LOG_LEVEL = "TXT"
 
 # ========= Founders workflow =========
 FOUNDERS_MAX_CLAIMS_PER_CYCLE = 3     # fresh recheck after every successful tap
 FOUNDERS_DETECT_ROI = (110, 201, 753, 1021)
 FOUNDERS_TAP_JITTER_PX = 4
 FOUNDERS_LOG_LEVEL = "FULL"
-FOUNDERS_LOG_LEVEL_CLICK = "FULL"
 
 # ========= Smart Craft feature =========
 # Reads bar costs of buyable upgrades, crafts the missing bars, then buys
@@ -322,10 +317,9 @@ WORKFLOWS_BUSY_RETRY_S = 10.0            # retry delay when ingame_action_lock h
 WORKFLOWS_MAX_CALL_DEPTH = 5             # max nested call_workflow depth
 WORKFLOWS_MAX_IF_DEPTH = 3               # levels of nested if steps (1 = no if inside an if; max 6)
 
-# Per-event log levels — pro-WF override possible via WF dict
-WORKFLOWS_LOG_LEVEL = "FULL"             # general scheduler messages
-WORKFLOWS_LOG_LEVEL_STEP = "FULL"        # individual step execution
-WORKFLOWS_LOG_LEVEL_BUSY = "FULL"        # postponed / rejected (lock busy)
+# Log destination of every workflow line. A workflow definition may still set its own
+# log_level, log_level_step and log_level_busy.
+WORKFLOWS_LOG_LEVEL = "FULL"
 
 # ========= Emulator restart (features/emulator_restart.py) =========
 EMULATOR_RESTART_ENABLED = False         # restart BlueStacks periodically (memory leak) and relaunch the game

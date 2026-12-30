@@ -426,6 +426,12 @@ class MigrationTest(StoreTestCase):
             section = strategy.ensure_store()
         return section, expected
 
+    def backup(self):
+        """The one pre-migration copy of the settings file."""
+        backups = list((self.root / "config").glob("user_settings.json.phase6-*.bak"))
+        self.assertEqual(len(backups), 1, backups)
+        return json.loads(backups[0].read_text(encoding="utf-8"))
+
     def migrated_floors(self, saved):
         """The legacy floors view of a phase-6 document (moved keys only)."""
         from config.settings_migration import MOVED
@@ -436,18 +442,19 @@ class MigrationTest(StoreTestCase):
                 out[old_key] = values[new_key]
         return out
 
-    def test_the_live_fixture_migrates_to_deep_never_with_the_old_keys_kept(self):
+    def test_the_live_fixture_migrates_to_deep_never_and_the_old_keys_go_to_the_backup(self):
         data = json.loads(DATA.read_text(encoding="utf-8"))
         self.write({"floors": {"FLOOR_PRIORITY": "veinmorph", "STAR_MAX_FLOOR": 48}})
         section, expected = self.migrate(data["workflows"])
         self.assertEqual(section["active"], "deep")
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
-        # Phase 6: the moved keys live in their tier sections now and the old
-        # keys stay in the file for one release (rollback). FLOOR_PRIORITY was
-        # the strategy store's and is no longer read (the store holds floor_mode).
-        self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "veinmorph",
-                                           "STAR_MAX_FLOOR": 48})
+        # Phase 6: the moved keys live in their tier sections now. S4: once
+        # the store is saved the old keys leave the file (the store holds
+        # floor_mode; the backup holds the old document).
+        self.assertNotIn("floors", saved)
+        self.assertEqual(self.backup()["floors"], {"FLOOR_PRIORITY": "veinmorph",
+                                                   "STAR_MAX_FLOOR": 48})
         self.assertEqual(self.migrated_floors(saved), {"STAR_MAX_FLOOR": 48})
         self.assertEqual(saved["account"], {"veins_unlocked_to": 48})
         overrides = saved["strategy"]["overrides"]
@@ -479,8 +486,9 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current().floor_mode, "delve_stars")
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
-        self.assertEqual(saved["floors"], {"FLOOR_PRIORITY": "delve_stars",
-                                           "STAR_MAX_FLOOR": 48})
+        self.assertNotIn("floors", saved)
+        self.assertEqual(self.backup()["floors"], {"FLOOR_PRIORITY": "delve_stars",
+                                                   "STAR_MAX_FLOOR": 48})
         self.assertEqual(self.migrated_floors(saved), {"STAR_MAX_FLOOR": 48})
         self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
         self.assertEqual(strategy.current(), expected)
@@ -511,10 +519,11 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current().floor_mode, "stars")
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
-        # Byte-for-byte the same values, in the phase 6 sections. The
-        # deprecated floor-priority keys are still in the file for one release
-        # (rollback); the strategy store no longer reads them.
-        self.assertEqual(saved["floors"], floors)
+        # Byte-for-byte the same values, in the phase 6 sections. The old
+        # floors section left the file with the store saved (S4); the backup
+        # keeps it.
+        self.assertNotIn("floors", saved)
+        self.assertEqual(self.backup()["floors"], floors)
         expected_migrated = {key: value for key, value in floors.items()
                              if key not in {"FLOOR_PRIORITY", "PRESTIGE_TARGET_LEVEL",
                                             "PRESTIGE_MAX_LEVEL", "PRESTIGE_TRANSMUTER",
@@ -523,7 +532,10 @@ class MigrationTest(StoreTestCase):
                                             "GRAINBOW_CHAIN_SUIT", "GRAINBOW_CHAIN_SUIT_RESTORE",
                                             "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR",
                                             "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL",
-                                            "DEEP_RESOURCE_BOMBS", "EXP_MIN_FLOOR", "SUIT_SWITCH"}}
+                                            "DEEP_RESOURCE_BOMBS", "EXP_MIN_FLOOR", "SUIT_SWITCH",
+                                            # retired in S4 (docs/SIMPLIFY_PLAN.md)
+                                            "CONTRACT_FLOOR_FOLLOW"}}
+        self.assertNotIn("contracts", saved)
         self.assertEqual(self.migrated_floors(saved), expected_migrated)
         # A retired setting is not copied to the section it used to move to.
         self.assertNotIn("bombs", saved)
@@ -690,7 +702,7 @@ class MigrationTest(StoreTestCase):
     def test_the_old_chain_and_suit_keys_become_overrides(self):
         """An explicit CHAIN_RUN_FLOOR / DRONE_PAUSE_BELOW_FLOOR is the owner's
         choice and is carried as a row, with the old paused default. A named
-        GRAINBOW_CHAIN_SUIT seeds nothing. The file keeps the old keys."""
+        GRAINBOW_CHAIN_SUIT seeds nothing. The backup keeps the old keys."""
         legacy = {"FLOOR_PRIORITY": "veinmorph", "CHAIN_RUN_FLOOR": 55,
                   "GRAINBOW_CHAIN_SUIT": "frogger",
                   "GRAINBOW_CHAIN_SUIT_RESTORE": "off",
@@ -707,9 +719,10 @@ class MigrationTest(StoreTestCase):
         self.assertFalse(set(strategies.RETIRED_FIELD_KEYS) & set(overrides))
         self.assertNotIn("drones.switching", overrides)
         self.assertEqual(overrides["drones.pause_below_floor"], 62)
-        # Phase 6: the old keys were read once and stay in the file for one
-        # release (rollback).
-        self.assertEqual(self.saved()["floors"], legacy)
+        # The old keys were read once into the store; with the store saved
+        # they leave the file (S4) and stay in the backup.
+        self.assertNotIn("floors", self.saved())
+        self.assertEqual(self.backup()["floors"], legacy)
         self.assertEqual(strategy.current(), expected)
 
     def test_an_explicit_zero_keeps_the_old_destruct_floor_rule(self):

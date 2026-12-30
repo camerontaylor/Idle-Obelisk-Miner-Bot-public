@@ -26,7 +26,7 @@ class FoundersActionTests(unittest.TestCase):
         self.settings = types.SimpleNamespace(
             FOUNDERS_MAX_CLAIMS_PER_CYCLE=3, FOUNDERS_DETECT_ROI=(10, 20, 30, 40),
             FOUNDERS_TAP_JITTER_PX=2, WORKFLOWS_OWN_SCREEN_SLOT="wf_scr",
-            FOUNDERS_LOG_LEVEL="FULL", FOUNDERS_LOG_LEVEL_CLICK="FULL")
+            FOUNDERS_LOG_LEVEL="FULL")
         stubs = {}
         for name, attrs in {
             "core.file_logger": {"bot_log": Mock()},
@@ -209,16 +209,18 @@ class LegacyFoundersSettingsTests(unittest.TestCase):
             result = normalize_user_settings(raw)
         self.assertEqual(caught, [])
         self.assertNotIn("lootbug_founders", result)
+        # The per-event click level is retired (one level per component): the
+        # inherited Lootbug one is dropped with it, not carried over.
         self.assertEqual(result["founders"], {
             "FOUNDERS_TAP_JITTER_PX": 5,
-            "FOUNDERS_LOG_LEVEL_CLICK": "TXT",
             "FOUNDERS_LOG_LEVEL": "UI",
         })
+        self.assertEqual(result["lootbug"], {"LOOTBUG_TAP_JITTER_PX": 7})
         settings = {}
         apply_overrides_to_settings(settings, raw)
         self.assertEqual(settings["FOUNDERS_TAP_JITTER_PX"], 5)
         self.assertEqual(settings["FOUNDERS_LOG_LEVEL"], "UI")
-        self.assertEqual(settings["FOUNDERS_LOG_LEVEL_CLICK"], "TXT")
+        self.assertNotIn("FOUNDERS_LOG_LEVEL_CLICK", settings)
 
 
 if __name__ == "__main__":
