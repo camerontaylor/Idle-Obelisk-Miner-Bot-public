@@ -47,6 +47,7 @@ plan starts without anyone watching for it.
 """
 import copy
 import json
+import math
 import os
 import threading
 import time
@@ -128,7 +129,7 @@ LAYOUTS = {
     # (708,665); six cost boxes in two columns, anchored on the gem icon
     # (365,739) like the gild. Order here: veins, the four bars (left/right,
     # top row first), gems - veins first so the `veins` farm rule (cost 0)
-    # applies.
+    # applies. "Build Statue" (World 3) is the same panel further down the list.
     "construct_platinize": {"buy": (708, -74), "level": None, "gone_ok": False,
                             "costs": [(130, -14, 300, 16), (130, -167, 300, -137), (393, -167, 560, -137),
                                       (130, -89, 300, -59), (393, -89, 560, -59), (393, -14, 500, 16)],
@@ -165,6 +166,13 @@ WORKSHOP_SCROLL_AREA = (850, 250, 900, 1350)
 WORKSHOP_TOP_DRAGS = 12             # one drag moves the thumb ~146 px, the whole track is ~8
 WORKSHOP_SCAN_DRAGS = 6             # then down the rows, 650 px each
 WORKSHOP_ROW_Y = (220, 1378)        # label y with the level box and the Buy button both in view
+# Statues tab: also one long list that keeps its scroll, the World 1 grid first,
+# the World 3 panel ~1700 px down (2026-12-28; the thumb moves 1 px per ~3.5 px).
+STATUES_TRACK = (104, 1360)
+STATUES_AT_TOP = 115
+STATUES_ROW_Y = (280, 1340)         # gem icon y with the cost boxes above it and Buy in view
+LIST_VIEWS = {"workshop": (WORKSHOP_TRACK, WORKSHOP_AT_TOP, WORKSHOP_ROW_Y),
+              "construct_platinize": (STATUES_TRACK, STATUES_AT_TOP, STATUES_ROW_Y)}
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
 # Page `upgrades` (owner 2026-12-16, docs/UPGRADE_TARGETS.md): a run upgrade
@@ -893,7 +901,9 @@ def read_needs(img_bgr, row, page):
             colour = met[i] if i < len(met) else None
             if colour is not None and (have >= amount) != bool(colour):
                 continue
-            if best is None or len(text) > best[0]:
+            # Same length: the wider box wins. A cut last glyph can read as another
+            # one (2026-12-28: "5.500e6" as "5.500e8" with half the 6 outside).
+            if best is None or len(text) >= best[0]:
                 best = (len(text), amount, need_s.isdigit())
         out.append(best[1] if best and not (best[2] and best[0] < cut) else None)
     return out
@@ -932,7 +942,37 @@ def _note_entry(key, name, entry):
 
 
 def _note_needs(name, needs):
-    _note_entry(NEEDS_KEY, name, {"bought": level_of(name), "needs": list(needs)})
+    """Keep the amounts a page read gave for `name`, with the ones given by hand
+    for the same level. One transaction: a give_needs between a read and its
+    write would otherwise be lost, or a taken-back amount restored."""
+    from features import game_data
+    with _editing() as data:
+        section = _section(data, NEEDS_KEY)
+        old = section.get(name) if isinstance(section.get(name), dict) else {}
+        entry = {"bought": level_of(name), "needs": list(needs)}
+        if isinstance(old.get("given"), list) and old.get("bought") == entry["bought"]:
+            entry["given"] = list(old["given"])
+        if game_data.after_prestige(old.get("ts")) and all(old.get(k) == v for k, v in entry.items()):
+            return
+        section[name] = {**entry, "ts": round(time.time())}
+
+
+def give_needs(name, amounts):
+    """Owner 2026-12-30: cost amounts the page read cannot give. The game draws
+    a long amount into the percentage after it ("5.500e15" and "(0.89%)" share
+    the last digit), so the read leaves that cost empty. A given amount fills an
+    empty cost only: an amount read off the page wins. It stays with the level
+    (a purchase drops it) and through page reads and prestiges; `None` leaves a
+    cost to the reader, an empty list takes them all back."""
+    amounts = [None if v is None else float(v) for v in amounts]
+    with _editing() as data:
+        old = _section(data, NEEDS_KEY).get(name)
+        keep = old if isinstance(old, dict) and old.get("bought") == level_of(name) else {}
+        entry = {"bought": level_of(name), "needs": keep.get("needs") or [None] * len(amounts),
+                 "ts": keep.get("ts") or round(time.time())}
+        if any(v is not None for v in amounts):
+            entry["given"] = amounts
+        _section(data, NEEDS_KEY)[name] = entry
 
 
 def stored_needs(name):
@@ -947,8 +987,10 @@ def stored_needs(name):
     from features import game_data
     if not game_data.after_prestige(entry.get("ts")):
         return None      # owner 2026-12-19: read before the last prestige = missing
+    given = entry.get("given") if isinstance(entry.get("given"), list) else []
+    needs = [v if v is not None or i >= len(given) else given[i] for i, v in enumerate(entry["needs"])]
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-            for v in entry["needs"]]
+            for v in needs]
 
 
 def data_progress(cfg, max_age_s, now=None):
@@ -1385,24 +1427,26 @@ def _monument_view(screen, sleep, img, tpl, label_dy=0):
     return img
 
 
-def _workshop_view(screen, sleep, img, tpl, label_dy=0):
-    """Scroll the Workshop until the target's row is in view: to the top of the
-    list, then down its rows. Returns (frame, status): status "" when the row
+def _list_view(screen, sleep, img, tpl, page, label_dy=0):
+    """Scroll a LIST_VIEWS page until the target's row is in view: to the top of
+    the list, then down its rows. Returns (frame, status): status "" when the row
     is there and the list stands still, "row not found on the page" when the
     rows were searched from the top, else SCAN_INCOMPLETE (the list position
     is unknown, which says nothing about the row)."""
+    track, top_y, (row_min, row_max) = LIST_VIEWS[page]
+
     def row_y(frame):
-        row = read_row(frame, tpl, "workshop", label_dy)
-        return row["cy"] if row and WORKSHOP_ROW_Y[0] <= row["cy"] <= WORKSHOP_ROW_Y[1] else None
+        row = read_row(frame, tpl, page, label_dy)
+        return row["cy"] if row and row_min <= row["cy"] <= row_max else None
 
     if row_y(img) is not None:
         return img, ""
     at_top, drags = False, 0
     for _ in range(WORKSHOP_TOP_DRAGS + WORKSHOP_SCAN_DRAGS + 1):
-        thumb = scrollbar.thumb(img, WORKSHOP_TRACK)
+        thumb = scrollbar.thumb(img, track)
         if thumb is None:
             return img, SCAN_INCOMPLETE       # covered, or not the list: no drag
-        if not at_top and thumb[0] <= WORKSHOP_AT_TOP:
+        if not at_top and thumb[0] <= top_y:
             at_top, drags = True, 0
         if drags >= (WORKSHOP_SCAN_DRAGS if at_top else WORKSHOP_TOP_DRAGS):
             break
@@ -1444,8 +1488,8 @@ def check_page(screen, tap, sleep, log, cfg):
     if img is None:
         return "page did not open", None, False
     try:
-        if page == "workshop":
-            img, missing = _workshop_view(screen, sleep, img, tpl, cfg.get("label_dy", 0))
+        if page in LIST_VIEWS:
+            img, missing = _list_view(screen, sleep, img, tpl, page, cfg.get("label_dy", 0))
             if missing:
                 if img is not None:
                     _save_missing(name, img)
@@ -1660,13 +1704,23 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
 
 
 def _fmt_amount(value):
-    """Log number like the game's cost line: 9.9e9, 2.39e9, 6.85e11."""
-    if value is None:
-        return "?"
+    """Amount the way the game and the dashboard (fmtGame) write it: engineering
+    notation, exponent a multiple of 3, three digits: 9.90e9, 685e9, 13.6e12, 79275."""
     try:
-        return f"{float(value):.3g}".replace("e+0", "e").replace("e+", "e").replace("e-0", "e-")
+        number = float(value)
     except (TypeError, ValueError):
         return "?"
+    if not math.isfinite(number):
+        return "?"
+    if abs(number) < 1e5:
+        return str(round(number))
+    exp = math.floor(math.log10(abs(number)) / 3) * 3
+    mantissa = float(f"{number / 10 ** exp:.2e}")      # three significant digits
+    if abs(mantissa) >= 1000:                           # 999.6e3 rounds up to 1.00e6
+        exp += 3
+        mantissa = float(f"{number / 10 ** exp:.2e}")
+    decimals = 2 if abs(mantissa) < 10 else 1 if abs(mantissa) < 100 else 0
+    return f"{mantissa:.{decimals}f}e{exp}"
 
 
 def _cost_met(have, need):
