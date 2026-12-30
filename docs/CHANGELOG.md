@@ -10,6 +10,38 @@ the changes are in [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md); behavior is in
 Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
+## 2026-12-31
+### The floor Auto guard records what a request would do; requesting is a trial setting (branch `refactor/simplify-s5d-guard-request`)
+
+- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5d, shadow first. With
+  the default settings nothing the bot taps changes.
+- **Problem.** The guard (`features/floor_auto.py`) is a thread of its own
+  that takes the action lock and taps the floor Auto toggle on its own
+  judgement, beside the floor actuator that owns the same toggle. The plan is
+  that it only detects and asks for an urgent `floor_manager` run, whose
+  free-floor action switches Auto on anyway. How much slower that is than the
+  tap is not known.
+- **Change.** One "Auto is off" episode runs from the first read "off" to the
+  next read "on". At its start the guard journals whether a request was
+  possible (`floor_manager`'s Auto switch on): stage `floor_auto`, event
+  `off`, `would_request`, `mode`. At its end: event `on`, `after_s`, `by`
+  (tap / request / other). Counters `state.floor_auto_would_request` and
+  `floor_auto_requested`. New live setting `FLOOR_AUTO_GUARD_REQUEST`
+  (Settings -> Operation, default off): the guard queues the run (urgent,
+  origin `watcher` so the workflow's Auto switch is respected, expires after
+  20 s) and takes no lock and no capture; it taps as before when
+  `floor_manager` is off, the queue refuses, or Auto is still off 20 s after
+  the request. A hold or pause ends the episode, so a later "off" asks again
+  and never inherits an expired grace.
+- **Verified.** `tests/test_floor_auto.py`: the default path still confirms,
+  taps and verifies, with one `off` and one `on` record; one record per
+  episode, not per check; no request and a tap when `floor_manager` is off or
+  the queue refuses; request mode queues once and uses no lock, capture or
+  tap; the tap after the grace and after `floor_manager` is switched off; the
+  hold; the trigger's arguments.
+- **Unverified.** Not deployed. No number yet for how long a requested run
+  takes in the game; that needs the setting to be tried on the live bot.
+
 ## 2026-12-30
 ### The four star-park flags are one applied-claim record (branch `refactor/simplify-s5c-flag-views`)
 

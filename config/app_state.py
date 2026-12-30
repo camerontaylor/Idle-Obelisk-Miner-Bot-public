@@ -167,6 +167,8 @@ items_used = 0                       # confirmed item uses
 items_chest_batches = 0              # item chest openings
 items_relic_batches = 0              # relic chest openings
 floor_auto_restored = 0               # floor Auto switched back on by features/floor_auto.py
+floor_auto_would_request = 0          # ... times it found Auto off and a floor_manager request was possible (S5d shadow)
+floor_auto_requested = 0              # ... times it requested the run instead of tapping (FLOOR_AUTO_GUARD_REQUEST)
 
 # ========= Stars (features/stars.py) =========
 star_catcher_enabled = False
