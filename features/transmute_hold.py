@@ -28,7 +28,7 @@ fires one per 1.25 s, the same rate as auto-fire; held in rapid mode it fires
 hundreds per second - never hold outside slow mode.
 
 The bomb itself is not decided here: `_step()` reads the background input the
-last decision carries (`floors.last_decision[...].hand`), `{"bomb":
+last decision carries (`floors.S.last_decision[...].hand`), `{"bomb":
 "transmuter", "style": "hold"}`. A decision older than `HAND_MAX_AGE_S` counts
 as none. What the frame must still show (on the mine, the panel, the bomb
 selected, slow mode, charges left) is checked here.
@@ -331,9 +331,9 @@ def _decision(now=None):
     refreshed the bomb since, so acting on it would act on a stale picture."""
     try:
         from features import floors
-        last = getattr(floors, "last_decision", None)
+        last = getattr(floors.S, "last_decision", None)
         decision = last[0] if last else None
-        made = float(getattr(floors, "last_decision_ts", 0.0) or 0.0)
+        made = float(getattr(floors.S, "last_decision_ts", 0.0) or 0.0)
         if decision is None or not made or (time.time() if now is None else now) - made > HAND_MAX_AGE_S:
             return None
         return decision

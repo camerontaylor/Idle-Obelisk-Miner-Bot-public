@@ -191,8 +191,8 @@ def deepest_floor():
     _ensure_loaded()
     if getattr(state, "current_floor", None) is not None and not getattr(state, "current_floor_stale", False):
         note_floor(state.current_floor)
-    if getattr(floors, "_max_floor", None):
-        note_floor(floors._max_floor)     # saved with the run (the panel read is memory only)
+    if getattr(floors.S, "_max_floor", None):
+        note_floor(floors.S._max_floor)     # saved with the run (the panel read is memory only)
     return _run_deepest
 
 

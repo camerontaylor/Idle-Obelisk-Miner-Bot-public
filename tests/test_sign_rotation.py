@@ -40,15 +40,15 @@ def no_box(img):
 
 class HudSignTest(unittest.TestCase):
     def setUp(self):
-        floors._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
-        self.addCleanup(floors._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
+        floors.S._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
+        self.addCleanup(floors.S._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
                         rotated=False)
 
     def ref(self, img, floor=12, ts=1.0):
         """Two agreeing frames set the reference."""
         floors.note_hud_sign(img, floor, ts)
         floors.note_hud_sign(img, floor, ts + 0.5)
-        self.assertIsNotNone(floors._hud_sign["ref"])
+        self.assertIsNotNone(floors.S._hud_sign["ref"])
 
     def test_the_glyph_is_found_beside_the_telescope(self):
         crop = floors.hud_sign_crop(frame())
@@ -87,9 +87,9 @@ class HudSignTest(unittest.TestCase):
         img, changed = frame(), other_glyph(frame())
         floors.note_hud_sign(changed, 12, 1.0)                        # an overlay on the first frame
         floors.note_hud_sign(img, 12, 2.0)
-        self.assertIsNone(floors._hud_sign["ref"])
+        self.assertIsNone(floors.S._hud_sign["ref"])
         floors.note_hud_sign(img, 12, 3.0)
-        self.assertIsNotNone(floors._hud_sign["ref"])
+        self.assertIsNotNone(floors.S._hud_sign["ref"])
         self.assertFalse(floors.note_hud_sign(img, 12, 4.0))
 
     def test_a_new_floor_starts_over(self):
@@ -108,8 +108,8 @@ class StreamFeedTest(unittest.TestCase):
     def setUp(self):
         from features import workflows, detect_floor
         import config.app_state as state
-        floors._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
-        self.addCleanup(floors._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
+        floors.S._hud_sign.update(floor=None, ref=None, cand=None, misses=0, frame_ts=0.0, rotated=False)
+        self.addCleanup(floors.S._hud_sign.update, floor=None, ref=None, cand=None, misses=0, frame_ts=0.0,
                         rotated=False)
         for target, name, value in ((state, "floor_star_floor", 12), (state, "floor_applied", floor_view.record("star_park"))):
             p = mock.patch.object(target, name, value, create=True)
@@ -144,13 +144,13 @@ class SignsDueTest(unittest.TestCase):
         from features import workflows
         claim = {"activity": "star_follow", "floor": 12}
         decision = mock.Mock(claim=claim)
-        with mock.patch.object(floors, "_sign_floors_ts", 1000.0), \
-                mock.patch.object(floors, "_sign_looked", 1000.0), \
+        with mock.patch.object(floors.S, "_sign_floors_ts", 1000.0), \
+                mock.patch.object(floors.S, "_sign_looked", 1000.0), \
                 mock.patch.object(workflows, "_sign_rotation_on_park", return_value=True):
             self.assertTrue(workflows._star_signs_due(decision, 1000.0 + workflows.SIGN_ROTATION_MIN_S + 1))
             self.assertFalse(workflows._star_signs_due(decision, 1000.0 + 5))   # not right after a look
-        with mock.patch.object(floors, "_sign_floors_ts", 1000.0), \
-                mock.patch.object(floors, "_sign_looked", 1000.0), \
+        with mock.patch.object(floors.S, "_sign_floors_ts", 1000.0), \
+                mock.patch.object(floors.S, "_sign_looked", 1000.0), \
                 mock.patch.object(workflows, "_sign_rotation_on_park", return_value=False):
             self.assertFalse(workflows._star_signs_due(decision, 1100.0))
 

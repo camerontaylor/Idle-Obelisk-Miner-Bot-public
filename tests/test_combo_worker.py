@@ -131,8 +131,8 @@ class RowModelTest(unittest.TestCase):
     def test_an_old_decision_is_ignored(self):
         decision = _decision(ROW_STEPS)
         with _Env(None, floor=75, patch_decision=False), \
-                mock.patch.object(floors, "last_decision", (decision, {})), \
-                mock.patch.object(floors, "last_decision_ts",
+                mock.patch.object(floors.S, "last_decision", (decision, {})), \
+                mock.patch.object(floors.S, "last_decision_ts",
                                   time.time() - th.HAND_MAX_AGE_S - 5.0):
             self.assertIsNone(th._row())
             self.assertEqual(th.mode(), "off")           # the row's pulse is not used

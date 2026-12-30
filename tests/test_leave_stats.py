@@ -65,7 +65,7 @@ class LeaveStatsTest(unittest.TestCase):
 
     def test_the_paused_flag_comes_from_the_floor_module(self):
         from features import floors
-        with mock.patch.object(floors, "_drones_paused", True):
+        with mock.patch.object(floors.S, "_drones_paused", True):
             ls.begin("a", now=0.0)
         ls.end(now=1.0)
         self.assertEqual(state.workflow_leaves["a"]["paused_at_start"], 1)

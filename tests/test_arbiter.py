@@ -53,8 +53,8 @@ def make(floor=30, exact=True, guess=None, applied=None, exp=None, plenty=None, 
                         exact and floor is not None),
         "floor_guess": Belief(floor if exact else guess, "guess", NOW - 60, exact and floor is not None),
         "applied": (Belief(slot, "auto-fire slot (screen)", NOW - 1, True) if slot is not None
-                    else Belief(applied, "floors._applied (memory)", NOW - 60)),
-        "applied_memory": Belief(memory if slot is not None else applied, "floors._applied", None, False),
+                    else Belief(applied, "floors.S._applied (memory)", NOW - 60)),
+        "applied_memory": Belief(memory if slot is not None else applied, "floors.S._applied", None, False),
         "star_floor_active": Belief(star, "state", NOW), "parked_floor": Belief(parked, "move", NOW),
         "target_floor": Belief(target_floor, "state", NOW), "target_hold": Belief(target_hold, "state", NOW),
         "floor_hold_until": Belief(hold_until, "state", hold_until or None),
@@ -263,10 +263,10 @@ class GuessedFloorCheckTest(unittest.TestCase):
         from tests.test_autoplay import DATA
         img = cv2.imread(str(DATA / "floors/autofire_on_plenty.png"))
         floors.reset_after_prestige()
-        floors._world1_done = True     # no floor panel read
-        floors._max_floor = 45
-        floors._applied = "plenty"
-        floors._last_exp_count = 400
+        floors.S._world1_done = True     # no floor panel read
+        floors.S._max_floor = 45
+        floors.S._applied = "plenty"
+        floors.S._last_exp_count = 400
         logs = []
         rows = Belief(rows_with(**FLOOR_ROWS), "test", None)
         try:
@@ -285,9 +285,9 @@ class GuessedFloorCheckTest(unittest.TestCase):
                     mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")):
                 pre = beliefs.snapshot(remember=False)
                 floors.manage_autofire(lambda: img, lambda x, y: None, lambda s: None, lambda m: None)
-                self.assertIsNone(floors.last_trace["floor"])                 # the guess is unknown
-                self.assertEqual(floors.last_trace["slot"], "plenty")
-                self.assertEqual(floors.last_decision[0].bomb, "plenty")
+                self.assertIsNone(floors.S.last_trace["floor"])                 # the guess is unknown
+                self.assertEqual(floors.S.last_trace["slot"], "plenty")
+                self.assertEqual(floors.S.last_decision[0].bomb, "plenty")
                 rec = arbiter.shadow_check(pre, "", logs.append)
             self.assertEqual(rec["mode"], "cutover")           # the check's own decision
             self.assertEqual(rec["decision"]["bomb"], "plenty")
@@ -296,7 +296,7 @@ class GuessedFloorCheckTest(unittest.TestCase):
             self.assertEqual(rec["differs"], [])
         finally:
             floors.reset_after_prestige()
-            floors.last_trace.clear()
+            floors.S.last_trace.clear()
             arbiter._latest = None
             arbiter._last_diffs.clear()
 
@@ -375,29 +375,29 @@ class ShadowTest(unittest.TestCase):
             state.current_floor, state.current_floor_stale = 64, False
             state.current_floor_source, state.current_floor_ts = "banner", NOW - 3
             state.floor_applied, state.target_floor, state.target_hold = None, None, ""
-            floors._applied = "mega"
-            floors._last_destruct.update(mega=500, infinity=100)
-            floors._last_exp_count = 0
-            floors._panel_read_ts = NOW - 1
+            floors.S._applied = "mega"
+            floors.S._last_destruct.update(mega=500, infinity=100)
+            floors.S._last_exp_count = 0
+            floors.S._panel_read_ts = NOW - 1
             pre = beliefs.snapshot(NOW)
             with tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(arbiter, "_journal_path", return_value=os.path.join(tmp, "d.jsonl")), \
                     mock.patch("features.floor_auto._blocked", return_value=""):
-                floors.last_trace.clear()
-                floors.last_trace.update(autofire="mega", chain="running", drone="off", slot="mega", slot_ts=NOW - 1)
+                floors.S.last_trace.clear()
+                floors.S.last_trace.update(autofire="mega", chain="running", drone="off", slot="mega", slot_ts=NOW - 1)
                 rec = arbiter.shadow_check(pre, "unchanged", logs.append, now=NOW)
                 self.assertEqual(rec["mode"], "shadow")
                 self.assertEqual(rec["decision"]["bomb"], "mega")
                 self.assertEqual(rec["differs"], [])
                 self.assertEqual(logs, [])
                 self.assertEqual(rec["beliefs"]["floor"]["value"], 64)
-                floors.last_trace["autofire"] = "exp"
+                floors.S.last_trace["autofire"] = "exp"
                 for _ in range(3):
                     rec = arbiter.shadow_check(pre, "switched to exp", logs.append, now=NOW)
                 self.assertEqual(rec["repeat"], 3)
                 self.assertEqual(len(logs), 1)                     # logged once, counted in the journal
                 self.assertIn("[ARBITER] shadow differs (exp_autofire): autofire actuated=exp decision=mega", logs[0])
-                floors.last_trace["autofire"] = "mega"
+                floors.S.last_trace["autofire"] = "mega"
                 arbiter.shadow_check(pre, "unchanged", logs.append, now=NOW)
                 self.assertEqual(len(logs), 2)
                 self.assertIn("agrees again", logs[1])
@@ -414,9 +414,9 @@ class ShadowTest(unittest.TestCase):
             for k, v in saved.items():
                 setattr(state, k, v)
             floors.reset_after_prestige()
-            floors._last_destruct.clear()
-            floors.last_trace.clear()
-            floors._panel_read_ts = 0.0
+            floors.S._last_destruct.clear()
+            floors.S.last_trace.clear()
+            floors.S._panel_read_ts = 0.0
 
     def test_snapshot_reads_without_writing(self):
         from features import floors
@@ -426,7 +426,7 @@ class ShadowTest(unittest.TestCase):
                     mock.patch.object(state, "current_floor_stale", True, create=True), \
                     mock.patch.object(state, "floor_applied", floor_view.record("star_follow"), create=True), \
                     mock.patch.object(state, "floor_star_floor", 22, create=True):
-                floors._applied = "exp"
+                floors.S._applied = "exp"
                 snap = beliefs.snapshot(NOW)
                 self.assertFalse(snap["floor"].exact)
                 self.assertEqual((snap["floor_guess"].value, snap["floor_guess"].exact), (22, False))
@@ -459,20 +459,20 @@ class ClaimMemoryTest(unittest.TestCase):
         read)."""
         from features import floors
         from features.policy import activities
-        saved = floors.last_decision
+        saved = floors.S.last_decision
         try:
             memory = {}
             pre = make(floor=30, delve_live=True, hold_until=NOW + 100,
                        wf={"contracts_delve": True, "auto_prestige": False})
-            floors.last_decision = (arbiter.decide(pre, NOW), pre)
+            floors.S.last_decision = (arbiter.decide(pre, NOW), pre)
             with mock.patch("features.beliefs.snapshot", return_value=pre), \
-                    mock.patch.object(floors, "last_trace", {}), \
+                    mock.patch.object(floors.S, "last_trace", {}), \
                     mock.patch.object(activities, "memory", return_value=memory), \
                     mock.patch.object(arbiter, "_finish", return_value={}):
                 self.assertIsNotNone(arbiter.shadow_check(pre, now=NOW))
             self.assertNotIn("delve", memory)
         finally:
-            floors.last_decision = saved
+            floors.S.last_decision = saved
 
 
 if __name__ == "__main__":

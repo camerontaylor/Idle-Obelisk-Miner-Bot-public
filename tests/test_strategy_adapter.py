@@ -98,7 +98,7 @@ class ParityGridTest(unittest.TestCase):
                         "SELL_SURPLUS", "PRESTIGE_TRANSMUTER", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
                         "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL")}
         self._saved_workflows = state.workflows
-        self._saved_world1 = floors._world1_done
+        self._saved_world1 = floors.S._world1_done
         self.addCleanup(self.restore)
 
     def restore(self):
@@ -110,7 +110,7 @@ class ParityGridTest(unittest.TestCase):
                 # False in the old helpers and leak into the next test module.
                 delattr(s, key)
         state.workflows = self._saved_workflows
-        floors._world1_done = self._saved_world1
+        floors.S._world1_done = self._saved_world1
         policy._last_record = None
 
     def test_every_setting_combination_matches_the_old_helpers(self):

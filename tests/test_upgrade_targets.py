@@ -79,7 +79,7 @@ class _Base(unittest.TestCase):
         targets._caps.clear()
         targets._on_done_retry.clear()
         floors.reset_after_prestige()
-        floors._max_floor = 72
+        floors.S._max_floor = 72
         # the status text names the miner's floor: not one left by another test
         floor = mock.patch("config.app_state.current_floor", None)
         floor.start()
@@ -556,7 +556,7 @@ class UpgradesTickTest(_Base):
         self.assertIsNone(targets._armed_saved())
 
     def test_arm_floor_gates_arming(self):
-        floors._max_floor = 71
+        floors.S._max_floor = 71
         with mock.patch.object(targets, "check_upgrades_page") as check:
             r = self.tick()
         self.assertEqual(r, "waiting for deepest floor 72 (deepest 71)")
@@ -889,7 +889,7 @@ class UpgradesTickTest(_Base):
         self.assertEqual(state.target_floor, 65)
         self.assertEqual(targets.level_read(NAME), 13)
         floors.reset_after_prestige()
-        floors._max_floor = 65
+        floors.S._max_floor = 65
 
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "bar short", _info(13, bar_have=1e9), False
