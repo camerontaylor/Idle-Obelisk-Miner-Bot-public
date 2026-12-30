@@ -89,7 +89,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_quick_settings_have_their_place(self):
         rows = {row["key"]: row for row in registry.quick(s)}
-        for key in ("STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_CHASE_FROM_FLOOR"):
+        for key in ("STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_CHASE_FROM_FLOOR", "STAR_AVOID_BOMB_PENALTY"):
             self.assertEqual(rows[key]["place"], "stars", key)
         self.assertEqual(rows["PRESTIGE_HOLD_MAX_MIN"]["place"], "prestige")
         self.assertEqual(rows["PRESTIGE_HOLD_MAX_MIN"]["label"], "Wait for buffs, at most")
