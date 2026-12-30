@@ -11,6 +11,15 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### The leave statistics are journaled every ten minutes (branch `fix/leave-stats-journal-10min`)
+
+- **Problem.** `features/leave_stats.py` keeps its table in memory and wrote
+  it to the journal once an hour. On 2026-12-31 the bot was restarted for a
+  deploy every 15 to 40 minutes, so no line was ever written.
+- **Change.** `JOURNAL_EVERY_S` 3600 -> 600. Each line is the whole table
+  since the start of the process.
+- **Verified.** `tests/test_leave_stats.py` (uses the constant). Not deployed.
+
 ### Test window A on the live bot: the floor check now switches its controls from the Decision (local config)
 
 - **Why a window.** The live preset is `deep` (prestige never) and the bot

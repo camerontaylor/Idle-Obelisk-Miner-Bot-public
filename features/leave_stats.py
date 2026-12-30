@@ -13,7 +13,7 @@ then stays on the mine (a needless resume of a pause the owner's row wants).
 This module only counts. Per top-level workflow run it notes whether the
 drones were paused at the start, whether a tap left the mine, after how many
 seconds, and whether the hook switched the drones on. `state.workflow_leaves`
-holds the totals per workflow; once an hour of runs the table is journaled
+holds the totals per workflow; every ten minutes of runs the table is journaled
 (stage `leave_stats` in temp/decisions.jsonl). Nothing reads it to act.
 """
 import threading
@@ -21,7 +21,10 @@ import time
 
 import config.app_state as state
 
-JOURNAL_EVERY_S = 3600.0
+# The table is in memory: a restart starts it again. Ten minutes, not an hour,
+# so a night of deploys (restarts 15 to 40 minutes apart on 2026-12-31) still
+# leaves lines. Each line is the whole table since the start.
+JOURNAL_EVERY_S = 600.0
 NO_WORKFLOW = "(no workflow)"
 _FIELDS = ("runs", "paused_at_start", "left", "left_paused", "stayed_paused", "resumed_by_hook")
 
