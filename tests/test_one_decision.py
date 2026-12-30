@@ -153,6 +153,55 @@ class DecisionVsLiveTest(unittest.TestCase):
         self.assertEqual(arbiter.compare(d, {}, "plenty", now=NOW)[0], [])
 
 
+class DecisionControlsTest(unittest.TestCase):
+    """S5b: with FLOOR_CHECK_USES_DECISION the floor check actuates the
+    Decision's controls; otherwise, and whenever the Decision cannot be
+    trusted for them, its own table answers."""
+
+    def _controls(self, setting=True, decision="default", published=True):
+        import types
+        import config.settings as s
+        if decision == "default":
+            decision = types.SimpleNamespace(chain="running", chain_because="strategy row", drone_mode="exp",
+                                             drone_because="row 2", toggles={"cherry": "paused"},
+                                             right_toggle="paused", mine_holds=True)
+        last = None if decision is None else (decision, {})
+        with mock.patch.object(s, "FLOOR_CHECK_USES_DECISION", setting, create=True), \
+                mock.patch.object(floors, "last_decision", last), \
+                mock.patch.object(floors, "_decision_check", 7), \
+                mock.patch.object(floors, "_decision_published", 7 if published else 6):
+            return floors._decision_controls()
+
+    def test_off_by_default_and_in_the_registry_as_a_live_setting(self):
+        from config import registry
+        setting = next(x for x in registry.SETTINGS if x.key == "FLOOR_CHECK_USES_DECISION")
+        self.assertIs(setting.default, False)
+        self.assertIn("FLOOR_CHECK_USES_DECISION", registry.LIVE_KEYS)
+        self.assertIsNone(self._controls(setting=False))
+
+    def test_the_decisions_five_answers(self):
+        self.assertEqual(self._controls(), ("running", "exp", "row 2", {"cherry": "paused"}, "paused"))
+
+    def test_the_tables_answer_without_a_decision_of_this_check(self):
+        self.assertIsNone(self._controls(decision=None))
+        self.assertIsNone(self._controls(published=False))          # an earlier check's decision
+
+    def test_a_decision_whose_tables_failed_is_not_used(self):
+        import types
+        failed = types.SimpleNamespace(chain="paused", chain_because="table error: KeyError: 'x'", drone_mode="off",
+                                       drone_because="", toggles=None, right_toggle=None, mine_holds=None)
+        self.assertIsNone(self._controls(decision=failed))
+
+    def test_the_toggles_are_a_copy(self):
+        import types
+        toggles = {"cherry": "paused"}
+        decision = types.SimpleNamespace(chain="running", chain_because="", drone_mode="off", drone_because="",
+                                         toggles=toggles, right_toggle=None, mine_holds=False)
+        got = self._controls(decision=decision)
+        got[3]["cherry"] = None                                       # the pause guard edits its own dict
+        self.assertEqual(toggles, {"cherry": "paused"})
+
+
 class StarStepJournalTest(unittest.TestCase):
     def test_the_given_decision_is_journaled_without_deciding_again(self):
         b = make(floor=30, plenty=500, wf={"auto_prestige": False})

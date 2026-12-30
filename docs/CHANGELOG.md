@@ -115,6 +115,38 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified: the real bot and the live dashboard. Deploy: back up
   `config/user_settings.json`, then restart.
 
+### The floor check can switch its controls from the one Decision (S5b, trial setting; branch `refactor/simplify-s5b-actuate-decision`)
+
+- Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), PR S5b. With the default
+  settings the bot switches exactly what it switched before.
+- **Problem.** `_manage_autofire` asked the Chain, pause-mode, toggle and
+  right-toggle tables itself (`facts.live`), switched them, and only then
+  made the Decision for the bomb, which had asked the same tables again
+  (`facts.build`). Two evaluations per check, kept equal by a comparison.
+- **Evidence.** The comparison of S5a ran on the live bot from 00:53 to
+  03:03 on 2026-12-31 over six restarts: 253 checks, no difference. All 253
+  had the claim `star_park` (floors 76 to 86), so a climb, a delve and a
+  target hold are not covered yet. That is why this is a setting.
+- **Change.** The check now does its reads of the first frame (counts, slot,
+  the slot's sync with `_applied`) before anything is switched, makes the
+  Decision once, and then switches the toggles and the pause mode. The taps
+  keep their order: toggles, pause mode, bomb. New live setting
+  `FLOOR_CHECK_USES_DECISION` (Settings -> Operation, default off): on, the
+  five answers (`chain`, `drone_mode`, `toggles`, `right_toggle`,
+  `mine_holds`) are the Decision's, unless this check made no Decision or
+  the Decision's own tables failed; then, and with the setting off, the
+  check's own answers are used as before. `last_trace["controls_from"]`
+  says which. The own answers are still computed and still compared.
+- **Behaviour change with the setting off.** The Decision is published to
+  the pulse worker a moment earlier (before the toggle taps instead of after
+  them). Nothing else.
+- **Verified.** `tests/test_autoplay.py`: the same check with the setting off
+  and on gives the same toggle wants, toggles before the bomb tap, and a
+  doctored Decision answer reaches the toggles only through the setting.
+  `tests/test_one_decision.py` (5 new): off by default and live, the five
+  answers, no Decision of this check, a Decision with failed tables, the
+  toggles copied. Full Python suite (4,091) before the last test was added.
+- **Unverified.** Not deployed; the setting has not been on in the game.
 ### Counted: which workflow runs leave the mine with paused drones; the idle Items run is quiet (branch `feat/simplify-s6-leave-stats`)
 
 - Phase S6 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), old R9 ("`leaves_mine`
