@@ -56,8 +56,7 @@ class WatchDisplayTests(unittest.TestCase):
         from features import arbiter, beliefs
         from features.actuators import floor as floor_actuator
         floors = types.SimpleNamespace(manage_autofire=Mock(return_value="switched to exp"),
-                                       parse_range=Mock(return_value=None),
-                                       star_prefer=Mock(return_value=(None, "")))
+                                       )
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
         claim = {"activity": "target_farm", "floor": 19, "expires": None, "why": "test"}
         # The current floor is read exactly, so the move needs no panel read first.

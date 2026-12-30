@@ -18,7 +18,7 @@ from features.policy import combos
 
 NOW = 1_000_000.0
 CFG = {"stocks_start": 100, "destruct_min": 50, "mine_holds": False, "mine_holds_min_floor": 90,
-       "star_max_floor": 48, "star_chase_maxed": False, "star_zone": None, "veins_last_floor": 78,
+       "star_max_floor": 48, "star_chase_maxed": False, "star_priority": (), "veins_last_floor": 78,
        "vein_swap": "plenty", "delve_hold_s": 45.0, "deep_hold_floor": 0, "climb_floor": 102}
 HOLD_HAND = {"bomb": "transmuter", "style": "hold"}
 _PRESET = object()

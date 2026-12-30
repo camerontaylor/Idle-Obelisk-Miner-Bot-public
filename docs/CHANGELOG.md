@@ -75,6 +75,50 @@ Local, unversioned changes (`config/user_workflows.json`,
 - Not verified: the live dashboard and the real bot (not touched). Needs a bot restart
   (the page template changed; a fast-forward alone would serve new scripts to the old
   page).
+### Star priority: one ordered tag list replaces Star zone and Star sign (branch `feat/star-priority`)
+
+- Owner 2026-12-30: "Add and choose a new star zone selection mode which chooses the
+  cheapest star", then the preferred form: a grouped select (meta references, vein
+  locations, stars, worlds) feeding an ordered multiselect, the logic consolidated to
+  priorities, bomb penalty and maxed stars still respected, a later tag disambiguating an
+  earlier one, and "deepest" always the last entry. Spec: [STAR_PRIORITY.md](STAR_PRIORITY.md).
+- New live setting `stars.STAR_PRIORITY` (Home card "Run settings" as "Star priority",
+  default `target_veins`, which is what `auto` was). `STAR_PREFER_ZONE` and `STAR_SIGN`
+  are gone, with `floors.star_prefer`, `StarPrefer`, `star_rank_mode`, `STAR_FLOOR_TIERS`,
+  `parse_range`, `zodiac.wanted` and `bomb_policy.prefer_ranges / in_prefer / prefer_text`.
+- New order `cheapest`: the star whose next level costs the fewest stars
+  (`game/star_costs.py` at the level of the stats export). New `shallowest`. The five
+  missing vein zones (Jurassic, Roman, Industrial, Warfront, Neon) and the worlds
+  (`w1`, `w2`, `w3`) are tags. Removed choices: `stone_lowest`, `stone_2_7`,
+  `virtual+cloud`, `valley+stone`, `roman_or_w2w1` (each is a list now).
+- The rule is pure, `features/star_priority.py` `choose`; `floors.pick_sign` keeps the
+  bomb penalty and level cap filters in front of it and gathers the live facts.
+- Behaviour changes, both intended: (1) a star named in the list is skipped at its level
+  cap like any other (`STAR_SIGN` was chased past it); (2) with `stone`, `shallowest`
+  (platinize, or a saved `stone_lowest`) and no Stone star floor, the shallowest star
+  floor is picked where the deepest was.
+- New registry kind `tags` (`groups=`), validated as a list of distinct known tags, also
+  in a build target's `when_done`. Widget `web/static/js/dashboard-tags.js`: numbered
+  chips with "earlier" and "remove", a grouped "Add" select, on the Settings tab and the
+  Run settings card. `index.html` loads a new script file, so the deploy needs a restart.
+- Migration (`config/settings_migration.py`): a saved zone and sign become the list on
+  load (sign first), the old keys are RETIRED rows; `roman_or_w2w1` becomes
+  `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1`, which is the
+  same floor order. A posted old key (stale tab) changes nothing once the list is saved.
+- CRQ review of dc56b2a0 (request 190e1d58): two minor findings, both fixed. The widget
+  gives the focus back to the control that was used after its redraw (or to "Add"), and
+  the Run settings card sends one save per field at a time: an edit made while a save is
+  on its way is kept (the latest only) and sent after it, so undoing an edit mid-save is
+  no longer dropped. This holds for every Run settings field, not only the tag list.
+- Verified: `tests.test_star_priority` (new), `tests.test_zodiac`, `test_veinmorph`,
+  `test_policy_activities`, `test_policy_facts`, `test_arbiter`, `test_targets`,
+  `test_build_targets`, `test_config_safety`, `test_settings_retired`,
+  `test_settings_migration`, `test_settings_patch_api`, `test_settings_layout`,
+  `test_watch_display`, `test_autoplay` (one timing test there,
+  `test_next_frame_is_taken_during_the_hold`, failed once under load and is not touched
+  by this change); `node --test tests/*.cjs` (203, with the new
+  `test_dashboard_tags.cjs`); the widget at 390 px in `tools/dashboard_preview.py` on both
+  cards (no horizontal overflow). Not verified in game: the pick on live star floors.
 
 ### Mine holds can take the frame loop's frame; a capture of their own stays the default (branch `feat/simplify-s6-mine-holds-frames`)
 

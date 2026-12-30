@@ -1,4 +1,5 @@
-"""STAR_SIGN: star chasing goes for one zodiac sign (owner 2026-12-13, Scorpio)."""
+"""Zodiac signs on the star floors and floors.pick_sign (the sign tags of
+STAR_PRIORITY; first built as STAR_SIGN, owner 2026-12-13, Scorpio)."""
 import json
 import tempfile
 import unittest
@@ -84,137 +85,115 @@ class SignReadTest(unittest.TestCase):
 
 
 class PickSignTest(unittest.TestCase):
+    """floors.pick_sign with a STAR_PRIORITY tag list (docs/STAR_PRIORITY.md);
+    the rule itself is covered in tests/test_star_priority.py."""
+
+    LEVELS = {"aries": 20, "scorpio": 40, "sagittarius": 15}
+
     def setUp(self):
         self._names = floors._sign_names
         floors._sign_names = {22: "aries", 40: "scorpio", 59: "sagittarius"}
+        patches = [mock.patch.object(zodiac, "levels", lambda: dict(self.LEVELS)),
+                   mock.patch.object(zodiac, "cap_bonus", lambda: 1),
+                   mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def tearDown(self):
         floors._sign_names = self._names
 
-    def test_the_wanted_sign_wins_over_deeper_and_zone(self):
-        with mock.patch.object(s, "STAR_SIGN", "scorpio", create=True):
-            self.assertEqual(floors.pick_sign([22, 40, 59]), 40)
-            self.assertEqual(floors.pick_sign([22, 40, 59], prefer=(19, 24)), 40)
+    def test_a_named_sign_wins_over_deeper_and_zone(self):
+        self.assertEqual(floors.pick_sign([22, 40, 59], ("scorpio",)), 40)
+        self.assertEqual(floors.pick_sign([22, 40, 59], ("scorpio", "virtual")), 40)
 
-    def test_absent_sign_falls_back_to_the_old_rules(self):
-        with mock.patch.object(s, "STAR_SIGN", "scorpio", create=True):
-            self.assertEqual(floors.pick_sign([22, 59]), 59)
-            self.assertEqual(floors.pick_sign([22, 59], prefer=(19, 24)), 22)
+    def test_an_absent_sign_is_skipped(self):
+        self.assertEqual(floors.pick_sign([22, 59], ("scorpio",)), 59)
+        self.assertEqual(floors.pick_sign([22, 59], ("scorpio", "virtual")), 22)
 
-    def test_any_keeps_the_old_rules(self):
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
+    def test_an_empty_list_is_the_deepest(self):
+        self.assertEqual(floors.pick_sign([22, 40, 59], ()), 59)
+
+    def test_the_live_setting_is_read_when_no_list_is_given(self):
+        with mock.patch.object(s, "STAR_PRIORITY", ["virtual"], create=True):
+            self.assertEqual(floors.star_priority(), ("virtual",))
+            self.assertEqual(floors.pick_sign([22, 40, 59]), 22)
+        with mock.patch.object(s, "STAR_PRIORITY", "virtual", create=True):   # not a list: deepest
+            self.assertEqual(floors.star_priority(), ())
             self.assertEqual(floors.pick_sign([22, 40, 59]), 59)
-        self.assertIsNone(zodiac.wanted() if getattr(s, "STAR_SIGN", "any") == "any" else None)
 
     def test_most_left_picks_the_sign_furthest_from_its_cap(self):
         # aries 20/21 (1 left), scorpio 40/51 (11 left), sagittarius 15/16 (1)
-        levels = {"aries": 20, "scorpio": 40, "sagittarius": 15}
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
-             mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            self.assertEqual(floors.pick_sign([22, 40, 59]), 40)
-            # without scorpio the two 1-left signs tie, so the deepest wins
-            self.assertEqual(floors.pick_sign([22, 59]), 59)
+        self.assertEqual(floors.pick_sign([22, 40, 59], ("most_left",)), 40)
+        # without scorpio the two 1-left signs tie, so the deepest wins
+        self.assertEqual(floors.pick_sign([22, 59], ("most_left",)), 59)
 
     def test_least_level_picks_the_lowest_level_sign(self):
         # sagittarius is the lowest level, although scorpio has more to gain
-        levels = {"aries": 20, "scorpio": 40, "sagittarius": 15}
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "least_level", create=True), \
-             mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            self.assertEqual(floors.pick_sign([22, 40, 59]), 59)
-            # without sagittarius, aries (20) is lower than scorpio (40)
-            self.assertEqual(floors.pick_sign([22, 40]), 22)
+        self.assertEqual(floors.pick_sign([22, 40, 59], ("least_level",)), 59)
+        self.assertEqual(floors.pick_sign([22, 40], ("least_level",)), 22)
 
-    def test_the_wanted_sign_still_beats_the_level_order(self):
-        levels = {"aries": 20, "scorpio": 40, "sagittarius": 15}
-        with mock.patch.object(s, "STAR_SIGN", "aries", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
-             mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            self.assertEqual(floors.pick_sign([22, 40, 59]), 22)
+    def test_cheapest_picks_the_lowest_next_level_cost(self):
+        # next level: aries 20 -> 10408, scorpio 40 -> 34939, sagittarius 15 -> 11369
+        self.assertEqual(floors.pick_sign([22, 40, 59], ("cheapest",)), 22)
+        self.assertEqual(floors.pick_sign([40, 59], ("cheapest",)), 59)
 
-    def test_level_order_falls_back_when_nothing_can_be_ranked(self):
-        # no export at all, and an unread glyph: both fall through to deepest
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            with mock.patch.object(zodiac, "levels", lambda: {}):
-                self.assertEqual(floors.pick_sign([22, 40, 59]), 59)
-            with mock.patch.object(zodiac, "levels", lambda: {"aries": 20}):
-                # only floor 22 can be ranked, so it wins over the deeper two
-                self.assertEqual(floors.pick_sign([22, 40, 59]), 22)
+    def test_a_sign_before_an_order_wins(self):
+        self.assertEqual(floors.pick_sign([22, 40, 59], ("aries", "most_left")), 22)
 
-    def test_platinize_keeps_its_stone_floors_over_the_level_order(self):
-        """The level order must not drag platinize off Stone: star_prefer()
-        returns its own StarPrefer(lowest=True) whatever the setting says."""
-        levels = {"aries": 20, "scorpio": 40, "sagittarius": 15}
-        prefer = floors.StarPrefer((1, 8), lowest=True)
-        floors._sign_names = {4: "aries", 40: "scorpio", 59: "sagittarius"}
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "most_left", create=True), \
-             mock.patch.object(zodiac, "levels", lambda: levels), \
-             mock.patch.object(zodiac, "cap_bonus", lambda: 1), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            # scorpio (floor 40) has by far the most levels left, but floor 4
-            # is the one inside the Stone range: an explicit prefer wins
-            self.assertEqual(floors.pick_sign([4, 40, 59], prefer), 4)
-            # and without the prefer the level order does choose scorpio
-            self.assertEqual(floors.pick_sign([4, 40, 59]), 40)
+    def test_an_order_skips_what_it_cannot_rank(self):
+        # no export at all: the order is skipped and the deepest wins
+        with mock.patch.object(zodiac, "levels", lambda: {}):
+            self.assertEqual(floors.pick_sign([22, 40, 59], ("most_left",)), 59)
+        # only floor 22 can be ranked, so it wins over the deeper two
+        with mock.patch.object(zodiac, "levels", lambda: {"aries": 20}):
+            self.assertEqual(floors.pick_sign([22, 40, 59], ("most_left",)), 22)
 
-    def test_level_order_asks_for_no_zone_range(self):
-        for mode in ("most_left", "least_level"):
-            with self.subTest(mode=mode), \
-                 mock.patch.object(s, "STAR_PREFER_ZONE", mode, create=True):
-                self.assertEqual(floors.star_rank_mode(), mode)
-                prefer, note = floors.star_prefer()
-                self.assertIsNone(prefer)
-                self.assertIn(mode, note)
-        with mock.patch.object(s, "STAR_PREFER_ZONE", "deepest", create=True):
-            self.assertIsNone(floors.star_rank_mode())
+    def test_platinize_overrides_the_setting_with_the_lowest_stone_floor(self):
+        from features.policy import strategy as policy
+        floors._sign_names = {2: "aries", 4: "aries", 40: "scorpio", 59: "sagittarius"}
+        with mock.patch.object(s, "STAR_PRIORITY", ["most_left"], create=True):
+            self.assertEqual(floors.pick_sign([2, 4, 40, 59]), 40)
+            with mock.patch.object(policy, "current",
+                                   return_value=mock.Mock(floor_mode="platinize")):
+                self.assertEqual(floors.star_priority(), ("stone", "shallowest"))
+                self.assertEqual(floors.pick_sign([2, 4, 40, 59]), 2)
 
-    def test_roman_or_w2w1_orders_the_floors_by_band(self):
-        """Owner 2026-12-29: 79 and deeper first, then 66 and shallower (72 until
-        2026-12-30), and
-        the floors between last; the deepest inside the winning band."""
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "roman_or_w2w1", create=True), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            self.assertEqual(floors.pick_sign([22, 59, 75, 79, 83]), 83)
-            self.assertEqual(floors.pick_sign([22, 66, 67, 72, 78]), 66)
-            self.assertEqual(floors.pick_sign([22, 59, 75]), 59)
-            self.assertEqual(floors.pick_sign([73, 75]), 75)
-            # an explicit range (platinize, the Veinmorpher spend) still wins
-            self.assertEqual(floors.pick_sign([22, 59, 83], prefer=(19, 24)), 22)
-            prefer, note = floors.star_prefer()
-            self.assertIsNone(prefer)              # no Veinmorpher range, as with deepest
-            self.assertIn("roman_or_w2w1", note)
-            self.assertIsNone(floors.star_rank_mode())
-        with mock.patch.object(s, "STAR_SIGN", "scorpio", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "roman_or_w2w1", create=True), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
-            floors._sign_names = {22: "scorpio", 83: "aries"}
-            self.assertEqual(floors.pick_sign([22, 83]), 22)     # STAR_SIGN comes first
-        self.assertIn("roman_or_w2w1", registry.by_key("STAR_PREFER_ZONE").choices)
+    def test_roman_then_the_worlds(self):
+        """Owner 2026-12-30: roman, w2, w1 replaces the band table of
+        roman_or_w2w1."""
+        tags = ("roman", "w2", "w1")
+        with mock.patch.object(s, "STAR_AVOID_BOMB_PENALTY", False, create=True):
+            self.assertEqual(floors.pick_sign([22, 59, 75, 79, 83], tags), 83)
+            self.assertEqual(floors.pick_sign([22, 66, 75], tags), 66)
+            self.assertEqual(floors.pick_sign([22, 75], tags), 22)
+            self.assertEqual(floors.pick_sign([73, 75], tags), 75)
 
-    def test_both_level_orders_are_offered_by_the_setting(self):
-        setting = registry.by_key("STAR_PREFER_ZONE")
-        self.assertIn("most_left", setting.choices)
-        self.assertIn("least_level", setting.choices)
-        self.assertIn("deepest", setting.choices)          # unchanged default route
-        self.assertIn("STAR_PREFER_ZONE", registry.LIVE_KEYS)
+    def test_the_migrated_roman_or_w2w1_keeps_its_floor_order(self):
+        from config import settings_migration
+        tags = settings_migration.star_priority_from_legacy("roman_or_w2w1", "any")
+        with mock.patch.object(s, "STAR_AVOID_BOMB_PENALTY", False, create=True):
+            self.assertEqual(floors.pick_sign([22, 59, 75, 79, 83, 95], tags), 95)
+            self.assertEqual(floors.pick_sign([22, 66, 67, 72, 78], tags), 66)
+            self.assertEqual(floors.pick_sign([22, 59, 75], tags), 59)
+            self.assertEqual(floors.pick_sign([22, 75], tags), 22)
+            self.assertEqual(floors.pick_sign([73, 75], tags), 75)
 
-    def test_setting_is_live_and_lists_every_sign(self):
-        setting = registry.by_key("STAR_SIGN")
-        self.assertEqual(setting.default, "any")
-        self.assertEqual(set(setting.choices) - {"any"}, set(zodiac.SIGNS))
-        self.assertIn("STAR_SIGN", registry.LIVE_KEYS)
+    def test_setting_is_live_quick_and_offers_every_sign_and_zone(self):
+        from game import zones
+        setting = registry.by_key("STAR_PRIORITY")
+        groups = dict(setting.groups)
+        self.assertEqual(setting.kind, "tags")
+        self.assertEqual(setting.default, ("target_veins",))
+        self.assertEqual(groups["Stars"], zodiac.SIGNS)
+        self.assertEqual(groups["Vein zones"], zones.ZONE_ORDER)
+        self.assertEqual(groups["Worlds"], ("w1", "w2", "w3"))
+        self.assertEqual(groups["Meta"],
+                         ("target_veins", "cheapest", "most_left", "least_level", "deepest", "shallowest"))
+        self.assertIn("STAR_PRIORITY", registry.LIVE_KEYS)
+        self.assertIn("STAR_PRIORITY", registry.QUICK_KEYS)
+        for gone in ("STAR_PREFER_ZONE", "STAR_SIGN"):
+            self.assertIsNone(registry.by_key(gone))
 
     def test_sign_note(self):
         self.assertEqual(floors.sign_note(), " (22 aries, 40 scorpio, 59 sagittarius)")
@@ -248,32 +227,31 @@ class MaxedSignTest(unittest.TestCase):
         self.assertEqual(zodiac.levels_from_export({"stats": {"stars_star_level_array": "x"}}), {})
 
     def test_only_signs_at_their_cap_are_maxed(self):
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
-            self.assertEqual(zodiac.maxed_signs(), {"sagittarius"})
-            self.assertEqual(zodiac.maxed_signs({"leo": 3, "virgo": 24}), {"leo"})
+        self.assertEqual(zodiac.maxed_signs(), {"sagittarius"})
+        self.assertEqual(zodiac.maxed_signs({"leo": 3, "virgo": 24}), {"leo"})
 
-    def test_the_wanted_sign_is_never_maxed(self):
-        with mock.patch.object(s, "STAR_SIGN", "sagittarius", create=True):
-            self.assertEqual(zodiac.maxed_signs(), frozenset())
-            self.assertEqual(floors.pick_sign([22, 46]), 46)
+    def test_a_named_sign_at_its_cap_is_skipped_too(self):
+        """Owner 2026-12-30: naming a star must not chase it past its cap
+        (STAR_SIGN did)."""
+        self.assertEqual(floors.pick_sign([22, 46], ("sagittarius",)), 22)
+        self.assertIsNone(floors.pick_sign([46], ("sagittarius",)))
+        self.assertEqual(floors.pick_sign([46], ("sagittarius",), maxed_ok=True), 46)
 
     def test_pick_sign_skips_maxed_floors(self):
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
-            self.assertEqual(floors.pick_sign([22, 40, 46]), 40)
-            self.assertEqual(floors.pick_sign([22, 46], prefer=(40, 48)), 22)
-            self.assertIsNone(floors.pick_sign([46]))
-            self.assertTrue(floors.sign_maxed(46))
-            self.assertFalse(floors.sign_maxed(40))
-            self.assertFalse(floors.sign_maxed(None))
-            self.assertIn("46 sagittarius maxed", floors.sign_note())
+        self.assertEqual(floors.pick_sign([22, 40, 46], ()), 40)
+        self.assertEqual(floors.pick_sign([22, 46], ("deepsea",)), 22)
+        self.assertIsNone(floors.pick_sign([46], ()))
+        self.assertTrue(floors.sign_maxed(46))
+        self.assertFalse(floors.sign_maxed(40))
+        self.assertFalse(floors.sign_maxed(None))
+        self.assertIn("46 sagittarius maxed", floors.sign_note())
 
     def test_maxed_ok_takes_the_best_maxed_floor_only_without_another(self):
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-                mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"sagittarius", "leo"})):
-            self.assertIsNone(floors.pick_sign([46, 59]))
-            self.assertEqual(floors.pick_sign([46, 59], maxed_ok=True), 59)
-            self.assertEqual(floors.pick_sign([46, 59], prefer=(43, 48), maxed_ok=True), 46)
-            self.assertEqual(floors.pick_sign([22, 46, 59], maxed_ok=True), 22)     # levels left: first
+        with mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"sagittarius", "leo"})):
+            self.assertIsNone(floors.pick_sign([46, 59], ()))
+            self.assertEqual(floors.pick_sign([46, 59], (), maxed_ok=True), 59)
+            self.assertEqual(floors.pick_sign([46, 59], ("deepsea",), maxed_ok=True), 46)
+            self.assertEqual(floors.pick_sign([22, 46, 59], (), maxed_ok=True), 22)     # levels left: first
 
     def test_stars_on_bomb_recharge_penalty_floors_are_ignored(self):
         """Owner 2026-12-30: "avoid bomb penalty when star chasing, default on"."""
@@ -288,24 +266,21 @@ class MaxedSignTest(unittest.TestCase):
         self.assertIs(registry.by_key("STAR_AVOID_BOMB_PENALTY").default, True)
         self.assertIn("STAR_AVOID_BOMB_PENALTY", registry.LIVE_KEYS)
         self.assertIn("STAR_AVOID_BOMB_PENALTY", registry.QUICK_KEYS)
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True), \
-             mock.patch.object(s, "STAR_PREFER_ZONE", "deepest", create=True), \
+        with mock.patch.object(s, "STAR_PRIORITY", ["deepest"], create=True), \
              mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()):
             self.assertEqual(floors.pick_sign([22, 66, 81]), 66)
             self.assertEqual(floors.pick_sign([22, 67, 68]), 22)
             self.assertIsNone(floors.pick_sign([67, 80]))
             self.assertIsNone(floors.pick_sign([67, 80], maxed_ok=True))
-            self.assertEqual(floors.pick_sign([22, 81], prefer=(79, 84)), 22)
-            with mock.patch.object(s, "STAR_PREFER_ZONE", "roman_or_w2w1", create=True):
-                self.assertEqual(floors.pick_sign([22, 59, 80]), 59)
-                self.assertEqual(floors.pick_sign([22, 59, 80, 83]), 83)
+            self.assertEqual(floors.pick_sign([22, 81], ("roman",)), 22)
+            self.assertEqual(floors.pick_sign([22, 59, 80], ("roman", "w2", "w1")), 59)
+            self.assertEqual(floors.pick_sign([22, 59, 80, 83], ("roman", "w2", "w1")), 83)
             with mock.patch.object(s, "STAR_AVOID_BOMB_PENALTY", False, create=True):
                 self.assertEqual(floors.pick_sign([22, 66, 81]), 81)
                 self.assertEqual(floors.pick_sign([67, 80]), 80)
-        with mock.patch.object(s, "STAR_SIGN", "scorpio", create=True), \
-             mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()), \
+        with mock.patch.object(zodiac, "maxed_signs", lambda *a, **k: frozenset()), \
              mock.patch.object(floors, "_sign_names", {22: "aries", 81: "scorpio"}):
-            self.assertEqual(floors.pick_sign([22, 81]), 22)      # also the wanted sign
+            self.assertEqual(floors.pick_sign([22, 81], ("scorpio",)), 22)      # also a named sign
 
     def test_chase_maxed_is_a_live_setting_off_by_default(self):
         self.assertIs(registry.by_key("STAR_CHASE_MAXED").default, False)
@@ -323,7 +298,7 @@ class MaxedSignTest(unittest.TestCase):
                               26: "leo", 29: "aquarius", 36: "scorpio", 41: "cancer", 46: None,
                               55: "pisces"}
         with mock.patch.object(zodiac, "_read_levels", return_value=levels), \
-                mock.patch.object(s, "STAR_SIGN", "any", create=True):
+                mock.patch.object(s, "STAR_PRIORITY", [], create=True):
             self.assertEqual(floors.pick_sign([3, 5, 9, 41, 46, 55]), 41)
             self.assertTrue(floors.sign_maxed(46))
             # one unnamed sign below its cap: the "?" floor may be it, so it stays
@@ -348,7 +323,7 @@ class MaxedSignTest(unittest.TestCase):
 
     def test_no_export_skips_nothing(self):
         with mock.patch.object(zodiac, "_read_levels", return_value={}), \
-                mock.patch.object(s, "STAR_SIGN", "any", create=True):
+                mock.patch.object(s, "STAR_PRIORITY", [], create=True):
             self.assertEqual(floors.pick_sign([22, 46]), 46)
 
     def test_a_bought_cap_level_un_maxes_every_star(self):
@@ -357,7 +332,7 @@ class MaxedSignTest(unittest.TestCase):
         # on its base cap must be chased again, and only one at the raised
         # cap stays skipped.
         levels = {"aries": 20, "gemini": 21, "leo": 3, "pisces": 3, "ophiuchus": 2}
-        with mock.patch.object(s, "STAR_SIGN", "any", create=True):
+        with mock.patch.object(s, "STAR_PRIORITY", [], create=True):
             self.assertEqual(zodiac.maxed_signs(levels, bonus=0),
                              {"aries", "gemini", "leo", "pisces", "ophiuchus"})
             # the live set on 2026-12-24: only the two at the raised cap stay skipped
@@ -398,8 +373,7 @@ class MaxedSignTest(unittest.TestCase):
         from config import registry
         from features import currency_panel
         from game import star_costs
-        choices = next(x.choices for x in registry.SETTINGS if x.key == "STAR_SIGN")
-        self.assertEqual(choices, ("any",) + zodiac.SIGNS)
+        self.assertEqual(dict(registry.by_key("STAR_PRIORITY").groups)["Stars"], zodiac.SIGNS)
         self.assertEqual([slug for slug, _name in currency_panel.TAB_ROWS["stars"][1:]], list(zodiac.SIGNS))
         for known in (zodiac.BASE_CAPS, zodiac.templates(), star_costs.COSTS):
             self.assertEqual(set(known), set(zodiac.SIGNS))
@@ -539,7 +513,7 @@ class PreviousRunsExportTest(unittest.TestCase):
         path = Path(tmp.name) / "latest.json"
         path.write_text(json.dumps({"stats": self.STATS, "time": 46010.4}))
         for patcher in (mock.patch.object(game_data, "_EXPORT_PATH", path),
-                        mock.patch.object(s, "STAR_SIGN", "any", create=True),
+                        mock.patch.object(s, "STAR_PRIORITY", [], create=True),
                         # taken before the last prestige, like every export the
                         # live bot holds for most of a run
                         mock.patch.object(game_data, "after_prestige", return_value=False)):

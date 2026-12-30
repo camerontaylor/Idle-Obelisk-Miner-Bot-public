@@ -119,10 +119,6 @@ def normalize_user_settings(overrides: dict) -> dict:
         result["startup_defaults"] = startup
     if has_strategy:
         result["strategy"] = _strategy_section(strategy_value)
-    if "stars" in result and result["stars"].get("STAR_PREFER_ZONE") == "stone_2_6":
-        # Owner 2026-12-13: the strict 2-6 Stone target became the plain 2-7
-        # one; the saved old name is rewritten instead of dropped to "auto".
-        result["stars"] = {**result["stars"], "STAR_PREFER_ZONE": "stone_2_7"}
     if "tuning" in result:
         # `tuning.SUIT_ACTUATE` was phase 4c's key for the single-suit actuator.
         # It is dropped, not migrated: the combo rows name the suits now. Left
