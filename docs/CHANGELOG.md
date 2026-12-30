@@ -42,6 +42,50 @@ Local, unversioned changes (`config/user_workflows.json`,
   check, arbiter and pulse test modules pass.
 - **Unverified.** Not deployed. The pulse worker still waits while the
   message hides the icon (it must see the bomb it fires).
+### The leave statistics are journaled every ten minutes (branch `fix/leave-stats-journal-10min`)
+
+- **Problem.** `features/leave_stats.py` keeps its table in memory and wrote
+  it to the journal once an hour. On 2026-12-31 the bot was restarted for a
+  deploy every 15 to 40 minutes, so no line was ever written.
+- **Change.** `JOURNAL_EVERY_S` 3600 -> 600. Each line is the whole table
+  since the start of the process.
+- **Verified.** `tests/test_leave_stats.py` (uses the constant). Not deployed.
+### The small switches: Archaeology plan, Chaos Totem, Exp Gain rush (S3c; branch `feat/simplify-s3c-small`)
+
+- Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) section 1: "Some features need two or
+  three switches"): the Archaeology plan's `enabled` and `dry_run` had no control on the
+  dashboard; the Chaos Totem needed `BUFF_ZONE_MODE` on `act` and its workflow on; the Exp
+  Gain rush needed its own switch and an Exp Gain target above 0 (the target is 0 live).
+- **Archaeology plan:** two switches at the top of the Arch tab's Stat build card,
+  "Archaeology plan" and "Dry run", each with a line saying what it does. They send
+  `PATCH /api/arch/plan` with the explicit value. The line "Plan on/off" below them went.
+- **Chaos Totem:** one switch, the workflow "Buff zone: Chaos Totem on Bomb Recharge".
+  `buff_zone.recharge_detect` no longer asks `BUFF_ZONE_MODE`. **Behaviour change:** with
+  the setting on `observe` or `off` and the workflow on, a Bomb Recharge buff now uses a
+  totem (it is `act` live, and the detector is still inert until its template exists).
+- **Exp Gain rush:** the strategy field `buy.exp_gain_rush` is retired (a saved value
+  loads quietly and is written no more). The workflow is on exactly while
+  `EXP_GAIN_TARGET` is above 0; changing the target mirrors the workflow at once. Its row
+  in the Workflows list shows On/Off and leads to the target under Buying; it has no
+  switch. While the strategy store is unavailable the mirror updates the running
+  entries only and leaves the saved switches alone, as at startup (CodeRabbit on #319).
+  **Behaviour change:** a preset whose rush switch was off (Deep run, Platinize)
+  now rushes when a target is set. The rush itself is unchanged: Craft + Buy every 2
+  minutes only from the first Sandcasium floor while Exp Gain is below the target.
+- **"Run now" buttons:** nothing to change. The Arch tab's two buttons and the Resources
+  read already send `wf_run:<slug>`, the workflow row's own run; a test pins that no
+  button sends another "now" command.
+- Files: `features/buff_zone.py`, `features/policy/strategy.py`, `config/strategies.py`,
+  `config/registry.py` (the Buff zone note), `web/config_api.py`,
+  `web/static/js/dashboard-arch.js`, `dashboard-strategy.js`, `web/templates/index.html`.
+- Verified: `tests/test_activity_switches.py` (the rush follows the target in every
+  preset, the patch mirrors it, no field and no toggle, a saved switch loads quietly),
+  `tests/test_buff_zone.py` (the detector hits in every mode; only `buff_totem` triggers
+  on it), `tests/test_arch_plan.py`, three new cases in `tests/test_dashboard_strategy.cjs`
+  (the rush row, the Arch switches and their PATCH, the run buttons), the floor-mode
+  parity grid, the store and prestige-safety tests; `node --test tests/*.cjs`. Simulated
+  only.
+- Not verified: the real bot. Deploy: restart (the page template changed).
 
 ### `floor_mode` dissolved into switches; strategy store version 9 (S3b; branch `feat/simplify-s3b-floor-mode`)
 
