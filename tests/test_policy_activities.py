@@ -12,19 +12,21 @@ from config import strategies
 from features.beliefs import Belief
 from features.policy import activities
 from features.policy import strategy as ps
+from tests import legacy_modes
 
 NOW = 1000.0
 CFG = {"star_max_floor": 60, "star_zone": None, "climb_floor": 48,
-       "deep_hold_floor": 0, "delve_hold_s": 45.0}
+       "delve_hold_s": 45.0}
 
 
-def deep(activities_set=None, floor_mode="delve_stars", prestige="never"):
-    return ps.Strategy(name="deep",
-                       prestige=ps.Prestige(rule=prestige),
-                       floor_mode=floor_mode,
-                       activities=frozenset(activities_set if activities_set is not None else
-                                            {"target_farm", "delve", "star_park",
-                                             "star_follow"}))
+def deep(activities_set=None, floor_mode="delve_stars", prestige="never", hold_floor=0):
+    """A deep-run record for a situation named by an old floor mode
+    (tests/legacy_modes.py): the mode's parameters, with the activities it
+    vetoed taken out."""
+    return legacy_modes.strategy(
+        floor_mode, activities_set if activities_set is not None else
+        {"target_farm", "delve", "star_park", "star_follow"},
+        prestige=prestige, hold_floor=hold_floor)
 
 
 def belief(value, exact=True):
@@ -296,19 +298,16 @@ class DelveAndHoldTest(unittest.TestCase):
                  strategy=deep(holding, floor_mode="progression", prestige="level"))
         self.assertEqual(called("hold", b).floor, 48)
         b = make(floor=20, max_floor=65,
-                 strategy=deep(holding, floor_mode="contracts"),
-                 cfg={"deep_hold_floor": 65})
+                 strategy=deep(holding, floor_mode="contracts", hold_floor=65))
         self.assertEqual(called("hold", b).floor, 65)
         b = make(floor=20, max_floor=65,
-                 strategy=deep(holding, floor_mode="contracts"),
-                 cfg={"deep_hold_floor": 0})
+                 strategy=deep(holding, floor_mode="contracts", hold_floor=0))
         self.assertIsNone(called("hold", b))
 
     def test_an_explicit_hold_switch_holds_in_stars_mode(self):
         """2026-12-13 08:49: activities.hold on + DEEP_HOLD_FLOOR 2 in stars
         mode climbed; the switch, not the floor mode, decides."""
-        b = make(floor=20, max_floor=65, strategy=deep({"hold"}, floor_mode="stars"),
-                 cfg={"deep_hold_floor": 2})
+        b = make(floor=20, max_floor=65, strategy=deep({"hold"}, floor_mode="stars", hold_floor=2))
         self.assertEqual(called("hold", b).floor, 2)
         self.assertEqual(claim(b).activity, "hold")
         b = make(floor=20, max_floor=65, strategy=deep(set(), floor_mode="stars"),

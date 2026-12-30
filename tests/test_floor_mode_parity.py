@@ -15,8 +15,20 @@ class FloorModeParityTest(unittest.TestCase):
                  if found[key]["claims"] != golden[key]["claims"]]
         self.assertEqual(wrong[:20], [], f"{len(wrong)} of {len(golden)} cells claim differently")
         views = [(key, golden[key]["views"], found[key]["views"]) for key in sorted(golden)
-                 if found[key]["views"] != golden[key]["views"]]
+                 if found[key]["views"] != golden[key]["views"] and not grid.views_exempt(key)]
         self.assertEqual(views[:5], [], f"{len(views)} cells differ in a view")
+
+    def test_the_exempt_cells_are_the_one_ambiguous_combination_and_differ_only_there(self):
+        golden = grid.unpack(json.loads(grid.GOLDEN.read_text(encoding="utf-8")))
+        found = grid.answers()
+        exempt = [key for key in golden if grid.views_exempt(key)]
+        self.assertTrue(exempt)
+        self.assertLess(len(exempt), len(golden) // 20)
+        for key in exempt:
+            self.assertEqual(found[key]["claims"], golden[key]["claims"], key)   # the claim is exact
+            old, new = golden[key]["views"], found[key]["views"]
+            differing = {name for name in old if old[name] != new[name]}
+            self.assertLessEqual(differing, {"park_floor_min_19", "following"}, key)
 
     def test_the_grid_is_wide_enough_to_tell_the_modes_apart(self):
         golden = json.loads(grid.GOLDEN.read_text(encoding="utf-8"))

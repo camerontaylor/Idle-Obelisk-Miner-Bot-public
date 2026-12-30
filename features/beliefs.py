@@ -301,14 +301,12 @@ def config_belief():
     # `floor_hold_until` and its landed-jump tolerance (audit B8).
     from features.policy.activities import DEFAULT_DELVE_HOLD_S
     cfg["delve_hold_s"] = DEFAULT_DELVE_HOLD_S
-    try:   # the hold floors the activity claims know: DEEP_HOLD_FLOOR (owner
-        # turned the floor 65 hold off 2026-12-12, df09028: 0 means off) and
-        # the prestige run's climb floor. climb_floor() only reads a setting;
+    try:   # the prestige run's climb floor (the hold floor of a run that never
+        # prestiges is the strategy's own field, activities.hold.floor). climb_floor() only reads a setting;
         # the once-per-run "floor reached" log is in note_floor().
-        cfg["deep_hold_floor"] = int(floors.deep_hold_floor() or 0)
         cfg["climb_floor"] = int(floors.climb_floor())
     except Exception:
-        cfg["deep_hold_floor"], cfg["climb_floor"] = 0, 0
+        cfg["climb_floor"] = 0
     return Belief(cfg, "settings", None)
 
 

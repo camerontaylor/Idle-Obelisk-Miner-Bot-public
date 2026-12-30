@@ -34,10 +34,10 @@ function runControl(field){
     +`<button class="run-step" type="button" aria-label="Increase ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},1)">+</button>`;
 }
 
-/* In a section the row sits beside its switches and shows only its unit; the
-   Run settings card keeps the setting's key under the name. */
-function runRowHtml(field,inSection){
-  const under=inSection?esc(field.unit||''):esc(field.key)+(field.unit?' ('+esc(field.unit)+')':'');
+/* A row shows its name and unit; the setting's key is not printed (tap the
+   name for the description). */
+function runRowHtml(field){
+  const under=esc(field.unit||'');
   return `<div class="run-row" id="run-row-${esc(field.key)}">
       <div class="run-label" onclick="runHint(${jsArg(field.key)})" title="${esc(field.hint)}"><span class="run-name">${esc(field.label)}</span>${under?`<span class="run-key">${under}</span>`:''}</div>
       <div class="run-ctl">${runControl(field)}</div>
@@ -55,10 +55,10 @@ function renderRunSettings(fields){
   const placeOf=field=>places.has(field.place)?field.place:'run';
   for(const host of hosts){
     if(host===card) continue;
-    host.innerHTML=fields.filter(field=>placeOf(field)===host.dataset.runPlace).map(field=>runRowHtml(field,true)).join('');
+    host.innerHTML=fields.filter(field=>placeOf(field)===host.dataset.runPlace).map(runRowHtml).join('');
   }
   if(!card) return;
-  card.innerHTML=fields.filter(field=>placeOf(field)==='run').map(field=>runRowHtml(field,false)).join('')
+  card.innerHTML=fields.filter(field=>placeOf(field)==='run').map(runRowHtml).join('')
     || '<div class="scr-placeholder">No run settings</div>';
 }
 

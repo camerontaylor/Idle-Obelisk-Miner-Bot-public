@@ -8,6 +8,8 @@ import time
 import unittest
 from unittest import mock
 
+from tests import legacy_modes
+
 import cv2
 
 import config.settings as s
@@ -199,7 +201,7 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
 
     def active(self, until=0.0, on=("delve", "target_farm", "star_park"), **kw):
         from features import targets, workflows
-        with mock.patch.object(floors, "active_priority", return_value="contracts"), \
+        with legacy_modes.floors_as(floors, "contracts"), \
                 self.strategy(*on), \
                 mock.patch.object(floors, "delve_on", return_value=True), \
                 mock.patch.object(workflows, "_floor_held", return_value=False), \

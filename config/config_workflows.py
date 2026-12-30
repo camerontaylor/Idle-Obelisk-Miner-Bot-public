@@ -1070,7 +1070,7 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/DEEP_HOLD_FLOOR, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, stocks.excess) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/the hold floor, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, stocks.excess) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'enabled_default': True,
         # owner 2026-12-09: auto-fire checked every 30 s (was 60)
         'triggers': [

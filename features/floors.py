@@ -153,36 +153,20 @@ _floor_checked = 0.0
 PANEL_RECHECK_S = 120.0
 _buff_misses = 0
 _world1_done = False   # World 1 cleared in this run
-# Floor priority modes (owner 2026-12-05, settings FLOOR_PRIORITY): the
-# step's internal mode for each setting value.
 _climb_logged = False  # climb_floor() reached was logged this run
-FLOOR_PRIORITY_MODES = {"progression": "after_world1", "stars": "always", "contracts": "buff_only",
-                        "leveling": "off", "veinmorph": None, "pets": "after_world1",
-                        "happybot": "after_world1", "delve_stars": None, "platinize": "always"}
-def floor_priority():
-    """settings.FLOOR_PRIORITY as the strategy's floor mode (progression |
-    stars | contracts | leveling | veinmorph | pets | happybot | delve_stars);
-    active_priority() resolves veinmorph, pets, happybot and delve_stars."""
-    from features.policy import strategy
-    return strategy.current().floor_mode
 
 
+def park_follows():
+    """The strategy's "Keep moving during a buff" (activities.star_park.follow):
+    a buff follows the deepest star floor from floor 1. Off: a buff is a park
+    on floor 19 or deeper. It replaced the star floor modes' branch (store
+    version 9, docs/SIMPLIFY_PLAN.md S3b)."""
+    return bool(policy.current().star_park_follow)
 
 
-def active_priority(log=None):
-    """The floor priority in force: the strategy's floor mode, with the modes
-    that only differ elsewhere folded in. `pets` and `happybot` are
-    `progression` (they differ in the prestige and the buys). `veinmorph` and
-    `delve_stars` are `stars`: they used to follow stars only while the
-    Veinmorpher was in excess and delve otherwise, and that excess rule went
-    with the old bomb rules (docs/COMBO_ROWS_PLAN.md section 7), so they
-    follow stars. Deep Delve is its own activity switch now."""
-    mode = policy.current().floor_mode
-    if mode in ("pets", "happybot"):
-        return "progression"
-    if mode in ("veinmorph", "delve_stars"):
-        return "stars"
-    return mode
+def climbs_first():
+    """The strategy's "Climb first, then stars" (activities.star_follow.after_climb)."""
+    return bool(policy.current().star_after_climb)
 
 
 def target_yield():
@@ -224,7 +208,7 @@ def star_target(maxed_ok=False):
     `maxed_ok`)."""
     cap = star_max_floor()
     usable = [f for f in _sign_floors if cap is None or f <= cap]
-    if active_priority() not in ("stars", "platinize"):
+    if not park_follows():
         usable = [f for f in usable if f >= 19]     # a buff park's floor minimum (activities.star_park)
     return pick_sign(usable, star_prefer(STAR_PREFER_DEFAULT)[0], maxed_ok) if usable else None
 
@@ -1053,12 +1037,13 @@ except Exception:
 
 
 def deep_hold_floor():
-    """settings DEEP_HOLD_FLOOR (owner 2026-12-11: "we have delved to the end
-    of W2 ... the resources for the 20 levels of triple contract upgrade. That
-    means floor 65"): in runs without prestige the miner holds this floor
-    instead of delving or climbing. 0 / None = off."""
+    """The strategy's hold floor (activities.hold.floor, the old setting
+    DEEP_HOLD_FLOOR; owner 2026-12-11: "we have delved to the end of W2 ...
+    the resources for the 20 levels of triple contract upgrade. That means
+    floor 65"): in runs without prestige the miner holds this floor instead
+    of delving or climbing. 0 / None = off."""
     try:
-        return int(getattr(s, "DEEP_HOLD_FLOOR", 0) or 0) or None
+        return int(policy.current().hold_floor or 0) or None
     except (TypeError, ValueError):
         return None
 
@@ -1312,7 +1297,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
     if not getattr(s, "FLOOR_PANEL_READ", False):
         sync_max_floor(log)
     recheck = PANEL_RECHECK_S if (_max_floor or 0) < 36 else 60.0  # catch floor 42 before World 2
-    climbing = active_priority() == "progression" and not climb_done()
+    climbing = climbs_first() and not climb_done()
     if getattr(s, "FLOOR_PANEL_READ", False) and not floor_view.star_active() \
             and (not _world1_done or climbing) and time.time() - _floor_checked >= recheck:
         if _read_max_floor(screen, tap, sleep, log) is None:
@@ -1818,14 +1803,14 @@ def star_prefer(default=None):
     with "auto", the zone a waiting target is short of (owner 2026-12-04
     23:10), else the deepest star floor (owner 2026-12-12; was `default`,
     the floor manager's prefer_floors, "19-24").
-    The platinize mode always asks for the LOWEST Stone floor (owner
-    2026-12-12: "more time on 2 and less on 5").
+    With the strategy's "Lowest Stone floor" (the Platinize preset) it is
+    always the LOWEST Stone floor (owner 2026-12-12: "more time on 2 and less
+    on 5").
     Also the Veinmorpher's range below the excess count (owner 2026-12-06)."""
     prefer = parse_range(default)
     note = ""
     vein = None
-    mode = policy.current().floor_mode
-    if mode == "platinize":
+    if policy.current().lowest_stone:
         from features import ore_map
         rng = ore_map.zone_floors("stone") or (1, 8)
         return StarPrefer(rng, lowest=True), " (lowest Stone floor: platinize)"

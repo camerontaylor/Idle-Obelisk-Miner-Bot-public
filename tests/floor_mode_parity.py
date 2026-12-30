@@ -3,9 +3,11 @@
 Every preset, every saved `floor_mode`, the prestige switch both ways, a set
 of activity overrides and a belief grid, each asked "who owns the floor?".
 The golden answers in tests/data/strategy/floor_mode_parity.json were written
-by the mode-based code (the commit that added this file) and are compared
-with what the parameter-based code answers for the same store after its
-migration. `record_for` is the one function that differs between the two.
+by the mode-based code (commit 3231b838, where `record_for` read the mode; its
+`sections()` there skipped the leveling cells named below, which were added
+from the same commit with that skip removed) and are compared with what the
+parameter-based code answers for the same store after its translation. `record_for` is the one function that differs between
+the two; do not regenerate the golden from the code it checks.
 """
 import hashlib
 import itertools
@@ -34,22 +36,24 @@ ACTIVITY_OVERRIDES = (
 )
 DEEP_HOLD = (0, 30)
 
-# The one combination the parameters cannot express, and why it is left out:
-# the `leveling` mode with Star park switched on by hand. The mode followed the
-# deepest star floor from floor 1 during a buff while it vetoed star following
-# without one; "park on buffs, do not follow" is a buff park (floor 19 or
-# deeper, the park kept) under the parameters. No preset and no known store
-# has it.
-def excluded(mode, overrides):
-    return mode == "leveling" and overrides.get("activities.star_park") is True
+# One combination had two answers in the mode-based code: the `leveling` mode
+# with Star park switched on by hand. Its claim followed the deepest star from
+# floor 1 during a buff (`activities._buff_only` did not list leveling), while
+# the floor code's own helpers treated the mode as a buff park (floor 19 or
+# deeper, no panel read on a free floor). The parameters keep the claim, which
+# is what moves the miner; the two helper views follow it. Those cells are
+# compared on the claim and exempt on the views. No preset and no known store
+# has the combination.
+def views_exempt(key):
+    preset, mode, _prestige, extra, _hold = key.split("|")
+    leveling = mode == "leveling" or (mode == "None" and preset == "leveling")
+    return leveling and "star_park=1" in extra.split(",")
 
 
 def sections():
     """(key, section, deep_hold) for every cell of the store grid."""
     for preset, mode, prestige, extra, deep_hold in itertools.product(
             strategies.PRESET_NAMES, MODES, PRESTIGE, ACTIVITY_OVERRIDES, DEEP_HOLD):
-        if excluded(mode, extra):
-            continue
         fields = dict(extra)
         if mode is not None:
             fields["floor_mode"] = mode
@@ -123,24 +127,28 @@ def answers(write_lines=False):
 # The one part that knows which code is under test.
 
 def record_for(section, deep_hold):
-    """(record, cfg, views) for a stored section, as the mode-based code reads
-    it. `views` are the mode's answers outside the claim table."""
-    record = ps._record(strategies.validate_section(section))
+    """(record, cfg, views) for a section stored by the mode-based code, as the
+    parameter-based code reads it: translated on the read
+    (strategies.normalize_section), with the old setting DEEP_HOLD_FLOOR
+    seeded as every preset's hold floor (strategy._seed_hold_floor). `views`
+    are the answers the floor code gives outside the claim table."""
+    clean, _warnings = strategies.normalize_section({**section, "version": 8})
+    overrides = {name: dict(fields) for name, fields in clean["overrides"].items()}
+    ps._seed_hold_floor(overrides, {"mine_holds": {"DEEP_HOLD_FLOOR": deep_hold}})
+    clean["overrides"] = {name: fields for name, fields in overrides.items() if fields}
+    record = ps._record(clean)
     cfg = {"star_max_floor": 60, "star_zone": None, "climb_floor": CLIMB_FLOOR,
-           "deep_hold_floor": deep_hold, "delve_hold_s": 45.0}
-    mode = record.floor_mode
-    folded = ("progression" if mode in ("pets", "happybot")
-              else "stars" if mode in ("veinmorph", "delve_stars") else mode)   # floors.active_priority
+           "delve_hold_s": 45.0}
     views = {
         # floors.star_target: a buff park's floor minimum of 19
-        "park_floor_min_19": folded not in ("stars", "platinize"),
+        "park_floor_min_19": not record.star_park_follow,
         # floors.manage_star_floor: the panel is read again while the run climbs
-        "climbs_first": folded == "progression",
+        "climbs_first": record.star_after_climb,
         # workflows._star_following_now: always / after the climb or on a buff / never
-        "following": ("always" if folded in ("stars", "platinize")
-                      else "after_climb" if folded == "progression" else "never"),
+        "following": ("always" if record.star_park_follow
+                      else "after_climb" if record.star_after_climb else "never"),
         # floors.star_prefer: the lowest Stone floor
-        "lowest_stone": mode == "platinize",
+        "lowest_stone": record.lowest_stone,
         "buy_all_every_pass": record.buy.buy_all_unlimited,
         "craft_buy_before_prestige": record.buy.craft_buy_before_prestige,
         "prestige": [record.prestige.rule, record.prestige.at_level],

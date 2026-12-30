@@ -2082,18 +2082,18 @@ def _claim_floor(claim):
 
 
 def _star_following_now(floors) -> bool:
-    """The star step's `following` test before it reads the panel: `always`
-    for stars/platinize (veinmorph and delve_stars resolve to stars in
-    `active_priority`) and `after_world1` only after the climb floor. A mode
-    that never follows stars (leveling, contracts) must not open the panel on
-    a free floor."""
+    """The star step's `following` test before it reads the panel: always
+    while a buff follows the deepest star ("Keep moving during a buff"), only
+    after the climb floor or on a buff with "Climb first, then stars", and
+    never otherwise: a strategy that does not follow stars must not open the
+    panel on a free floor."""
     try:
-        mode = floors.active_priority()
+        always, after_climb = floors.park_follows(), floors.climbs_first()
     except Exception:
         return False
-    if mode in ("stars", "platinize"):
+    if always:
         return True
-    if mode in ("progression", "pets", "happybot"):
+    if after_climb:
         try:
             # owner 2026-12-15: a running star buff chases stars in pets too
             return bool(floors.climb_done() or floors.star_buff_active())
@@ -3549,7 +3549,7 @@ def _cond_prestige_transmuter(cond, kind, ctx):
 
 @condition("pets_mode")
 def _cond_pets_mode(cond, kind, ctx):
-    # settings FLOOR_PRIORITY "pets" (owner 2026-12-10): Buy All once more before the prestige.
+    # "Buy All every pass" (the old pets floor mode, owner 2026-12-10): Buy All once more before the prestige.
     from features.policy import strategy
     return strategy.current().buy.craft_buy_before_prestige, False
 

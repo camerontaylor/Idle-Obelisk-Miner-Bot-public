@@ -50,25 +50,22 @@ import math
 
 from game.zones import ULTRA_CRIT_FIRST_FLOOR
 
-# features/floors.FLOOR_PRIORITY_MODES. "setting" is transitional: it keeps
-# today's FLOOR_PRIORITY value until phase 4 dissolves the floor modes. This is
-# the one list phase 2 validates against; features/policy/strategy.py derives
-# its own (without the sentinel) from it, and tests/test_strategy_store.py
-# checks it against the floors map and the registry choices, so a mode added
-# to the game cannot be silently mapped to "contracts" here.
-FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling",
+# ---- The dissolved floor modes (docs/SIMPLIFY_PLAN.md S3b, old phase R6) ----
+#
+# Until store version 9 a preset carried a `floor_mode` (the old setting
+# FLOOR_PRIORITY), and the floor code branched on its name. Each branch is a
+# stored parameter now (the fields below); these tables are only what a store
+# written before version 9 is translated with (`dissolve_floor_mode`). Nothing
+# at runtime reads a mode.
+LEGACY_FLOOR_MODES = ("progression", "stars", "contracts", "leveling",
                       "veinmorph", "pets", "happybot", "delve_stars", "platinize")
-# The transitional floor modes as the activities they stand for (phase 4a,
-# plan section 7). While `floor_mode` exists it is still what the live floor
-# code reads; the record derives these four activity fields from it, and a
-# migration or a saved floor_mode override persists them as the matching
-# activity overrides (features/policy/strategy.py). `hold` is off in the
-# never-prestige modes until DEEP_HOLD_FLOOR is set again (owner, 2026-12-12).
-# `veinmorph` and `delve_stars` are plain star following since the Veinmorpher
-# excess rule went (docs/COMBO_ROWS_PLAN.md section 7).
+# "setting" kept the old FLOOR_PRIORITY value; that key left the settings
+# module in phase 6, so it has read as "contracts" ever since.
+LEGACY_FLOOR_MODE_DEFAULT = "contracts"
+# The activity switches a saved mode supplied when no switch was saved.
 _STAR = {"star_park": True, "star_follow": True, "hold": False}
 _CLIMB_HOLD = {"star_park": True, "star_follow": True, "hold": True}
-FLOOR_MODE_ACTIVITIES = {
+LEGACY_FLOOR_MODE_ACTIVITIES = {
     "progression": _CLIMB_HOLD,
     "pets": _CLIMB_HOLD,
     "happybot": _CLIMB_HOLD,
@@ -77,8 +74,24 @@ FLOOR_MODE_ACTIVITIES = {
     "delve_stars": _STAR,
     "contracts": {"star_park": True, "star_follow": False, "hold": False},
     "leveling": {"star_park": False, "star_follow": False, "hold": False},
-    # Platinize: permanent Stone star tracking, no climb hold.
     "platinize": _STAR,
+}
+# The branches, as sets of modes.
+LEGACY_CLIMB_FIRST = ("progression", "pets", "happybot")        # stars and the hold only after the climb
+LEGACY_PARK_FOLLOWS = ("stars", "platinize", "veinmorph", "delve_stars")   # a buff follows the deepest star
+LEGACY_NO_STAR_FOLLOW = ("contracts", "leveling")              # star following vetoed
+LEGACY_DELVE = ("contracts", "delve_stars", "veinmorph")       # Deep Delve allowed
+LEGACY_EVERY_PASS = ("pets", "happybot")                       # Buy All on every pass
+# The mode and the switches each preset had before version 9.
+LEGACY_PRESET_FLOOR_MODE = {"prestige": "contracts", "pets": "pets", "happybot": "happybot",
+                            "deep": "veinmorph", "platinize": "platinize", "leveling": "leveling"}
+LEGACY_PRESET_ACTIVITIES = {
+    "prestige": {"star_park": True, "star_follow": True, "hold": True, "delve": False},
+    "pets": {"star_park": True, "star_follow": True, "hold": True, "delve": False},
+    "happybot": {"star_park": True, "star_follow": True, "hold": True, "delve": False},
+    "deep": {"star_park": True, "star_follow": True, "hold": False, "delve": True},
+    "platinize": {"star_park": True, "star_follow": True, "hold": False, "delve": False},
+    "leveling": {"star_park": False, "star_follow": False, "hold": False, "delve": False},
 }
 ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
                    ("activities.star_follow", "star_follow"),
@@ -140,9 +153,11 @@ MAX_SUITS = 3   # suits worn at once: the third drone (skill "Three's A Crowd", 
 # prestiged at `at_level`, so the saved `at_level` stays and the second number
 # is dropped on the read, whatever its value; nothing reads it, so it can
 # neither arm nor move a prestige.
+# Store version 9 dissolves `floor_mode` into the parameters it stood for
+# (`dissolve_floor_mode`); the key itself is dropped after the translation.
 RETIRED_FIELD_KEYS = ("drones.protocol", "drones.suit", "drones.plenty_suit",
                       "drones.chain_restore", "activities.vein_spend",
-                      "prestige.mode_level")
+                      "prestige.mode_level", "floor_mode")
 CHAIN_STATES = ("running", "paused")
 # Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
 # ("Ultra crit+ only"), so all drones pause below it.
@@ -197,9 +212,6 @@ FIELDS = (
     Field("prestige.at_floor", "At floor", "int",
           "0: off. Otherwise prestige once the deepest floor reached in this run is this floor, "
           "whatever the level.", "Prestige", min=0, max=999),
-    Field("floor_mode", "Floor mode", "choice",
-          "Who decides the floor. It also supplies the defaults of the star and hold switches.",
-          "Activities", choices=FLOOR_MODE_CHOICES),
     Field("activities.target_farm", "Build targets", "bool",
           "Farm what the next target costs, then buy it.", "Activities"),
     Field("activities.delve", "Contract farming", "bool",
@@ -211,15 +223,29 @@ FIELDS = (
           "Stay on a star floor while a star buff runs.", "Stars"),
     Field("activities.star_follow", "Follow star floors", "bool",
           "Between buffs, move to the best star floor of the chosen zone.", "Stars"),
+    # The parameters the floor modes stood for (store version 9).
+    Field("activities.star_follow.after_climb", "Climb first, then stars", "bool",
+          "Ignore stars until the run has reached its climb floor.", "Stars"),
+    Field("activities.star_park.follow", "Keep moving during a buff", "bool",
+          "While a star buff runs, keep moving to the best star floor. Off: stay on the star "
+          "floor parked on (floor 19 or deeper).", "Stars"),
+    Field("stars.lowest_stone", "Lowest Stone floor", "bool",
+          "Go to the lowest star floor of the Stone zone, whatever zone is chosen below.", "Stars"),
     Field("activities.hold", "Hold a floor", "bool",
-          "Stay on the run's climb floor once it is reached. In a run that never prestiges: "
-          "the Deep hold floor of the settings.",
+          "Stay on one floor: the floor given below. A run that prestiges holds its climb floor "
+          "instead, once it is reached.",
           "Activities"),
+    Field("activities.hold.floor", "Hold floor", "int",
+          "The floor Hold a floor stays on in a run that never prestiges. 0: none.",
+          "Activities", min=0, max=1000),
     Field("buy.upgrades", "Buy upgrades", "bool",
           "Buy on the Upgrades page during Craft + Buy. Off: craft only.", "Buying"),
     Field("buy.buy_all_passes", "Buy All passes (0 = no limit)", "int",
           "How many Craft + Buy passes of a run may use Buy All on World 2 floors. 0: no limit.",
           "Buying", min=0, max=1000),
+    Field("buy.every_pass", "Buy All every pass", "bool",
+          "Use Buy All on every Craft + Buy pass, whatever the limit above, and run Craft + Buy "
+          "once more before a prestige.", "Buying"),
     Field("buy.contracts", "Contract plan", "choice",
           "The order contract rows are bought in: prestige (default), deep (deep-farm build) "
           "or fight (damage first, then deep).",
@@ -300,15 +326,18 @@ SHOWN_ELSEWHERE = ("drones.switching",)
 SECTION_ACTIVITIES = "Activities"
 LAYOUT = (
     (SECTION_ACTIVITIES, ("activities.target_farm", "activities.star_park",
-                          "activities.star_follow", "activities.delve", "buy.contracts_on",
-                          "activities.hold", CONTROL_PRESTIGE, "buy.upgrades", CONTROL_SELL,
-                          "floor_mode")),
-    ("Stars", ("activities.star_park", "activities.star_follow")),
+                          "activities.star_follow", "activities.star_follow.after_climb",
+                          "activities.delve", "buy.contracts_on",
+                          "activities.hold", "activities.hold.floor",
+                          CONTROL_PRESTIGE, "buy.upgrades", CONTROL_SELL)),
+    ("Stars", ("activities.star_park", "activities.star_park.follow", "activities.star_follow",
+               "activities.star_follow.after_climb", "stars.lowest_stone")),
     ("Contracts", ("activities.delve", "buy.contracts_on", "buy.contracts")),
     ("Prestige", (CONTROL_PRESTIGE, "prestige.at_level", "prestige.latest_level",
                   "prestige.after_minutes", "prestige.at_floor",
                   "buy.prestige_transmuter", "buy.prestige_bomb")),
-    ("Buying", ("buy.upgrades", "buy.buy_all_passes", CONTROL_SELL, "buy.exp_gain_rush")),
+    ("Buying", ("buy.upgrades", "buy.buy_all_passes", "buy.every_pass", CONTROL_SELL,
+                "buy.exp_gain_rush")),
     ("Chain and drones", (CONTROL_CHAIN, "drones.pause_below_floor")),
 )
 
@@ -379,14 +408,19 @@ PRESETS = {
             "prestige.latest_level": 185,
             "prestige.after_minutes": 0,
             "prestige.at_floor": 0,
-            "floor_mode": "setting",
             "activities.target_farm": True,
             "activities.star_park": True,
-            "activities.star_follow": True,
+            "activities.star_park.follow": False,
+            # Star following was vetoed by the old contracts floor mode.
+            "activities.star_follow": False,
+            "activities.star_follow.after_climb": False,
+            "stars.lowest_stone": False,
             "activities.hold": True,
+            "activities.hold.floor": 0,
             "activities.delve": False,
             "buy.upgrades": True,
             "buy.buy_all_passes": 2,
+            "buy.every_pass": False,
             "buy.contracts": "prestige",
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
@@ -408,7 +442,10 @@ PRESETS = {
         "fields": {
             "prestige.at_level": 160,
             "prestige.latest_level": 0,
-            "floor_mode": "pets",
+            # The old pets floor mode: climb first, then stars; Buy All every pass.
+            "activities.star_follow": True,
+            "activities.star_follow.after_climb": True,
+            "buy.every_pass": True,
             "buy.buy_all_passes": 0,
             "buy.prestige_bomb": "plenty",   # owner 2026-12-14: Plenty, not the Transmuter
         },
@@ -421,7 +458,6 @@ PRESETS = {
         "fields": {
             "prestige.at_level": 135,
             "prestige.latest_level": 0,
-            "floor_mode": "happybot",
         },
     },
     "deep": {
@@ -435,14 +471,18 @@ PRESETS = {
             "prestige.latest_level": 0,
             "prestige.after_minutes": 0,
             "prestige.at_floor": 0,
-            "floor_mode": "veinmorph",
             "activities.target_farm": True,
             "activities.star_park": True,
+            "activities.star_park.follow": True,
             "activities.star_follow": True,
+            "activities.star_follow.after_climb": False,
+            "stars.lowest_stone": False,
             "activities.hold": False,
+            "activities.hold.floor": 0,
             "activities.delve": True,
             "buy.upgrades": True,
             "buy.buy_all_passes": 0,
+            "buy.every_pass": False,
             "buy.contracts": "deep",
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
@@ -462,7 +502,7 @@ PRESETS = {
                 "lowest floor, no prestige.",
         "extends": "deep",
         "fields": {
-            "floor_mode": "platinize",
+            "stars.lowest_stone": True,
             "activities.target_farm": True,
             "activities.star_park": True,
             "activities.star_follow": True,
@@ -483,14 +523,18 @@ PRESETS = {
             "prestige.latest_level": 0,
             "prestige.after_minutes": 0,
             "prestige.at_floor": 0,
-            "floor_mode": "leveling",
             "activities.target_farm": False,
             "activities.star_park": False,
+            "activities.star_park.follow": False,
             "activities.star_follow": False,
+            "activities.star_follow.after_climb": False,
+            "stars.lowest_stone": False,
             "activities.hold": False,
+            "activities.hold.floor": 0,
             "activities.delve": False,
             "buy.upgrades": True,
             "buy.buy_all_passes": 0,
+            "buy.every_pass": False,
             "buy.contracts": "prestige",
             "buy.contracts_on": True,
             "buy.sell_surplus": False,
@@ -614,7 +658,11 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # the vein_spend activity, PR 5 of docs/COMBO_ROWS_PLAN.md; 8 adds the prestige
 # limits `prestige.after_minutes` and `prestige.at_floor` and drops
 # `prestige.mode_level`, see RETIRED_FIELD_KEYS).
-STORE_VERSION = 8
+STORE_VERSION = 9
+# The first store version without floor modes. A section read at an older
+# version is translated on the read (`normalize_section`); a write of such a
+# section carries this version, so it is never translated twice.
+FLOOR_MODE_DISSOLVED_VERSION = 9
 
 
 def preset(name):
@@ -639,8 +687,7 @@ def presets():
 
 
 def resolve(name, overrides=None):
-    """One preset's field dict with its saved overrides on top (raw values:
-    `floor_mode` may still be the "setting" sentinel)."""
+    """One preset's field dict with its saved overrides on top."""
     fields = preset(name)
     for key, value in (overrides or {}).items():
         if key in FIELD_BY_KEY:
@@ -656,6 +703,65 @@ def resolve(name, overrides=None):
         # pair reads as never, the safe answer.
         fields["prestige.rule"] = "never"
     return {key: fields[key] for key in FIELD_BY_KEY if key in fields}
+
+
+def legacy_floor_mode(value):
+    """A stored `floor_mode` value as one of the old modes."""
+    value = str(value).strip().lower()
+    return value if value in LEGACY_FLOOR_MODES else LEGACY_FLOOR_MODE_DEFAULT
+
+
+def dissolve_floor_mode(fields, preset_name):
+    """One preset's overrides from a store older than version 9, with the
+    floor mode written out as the parameters it stood for. Returns a new dict
+    without `floor_mode`; pure, and exact for every mode (the parity grid in
+    tests/floor_mode_parity.py).
+
+    What the mode-based code did, and where it goes:
+    - a saved mode supplied the star and hold switches that were not saved
+      themselves; they are written out;
+    - `contracts` and `leveling` vetoed star following, every mode but
+      `contracts`, `delve_stars` and `veinmorph` vetoed Deep Delve: the
+      switch is written off;
+    - `progression`, `pets` and `happybot` followed stars and held the climb
+      floor only after the climb: `activities.star_follow.after_climb`;
+    - `stars`, `platinize`, `veinmorph` and `delve_stars` kept moving to the
+      deepest star during a buff: `activities.star_park.follow`;
+    - `pets` and `happybot` used Buy All on every pass: `buy.every_pass`;
+    - `platinize` took the lowest Stone floor: `stars.lowest_stone`.
+    A value that equals the preset's own is not stored."""
+    fields = dict(fields)
+    overridden = "floor_mode" in fields
+    mode = (legacy_floor_mode(fields.pop("floor_mode")) if overridden
+            else LEGACY_PRESET_FLOOR_MODE.get(preset_name, LEGACY_FLOOR_MODE_DEFAULT))
+    own = LEGACY_PRESET_ACTIVITIES.get(preset_name, LEGACY_PRESET_ACTIVITIES["deep"])
+    from_mode = LEGACY_FLOOR_MODE_ACTIVITIES[mode]
+    wanted = {}
+    for key, activity in ACTIVITY_FIELDS:
+        if key in fields:
+            wanted[key] = fields[key] is True
+        else:
+            wanted[key] = bool(from_mode[activity] if overridden else own[activity])
+    if mode in LEGACY_NO_STAR_FOLLOW:
+        wanted["activities.star_follow"] = False
+    delve = fields["activities.delve"] is True if "activities.delve" in fields else own["delve"]
+    wanted["activities.delve"] = bool(delve and mode in LEGACY_DELVE)
+    wanted["activities.star_follow.after_climb"] = mode in LEGACY_CLIMB_FIRST
+    # `leveling` with Star park switched on by hand followed during the buff
+    # (its one activity branch); with the park off the flag only sets the
+    # park's floor minimum, which the mode kept at 19.
+    wanted["activities.star_park.follow"] = (
+        mode in LEGACY_PARK_FOLLOWS
+        or (mode == "leveling" and wanted["activities.star_park"]))
+    wanted["buy.every_pass"] = mode in LEGACY_EVERY_PASS
+    wanted["stars.lowest_stone"] = mode == "platinize"
+    base = preset(preset_name) if preset_name in PRESETS else preset("deep")
+    for key, value in wanted.items():
+        if value == base[key]:
+            fields.pop(key, None)
+        else:
+            fields[key] = value
+    return fields
 
 
 def drop_retired_fields(fields, preset_name, warnings=None, rows_set_up=True):
@@ -949,6 +1055,11 @@ def normalize_section(value):
         # Nothing readable is left about the active preset: never, not the
         # preset's own default (CR F6).
         force_never = True
+    # A store older than version 9 still means its floor modes: every preset
+    # is read through `dissolve_floor_mode`, also one without a saved mode
+    # (its old mode vetoed switches that are plain switches now). The file
+    # keeps its version until the store upgrade writes the translation.
+    dissolve = (version or 1) < FLOOR_MODE_DISSOLVED_VERSION
     for preset_name, fields in overrides.items():
         if preset_name not in PRESETS:
             warnings.append(f"strategy.overrides.{preset_name}: unknown preset dropped")
@@ -958,6 +1069,8 @@ def normalize_section(value):
             if preset_name == active:
                 force_never = True
             continue
+        if dissolve:
+            fields = dissolve_floor_mode(fields, preset_name)
         fields = drop_retired_fields(fields, preset_name, warnings,
                                      rows_set_up=isinstance(value.get("rows"), dict))
         kept = {}
