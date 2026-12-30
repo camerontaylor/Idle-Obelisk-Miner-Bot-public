@@ -167,6 +167,15 @@ class _State:
             raise AttributeError(f"floors.S has no state {name!r}; declare it with S.add()")
         object.__setattr__(self, name, value)
 
+    def __copy__(self):
+        # There is one state object. A harness that copies a module's globals
+        # and puts them back (tests/test_transmute_hold.py did) must not
+        # leave floors.S pointing at a second one.
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
     def reset(self):
         for name, value in self._defaults.items():
             now, fresh = getattr(self, name), copy.deepcopy(value)

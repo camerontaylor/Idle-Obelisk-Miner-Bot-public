@@ -668,17 +668,23 @@ class ManageAutofireCallSiteTest(unittest.TestCase):
         import copy
         import types
         from features import floors
-        saved = {k: copy.copy(v) for k, v in vars(floors).items()
-                 if not k.startswith("__") and not isinstance(v, (types.ModuleType, types.FunctionType, type))}
+        # The state lives on floors.S (one object, never replaced): save and
+        # restore what it holds, and the module's other plain values beside it.
+        holders = [(floors, {k: v for k, v in vars(floors).items()
+                             if not k.startswith("__") and v is not floors.S
+                             and not isinstance(v, (types.ModuleType, types.FunctionType, type))}),
+                   (floors.S, {k: v for k, v in vars(floors.S).items() if k != "_defaults"})]
+        saved = [(holder, {k: copy.copy(v) for k, v in values.items()}) for holder, values in holders]
 
         def restore():
-            for k, v in saved.items():
-                cur = getattr(floors, k, None)
-                if isinstance(cur, (dict, list, set)) and type(cur) is type(v):
-                    cur.clear()
-                    (cur.update if not isinstance(cur, list) else cur.extend)(v)
-                else:
-                    setattr(floors, k, v)
+            for holder, values in saved:
+                for k, v in values.items():
+                    cur = getattr(holder, k, None)
+                    if isinstance(cur, (dict, list, set)) and type(cur) is type(v):
+                        cur.clear()
+                        (cur.update if not isinstance(cur, list) else cur.extend)(v)
+                    else:
+                        setattr(holder, k, v)
         self.addCleanup(restore)
 
 
