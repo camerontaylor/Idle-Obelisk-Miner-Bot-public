@@ -11,6 +11,46 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-30
+### Old attribute names removed: settings are read under their keys (S4, third PR; branch `feat/simplify-s4-rename`)
+
+- Problem (old phase R12, left open by the second S4 PR until combo rows PR 5 had deleted
+  most of the readers): four settings still lived in the settings module under their
+  pre-phase-6 names (`veins_unlocked_to` as `STAR_MAX_FLOOR`, `stocks.excess` as
+  `BOMB_EXCESS`, `stocks.start` as `BOMB_EXCESS_START`, `stocks.band` as
+  `BOMB_EXCESS_RANGE`) through the registry's `attr=` alias, "for one release".
+- The alias is gone: `Setting.name` is the key, so `config.settings` holds every
+  registered setting under its key. New `registry.read(settings, key)` is the one accessor
+  for a key that is not an identifier; it returns the registered default when the module
+  does not hold the key.
+- The five readers left after S1 use it: `floors.excess()`, `floors.star_max_floor()`,
+  the `bomb_count_gt` condition and a floor-manager log line in `features/workflows.py`
+  (the line now says "veins unlocked to N"), and `beliefs.config_belief`. Comments and
+  the shipped workflows' descriptions name the settings by their keys.
+- No behaviour change and nothing changes in `config/user_settings.json`: the saved keys
+  were already the new ones; the migration tables (old file names) are untouched.
+- Two leftovers of combo rows PR 5, both as simple as reported:
+  - `floor_manager` lost its trigger on the `exp_buff` watcher. The watcher never hits
+    since the rule that put the Exp Bomb on auto-fire for the buff went. The watcher
+    itself stays: it keeps the buff state fresh for the prestige hold on every frame.
+  - `Decision.suit_urgent` removed (always False since the golden clear went), with the
+    "(urgent)" text, the journal field `suit_urgent` and the trace key. Nothing read them.
+- Files: `config/registry.py`, `config/settings.py`, `config/config_workflows.py`,
+  `config/validation.py` (comment), `features/floors.py`, `features/workflows.py`,
+  `features/beliefs.py`, `features/arbiter.py`, comments in `features/policy/`.
+- Verified: `tools/run_tests.sh` on `test_settings_patch_api`, `test_settings_migration`
+  (new: the old names are gone from the module, every setting is stored under its key,
+  and no file in `features/`, `core/`, `web/`, `config/` or `tools/` reads an old name),
+  `test_registry` (the alias test became a test of key-named storage and the accessor),
+  `test_settings_retired`, `test_settings_layout`, `test_strategy_store`, `test_autoplay`,
+  `test_star_parity`, `test_zodiac`, `test_policy_facts`, `test_policy_activities`,
+  `test_buff_zone`, `test_combo_cutover`, `test_watch_list`, `test_triggers`,
+  `test_policy_journal`, `test_floor_priority_api`, `test_prestige_safety`,
+  `test_workflow_engine`, `test_config_safety`, `test_dashboard_state` (its trigger text
+  for `floor_manager` no longer lists "when Exp buff started"). The import-time check of live keys now
+  also rejects a module-level `registry.read` of one. Simulated only.
+- Deploy: bot restart (the module attributes change name; a fast-forward alone leaves the
+  running process on the old code, which is consistent with itself).
+
 ### One claim, one decision: the claim first, a shadow comparison, errors counted (branch `refactor/simplify-s5-one-claim`)
 
 - Phase S5 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), first PR (S5a). Nothing the bot taps

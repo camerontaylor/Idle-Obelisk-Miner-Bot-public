@@ -44,6 +44,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import registry
 from core import stuck_guard
 from core.file_logger import bot_log
 from core.poll import poll_frames
@@ -219,7 +220,7 @@ def chase_maxed():
 
 def star_target(maxed_ok=False):
     """The star floor of the last panel read worth going to now, or None: none
-    known, all above STAR_MAX_FLOOR, or every one at its level cap (unless
+    known, all above veins_unlocked_to, or every one at its level cap (unless
     `maxed_ok`)."""
     cap = star_max_floor()
     usable = [f for f in _sign_floors if cap is None or f <= cap]
@@ -336,8 +337,9 @@ DELVE_WORKFLOW = "contracts_delve"
 
 
 def excess():
-    """(BOMB_EXCESS, BOMB_EXCESS_RANGE): the owner's "we have excess" count."""
-    return int(getattr(s, "BOMB_EXCESS", 1050)), int(getattr(s, "BOMB_EXCESS_RANGE", 100))
+    """(stocks.excess, stocks.band): the owner's "we have excess" count and
+    the hysteresis below it."""
+    return int(registry.read(s, "stocks.excess")), int(registry.read(s, "stocks.band"))
 _parked_floor = None   # star floor the bot moved to
 _sign_looked = 0.0     # last floor panel look for star floors
 _sign_floors = ()      # the star floors on the last panel read (shadow beliefs)
@@ -862,8 +864,8 @@ def current_floor():
 def delve_on():
     """Owner 2026-12-04: the Contracts: Deep Delve workflow is switched on
     (deep delves while overflowing with resource bombs) and the larger of
-    Plenty / Transmuter is at BOMB_EXCESS; it stays live down to
-    BOMB_EXCESS - BOMB_EXCESS_RANGE."""
+    Plenty / Transmuter is at stocks.excess; it stays live down to
+    stocks.excess - stocks.band."""
     global _delve_live
     _delve_live = bp.delve_next("delve" in policy.current().activities, _delve_live, _last_early, *excess())
     return _delve_live
@@ -1264,7 +1266,7 @@ def _settle_suits(screen, tap, sleep, log, p):
     from features import drone_suits
     decision = last_decision[0] if (last_decision and p["decided"]) else None
     want = tuple(decision.suit) if decision is not None and decision.suit else None
-    last_trace.update(suit_table=want, suit_urgent=False,
+    last_trace.update(suit_table=want,
                       suit_because=getattr(decision, "suit_because", None))
     if want and not getattr(state, "automation_paused", False):
         # The ONE suit decision per auto-fire check (audit B2). `blocked` is
@@ -1843,7 +1845,7 @@ def star_prefer(default=None):
         return None, " (deepest star floor: STAR_PREFER_ZONE auto, no target short of veins)"
     if zone == "deepest":
         # Owner 2026-12-10: "Set star chasing target to simply the highest":
-        # no zone, no waiting target's zone; the deepest star floor (<= STAR_MAX_FLOOR).
+        # no zone, no waiting target's zone; the deepest star floor (<= veins_unlocked_to).
         return None, " (deepest star floor: STAR_PREFER_ZONE deepest)"
     if zone in ("most_left", "least_level"):
         # Owner 2026-12-25: rank by the star's own level, not by a zone;
@@ -1873,10 +1875,10 @@ def star_prefer(default=None):
 
 
 def star_max_floor():
-    """settings.STAR_MAX_FLOOR (owner 2026-12-06: star floors only up to the
+    """Setting veins_unlocked_to (owner 2026-12-06: star floors only up to the
     last zone with unlocked veins), or None when 0 (no limit)."""
     try:
-        cap = int(getattr(s, "STAR_MAX_FLOOR", 0) or 0)
+        cap = int(registry.read(s, "veins_unlocked_to") or 0)
     except (TypeError, ValueError):
         cap = 0
     return cap if cap > 0 else None

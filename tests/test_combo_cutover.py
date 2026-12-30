@@ -208,7 +208,6 @@ class ArbiterComboRowsTest(unittest.TestCase):
                 self.assertEqual(d.bomb, bomb)
                 self.assertEqual(d.hand, hand)
                 self.assertEqual(d.suit, suits)
-                self.assertFalse(d.suit_urgent)
 
     def test_the_reason_is_the_rows(self):
         rows = self.rows()

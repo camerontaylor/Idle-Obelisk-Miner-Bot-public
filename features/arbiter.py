@@ -58,7 +58,6 @@ class Decision:
     drone_mode: object = None         # off | None (leave): the drone table
     drone_because: object = None      # the pause-mode row that decided
     suit: object = None               # the row's suits, or None (no change)
-    suit_urgent: bool = False         # always False since the golden clear went; journal field
     suit_because: object = None       # the combo row that decided
     toggles: dict = field(default_factory=dict)   # guard 5's fixed looks
     toggles_because: object = None
@@ -119,7 +118,7 @@ def _suit_reason_line(d):
         head = f"suit {'+'.join(d.suit)}"
     else:
         head = "suits left alone"
-    return (f"{head}{' (urgent)' if d.suit_urgent else ''} ({d.suit_because}); "
+    return (f"{head} ({d.suit_because}); "
             f"mine holds {'allowed' if d.mine_holds else 'blocked'}")
 
 
@@ -488,7 +487,6 @@ def _finish(stage, now, result, legacy, decision, diffs, notes, snap, evaluated,
     record["drone_table"] = getattr(decision, "drone_mode", None)
     record["drone_because"] = getattr(decision, "drone_because", None)
     record["suit_table"] = getattr(decision, "suit", None)
-    record["suit_urgent"] = getattr(decision, "suit_urgent", None)
     record["suit_because"] = getattr(decision, "suit_because", None)
     record["suit_status"] = (legacy or {}).get("suit_status")
     record["toggles"] = getattr(decision, "toggles", None)

@@ -1051,16 +1051,16 @@ class ExcessClearSettingTest(unittest.TestCase):
             with mock.patch.object(workflows.s, "BOMB_EXCESS_CLEAR", False, create=True):
                 self.assertEqual(workflows._eval_condition(cond, {}, True, "false"), (False, False))
             with mock.patch.object(workflows.s, "BOMB_EXCESS_CLEAR", True, create=True), \
-                    mock.patch.object(workflows.s, "BOMB_EXCESS", 1050, create=True):
+                    mock.patch.object(workflows.s, "stocks.excess", 1050, create=True):
                 ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic"}, {}, True, "false")
                 self.assertTrue(ok)                                     # 1327 > 1050
                 ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic", "value": 2000},
                                                   {}, True, "false")
                 self.assertFalse(ok)
-            # value "excess" (Chain, owner 2026-12-06): BOMB_EXCESS even with the clearing switch off
+            # value "excess" (Chain, owner 2026-12-06): stocks.excess even with the clearing switch off
             with mock.patch.object(workflows.s, "BOMB_EXCESS_CLEAR", False, create=True):
                 for excess, want in ((1050, True), (1500, False)):
-                    with mock.patch.object(workflows.s, "BOMB_EXCESS", excess, create=True):
+                    with mock.patch.object(workflows.s, "stocks.excess", excess, create=True):
                         ok, _ = workflows._eval_condition({"kind": "bomb_count_gt", "bomb": "basic",
                                                            "value": "excess"}, {}, True, "false")
                         self.assertEqual(ok, want, excess)                # 1327 vs the excess count
@@ -1927,7 +1927,7 @@ class AutofireAndXpTest(unittest.TestCase):
         try:
             floors._last_early.update(plenty=1100, transmuter=200)
             with mock.patch.object(floors.state, "workflows", on, create=True), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS", 1050), mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100):
+                    mock.patch.object(floors.s, "stocks.excess", 1050), mock.patch.object(floors.s, "stocks.band", 100):
                 self.assertTrue(floors.delve_on())
                 floors._last_early["plenty"] = 960
                 self.assertTrue(floors.delve_on())                                   # down to excess - range
