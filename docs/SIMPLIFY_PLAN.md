@@ -386,7 +386,7 @@ difference disappears with the second path.
 | `transmute_hold` on `core.frames` | not built |
 | One shared gRPC stream | not built |
 | Recorder watchers (auto-fire slot, bomb counts, Chain, drone toggles) | shadow built 2026-12-31: watcher `hud_record` (`features/hud_record.py`, every 2 s on a mine frame) records the slot, five bomb counts and the drone toggles; the floor check compares its own slot and counts with the record and journals differences (stage `hud_record`, counters `state.hud_record_shadow`). Nothing reads the record to act yet. Not built: the Chain toggle in the record, `transmute_hold.read` and `_manage_autofire` reading the record instead of the screen (after a deployed day of comparisons) |
-| Old R9 (`leaves_mine`, drone resume pre-step, `HoldState`, `DelveClaimState`) | not built |
+| Old R9 (`leaves_mine`, drone resume pre-step, `HoldState`, `DelveClaimState`) | counting only, built 2026-12-31: `features/leave_stats.py` counts per workflow how many runs leave the mine, after how long, how many start with paused drones and how many of those never leave (`stayed_paused`: the case a `leaves_mine` pre-step would switch the drones on for nothing); `state.workflow_leaves`, journaled hourly as stage `leave_stats`. The pre-step itself is not built: the old plan wants the owner's OK for it, and these numbers are what that decision needs. `HoldState` / `DelveClaimState` not built |
 
 ### S7. Structure
 
