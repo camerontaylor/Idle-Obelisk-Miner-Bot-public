@@ -97,6 +97,38 @@ _cache = {"stamp": None, "targets": None, "error": ""}
 
 # --- validation ---------------------------------------------------------------
 
+def _when_done_legacy(value):
+    """A `when_done` that names the retired STAR_PREFER_ZONE or STAR_SIGN
+    becomes stars.STAR_PRIORITY, the mapping the settings file uses
+    (config.settings_migration.star_priority_from_legacy), so an old target
+    keeps loading; anything else is returned as written."""
+    if not isinstance(value, dict):
+        return value
+    out = {section: dict(vals) if isinstance(vals, dict) else vals
+           for section, vals in value.items()}
+    old = {}
+    for section in ("stars", "floors"):       # floors: their home before phase 6
+        vals = out.get(section)
+        if isinstance(vals, dict):
+            for key in ("STAR_PREFER_ZONE", "STAR_SIGN"):
+                if key in vals:
+                    old.setdefault(key, vals.pop(key))
+    if not old:
+        return value
+    stars = out.get("stars")
+    if stars is None:
+        stars = out["stars"] = {}
+    if isinstance(stars, dict) and "STAR_PRIORITY" not in stars:
+        from config.settings_migration import star_priority_from_legacy
+        stars["STAR_PRIORITY"] = star_priority_from_legacy(old.get("STAR_PREFER_ZONE"),
+                                                           old.get("STAR_SIGN"))
+    # An emptied section would fail the check ("expected {key: value}").
+    for section in ("stars", "floors"):
+        if isinstance(out.get(section), dict) and not out[section]:
+            out.pop(section)
+    return out
+
+
 def _check_field(key, value, upgrade, where):
     kind, low, high = FIELDS[key]
     if upgrade.id == catalog.CHALLENGE and key not in CHALLENGE_FIELDS:
@@ -140,6 +172,8 @@ def validate(targets):
         if upgrade.id in seen:
             raise ValueError(f"targets[{i}]: {upgrade.id} is listed twice; change its level instead")
         seen.add(upgrade.id)
+        if "when_done" in target:
+            target = {**target, "when_done": _when_done_legacy(target["when_done"])}
         for key, value in target.items():
             if key == "upgrade":
                 continue

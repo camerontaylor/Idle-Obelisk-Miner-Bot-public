@@ -47,7 +47,7 @@ Only `upgrade` is required; leave out what should stay at its default.
 | `start_at_floor` | per upgrade | Start only once this run has reached the floor. |
 | `farm_floor` | the best one | Farm the bars on this floor. |
 | `skip_if_floor_locked` | `false` | The farm floor is not reached yet: `false` keeps climbing with prestige held, `true` lets the next target go first. |
-| `when_done` | | Live settings to change once the level is reached: `{"stars": {"STAR_PREFER_ZONE": "deepest"}}`. |
+| `when_done` | | Live settings to change once the level is reached: `{"stars": {"STAR_PRIORITY": ["deepest"]}}`. |
 | `ore` | | Only `mine_ore_challenge`: the ore the challenge counts. |
 
 ## Permanent and per-prestige upgrades

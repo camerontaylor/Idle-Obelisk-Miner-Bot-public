@@ -1486,9 +1486,13 @@ never raised. Phase 4b applies the winning claim through
   whenever its switch is on and the resource bombs are in excess.
   `StrategySwitchClaimTest` drives the real `_step_star_floor`.
 - **Floors come from the live pickers**: `floors.pick_sign` over
-  `floors.star_prefer(...)[0]` for `star_park` / `star_follow`. The
-  activities do not parse `STAR_PREFER_ZONE`; the belief carries the ranges,
-  including the several-range forms (`virtual+cloud`, `valley+stone`). The
+  `floors.star_priority()` for `star_park` / `star_follow`. The setting
+  `STAR_PRIORITY` (owner 2026-12-30; it replaced `STAR_PREFER_ZONE` and
+  `STAR_SIGN`) is one ordered list of tags (vein zones, worlds, stars, and
+  the orders `cheapest`, `most_left`, `least_level`, `deepest`, `shallowest`):
+  an earlier tag decides and a later one chooses among the floors it left;
+  [STAR_PRIORITY.md](STAR_PRIORITY.md) has the rule. The activities do not
+  parse the tags; the belief carries the list (`cfg["star_priority"]`). The
   star floors are the ones remembered from the last floor-panel look
   (`floors._sign_floors`), so the claim can be based on a stale list. Phase 4b
   refreshes that list through `floors.refresh_sign_floors()`: while a

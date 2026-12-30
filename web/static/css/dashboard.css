@@ -159,6 +159,18 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 .run-ctl select:focus,.run-ctl input:focus{border-color:var(--accent)}
 .run-step{width:40px;height:40px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg-card2);color:var(--text-hi);font-size:1.25rem;line-height:1;cursor:pointer}
 .run-step:active{background:var(--border)}
+.run-row.run-wide{grid-template-columns:minmax(0,1fr)}
+/* Ordered tag list (dashboard-tags.js): chips in priority order and a grouped "Add" select */
+.tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.cfg-row.wide .tags{grid-column:1/-1}
+.tag{display:inline-flex;align-items:center;min-height:40px;border:1px solid var(--accent);border-radius:8px;background:rgba(59,130,246,.2);color:var(--text-hi);font-size:.82rem;overflow:hidden}
+.tag-name{padding:0 2px;white-space:nowrap}
+.tag-n{margin-right:5px;color:var(--text-dim);font-size:.72rem}
+.tag-btn{min-width:34px;min-height:40px;padding:0;border:0;background:transparent;color:var(--text-hi);font-size:1.15rem;line-height:1;cursor:pointer}
+.tag-btn:disabled{color:var(--text-dim);opacity:.35;cursor:default}
+.tag-tail{padding:0 10px;border-style:dashed;border-color:var(--border-hi);background:transparent;color:var(--text-dim)}
+.tags .tag-add{min-height:40px;max-width:140px;padding:0 8px;border-radius:8px;border:1px solid var(--border-hi);background:var(--bg);color:var(--text-hi);font-size:16px;outline:none}
+.tags .tag-add:focus{border-color:var(--accent)}
 .run-row[data-state="saving"] .run-name::after{content:" …";color:var(--yellow)}
 .run-row[data-state="saved"] .run-name::after{content:" ✓";color:var(--green)}
 .run-row[data-state="error"] .run-name::after{content:" !";color:var(--red)}

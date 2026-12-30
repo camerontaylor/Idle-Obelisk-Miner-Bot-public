@@ -25,21 +25,3 @@ def delve_next(enabled, live, early, ex, ex_range):
     if known:
         return max(known) >= (ex - ex_range if live else ex)
     return live
-
-
-def prefer_ranges(prefer):
-    """The star preference as a list of (first, last) ranges: None, one range
-    or several (owner 2026-12-09: STAR_PREFER_ZONE "virtual+cloud")."""
-    if not prefer:
-        return []
-    if isinstance(prefer[0], (tuple, list)):
-        return [tuple(r) for r in prefer]
-    return [tuple(prefer)]
-
-
-def in_prefer(prefer, floor):
-    return floor is not None and any(a <= floor <= b for a, b in prefer_ranges(prefer))
-
-
-def prefer_text(prefer):
-    return "+".join(f"{a}-{b}" for a, b in prefer_ranges(prefer))

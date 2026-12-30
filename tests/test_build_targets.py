@@ -142,6 +142,27 @@ class StoreTest(_Files):
         # a Workshop cap grows with the statues, so it is no limit
         store.validate([{"upgrade": "workshop_w3_bomb_damage", "level": 32}])
 
+    def test_a_when_done_with_the_old_star_settings_loads_as_star_priority(self):
+        targets = store.validate([
+            {"upgrade": "omega_crit", "when_done": {"stars": {"STAR_PREFER_ZONE": "roman_or_w2w1"}}},
+            {"upgrade": "bar_output", "when_done": {"stars": {"STAR_SIGN": "orion"}}},
+            {"upgrade": "fuel_save_chance", "when_done": {"floors": {"STAR_PREFER_ZONE": "auto"}}},
+            {"upgrade": "gild_statues",
+             "when_done": {"stars": {"STAR_PREFER_ZONE": "deepest", "STAR_PRIORITY": ["cheapest"]}}},
+            {"upgrade": "rainbow_vein_chance", "when_done": {"stars": {"STAR_SIGN": "any", "STAR_CHASE_MAXED": True}}}])
+        self.assertEqual(targets[0]["when_done"],
+                         {"stars": {"STAR_PRIORITY": ["neon", "warfront", "industrial", "roman",
+                                                       "jungle", "valley", "beach", "deepsea", "w1"]}})
+        self.assertEqual(targets[1]["when_done"], {"stars": {"STAR_PRIORITY": ["orion", "target_veins"]}})
+        self.assertEqual(targets[2]["when_done"], {"stars": {"STAR_PRIORITY": ["target_veins"]}})
+        self.assertEqual(targets[3]["when_done"], {"stars": {"STAR_PRIORITY": ["cheapest"]}})
+        self.assertEqual(targets[4]["when_done"],
+                         {"stars": {"STAR_CHASE_MAXED": True, "STAR_PRIORITY": ["target_veins"]}})
+        # written through save and read back converted: the list stays usable
+        self.listed({"upgrade": "omega_crit", "when_done": {"stars": {"STAR_PREFER_ZONE": "deepest"}}})
+        self.assertEqual(store.load()[0]["when_done"], {"stars": {"STAR_PRIORITY": ["deepest"]}})
+        self.assertEqual(store.error(), "")
+
     def test_changes(self):
         self.listed({"upgrade": "omega_crit"}, {"upgrade": "bar_output"})
         store.add({"upgrade": "gild_statues"}, 0)
@@ -628,7 +649,7 @@ class ProgressTest(_Files):
         self.assertFalse((self.dir / "targets.before_upgrade_ids.json").exists())
 
     def test_when_done_runs_once_per_wanted_level(self):
-        setting = {"stars": {"STAR_PREFER_ZONE": "deepest"}}
+        setting = {"stars": {"STAR_PRIORITY": ["deepest"]}}
         self.listed({"upgrade": "gild_statues", "level": 2, "when_done": setting})
         targets.set_level("gild_statues", 1)
         self.assertFalse(targets.on_done_pending(target_queue.queue()[0]))

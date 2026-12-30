@@ -535,9 +535,13 @@ class MigrationTest(StoreTestCase):
                                             "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL",
                                             "DEEP_RESOURCE_BOMBS", "EXP_MIN_FLOOR", "SUIT_SWITCH",
                                             # retired in S4 (docs/SIMPLIFY_PLAN.md)
-                                            "CONTRACT_FLOOR_FOLLOW"}}
+                                            "CONTRACT_FLOOR_FOLLOW",
+                                            # carried into STAR_PRIORITY (docs/STAR_PRIORITY.md)
+                                            "STAR_PREFER_ZONE", "STAR_SIGN"}}
         self.assertNotIn("contracts", saved)
         self.assertEqual(self.migrated_floors(saved), expected_migrated)
+        self.assertEqual(floors["STAR_PREFER_ZONE"], "deepest")
+        self.assertEqual(saved["stars"]["STAR_PRIORITY"], ["deepest"])
         # A retired setting is not copied to the section it used to move to.
         self.assertNotIn("bombs", saved)
         self.assertNotIn("tuning", saved)

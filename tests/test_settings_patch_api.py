@@ -27,17 +27,14 @@ class SettingsPatchApiTest(unittest.TestCase):
         (root / "config").mkdir()
         self.path = root / "config/user_settings.json"
         self.path.write_text(json.dumps({"account": {"veins_unlocked_to": 48},
-                                         "stars": {"STAR_SIGN": "scorpio"},
+                                         "stars": {"STAR_PRIORITY": ["scorpio"]},
                                          "stocks": {"stocks.excess": 1050}}), encoding="utf-8")
         app = Flask(__name__)
         app.register_blueprint(api.config_bp)
         self.client = app.test_client()
         self.logs = []
-        for target, name, value in ((api, "BASE_DIR", root), (s, "STAR_SIGN", "scorpio"),
+        for target, name, value in ((api, "BASE_DIR", root), (s, "STAR_PRIORITY", ["scorpio"]),
                                     (s, "veins_unlocked_to", 48), (s, "stocks.excess", 1050),
-                                    # A valid local choice must not decide the fixture
-                                    # assertion (review follow-up 5, CR F1).
-                                    (s, "STAR_PREFER_ZONE", "auto"),
                                     (s, "FLIGHT_RECORDER_SECONDS", 90.0),
                                     (s, "NOTICES_SCREEN_REUSE_AGE_S", 5.0)):
             patcher = patch.object(target, name, value, create=True)
@@ -62,7 +59,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(body["restart"], [])
         self.assertEqual(s.veins_unlocked_to, 60)
         self.assertEqual(self.saved(), {"account": {"veins_unlocked_to": 60},
-                                        "stars": {"STAR_SIGN": "scorpio"},
+                                        "stars": {"STAR_PRIORITY": ["scorpio"]},
                                         "stocks": {"stocks.excess": 1050}})
         self.assertEqual(self.logs, ["[CONFIG] veins_unlocked_to 48 -> 60 (live, saved)"])
 
@@ -106,7 +103,9 @@ class SettingsPatchApiTest(unittest.TestCase):
         before = self.saved()
         for patch_body in ({"transmute_hold": {"TRANSMUTE_HOLD_BANDS": "60:pulse"}},
                            {"bombs": {"BOMB_DESTRUCT_FLOOR": 75, "PLENTY_FIRST": "on"}},
-                           {"floors": {"TRANSMUTE_HOLD": "pulse", "SUIT_SWITCH": "on"}}):
+                           {"floors": {"TRANSMUTE_HOLD": "pulse", "SUIT_SWITCH": "on"}},
+                           # replaced by STAR_PRIORITY, which this file has saved
+                           {"stars": {"STAR_PREFER_ZONE": "deepest", "STAR_SIGN": "leo"}}):
             r = self.post(patch_body)
             self.assertEqual(r.status_code, 200, patch_body)
             body = r.get_json()
@@ -132,8 +131,21 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(saved["account"], {"veins_unlocked_to": 60})
         self.assertIn("[CONFIG] veins_unlocked_to 48 -> 60 (live, saved)", self.logs)
 
+    def test_a_tag_list_is_applied_live_in_its_order(self):
+        body = self.post({"stars": {"STAR_PRIORITY": ["roman", "w2", "cheapest"]}}).get_json()
+        self.assertEqual(body["live"], [{"key": "STAR_PRIORITY", "old": ["scorpio"],
+                                         "new": ["roman", "w2", "cheapest"]}])
+        self.assertEqual(s.STAR_PRIORITY, ["roman", "w2", "cheapest"])
+        self.assertEqual(self.saved()["stars"], {"STAR_PRIORITY": ["roman", "w2", "cheapest"]})
+        self.assertEqual(self.post({"stars": {"STAR_PRIORITY": []}}).get_json()["apply"], "live")
+        self.assertEqual(s.STAR_PRIORITY, [])
+        for bad in ("cheapest", ["nope"], ["w1", "w1"], [1], None):
+            r = self.post({"stars": {"STAR_PRIORITY": bad}})
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertEqual(s.STAR_PRIORITY, [])
+
     def test_unchanged_values_report_nothing(self):
-        body = self.post({"stars": {"STAR_PREFER_ZONE": "auto"},
+        body = self.post({"stars": {"STAR_PRIORITY": ["scorpio"]},
                           "stocks": {"stocks.excess": 1050}}).get_json()
         self.assertEqual((body["apply"], body["live"], body["restart"]), ("none", [], []))
         self.assertEqual(self.logs, [])
@@ -147,7 +159,7 @@ class SettingsPatchApiTest(unittest.TestCase):
             self.assertEqual(r.status_code, 400, bad)
             self.assertFalse(r.get_json()["ok"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual((s.STAR_SIGN, s.veins_unlocked_to), ("scorpio", 48))
+        self.assertEqual((s.STAR_PRIORITY, s.veins_unlocked_to), (["scorpio"], 48))
 
     def test_a_transmute_hold_patch_is_validated_and_applied_live(self):
         """The pulse timing settings are live fields; a value out of range is
@@ -175,13 +187,13 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(self.saved()["transmute_hold"]["TRANSMUTE_HOLD_PHASE_LATENCY_MS"], 450)
 
     def test_a_settings_save_keeps_the_strategy_store(self):
-        self.path.write_text(json.dumps({"stars": {"STAR_SIGN": "scorpio"},
+        self.path.write_text(json.dumps({"stars": {"STAR_PRIORITY": ["scorpio"]},
                                          "strategy": {"active": "leveling", "overrides": {}}}),
                              encoding="utf-8")
         r = self.post({"account": {"veins_unlocked_to": 50}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.saved()["strategy"], {"active": "leveling", "overrides": {}})
-        self.assertEqual(self.saved()["stars"], {"STAR_SIGN": "scorpio"})
+        self.assertEqual(self.saved()["stars"], {"STAR_PRIORITY": ["scorpio"]})
         # A posted strategy section is ignored, not written (follow-up 3, CR F5).
         posted = self.post({"account": {"veins_unlocked_to": 52},
                             "strategy": {"active": "deep", "overrides": {}}})
@@ -207,17 +219,19 @@ class SettingsPatchApiTest(unittest.TestCase):
 
     def test_a_missing_file_is_created_with_only_the_patch(self):
         self.path.unlink()
-        self.assertEqual(self.post({"stars": {"STAR_SIGN": "scorpio"}}).status_code, 200)
-        self.assertEqual(self.saved(), {"stars": {"STAR_SIGN": "scorpio"}})
-        self.assertEqual(s.STAR_SIGN, "scorpio")
+        self.assertEqual(self.post({"stars": {"STAR_PRIORITY": ["scorpio"]}}).status_code, 200)
+        self.assertEqual(self.saved(), {"stars": {"STAR_PRIORITY": ["scorpio"]}})
+        self.assertEqual(s.STAR_PRIORITY, ["scorpio"])
 
     def test_live_endpoint_lists_the_quick_fields_with_the_values_in_use(self):
         fields = self.client.get("/api/config/live").get_json()["fields"]
         self.assertEqual([f["key"] for f in fields], list(registry.QUICK_KEYS))
         zone = fields[0]
         self.assertEqual((zone["key"], zone["label"], zone["section"], zone["value"]),
-                         ("STAR_PREFER_ZONE", "Star zone", "stars", "auto"))
-        self.assertIn("deepest", zone["choices"])
+                         ("STAR_PRIORITY", "Star priority", "stars", ["scorpio"]))
+        self.assertEqual(zone["kind"], "tags")
+        self.assertEqual([g["label"] for g in zone["groups"]], ["Meta", "Vein zones", "Stars", "Worlds"])
+        self.assertIn("cheapest", zone["groups"][0]["tags"])
         excess = next(f for f in fields if f["key"] == "stocks.excess")
         self.assertEqual((excess["kind"], excess["min"], excess["max"]), ("int", 1, 100000))
         self.assertTrue(all(f["restart_required"] is False and f["hint"] for f in fields))
@@ -229,7 +243,8 @@ class SettingsPatchApiTest(unittest.TestCase):
                     "GRAINBOW_CHAIN_SUIT", "CHAIN_RUN_FLOOR", "DRONE_PAUSE_BELOW_FLOOR"):
             self.assertIsNone(registry.by_key(key), key)
         shown = {f["key"] for f in registry.schema()["stars"]["fields"]}
-        self.assertIn("STAR_PREFER_ZONE", shown)
+        self.assertIn("STAR_PRIORITY", shown)
+        self.assertFalse({"STAR_PREFER_ZONE", "STAR_SIGN"} & shown)
 
     def _saved_retired_section(self, floors=None):
         """A file an older build wrote: the retired `arbiter` section next to
@@ -294,10 +309,10 @@ class SettingsPatchApiTest(unittest.TestCase):
         body wiped every other saved setting (2026-12-10). Removed in S4 of
         docs/SIMPLIFY_PLAN.md; the patch route is the one way to save."""
         before = self.path.read_text(encoding="utf-8")
-        r = self.client.post("/api/config/settings", json={"stars": {"STAR_SIGN": "leo"}})
+        r = self.client.post("/api/config/settings", json={"stars": {"STAR_PRIORITY": ["leo"]}})
         self.assertEqual(r.status_code, 405)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual(s.STAR_SIGN, "scorpio")
+        self.assertEqual(s.STAR_PRIORITY, ["scorpio"])
         self.assertEqual(self.client.get("/api/config/settings").status_code, 200)
 
 
