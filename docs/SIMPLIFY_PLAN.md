@@ -369,7 +369,7 @@ difference disappears with the second path.
 | `mine_holds` on `core.frames` | shadow and trial setting built 2026-12-31: `MINE_HOLDS_FRAMES` `own` (default, a capture per round as before; the five-minute summary says how often a fresh shared frame was there and agreed) or `shared` (the frame loop's newest frame, no capture; the holds follow each other more closely). To finish: read the summary lines of a deployed day, try `shared`, then make it the only way and delete the setting and `_frame` |
 | `transmute_hold` on `core.frames` | not built |
 | One shared gRPC stream | not built |
-| Recorder watchers (auto-fire slot, bomb counts, Chain, drone toggles) | not built |
+| Recorder watchers (auto-fire slot, bomb counts, Chain, drone toggles) | shadow built 2026-12-31: watcher `hud_record` (`features/hud_record.py`, every 2 s on a mine frame) records the slot, five bomb counts and the drone toggles; the floor check compares its own slot and counts with the record and journals differences (stage `hud_record`, counters `state.hud_record_shadow`). Nothing reads the record to act yet. Not built: the Chain toggle in the record, `transmute_hold.read` and `_manage_autofire` reading the record instead of the screen (after a deployed day of comparisons) |
 | Old R9 (`leaves_mine`, drone resume pre-step, `HoldState`, `DelveClaimState`) | not built |
 
 ### S7. Structure
