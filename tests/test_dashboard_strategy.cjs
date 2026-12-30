@@ -46,7 +46,6 @@ const field = (key, label, value) => ({key, label, kind: 'int', value, preset_va
                                       hint: 'hint', editable: true});
 const payload = (extra) => ({
   active: 'deep', presets: [], prestige: {rule: 'never', at_level: 0, source: ''},
-  floor_mode: 'veinmorph', buy_all_unlimited: false,
   fields: [field('buy.upgrades', 'Buy upgrades', 1),
            field('buy.buy_all_passes', 'Buy All passes (0 = no limit)', 0),
            field('buy.sell_surplus', 'Sell surplus ore', 0)],
@@ -54,23 +53,26 @@ const payload = (extra) => ({
   layout: [{section: 'Buying', rows: ['buy.upgrades', 'buy.buy_all_passes', 'buy.sell_surplus']}],
   changed: false, ...extra});
 
-test('the stored limit and the derived every-pass row sit together, off by default', () => {
-  const rows = render(payload());
+test('Buy All every pass is a stored switch beside the stored limit, not a derived line', () => {
+  /* Until store version 9 "every pass" was derived from the pets and Happy-Bot
+     floor modes and shown read-only. It is the field buy.every_pass now. */
+  const every = {key: 'buy.every_pass', label: 'Buy All every pass', kind: 'bool', value: true,
+                 preset_value: true, changed: false, group: 'Buying', hint: 'Use Buy All on every pass.',
+                 editable: true};
+  const data = payload();
+  data.fields.splice(2, 0, every);
+  data.layout = [{section: 'Buying', rows: ['buy.upgrades', 'buy.buy_all_passes', 'buy.every_pass', 'buy.sell_surplus']}];
+  const rows = render(data);
   assert.match(rows, /Buy All passes \(0 = no limit\)/);
-  assert.match(rows, /Buy All every pass \(pets\/happybot\)/);
-  assert.match(rows, /derived from the floor mode/);
-  assert.ok(rows.indexOf('Buy All passes (0 = no limit)') < rows.indexOf('Buy All every pass (pets/happybot)'));
-  assert.match(rows, /data-strat-row="buy-all-unlimited"[\s\S]*<span class="strat-value">Off<\/span>/);
+  assert.ok(rows.indexOf('Buy All passes (0 = no limit)') < rows.indexOf('data-strat-row="buy.every_pass"'));
+  assert.match(rows, /id="strat-strat-rows-buy\.every_pass" type="button" role="switch" aria-checked="true"/);
+  assert.doesNotMatch(rows, /derived from the floor mode|pets\/happybot|strat-value|buy-all-unlimited/);
 });
 
-test('the derived row reads On on a pets or happybot preset', () => {
-  const rows = render(payload({buy_all_unlimited: true}));
-  assert.match(rows, /<span class="strat-value">On<\/span>/);
-});
-
-test('no derived row when the stored field is not on the card', () => {
-  const rows = render(payload({fields: [field('buy.upgrades', 'Buy upgrades', 1)]}));
-  assert.doesNotMatch(rows, /Buy All every pass/);
+test('no row names a floor mode', () => {
+  const rows = render(payload({floor_mode: 'veinmorph', buy_all_unlimited: true}));   // an old payload's keys
+  assert.doesNotMatch(rows, /[Ff]loor mode|veinmorph/);
+  assert.doesNotMatch(renderParts(payload({floor_mode: 'veinmorph'})).top, /[Ff]loor mode|veinmorph/);
 });
 
 function harness(confirmAnswer, mounts, first) {

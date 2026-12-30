@@ -67,18 +67,10 @@ function stratResetButton(f){
 /* One row: name, description (the plan's wording, always readable on a phone), control. */
 function stratRowHtml(f,place){
   const changed=f.changed?'<span class="strat-changed">not preset</span>':'';
-  let html=`<div class="run-row strat-row" data-strat-row="${esc(f.key)}">
+  const html=`<div class="run-row strat-row" data-strat-row="${esc(f.key)}">
       <div class="run-label"><span class="run-name">${esc(f.label)}${changed}</span><span class="run-desc">${esc(f.hint)}</span></div>
       <div class="run-ctl">${stratControl(f,place)}${stratResetButton(f)}</div>
     </div>`;
-  // Read-only companion to the stored Buy All limit: the pets and Happy-Bot
-  // floor modes derive "every pass" instead (features/policy/strategy.Buy).
-  if(f.key==='buy.buy_all_passes'){
-    html+=`<div class="run-row strat-ro" data-strat-row="buy-all-unlimited">
-        <div class="run-label"><span class="run-name">Buy All every pass (pets/happybot)</span><span class="run-desc">derived from the floor mode</span></div>
-        <div class="run-ctl"><span class="strat-value">${stratData.buy_all_unlimited?'On':'Off'}</span></div>
-      </div>`;
-  }
   return html;
 }
 

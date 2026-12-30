@@ -94,7 +94,10 @@ class ComboStoreTestCase(unittest.TestCase):
 
 class ComboRowsReadWriteTest(ComboStoreTestCase):
     def test_an_old_store_without_rows_reads_the_defaults_and_round_trips_a_row(self):
-        self.seed_strategy({"active": "deep", "overrides": {
+        """An old store without rows answers with the preset's rows, and a
+        row save carries the ordinary overrides along. The saved `floor_mode`
+        is translated on the read (contracts vetoed Deep Delve, S3b)."""
+        self.seed_strategy({"active": "deep", "version": 8, "overrides": {
             "deep": {"floor_mode": "stars"}}})
         expected = preset_rows()
         effective = strategy.effective_rows()
@@ -116,9 +119,12 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         self.assertEqual(stored["rows"]["deep"]["star"], value)
         self.assertEqual(stored["rows_previous"]["deep"]["star"],
                          expected["star"])
-        # The ordinary override and every other saved key survive.
-        self.assertEqual(stored["overrides"]["deep"], {"floor_mode": "stars"})
-        self.assertEqual(strategy.current().floor_mode, "stars")
+        # The ordinary override (the mode's translation) survives.
+        self.assertEqual(stored["overrides"]["deep"], {"activities.delve": False})
+        record = strategy.current()
+        self.assertEqual((record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), (False, True, False))
+        self.assertNotIn("delve", record.activities)
         star = next(row for row in strategy.payload_rows() if row["id"] == "star")
         self.assertTrue(star["changed"])
         self.assertEqual(star["value"], value)
@@ -255,9 +261,13 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
                                      section["rows_previous"]["deep"]["other"])
                 self.assertEqual(stored["version"], strategies.STORE_VERSION)
 
-    def test_copy_section_and_floor_mode_activity_upgrade_carry_the_combo_keys(self):
+    def test_copy_section_and_the_store_upgrade_carry_the_combo_keys(self):
+        """Replaces the `_floor_mode_activity_upgrade` test: the helper is
+        gone, the modes are translated on the read (S3b). `_copy_section`
+        still carries the combo keys, and the version 9 store upgrade writes
+        the old mode out as parameters while keeping the rows, the previous
+        rows and the saved combos."""
         section = self.fixture_section()
-        section["overrides"]["deep"]["floor_mode"] = "leveling"
         copied = strategy._copy_section(section)
         self.assertEqual(copied["rows"], section["rows"])
         self.assertEqual(copied["rows_previous"], section["rows_previous"])
@@ -266,12 +276,22 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         copied["rows"]["deep"]["star"]["auto"] = "mega"
         self.assertNotEqual(copied["rows"]["deep"]["star"]["auto"],
                             section["rows"]["deep"]["star"]["auto"])
-        upgraded = strategy._floor_mode_activity_upgrade(strategy._copy_section(section))
-        self.assertIsNotNone(upgraded)
+        section["version"] = 8
+        section["overrides"]["deep"]["floor_mode"] = "leveling"
+        self.seed_strategy(section)
+        strategy.ensure_store(self.root)
+        upgraded = self.saved_strategy()
+        self.assertEqual(upgraded["version"], strategies.STORE_VERSION)
         self.assertEqual(upgraded["rows"], section["rows"])
         self.assertEqual(upgraded["rows_previous"], section["rows_previous"])
         self.assertEqual(upgraded["saved_combos"], section["saved_combos"])
-        self.assertIn("activities.star_park", upgraded["overrides"]["deep"])
+        deep = upgraded["overrides"]["deep"]
+        self.assertNotIn("floor_mode", deep)
+        # leveling on deep: no star park or following and no Deep Delve.
+        self.assertIs(deep["activities.star_park"], False)
+        self.assertIs(deep["activities.star_follow"], False)
+        self.assertIs(deep["activities.star_park.follow"], False)
+        self.assertIs(deep["activities.delve"], False)
 
     def test_a_row_change_on_a_version_4_store_writes_the_current_version(self):
         section = self.fixture_section()

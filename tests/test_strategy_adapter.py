@@ -80,10 +80,10 @@ def old_prestige_fields():
     source = "PRESTIGE_TARGET_LEVEL"
     if old_happybot_mode():
         pets, source_pets = int(getattr(s, "HAPPYBOT_PRESTIGE_LEVEL", 0) or 0), \
-            "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
+            "strategy happybot"
     elif old_pets_mode():
         pets, source_pets = int(getattr(s, "PETS_PRESTIGE_LEVEL", 0) or 0), \
-            "PETS_PRESTIGE_LEVEL, floor mode pets"
+            "strategy pets"
     else:
         pets, source_pets = 0, ""
     if pets:
@@ -140,7 +140,11 @@ class ParityGridTest(unittest.TestCase):
 
     def _compare(self, record, workflows_now):
         mode = old_floor_priority()
-        self.assertEqual(record.floor_mode, mode)
+        # The record no longer names the mode: it carries the parameters the
+        # mode stood for (docs/SIMPLIFY_PLAN.md S3b). Literal sets on purpose.
+        self.assertEqual((record.star_after_climb, record.star_park_follow, record.lowest_stone),
+                         (mode in ("progression", "pets", "happybot"),
+                          mode in ("stars", "veinmorph"), False))
         prestige = old_prestige_runs(workflows_now)
         if prestige:
             want_name = "happybot" if mode == "happybot" else "pets" if mode == "pets" else "prestige"
@@ -156,7 +160,8 @@ class ParityGridTest(unittest.TestCase):
         wants = set()
         if _on(workflows_now, "target_upgrade"):
             wants.add("target_farm")
-        if _on(workflows_now, "contracts_delve"):
+        # Deep Delve was vetoed outside these modes; the switch says so now.
+        if _on(workflows_now, "contracts_delve") and mode in ("contracts", "veinmorph"):
             wants.add("delve")
         wants |= FLOOR_ACTIVITIES[mode]
         self.assertEqual(record.activities, frozenset(wants))
@@ -167,11 +172,10 @@ class ParityGridTest(unittest.TestCase):
                          (bool(getattr(s, "CRAFT_BUY_UPGRADES", True)), pets, pets,
                           int(getattr(s, "BUY_ALL_PASSES", 0) or 0), "deep", bool(getattr(s, "SELL_SURPLUS", False)),
                           ("transmuter",) if getattr(s, "PRESTIGE_TRANSMUTER", False) else ()))
-        # active_priority folds pets / happybot into progression and veinmorph
-        # into stars (plain star following); every other mode is itself.
-        self.assertEqual(floors.active_priority(),
-                         "progression" if mode in ("pets", "happybot") else
-                         "stars" if mode == "veinmorph" else mode)
+        # The floor code's two helpers answer from the same parameters.
+        self.assertEqual((floors.climbs_first(), floors.park_follows()),
+                         (mode in ("progression", "pets", "happybot"),
+                          mode in ("stars", "veinmorph")))
 
 
 class ReviewFollowupTest(unittest.TestCase):
@@ -220,7 +224,7 @@ class ReviewFollowupTest(unittest.TestCase):
         self.assertEqual(record.prestige.source, "invalid PRESTIGE_TARGET_LEVEL")
         self.assertEqual((record.prestige.at_level, record.prestige.latest_level), (0, 185))
         self.assertEqual(record.name, "deep")
-        self.assertEqual(record.floor_mode, "contracts")
+        self.assertFalse(record.star_after_climb or record.star_park_follow)
         self.assertEqual(record.buy.contracts, "deep")
         self.assertFalse(prestige_gate.prestige_allowed()[0])
         # A valid 0 still means the XP rule and a positive value the level rule.
@@ -241,7 +245,7 @@ class ReviewFollowupTest(unittest.TestCase):
         self.assertEqual(record.prestige.rule, "never")
         self.assertEqual(record.prestige.source, "invalid HAPPYBOT_PRESTIGE_LEVEL")
         self.assertEqual(record.prestige.at_level, 0)
-        self.assertEqual(record.floor_mode, "happybot")
+        self.assertTrue(record.star_after_climb)
         self.assertTrue(record.buy.buy_all_unlimited)
         self.assertFalse(prestige_gate.prestige_allowed()[0])
 
@@ -293,7 +297,8 @@ class RecordShapeTest(unittest.TestCase):
     def test_as_dict_is_json_safe_and_carries_the_fields(self):
         data = policy.current().as_dict()
         json.dumps(data)   # no frozenset or dataclass left
-        self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "chain",
+        self.assertEqual(set(data), {"name", "prestige", "activities", "star_after_climb",
+                                     "star_park_follow", "lowest_stone", "hold_floor", "chain",
                                      "drones", "buy"})
         self.assertEqual(set(data["drones"]), {"switching", "pause_below_floor"})
         self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "after_minutes", "at_floor"})

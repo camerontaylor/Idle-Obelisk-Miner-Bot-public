@@ -45,7 +45,6 @@ MOVED = {
     ("floors", "DEEP_RESOURCE_BOMBS"): ("bombs", "DEEP_RESOURCE_BOMBS"),
     ("floors", "EXP_MIN_FLOOR"): ("bombs", "EXP_MIN_FLOOR"),
     ("floors", "MINE_HOLDS"): ("mine_holds", "MINE_HOLDS"),
-    ("floors", "DEEP_HOLD_FLOOR"): ("mine_holds", "DEEP_HOLD_FLOOR"),
     ("floors", "MINE_HOLDS_MIN_FLOOR"): ("mine_holds", "MINE_HOLDS_MIN_FLOOR"),
     ("floors", "MINE_HOLDS_MS"): ("mine_holds", "MINE_HOLDS_MS"),
     ("floors", "MINE_HOLDS_BOMB_MIN"): ("mine_holds", "MINE_HOLDS_BOMB_MIN"),
@@ -207,6 +206,11 @@ RETIRED = {
     # read the setting stays loadable and is never true.
     ("floors", "CONTRACT_FLOOR_FOLLOW"),
     ("contracts", "CONTRACT_FLOOR_FOLLOW"),
+    # S3b: the hold floor is a strategy field (`activities.hold.floor`). The
+    # strategy store reads the saved value from the raw file before this drop
+    # (features.policy.strategy._seed_hold_floor, store version 9).
+    ("floors", "DEEP_HOLD_FLOOR"),
+    ("mine_holds", "DEEP_HOLD_FLOOR"),
     # S6 (2026-12-30, docs/SIMPLIFY_PLAN.md section 6, owner: "Retire smart craft"):
     # the worker is gone with every setting it read. The digit reader and the
     # floor Auto guard that remain use fixed defaults (features/screen_readers.py).

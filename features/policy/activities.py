@@ -42,9 +42,10 @@ Owner decisions encoded here:
   `target_farm` or `star_park` claim waits, `delve` does not start the NEXT
   hold. `claims` promotes only the active hold (below `prestige`); the normal
   order returns when it expires.
-- DEEP_HOLD_FLOOR is 0 (off) again (owner, 2026-12-12); `hold` claims the
-  climb floor only in a prestiging run. A nonzero deep hold floor claims in
-  a never-prestige run (the plan's phase 4 note).
+- The hold floor (`activities.hold.floor`, the old DEEP_HOLD_FLOOR) is 0, off,
+  by default (owner, 2026-12-12); `hold` claims the climb floor only in a
+  prestiging run that climbs first. A nonzero hold floor claims in a
+  never-prestige run (the plan's phase 4 note).
 
 Pure: every function reads only the beliefs and `Params`. Nothing here reads
 settings, taps, or writes a module global. The one mutable thing is the claim
@@ -99,12 +100,15 @@ class Claim:
 class Params:
     """The strategy and configuration an activity reads, built once per tick."""
     activities: frozenset = frozenset()
-    floor_mode: str = "contracts"
+    # The strategy's star and hold parameters (store version 9; they replaced
+    # the floor mode's branches, docs/SIMPLIFY_PLAN.md S3b).
+    climb_first: bool = False          # activities.star_follow.after_climb
+    park_follows: bool = False         # activities.star_park.follow
     prestige_rule: str = "never"
     prestige_running: bool = False
     now: float = 0.0
     climb_floor: int = 0
-    deep_hold_floor: int = 0
+    hold_floor: int = 0                # activities.hold.floor (a run that never prestiges)
     star_max_floor: object = None      # int or None
     # floors.star_priority(): the tag list of the setting STAR_PRIORITY
     # (docs/STAR_PRIORITY.md); () is the deepest star floor.
@@ -179,7 +183,6 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
     record = facts.strategy_view(strategy)
     cfg = dict(_v(beliefs, "cfg", {}) or {})
     prestige = record.get("prestige") or {}
-    floor_mode = str(record.get("floor_mode") or "contracts")
     star_floors = _v(beliefs, "star_floors", ()) or cfg.get("star_floors") or ()
     try:
         star_floors = tuple(sorted({_int(f, 0) for f in star_floors if _int(f, 0) > 0}))
@@ -191,12 +194,13 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         delve_hold_s = DEFAULT_DELVE_HOLD_S
     return Params(
         activities=frozenset(record.get("activities") or ()),
-        floor_mode=floor_mode,
+        climb_first=record.get("star_after_climb") is True,
+        park_follows=record.get("star_park_follow") is True,
         prestige_rule=str(prestige.get("rule") or "never"),
         prestige_running=bool(_v(beliefs, "prestige_running", False)),
         now=float(now or 0.0),
         climb_floor=_int(cfg.get("climb_floor"), 0),
-        deep_hold_floor=_int(cfg.get("deep_hold_floor"), 0),
+        hold_floor=max(0, _int(record.get("hold_floor"), 0)),
         star_max_floor=cfg.get("star_max_floor"),
         star_priority=tuple(cfg.get("star_priority") or ()),
         star_chase_maxed=bool(cfg.get("star_chase_maxed", False)),
@@ -233,9 +237,9 @@ def _pick_star(p, min_floor, maxed_ok=False):
 
 
 def _buff_only(p):
-    """The floor mode parks on a star floor only while the buff runs (min sign
-    floor 19), as opposed to following star floors from floor 1."""
-    return p.floor_mode in ("progression", "pets", "happybot", "contracts")
+    """A star buff is a park (floor 19 or deeper, kept while the buff runs),
+    as opposed to following the deepest star floor from floor 1."""
+    return not p.park_follows
 
 
 def _climb_done(beliefs, p):
@@ -247,7 +251,7 @@ def _climb_done(beliefs, p):
 def _hold_floor(p):
     if p.prestige_rule != "never":
         return p.climb_floor if p.climb_floor > 0 else None
-    return p.deep_hold_floor if p.deep_hold_floor > 0 else None
+    return p.hold_floor if p.hold_floor > 0 else None
 
 
 # --------------------------------------------------------------- the activities
@@ -262,20 +266,19 @@ def prestige(beliefs, p):
 def star_park(beliefs, p):
     """A star buff outranks target farming in every mode (owner 2026-12-12).
 
-    The name is the priority label. Modes that park on the buff
-    (`activities._buff_only`: progression/pets/happybot/contracts) keep an existing park, even when a deeper
-    floor is known; `stars`/`platinize` follow the deepest usable floor on
-    each re-check, buff or not. `Claim.buff_park` tells the actuator which
-    legacy view to publish.
+    The name is the priority label. A strategy that parks on the buff
+    (`_buff_only`: "Keep moving during a buff" off) keeps an existing park,
+    even when a deeper floor is known; with it on, the deepest usable floor is
+    followed on each re-check, buff or not. `Claim.buff_park` tells the
+    actuator which legacy view to publish.
     """
     if "star_park" not in p.activities:
         return None
     if not _v(beliefs, "star_buff", False):
         return None
-    # A never-prestige progression run follows the star floors once the climb
-    # floor is reached; the live step then uses star following, not buff park.
-    if p.prestige_rule == "never" and p.floor_mode in ("progression", "pets", "happybot") \
-            and _climb_done(beliefs, p):
+    # A never-prestige run that climbs first follows the star floors once the
+    # climb floor is reached; the live step then uses star following, not buff park.
+    if p.prestige_rule == "never" and p.climb_first and _climb_done(beliefs, p):
         return None
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
@@ -340,15 +343,11 @@ def star_follow(beliefs, p):
     contract floor owns the miner."""
     if "star_follow" not in p.activities:
         return None
-    if p.floor_mode in ("contracts", "leveling"):
-        return None
-    # Progression modes follow only after the climb floor (live
-    # `following = mode == "after_world1" and climb_done()`).
-    if p.floor_mode in ("progression", "pets", "happybot") and not _climb_done(beliefs, p):
-        return None
-    if p.floor_mode in ("progression", "pets", "happybot"):
+    # "Climb first, then stars": only after the climb floor, and a run that
+    # prestiges holds its climb floor instead.
+    if p.climb_first:
         if p.prestige_rule != "never":
-            return None        # a prestiging run holds its climb floor
+            return None
         if not _climb_done(beliefs, p):
             return None
     target = _pick_star(p, 1, maxed_ok=_maxed_follow(beliefs, p))
@@ -416,8 +415,6 @@ def delve(beliefs, p):
     claim takes the floor, but it does not start a new hold while one waits."""
     if "delve" not in p.activities:
         return None
-    if p.floor_mode not in ("contracts", "delve_stars", "veinmorph"):
-        return None
     expiry, floor, remembered = _active_contract_hold(beliefs, p)
     if expiry > p.now:
         if remembered:
@@ -438,27 +435,27 @@ def delve(beliefs, p):
 
 
 def hold(beliefs, p):
-    """Hold the climb floor (prestige run) or DEEP_HOLD_FLOOR (never run)."""
+    """Hold the climb floor (a run that prestiges and climbs first) or the
+    strategy's hold floor (a run that never prestiges)."""
     if "hold" not in p.activities:
         return None
     floor = _hold_floor(p)
     if not floor:
         return None
     if p.prestige_rule != "never":
-        if p.floor_mode not in ("progression", "pets", "happybot"):
+        if not p.climb_first:
             return None
         if not _climb_done(beliefs, p):
             return None
-    # Never runs: the `activities.hold` switch decides (off by default in the
-    # stars and leveling modes, FLOOR_MODE_ACTIVITIES). A floor-mode veto here
-    # overrode an explicit switch (2026-12-13 08:49: hold on + DEEP_HOLD_FLOOR 2
-    # in stars mode still climbed), the defect #14 fixed for star_follow.
+    # Never runs: the `activities.hold` switch decides, whatever else the
+    # strategy does (2026-12-13 08:49: a veto here made hold on + a hold floor
+    # of 2 still climb).
     here = _exact_floor(beliefs)
     if here == floor:
         return Claim("hold", HOLD, None, f"holding floor {floor}")
     return Claim("hold", floor, None,
                  f"holding floor {floor} "
-                 + ("until the prestige" if p.prestige_rule != "never" else "(DEEP_HOLD_FLOOR)"))
+                 + ("until the prestige" if p.prestige_rule != "never" else "(the hold floor)"))
 
 
 def climb(beliefs, p):

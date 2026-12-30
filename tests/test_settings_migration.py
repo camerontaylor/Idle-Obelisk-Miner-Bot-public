@@ -22,7 +22,6 @@ EXPECTED_MOVED = {
     ('bombs', 'BOMB_EXCESS'): ('stocks', 'stocks.excess'),
     ('bombs', 'BOMB_EXCESS_RANGE'): ('stocks', 'stocks.band'),
     ('floors', 'AUTO_RESUME_PAUSE_MIN'): ('operation', 'AUTO_RESUME_PAUSE_MIN'),
-    ('floors', 'DEEP_HOLD_FLOOR'): ('mine_holds', 'DEEP_HOLD_FLOOR'),
     ('floors', 'EXP_GAIN_TARGET'): ('prestige', 'EXP_GAIN_TARGET'),
     ('floors', 'FLOOR_PANEL_READ'): ('operation', 'FLOOR_PANEL_READ'),
     ('floors', 'MINE_HOLDS'): ('mine_holds', 'MINE_HOLDS'),
@@ -180,6 +179,9 @@ EXPECTED_RETIRED = {
     ('workflows', 'WORKFLOWS_LOG_LEVEL_BUSY'),
     ('floors', 'CONTRACT_FLOOR_FOLLOW'),
     ('contracts', 'CONTRACT_FLOOR_FOLLOW'),
+    # S3b: the hold floor is the strategy field `activities.hold.floor`
+    ('floors', 'DEEP_HOLD_FLOOR'),
+    ('mine_holds', 'DEEP_HOLD_FLOOR'),
     # S6 (docs/SIMPLIFY_PLAN.md): the Smart Craft worker and its settings
     ('startup_defaults', 'SMART_CRAFT_ENABLED'),
     ('smart_craft', 'SMART_CRAFT_BUSY_RETRY_S'),
@@ -283,8 +285,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 19)
-        self.assertEqual(len(EXPECTED_RETIRED), 162)
+        self.assertEqual(len(EXPECTED_MOVED), 18)
+        self.assertEqual(len(EXPECTED_RETIRED), 164)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -824,7 +826,9 @@ class RetiredKeysSeedTheStoreTest(unittest.TestCase):
         self.strategy.ensure_store(self.root)
         record = self.strategy.current()
         self.assertEqual(record.name, "deep")       # auto-prestige is off in this file
-        self.assertEqual(record.floor_mode, "pets")
+        # The saved FLOOR_PRIORITY pets, as its parameters (S3b).
+        self.assertTrue(record.star_after_climb)
+        self.assertTrue(record.buy.buy_all_unlimited)
         self.assertEqual(record.prestige.at_level, 140)
         self.assertFalse(record.buy.upgrades)
         self.assertEqual(record.buy.contracts, "deep")

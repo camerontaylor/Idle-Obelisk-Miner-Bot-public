@@ -160,7 +160,12 @@ class StoreActionsTest(StoreTestCase):
             record = strategy.current()
             legacy = strategy.legacy_snapshot({"auto_prestige": {"enabled": True}})
         self.assertEqual((record.prestige.rule, record.prestige.at_level), ("level", 160))
-        self.assertEqual(record.prestige, legacy.prestige)          # same as phase 1
+        # Same answer as phase 1; only the source names the store now.
+        self.assertEqual((record.prestige.rule, record.prestige.at_level,
+                          record.prestige.latest_level),
+                         (legacy.prestige.rule, legacy.prestige.at_level,
+                          legacy.prestige.latest_level))
+        self.assertEqual(record.prestige.source, "strategy prestige")
         self.assertEqual(prestige_gate.early_check_level(record.prestige), 185)
         save_strategy_section(self.root, {"active": "pets", "overrides": {}})
         pets = strategy.current()
@@ -193,7 +198,9 @@ class StoreActionsTest(StoreTestCase):
     def test_store_values_drive_the_record(self):
         save_strategy_section(self.root, {"active": "deep", "overrides": {}})
         record = strategy.current()
-        self.assertEqual((record.name, record.floor_mode), ("deep", "veinmorph"))
+        # "veinmorph" as the parameters it stood for (deep's preset).
+        self.assertEqual((record.name, record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), ("deep", False, True, False))
         self.assertEqual(record.activities,
                          frozenset({"target_farm", "delve", "star_park", "star_follow"}))
         self.assertEqual(record.buy.contracts, "deep")
@@ -219,11 +226,11 @@ class StoreActionsTest(StoreTestCase):
         self.write({"strategy": {"active": "farm", "overrides": {
             "farm": {"prestige.rule": "never"},
             "deep": {"prestige.rule": "level", "prestige.armed_by_owner": True,
-                     "prestige.at_level": 5, "activities.delve": True}}}})
+                     "prestige.at_level": 5, "activities.target_farm": False}}}})
         record = strategy.current()
         self.assertEqual(record.name, "deep")
         self.assertEqual(record.prestige.rule, "never")
-        self.assertIn("delve", record.activities)        # the rest of the override survives
+        self.assertNotIn("target_farm", record.activities)   # the rest of the override survives
         # ensure_store rewrites the file from the normalized section
         strategy.ensure_store(self.root)
         saved = self.saved()["strategy"]
@@ -231,49 +238,75 @@ class StoreActionsTest(StoreTestCase):
         deep = saved["overrides"].get("deep", {})
         self.assertEqual(deep.get("prestige.rule"), "never")
         self.assertNotIn("prestige.armed_by_owner", deep)
-        self.assertIs(deep.get("activities.delve"), True)
+        self.assertIs(deep.get("activities.target_farm"), False)
         self.assertNotIn("farm", saved["overrides"])
         strategy._invalidate_store()
         again = strategy.current()
         self.assertEqual(again.name, "deep")
         self.assertEqual(again.prestige.rule, "never")
 
-    def test_the_floor_mode_sentinel_resolves_to_the_old_setting(self):
-        save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
-        with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
-            self.assertEqual(strategy.current().floor_mode, "veinmorph")
-
-    def test_a_preset_keeps_its_activity_fields_under_the_setting_sentinel(self):
-        save_strategy_section(self.root, {"active": "prestige", "overrides": {}})
+    def test_a_version_8_floor_mode_is_translated_on_the_read(self):
+        """Replaces the `setting` sentinel test: the sentinel and the old
+        settings key went with the dissolved modes (S3b/S4). A version 8 store
+        with a saved floor_mode is translated on the read by
+        dissolve_floor_mode; `setting` reads as contracts (the default) and
+        the settings attribute is not consulted."""
+        self.write({"strategy": {"active": "prestige", "version": 8, "overrides": {
+            "prestige": {"floor_mode": "setting"}}}})
+        self.assertEqual(strategies.legacy_floor_mode("setting"), "contracts")
         with mock.patch.object(s, "FLOOR_PRIORITY", "veinmorph", create=True):
             record = strategy.current()
-        self.assertTrue({"star_park", "star_follow", "hold"} <= record.activities)
+        self.assertEqual((record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), (False, False, False))
+        self.assertIn("star_park", record.activities)
+        self.assertNotIn("star_follow", record.activities)
+        self.assertNotIn("hold", record.activities)
 
-    def test_an_activity_matching_the_preset_survives_the_mode_fallback(self):
-        # Review follow-up 1 (CR F8): deep's own star_follow is True, but the
-        # saved contracts mode would derive False. The owner's explicit True
-        # must stay stored, not be dropped as equal to the preset.
-        save_strategy_section(self.root, {"active": "deep", "overrides": {
-            "deep": {"floor_mode": "contracts"}}})
-        strategy.set_field("activities.star_follow", True)
-        self.assertIs(self.saved()["strategy"]["overrides"]["deep"]["activities.star_follow"], True)
+    def test_a_preset_keeps_its_activity_fields_in_a_version_8_store(self):
+        """Replaces the setting-sentinel test: prestige's own switches still
+        arrive through the version 8 translation (LEGACY_PRESET_ACTIVITIES)."""
+        save_strategy_section(self.root, {"active": "prestige", "version": 8, "overrides": {}})
+        record = strategy.current()
+        self.assertTrue({"star_park", "hold"} <= record.activities)
+        self.assertNotIn("star_follow", record.activities)
+
+    def test_the_translated_mode_switches_run_through_the_owner_edit(self):
+        """Replaces the mode-fallback test: there is no mode fallback any
+        more, every switch is stored or the preset's own. A version 8 deep
+        store with the old contracts mode reads star_follow off (the mode's
+        veto, written out on the read); switching it back on stores nothing,
+        because it equals the preset."""
+        self.write({"strategy": {"active": "deep", "version": 8, "overrides": {
+            "deep": {"floor_mode": "contracts"}}}})
+        self.assertNotIn("star_follow", strategy.current().activities)
+        payload = strategy.set_field("activities.star_follow", True)
+        self.assertTrue(self.field(payload, "activities.star_follow")["value"])
+        self.assertNotIn("activities.star_follow",
+                         self.saved()["strategy"]["overrides"].get("deep", {}))
         self.assertIn("star_follow", strategy.current().activities)
 
     def test_ensure_store_persists_the_floor_mode_as_activity_overrides(self):
-        # Review follow-up 1 (CR F1): the upgrade is applied to the fresh
-        # section inside _commit, and the store keeps the owner's mode.
-        save_strategy_section(self.root, {"active": "deep", "overrides": {
-            "deep": {"floor_mode": "contracts"}}})
+        """The version 9 upgrade writes the old mode out as parameters inside
+        the commit: the store carries the translated switches at the current
+        version and never `floor_mode` (replaces the test that the store kept
+        the mode)."""
+        self.write({"strategy": {"active": "deep", "version": 8, "overrides": {
+            "deep": {"floor_mode": "contracts"}}}})
         strategy.ensure_store(self.root)
-        fields = self.saved()["strategy"]["overrides"]["deep"]
-        self.assertEqual(fields["floor_mode"], "contracts")
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        fields = saved["overrides"]["deep"]
+        self.assertNotIn("floor_mode", fields)
         self.assertIs(fields["activities.star_follow"], False)
 
     def test_a_saved_floor_mode_override_supplies_the_activities(self):
-        save_strategy_section(self.root, {"active": "prestige", "overrides": {
-            "prestige": {"floor_mode": "contracts"}}})
+        """A version 8 store's saved contracts mode is translated on the read:
+        star following and the hold are written off, the park stays."""
+        self.write({"strategy": {"active": "prestige", "version": 8, "overrides": {
+            "prestige": {"floor_mode": "contracts"}}}})
         record = strategy.current()
-        self.assertEqual(record.floor_mode, "contracts")
+        self.assertEqual((record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), (False, False, False))
         self.assertIn("star_park", record.activities)
         self.assertNotIn("star_follow", record.activities)
         self.assertNotIn("hold", record.activities)
@@ -330,9 +363,10 @@ class PolicySwitchTest(StoreTestCase):
     def test_a_stale_preset_edit_is_rejected(self):
         save_strategy_section(self.root, {"active": "pets", "overrides": {}})
         with self.assertRaises(strategy.StalePreset):     # the API answers 409
-            strategy.set_field("floor_mode", "pets", preset="deep")
+            strategy.set_field("activities.star_follow", False, preset="deep")
         self.assertEqual(strategy.payload()["active"], "pets")
-        self.assertEqual(strategy.payload()["floor_mode"], "pets")   # pets' own value
+        # pets' own value for the field the stale edit named.
+        self.assertTrue(self.field(strategy.payload(), "activities.star_follow")["value"])
 
     def test_two_threads_saving_different_fields_both_persist(self):
         """The lock serializes read-modify-write: worker 2 cannot even read the
@@ -391,23 +425,32 @@ class PolicySwitchTest(StoreTestCase):
         self.assertEqual((rules["deep"], rules["leveling"]), ("xp", "never"))
 
     def test_a_delve_stars_floor_mode_override_round_trips(self):
-        """`delve_stars` is a stored choice like any other: it saves, the card
-        shows it and the record answers with it (follow-up 6)."""
-        self.assertIn("delve_stars", strategies.FLOOR_MODE_CHOICES)
-        payload = strategy.set_field("floor_mode", "delve_stars")
-        self.assertEqual(self.field(payload, "floor_mode")["value"], "delve_stars")
-        self.assertEqual(self.saved()["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
-        strategy._invalidate_store()
-        self.assertEqual(strategy.payload()["floor_mode"], "delve_stars")
-        self.assertEqual(strategy.current().floor_mode, "delve_stars")
+        """Replaces the stored `floor_mode` round trip: the field is gone
+        (S3b). A version 8 store with `delve_stars` reads as the parameters
+        it stood for (star following and the park follow the buff, no hold)
+        and the store upgrade writes them out at the current version."""
+        self.write({"strategy": {"active": "prestige", "version": 8, "overrides": {
+            "prestige": {"floor_mode": "delve_stars"}}}})
+        record = strategy.current()
+        self.assertEqual((record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), (False, True, False))
+        self.assertTrue({"star_park", "star_follow"} <= record.activities)
+        self.assertNotIn("hold", record.activities)
+        strategy.ensure_store(self.root)
+        saved = self.saved()["strategy"]
+        self.assertEqual(saved["version"], strategies.STORE_VERSION)
+        self.assertEqual(saved["overrides"]["prestige"], {
+            "activities.star_follow": True, "activities.star_park.follow": True,
+            "activities.hold": False})
+        self.assertEqual(strategy.current(), record)
 
     def test_the_card_separates_the_stored_limit_from_the_every_pass_flag(self):
         payload = strategy.payload()
         self.assertEqual(self.field(payload, "buy.buy_all_passes")["label"],
                          "Buy All passes (0 = no limit)")
-        self.assertFalse(payload["buy_all_unlimited"])
+        self.assertFalse(self.field(payload, "buy.every_pass")["value"])
         strategy.set_active("pets", confirm=True)
-        self.assertTrue(strategy.payload()["buy_all_unlimited"])
+        self.assertTrue(self.field(strategy.payload(), "buy.every_pass")["value"])
 
 
 class MigrationTest(StoreTestCase):
@@ -426,6 +469,11 @@ class MigrationTest(StoreTestCase):
                 mock.patch.object(s, "FLOOR_PRIORITY", priority, create=True), \
                 mock.patch.multiple(s, create=True, **values):
             expected = strategy.legacy_snapshot(strategy._switch_map(saved_auto))
+            # The store names the preset as the prestige source (S3b: the old
+            # "PRESTIGE_TARGET_LEVEL" / "floor mode ..." strings are gone).
+            expected = dataclasses.replace(
+                expected, prestige=dataclasses.replace(
+                    expected.prestige, source=f"strategy {expected.name}"))
             section = strategy.ensure_store()
         return section, expected
 
@@ -476,22 +524,28 @@ class MigrationTest(StoreTestCase):
         self.assertEqual(strategy.current(), expected)
 
     def test_a_delve_stars_setting_migrates_to_deep_and_keeps_that_mode(self):
-        """The live 2026-12-12 mode (`delve_stars`) migrates to deep with
-        floor_mode delve_stars and answers exactly like the phase 1 record
-        (follow-up 6). An unknown mode would silently read as contracts."""
+        """The live 2026-12-12 mode (`delve_stars`) migrates to deep with the
+        parameters it stood for (stars follow the deepest star during a buff)
+        and answers exactly like the phase 1 record (follow-up 6). An unknown
+        mode would silently read as contracts."""
         data = json.loads(DATA.read_text(encoding="utf-8"))
         self.write({"floors": {"FLOOR_PRIORITY": "delve_stars", "STAR_MAX_FLOOR": 48}})
         section, expected = self.migrate(data["workflows"], priority="delve_stars")
         self.assertEqual(section["active"], "deep")
-        self.assertEqual(expected.floor_mode, "delve_stars")
-        self.assertEqual(strategy.current().floor_mode, "delve_stars")
-        self.assertEqual(strategy.current().prestige.rule, "never")
+        self.assertEqual((expected.star_after_climb, expected.star_park_follow,
+                          expected.lowest_stone), (False, True, False))
+        record = strategy.current()
+        self.assertEqual((record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), (False, True, False))
+        self.assertEqual(record.prestige.rule, "never")
         saved = self.saved()
         self.assertNotIn("floors", saved)
         self.assertEqual(self.backup()["floors"], {"FLOOR_PRIORITY": "delve_stars",
                                                    "STAR_MAX_FLOOR": 48})
         self.assertEqual(self.migrated_floors(saved), {"STAR_MAX_FLOOR": 48})
-        self.assertEqual(saved["strategy"]["overrides"]["deep"]["floor_mode"], "delve_stars")
+        self.assertEqual(saved["strategy"]["version"], strategies.STORE_VERSION)
+        for fields in saved["strategy"]["overrides"].values():
+            self.assertNotIn("floor_mode", fields)
         self.assertEqual(strategy.current(), expected)
 
     def test_the_live_2026_12_12_settings_survive_the_migration(self):
@@ -504,8 +558,8 @@ class MigrationTest(StoreTestCase):
         settings: they stay in the old `floors` section of the file and are not
         carried to a new section, and the named suit of `GRAINBOW_CHAIN_SUIT`
         seeds nothing (the combo rows name the suits). The record still equals
-        the phase 1 answer for the same file: active deep, floor_mode stars,
-        prestige never."""
+        the phase 1 answer for the same file: active deep, the "stars" mode's
+        parameters, prestige never."""
         data = json.loads(LIVE_2026_12_12.read_text(encoding="utf-8"))
         floors = dict(data["floors"])
         self.write({"floors": dict(floors)})
@@ -517,7 +571,9 @@ class MigrationTest(StoreTestCase):
                       "SELL_SURPLUS": floors["SELL_SURPLUS"],
                       "EXP_GAIN_TARGET": floors["EXP_GAIN_TARGET"]})
         self.assertEqual(section["active"], "deep")
-        self.assertEqual(strategy.current().floor_mode, "stars")
+        self.assertEqual((strategy.current().star_after_climb,
+                          strategy.current().star_park_follow,
+                          strategy.current().lowest_stone), (False, True, False))
         self.assertEqual(strategy.current().prestige.rule, "never")
         saved = self.saved()
         # Byte-for-byte the same values, in the phase 6 sections. The old
@@ -536,6 +592,8 @@ class MigrationTest(StoreTestCase):
                                             "DEEP_RESOURCE_BOMBS", "EXP_MIN_FLOOR", "SUIT_SWITCH",
                                             # retired in S4 (docs/SIMPLIFY_PLAN.md)
                                             "CONTRACT_FLOOR_FOLLOW",
+                                            # retired in S3b: it is `activities.hold.floor`
+                                            "DEEP_HOLD_FLOOR",
                                             # carried into STAR_PRIORITY (docs/STAR_PRIORITY.md)
                                             "STAR_PREFER_ZONE", "STAR_SIGN"}}
         self.assertNotIn("contracts", saved)
@@ -549,7 +607,6 @@ class MigrationTest(StoreTestCase):
             "activities.delve": False, "buy.contracts_on": False,
             "buy.prestige_transmuter": True, "chain.default": "paused",
             "chain.run_floor": 55, "drones.pause_below_floor": 62,
-            "floor_mode": "stars",
             "prestige.at_level": 160, "prestige.latest_level": 185})
         fields = set(strategies.field_names())
         # The store has the Chain and drone rows the live base carried, and no
@@ -697,7 +754,9 @@ class MigrationTest(StoreTestCase):
         self.assertTrue(list((self.root / "config").glob("user_settings.json.phase6-*.bak")))
 
     def test_an_existing_store_is_not_migrated_again(self):
-        save_strategy_section(self.root, {"active": "leveling", "overrides": {}})
+        save_strategy_section(self.root, {"active": "leveling",
+                                          "version": strategies.STORE_VERSION,
+                                          "overrides": {}})
         with mock.patch.object(workflows, "saved_auto_raw", lambda: {"auto_prestige": True}):
             strategy.ensure_store()
         self.assertEqual(strategy.current().name, "leveling")
@@ -906,7 +965,8 @@ class DropRetiredFieldsTest(unittest.TestCase):
         self.assertEqual(fields, before)
 
     def test_fields_without_a_retired_key_come_back_unchanged(self):
-        fields = {"prestige.at_level": 192, "drones.switching": True, "floor_mode": "pets"}
+        fields = {"prestige.at_level": 192, "drones.switching": True,
+                  "activities.star_follow": True}
         warnings = []
         self.assertEqual(strategies.drop_retired_fields(fields, "prestige", warnings,
                                                         rows_set_up=False), fields)
@@ -980,9 +1040,24 @@ class RetiredFieldsStoreTest(StoreTestCase):
             "combo_defaults": {"clicks": 4, "clicks_from": 90, "vein_swap": "plenty"},
         }
 
-    def without_retired(self, overrides):
-        return {preset: {key: value for key, value in fields.items() if key not in self.RETIRED}
-                for preset, fields in overrides.items()}
+    def translated(self):
+        """The fixture's overrides after store version 9: the saved floor
+        modes written out as parameters (dissolve_floor_mode) with the
+        retired keys gone. `pets` has no saved mode (its own was no
+        change); `deep`'s delve_stars keeps its explicit star_follow off and
+        adds nothing else; `prestige`'s pets mode turns star following and
+        Buy All every pass on and the hold off."""
+        return {
+            "pets": {"activities.target_farm": False, "buy.sell_surplus": True,
+                     "prestige.at_level": 180},
+            "deep": {"activities.star_follow": False, "chain.default": "paused",
+                     "chain.run_floor": 55, "drones.pause_below_floor": 62,
+                     "prestige.at_level": 160, "prestige.latest_level": 185},
+            "prestige": {"activities.star_follow": True,
+                         "activities.star_follow.after_climb": True,
+                         "buy.every_pass": True, "drones.switching": False,
+                         "prestige.at_level": 192},
+        }
 
     def prestige_of(self, section, preset):
         fields = strategies.resolve(preset, section["overrides"].get(preset))
@@ -996,13 +1071,15 @@ class RetiredFieldsStoreTest(StoreTestCase):
         # no carry-over note.
         self.assertEqual(self.warnings, [])
         loaded = strategy._read_store()
-        self.assertEqual(loaded["overrides"], self.without_retired(before["overrides"]))
+        self.assertEqual(loaded["overrides"], self.translated())
         self.assertEqual(loaded["rows"], before["rows"])
         self.assertEqual(loaded["combo_defaults"], before["combo_defaults"])
         # The read alone writes nothing.
         self.assertEqual(self.saved()["strategy"], before)
         # The active preset still never prestiges, at the owner's levels.
-        self.assertEqual((record.name, record.floor_mode), ("deep", "delve_stars"))
+        self.assertEqual((record.name, record.star_after_climb,
+                          record.star_park_follow, record.lowest_stone),
+                         ("deep", False, True, False))
         self.assertEqual((record.prestige.rule, record.prestige.at_level,
                           record.prestige.latest_level), ("never", 160, 185))
         self.assertNotIn("star_follow", record.activities)
@@ -1018,8 +1095,8 @@ class RetiredFieldsStoreTest(StoreTestCase):
         after = saved["strategy"]
         self.assertEqual(after["version"], strategies.STORE_VERSION)
         self.assertEqual(after["active"], "deep")
-        # Every override except the retired ones, value for value.
-        self.assertEqual(after["overrides"], self.without_retired(before["overrides"]))
+        # Every override except the retired ones, with the modes written out.
+        self.assertEqual(after["overrides"], self.translated())
         for fields in after["overrides"].values():
             self.assertFalse(self.RETIRED & set(fields), fields)
         # The rows are set up, so the retired protocol "off" of `pets` adds no
@@ -1036,7 +1113,7 @@ class RetiredFieldsStoreTest(StoreTestCase):
         # No preset's prestige rule or level moved.
         for preset in strategies.PRESET_NAMES:
             self.assertEqual(self.prestige_of(after, preset),
-                             self.prestige_of({"overrides": self.without_retired(before["overrides"])},
+                             self.prestige_of({"overrides": self.translated()},
                                               preset), preset)
         self.assertEqual(self.prestige_of(after, "deep")["prestige.rule"], "never")
         self.assertEqual(self.prestige_of(after, "deep")["prestige.at_level"], 160)
@@ -1068,14 +1145,14 @@ class RetiredFieldsStoreTest(StoreTestCase):
         strategy.ensure_store(self.root)
         after = self.saved()["strategy"]
         self.assertEqual(after["version"], strategies.STORE_VERSION)
-        expected = self.without_retired(section["overrides"])
+        expected = self.translated()
         expected["pets"]["drones.switching"] = False
         self.assertEqual(after["overrides"], expected)
         # The other presets had no "off": nothing is added to them.
         self.assertNotIn("drones.switching", after["overrides"]["deep"])
         for preset in ("deep", "pets", "prestige"):
             self.assertEqual(self.prestige_of(after, preset),
-                             self.prestige_of({"overrides": self.without_retired(section["overrides"])},
+                             self.prestige_of({"overrides": self.translated()},
                                               preset), preset)
 
 
@@ -1101,7 +1178,8 @@ class PresetShapeTest(unittest.TestCase):
         self.assertFalse(presets["platinize"]["prestiges"])
         record = strategy._record({"active": "platinize", "overrides": {}})
         self.assertEqual(record.prestige.rule, "never")
-        self.assertEqual(record.floor_mode, "platinize")
+        self.assertTrue(record.lowest_stone)
+        self.assertTrue(record.star_park_follow)
 
     def test_a_preset_extends_its_parent_and_can_be_overridden(self):
         self.assertEqual(strategies.preset("happybot")["prestige.rule"], "level")
@@ -1185,7 +1263,9 @@ class FailClosedTest(StoreTestCase):
 
     def test_the_fallback_record_is_the_conservative_one(self):
         record = strategy._record(strategy._fallback_store_section())
-        self.assertEqual((record.prestige.rule, record.floor_mode), ("never", "contracts"))
+        self.assertEqual((record.prestige.rule, record.star_after_climb,
+                          record.star_park_follow, record.lowest_stone),
+                         ("never", False, False, False))
         self.assertEqual((record.activities, record.buy.contracts, record.buy.upgrades),
                          (frozenset(), "off", True))
         # Same record as the conservative default except the prestige source,
@@ -1205,7 +1285,7 @@ class FailClosedTest(StoreTestCase):
         self.assertTrue(payload["store_unavailable"])
         self.assertEqual(payload["prestige"]["rule"], "never")
         self.assertFalse(self.field(payload, "activities.delve")["value"])
-        self.assertFalse(payload["buy_all_unlimited"])
+        self.assertFalse(self.field(payload, "buy.every_pass")["value"])
         # The runtime entries follow the fallback in memory, but the saved
         # switches stand (CR F9): every mirror call asked not to persist.
         self.assertTrue(self.persisted, "the switches are mirrored")
@@ -1314,18 +1394,50 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class FloorModeChoicesTest(unittest.TestCase):
-    def test_every_floor_mode_list_agrees(self):
-        """One tuple decides the stored field's choices; the record's list, the
-        floors map and the registry's (retired) choices must agree, so a mode
-        added to the game cannot drift into "contracts" silently (follow-up 6)."""
+class FloorModeTablesTest(unittest.TestCase):
+    """Replaces the floor-mode choice-list agreement test: `floor_mode` and
+    its choices are dissolved (docs/SIMPLIFY_PLAN.md S3b), and the old mode
+    tables in config.strategies are only the translation a store older than
+    version 9 is read with (`dissolve_floor_mode`). This pins that they agree
+    with each other and with the translation, and that the old keys and
+    helpers are gone."""
+
+    def test_the_legacy_mode_tables_agree(self):
         from config import registry
         from features import floors
-        modes = set(strategies.FLOOR_MODE_CHOICES) - {"setting"}
-        self.assertEqual(modes, set(floors.FLOOR_PRIORITY_MODES))
-        self.assertEqual(set(strategy.FLOOR_MODE_CHOICES), modes)
-        # Phase 6: the mode lives only on the Strategy card; the old settings
-        # key is gone (a rollback keeps its value in the store's floor_mode).
-        self.assertIsNone(registry.by_key("FLOOR_PRIORITY"))
-        self.assertIn("setting", strategies.FLOOR_MODE_CHOICES)
+        modes = set(strategies.LEGACY_FLOOR_MODES)
+        self.assertEqual(set(strategies.LEGACY_FLOOR_MODE_ACTIVITIES), modes)
+        self.assertEqual(set(strategies.LEGACY_PRESET_FLOOR_MODE), set(strategies.PRESET_NAMES))
+        self.assertTrue(set(strategies.LEGACY_PRESET_FLOOR_MODE.values()) <= modes)
+        for branch in (strategies.LEGACY_CLIMB_FIRST, strategies.LEGACY_PARK_FOLLOWS,
+                       strategies.LEGACY_NO_STAR_FOLLOW, strategies.LEGACY_DELVE,
+                       strategies.LEGACY_EVERY_PASS):
+            self.assertTrue(set(branch) <= modes, branch)
         self.assertIn("delve_stars", modes)
+        self.assertEqual(strategies.legacy_floor_mode("nope"),
+                         strategies.LEGACY_FLOOR_MODE_DEFAULT)
+        # Every mode's translation carries exactly its table's branches, on
+        # every preset (the parity grid is tests/floor_mode_parity.py).
+        for name in strategies.PRESET_NAMES:
+            base = strategies.preset(name)
+            for mode in modes:
+                with self.subTest(preset=name, mode=mode):
+                    out = strategies.dissolve_floor_mode({"floor_mode": mode}, name)
+                    self.assertNotIn("floor_mode", out)
+                    flat = {**base, **out}
+                    self.assertEqual(flat["activities.star_follow.after_climb"],
+                                     mode in strategies.LEGACY_CLIMB_FIRST)
+                    self.assertEqual(flat["activities.star_park.follow"],
+                                     mode in strategies.LEGACY_PARK_FOLLOWS
+                                     or (mode == "leveling" and flat["activities.star_park"]))
+                    self.assertEqual(flat["activities.star_follow"],
+                                     mode not in strategies.LEGACY_NO_STAR_FOLLOW)
+                    self.assertEqual(flat["buy.every_pass"],
+                                     mode in strategies.LEGACY_EVERY_PASS)
+                    self.assertEqual(flat["stars.lowest_stone"], mode == "platinize")
+                    self.assertEqual(flat["activities.delve"],
+                                     base["activities.delve"] and mode in strategies.LEGACY_DELVE)
+        # The old settings key and the mode lists are gone with the field.
+        self.assertIsNone(registry.by_key("FLOOR_PRIORITY"))
+        self.assertFalse(hasattr(strategies, "FLOOR_MODE_CHOICES"))
+        self.assertFalse(hasattr(floors, "FLOOR_PRIORITY_MODES"))

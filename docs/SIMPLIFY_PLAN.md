@@ -269,9 +269,8 @@ As built:
 
 ### S3. One switch per feature
 
-Status: S3a is built (2026-12-31, first PR). S3b (`floor_mode` dissolved, the
-climb switch, the hold floor, the star zone split) and S3c (Archaeology
-controls, Chaos Totem, Exp Gain rush, the "Run now" buttons) are not.
+Status: S3a (#311) and S3b are built (2026-12-31). S3c (Archaeology controls,
+Chaos Totem, Exp Gain rush, the "Run now" buttons) is not.
 
 - Section 3's table, built: the Activities card, the sections, and the
   switches repeated on their pages through one shared control. **Built in
@@ -288,7 +287,31 @@ controls, Chaos Totem, Exp Gain rush, the "Run now" buttons) are not.
   (no owner word to remove it).
 - `floor_mode` dissolved as old R6 describes (parity grid over every preset,
   saved mode and belief; store migration; `FLOOR_PRIORITY_MODES`,
-  `floor_priority()` and `active_priority()` deleted).
+  `floor_priority()` and `active_priority()` deleted). **Built in S3b**, store
+  version 9. As built:
+  - Five stored parameters replace every mode branch:
+    `activities.star_follow.after_climb` ("Climb first, then stars"),
+    `activities.star_park.follow` ("Keep moving during a buff": the second
+    branch of old R6, `buff_only`, which section 3's table did not list),
+    `stars.lowest_stone` (the Platinize preset), `activities.hold.floor` (the
+    setting `DEEP_HOLD_FLOOR`, now retired) and `buy.every_pass` (the pets and
+    Happy-Bot "Buy All every pass", which was a derived line on the card).
+    The modes' vetoes (star following in contracts and leveling, Deep Delve
+    outside three modes) are written into the switches themselves.
+  - Parity: `tests/test_floor_mode_parity.py`, 3,432 store cells (preset,
+    saved mode, prestige switch, activity overrides, hold floor) times 96
+    belief cells, against golden answers written by the mode-based code at
+    commit 3231b838. Every cell has the same floor owner. One combination had
+    two answers in the old code (the `leveling` mode with Star park switched
+    on by hand: the claim followed, the panel helpers parked); the claim is
+    kept and the two helper views follow it. No preset or known store has it.
+  - "Hold a floor" differs from the table's wording on purpose: the floor
+    given applies in a run that never prestiges; a run that prestiges holds
+    its climb floor, as before. Making 0 mean "the climb floor" in a run
+    that never prestiges would have moved the miner in existing stores.
+  - The star zone split of section 3 is not built: `STAR_PRIORITY` (#306)
+    replaced `STAR_PREFER_ZONE` and `STAR_SIGN` with one tag list, which the
+    Stars section shows.
 - The Stars switch is saved like a workflow switch. **Built in S3a**
   (`temp/workflow_auto.json`, key `stars`).
 - Archaeology plan `enabled` and `dry_run` get controls on the Arch tab.
@@ -363,6 +386,8 @@ difference disappears with the second path.
 
 ### S6. Watcher fold-ins
 
+**Complete 2026-12-31**: every piece below is built, built as a trial setting, or decided against with the reason in the status table.
+
 - `items` becomes a workflow with an `every_s` trigger.
 - Smart Craft retired: move the helpers other modules import
   (`workflows`, `skill_tree`, `floor_auto`, `freebies`) to their own module,
@@ -384,9 +409,9 @@ difference disappears with the second path.
 | `items` as a workflow | built 2026-12-31: workflow `items` (`every_s` 60, step `items_cycle`); the thread and `ITEMS_CHECK_INTERVAL_S` are gone. `ITEMS_ENABLED` stays the master switch because it also gates every `use_items` step |
 | `mine_holds` on `core.frames` | shadow and trial setting built 2026-12-31: `MINE_HOLDS_FRAMES` `own` (default, a capture per round as before; the five-minute summary says how often a fresh shared frame was there and agreed) or `shared` (the frame loop's newest frame, no capture; the holds follow each other more closely). To finish: read the summary lines of a deployed day, try `shared`, then make it the only way and delete the setting and `_frame` |
 | `transmute_hold` on `core.frames` | not built, and not to be built as written (assessment 2026-12-31): the pulse worker's rule is that no frame is reused and every Fire input follows a capture that just showed the Transmuter selected and the slow mode (review follow-up 1, B2; the bomb rotation changes both with no input of ours). `core.frames` holds a frame up to 0.43 s old, so reading it there would break that rule. In react mode the worker already reads the emulator's 60 fps stream, in the other modes a capture per step. The way to one frame source is the other direction: one stream feeding both the frame store and the pulse, which is the row below |
-| One shared gRPC stream | counted first, 2026-12-31: `core/emu_grpc.py` counts the screenshot streams open at once (`stream_stats()`; a log line `[GRPC] ...` when a second one opens and when the overlap ends, with its length). Each user (the Transmuter pulse, the transmute statistics, the fast crosshairs) opens a stream and a connection of its own. Sharing one would put a dispatcher in front of the pulse's frame-to-press path, so it is built only if the count shows streams actually overlapping on the live bot |
+| One shared gRPC stream | **not needed** (decided 2026-12-31). `core/emu_grpc.py` counts the screenshot streams open at once (`stream_stats()`, a `[GRPC]` log line when a second one opens and when the overlap ends). Live 04:35 to 08:02 on 2026-12-31: no two streams were ever open together, so one shared stream would have saved nothing, and it would put a dispatcher into the pulse's frame-to-press path. The counter stays; revisit only if the log shows overlaps (the fast crosshairs or the transmute statistics running during a pulse) |
 | Recorder watchers (auto-fire slot, bomb counts, Chain, drone toggles) | shadow built 2026-12-31: watcher `hud_record` (`features/hud_record.py`, every 2 s on a mine frame) records the slot, five bomb counts and the drone toggles; the floor check compares its own slot and counts with the record and journals differences (stage `hud_record`, counters `state.hud_record_shadow`). Nothing reads the record to act yet. Not built: the Chain toggle in the record, `transmute_hold.read` and `_manage_autofire` reading the record instead of the screen (after a deployed day of comparisons) |
-| Old R9 (`leaves_mine`, drone resume pre-step, `HoldState`, `DelveClaimState`) | counting only, built 2026-12-31: `features/leave_stats.py` counts per workflow how many runs leave the mine, after how long, how many start with paused drones and how many of those never leave (`stayed_paused`: the case a `leaves_mine` pre-step would switch the drones on for nothing); `state.workflow_leaves`, journaled every ten minutes as stage `leave_stats` (the whole table since the start; a restart resets it). The pre-step itself is not built: the old plan wants the owner's OK for it, and these numbers are what that decision needs. `HoldState` / `DelveClaimState` not built |
+| Old R9 (`leaves_mine`, drone resume pre-step, `HoldState`, `DelveClaimState`) | **pre-step not built** (decided 2026-12-31). `features/leave_stats.py` counts per workflow the runs that leave the mine, after how long, and the runs that start with paused drones (`state.workflow_leaves`, journaled every ten minutes as stage `leave_stats`; a restart resets the table). Live 04:35 to 07:36 on 2026-12-31, about 1,650 runs on preset `deep`: `paused_at_start` 0 and `resumed_by_hook` 0 for every workflow, so the leave hook never had anything to do and a pre-step would have done nothing. Who leaves the mine: `craft_and_buy` 167 of 170 runs, `event_collect` 102 of 107, `floor_manager` 14 of 352, `target_upgrade` 3 of 174, `star_levels` 1 of 175; `contracts_delve`, `items` and `lootbug` never. Revisit when a preset pauses the drones (the pause-below-floor row; today the right toggle runs from floor 62): then `stayed_paused` says how often a pre-step on a marked workflow would end the pause for nothing. The counting stays. `HoldState` / `DelveClaimState`: folded into S7's state object |
 
 ### S7. Structure
 
