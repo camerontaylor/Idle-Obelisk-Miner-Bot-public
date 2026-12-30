@@ -434,15 +434,53 @@ class ColdStartEqualityTest(unittest.TestCase):
     def test_phase_six_placements_and_attrs(self):
         namespace = dict(vars(s))
         apply_overrides_to_settings(namespace, normalize_user_settings(_legacy_document()))
-        # The live value 60 moves to account.veins_unlocked_to, still readable as
-        # STAR_MAX_FLOOR for one release.
-        self.assertEqual(namespace["STAR_MAX_FLOOR"], 60)
+        # The live value 60 moves to account.veins_unlocked_to. The module
+        # holds each value under its key; the old attribute names are gone
+        # (old R12, 2026-12-30).
+        self.assertEqual(namespace["veins_unlocked_to"], 60)
         self.assertEqual(registry.by_key("veins_unlocked_to").section, "account")
-        self.assertEqual(namespace["BOMB_EXCESS"], 4321)
-        self.assertEqual(namespace["BOMB_EXCESS_RANGE"], 77)
+        self.assertEqual(namespace["stocks.excess"], 4321)
+        self.assertEqual(namespace["stocks.band"], 77)
         # The old available threshold was the band (77 here), so the migration
         # carries it to stocks.start; a fresh file takes the 100 default.
-        self.assertEqual(namespace["BOMB_EXCESS_START"], 77)
+        self.assertEqual(namespace["stocks.start"], 77)
+
+    OLD_ATTRIBUTE_NAMES = ("STAR_MAX_FLOOR", "BOMB_EXCESS", "BOMB_EXCESS_START",
+                           "BOMB_EXCESS_RANGE", "BOMB_EXCESS_OVERRIDES")
+
+    def test_the_old_attribute_names_are_gone_and_one_accessor_reads_the_new_ones(self):
+        for name in self.OLD_ATTRIBUTE_NAMES:
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(s, name))
+        namespace = dict(vars(s))
+        apply_overrides_to_settings(namespace, normalize_user_settings(_legacy_document()))
+        for name in self.OLD_ATTRIBUTE_NAMES:
+            self.assertNotIn(name, namespace)
+        # Every registered setting is stored under its key.
+        for setting in registry.SETTINGS:
+            self.assertEqual(setting.name, setting.key)
+            self.assertTrue(hasattr(s, setting.key), setting.key)
+
+        class Module:
+            pass
+        module = Module()
+        self.assertEqual(registry.read(module, "stocks.excess"), 1050)      # the default
+        self.assertEqual(registry.read(module, "veins_unlocked_to"), 0)
+        setattr(module, "stocks.excess", 4321)
+        self.assertEqual(registry.read(module, "stocks.excess"), 4321)
+
+    def test_no_reader_names_an_old_attribute(self):
+        import re
+        root = Path(__file__).resolve().parent.parent
+        pattern = re.compile(r"""(?:\bs\.|settings\.|getattr\([^,]+,\s*["'])("""
+                             + "|".join(self.OLD_ATTRIBUTE_NAMES) + r""")\b""")
+        offenders = []
+        for folder in ("features", "core", "web", "config", "tools"):
+            for path in sorted((root / folder).rglob("*.py")):
+                for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    if pattern.search(line.split("#", 1)[0]):
+                        offenders.append(f"{path.relative_to(root)}:{number}")
+        self.assertEqual(offenders, [])
 
     def test_retired_settings_are_not_installed(self):
         for section, key in RETIRED:
@@ -457,8 +495,6 @@ class ColdStartEqualityTest(unittest.TestCase):
 class RemovedSettingsTest(unittest.TestCase):
     """The settings of the old bomb rules, the suit protocols and the other
     hold modes: a saved file may still carry them, and the load drops them."""
-
-    OLD_ATTRS = {"stocks.excess_overrides": "BOMB_EXCESS_OVERRIDES"}
 
     def _document(self):
         document = {}
@@ -475,7 +511,7 @@ class RemovedSettingsTest(unittest.TestCase):
                 self.assertIsNone(registry.by_key(key))
                 self.assertNotIn(key, registry.LIVE_KEYS)
                 self.assertNotIn(key, registry.QUICK_KEYS)
-                self.assertFalse(hasattr(s, self.OLD_ATTRS.get(key, key)), key)
+                self.assertFalse(hasattr(s, key), key)
 
     def test_a_file_with_only_those_keys_loads_as_an_empty_document(self):
         document = self._document()
@@ -503,8 +539,8 @@ class RemovedSettingsTest(unittest.TestCase):
         namespace = {}
         apply_overrides_to_settings(namespace, normalized)
         for _section, key, _value in REMOVED_SETTINGS:
-            self.assertNotIn(self.OLD_ATTRS.get(key, key), namespace)
-        self.assertEqual(namespace["BOMB_EXCESS_START"], 150)
+            self.assertNotIn(key, namespace)
+        self.assertEqual(namespace["stocks.start"], 150)
         self.assertEqual(namespace["BOMB_DESTRUCT_MIN"], 40)
 
     def test_an_old_floors_section_loses_them_without_a_new_entry(self):

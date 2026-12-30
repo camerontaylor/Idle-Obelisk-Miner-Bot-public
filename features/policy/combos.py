@@ -429,7 +429,7 @@ def _usable(bomb, count, applied):
 def pulse_stocked(facts):
     """Rule 5: the Transmuter has a usable stock for a hold pulse.
 
-    From `stocks.start` (BOMB_EXCESS_START) charges to begin; any charge once
+    From `stocks.start` charges to begin; any charge once
     the pulse already runs (owner 2026-12-13: the stock is then spent down to
     0, like any firing bomb). An unread count is none."""
     start = facts.stocks.start if facts.stocks is not None else 0

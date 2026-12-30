@@ -174,14 +174,14 @@ FLOOR_AUTO_CHECK_INTERVAL_S = 5.0      # how often the newest frame is checked (
 STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" toggle)
 
 # --- Bomb stock and bombs (owner 2026-12-04) -------------------------------------------
-# The registry declares each default, limit and hint; the attrs keep their old
-# names for one release (see config/registry.py): stocks.excess -> BOMB_EXCESS,
-# stocks.start -> BOMB_EXCESS_START, stocks.band -> BOMB_EXCESS_RANGE.
+# The registry declares each default, limit and hint. The stock levels are
+# stored under their keys (stocks.excess, stocks.start, stocks.band); read
+# them with registry.read(settings, key).
 from config import registry as _registry
 _registry.install_defaults(globals(), "bombs")
 _registry.install_defaults(globals(), "stocks")
 # --- Account (progress facts) --------------------------------------------------------
-# veins_unlocked_to -> the STAR_MAX_FLOOR attribute (one release of compatibility).
+# veins_unlocked_to (the old STAR_MAX_FLOOR).
 _registry.install_defaults(globals(), "account")
 # --- Star chasing, prestige and contracts (Strategy-tier settings) --------------------
 for _section in ("stars", "prestige", "contracts"):

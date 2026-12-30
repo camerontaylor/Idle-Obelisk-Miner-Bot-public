@@ -263,7 +263,7 @@ class ConfigBeliefTest(unittest.TestCase):
         self.assertEqual(self.cfg(DEEP_HOLD_FLOOR=0)["deep_hold_floor"], 0)
 
     def test_config_belief_carries_the_stock_and_mine_hold_settings(self):
-        cfg = self.cfg(BOMB_EXCESS_START=250, BOMB_DESTRUCT_MIN=70, MINE_HOLDS="on",
+        cfg = self.cfg(**{"stocks.start": 250}, BOMB_DESTRUCT_MIN=70, MINE_HOLDS="on",
                        MINE_HOLDS_MIN_FLOOR=95)
         self.assertEqual((cfg["stocks_start"], cfg["destruct_min"], cfg["mine_holds"],
                           cfg["mine_holds_min_floor"]), (250, 70, True, 95))

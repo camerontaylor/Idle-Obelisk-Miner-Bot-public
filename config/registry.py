@@ -34,13 +34,12 @@ class Setting:
     quick: bool = False           # shown on the dashboard Home card "Run settings" (QUICK_KEYS below)
     retired: bool = False         # phase 2: still saved and validated, but set on the Strategy card
                                   # (the bot no longer reads it; phase 6 removes the key)
-    attr: str = ""                # name in config.settings when it differs from `key`
-                                  # (e.g. JSON "screenshot_visible" -> SCREENSHOT_VISIBLE_DEFAULT)
 
     @property
     def name(self):
-        """Attribute name in the settings module."""
-        return self.attr or self.key
+        """Attribute name in the settings module: the key itself. A key with a
+        dot (`stocks.excess`) is not an identifier, so readers use `read`."""
+        return self.key
 
     def __post_init__(self):
         if self.kind not in KINDS:
@@ -205,14 +204,15 @@ LOOTBUG_REWARDS = (
 
 
 # Owner rationale (moved here from config/settings.py when the section was migrated):
-# - BOMB_EXCESS / BOMB_EXCESS_RANGE (owner 2026-12-04): one "we have excess" charge
+# - stocks.excess / stocks.band (owner 2026-12-04, then BOMB_EXCESS and
+#   BOMB_EXCESS_RANGE): one "we have excess" charge
 #   count: the bomb rotation fires Basic/Infinity/Chain above it (bomb_count_gt
-#   without a value) and Deep Delve is live from it, down to BOMB_EXCESS - RANGE.
+#   without a value) and Deep Delve is live from it, down to excess - band.
 #   It no longer picks the auto-fire bomb (the combo rows do).
 # - BOMB_EXCESS_CLEAR (owner 2026-12-04: off): a bomb_count_gt condition without a
 #   value needs it on. The built-in rotation no longer uses it: Chain (2026-12-06),
 #   Infinity (2026-12-11) and Basic and Mega (2026-12-15) all pass value "excess"
-#   and fire above BOMB_EXCESS regardless (owner: on deep clears their damage
+#   and fire above stocks.excess regardless (owner: on deep clears their damage
 #   matters more spread out than dumped at once, was why it was off).
 # - BOMB_DESTRUCT_MIN (owner 2026-12-04): Mega / Infinity count as empty below it, and
 #   the Founders bomb fires when both are. The floor from which they replaced the
@@ -224,22 +224,21 @@ SETTINGS = (
     Setting("veins_unlocked_to", "account", 0, "int",
             hint='the last floor of the deepest vein zone the account has unlocked (60: Valley, 66: Jungle; '
                  '0: none known, no limit). The star-floor cap and the Veinmorpher limit both derive from it',
-            min=0, max=1000, attr="STAR_MAX_FLOOR"),
-    # Tuning tier: stock levels (design 4). Attrs keep the old module names for
-    # one release so every reader and test keeps its name; the JSON key and the
-    # dashboard show the tier name.
+            min=0, max=1000),
+    # Tuning tier: stock levels (design 4). The module attribute is the key
+    # (old R12, 2026-12-30: the BOMB_EXCESS* and STAR_MAX_FLOOR names are gone).
     Setting("stocks.excess", "stocks", 1050, "int",
             hint='"we have excess" charge count: the bomb rotation fires Basic/Chain/Infinity/Mega above it, '
                  'and Deep Delve is live while the larger of Plenty / Transmuter is at it',
-            min=1, max=100000, attr="BOMB_EXCESS"),
+            min=1, max=100000),
     Setting("stocks.start", "stocks", 100, "int",
             hint='the Transmuter pulse begins only from this many Transmuter charges. Once pulsing it keeps '
                  'going down to 0',
-            min=0, max=100000, attr="BOMB_EXCESS_START"),
+            min=0, max=100000),
     Setting("stocks.band", "stocks", 100, "int",
             hint='hysteresis below the excess count: Deep Delve stays live until the larger stock is this '
                  'far below stocks.excess',
-            min=0, max=100000, attr="BOMB_EXCESS_RANGE"),
+            min=0, max=100000),
     _b("BOMB_EXCESS_CLEAR", False, "bool",
        'on: a bomb_count_gt condition with no value uses the excess count; off (default): it does not fire. '
        'The built-in bomb rotation passes value "excess" for Chain, Infinity, Basic and Mega and ignores this switch'),
@@ -583,6 +582,14 @@ def api_defaults(settings_module):
 def by_key(key):
     """The registered Setting named `key`, or None."""
     return next((s for s in SETTINGS if s.key == key), None)
+
+
+def read(settings_module, key):
+    """The value of registered setting `key` in use right now (its default when
+    the module does not hold it). The one way to read a key that is not an
+    identifier (`stocks.excess`); call it inside a function, never at import
+    time, so a live setting applies at once."""
+    return getattr(settings_module, key, by_key(key).default)
 
 
 def field(s):

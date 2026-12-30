@@ -121,7 +121,8 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `floor_look` | 10 s | 1, looks every 10 s | records |
 | `level` | 60 s, and 5 s in the prestige watcher | 5 | records |
 | `prestige_level` | 5 s | 5 | `auto_prestige` |
-| `star_buff_start`, `star_buff_end`, `exp_buff` | every frame | 0 | `floor_manager` |
+| `star_buff_start`, `star_buff_end` | every frame | 0 | `floor_manager` |
+| `exp_buff` | every frame | 0 | none since 2026-12-30: it never hits; it keeps the buff state fresh for the prestige hold |
 | `star_buff_over` (added 2026-12-27) | every frame | 0 | `target_upgrade` |
 | `buff_bomb_recharge` | every frame | 0 | `buff_totem` |
 | `starburst_buff`, `resource_panel` | every frame | 0 | records |
@@ -407,7 +408,6 @@ apart, so a star regression and a workflow regression cannot be confused.
 | Watcher | Workflow | Priority | Expires | Cooldown |
 |---|---|---|---|---|
 | `star_buff_start`, `star_buff_end` | `floor_manager` | urgent | 60 s | 30 s |
-| `exp_buff` | `floor_manager` | urgent | 60 s | 60 s |
 | `prestige_level` | `auto_prestige` | urgent | 60 s | 45 s |
 | `buff_bomb_recharge` | `buff_totem` | urgent | 45 s | 30 s |
 | `stats_panel_closed` | `stats_panel_open` | normal | default | 120 s |

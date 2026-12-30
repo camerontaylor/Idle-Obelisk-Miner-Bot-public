@@ -34,7 +34,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.client = app.test_client()
         self.logs = []
         for target, name, value in ((api, "BASE_DIR", root), (s, "STAR_SIGN", "scorpio"),
-                                    (s, "STAR_MAX_FLOOR", 48), (s, "BOMB_EXCESS", 1050),
+                                    (s, "veins_unlocked_to", 48), (s, "stocks.excess", 1050),
                                     # A valid local choice must not decide the fixture
                                     # assertion (review follow-up 5, CR F1).
                                     (s, "STAR_PREFER_ZONE", "auto"),
@@ -60,7 +60,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(body["apply"], "live")
         self.assertEqual(body["live"], [{"key": "veins_unlocked_to", "old": 48, "new": 60}])
         self.assertEqual(body["restart"], [])
-        self.assertEqual(s.STAR_MAX_FLOOR, 60)
+        self.assertEqual(s.veins_unlocked_to, 60)
         self.assertEqual(self.saved(), {"account": {"veins_unlocked_to": 60},
                                         "stars": {"STAR_SIGN": "scorpio"},
                                         "stocks": {"stocks.excess": 1050}})
@@ -74,7 +74,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(body["apply"], "mixed")
         self.assertEqual([c["key"] for c in body["live"]], ["veins_unlocked_to"])
         self.assertEqual(sorted(body["restart"]), ["FLIGHT_RECORDER_SECONDS", "NOTICES_SCREEN_REUSE_AGE_S"])
-        self.assertEqual(s.STAR_MAX_FLOOR, 54)
+        self.assertEqual(s.veins_unlocked_to, 54)
         self.assertEqual(s.FLIGHT_RECORDER_SECONDS, 90.0)        # restart-required
         self.assertEqual(s.NOTICES_SCREEN_REUSE_AGE_S, 5.0)
         self.assertEqual(self.saved()["flight_recorder"], {"FLIGHT_RECORDER_SECONDS": 120.0})
@@ -126,7 +126,7 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual(body["live"],
                          [{"key": "veins_unlocked_to", "old": 48, "new": 60}])
         self.assertEqual(body["restart"], [])
-        self.assertEqual(s.STAR_MAX_FLOOR, 60)
+        self.assertEqual(s.veins_unlocked_to, 60)
         saved = self.saved()
         self.assertNotIn("floors", saved)
         self.assertEqual(saved["account"], {"veins_unlocked_to": 60})
@@ -147,7 +147,7 @@ class SettingsPatchApiTest(unittest.TestCase):
             self.assertEqual(r.status_code, 400, bad)
             self.assertFalse(r.get_json()["ok"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual((s.STAR_SIGN, s.STAR_MAX_FLOOR), ("scorpio", 48))
+        self.assertEqual((s.STAR_SIGN, s.veins_unlocked_to), ("scorpio", 48))
 
     def test_a_transmute_hold_patch_is_validated_and_applied_live(self):
         """The pulse timing settings are live fields; a value out of range is
@@ -197,12 +197,12 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertGreaterEqual(r.status_code, 400)
         self.assertFalse(r.get_json()["ok"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{not json")
-        self.assertEqual(s.STAR_MAX_FLOOR, 48)       # nothing applied either
+        self.assertEqual(s.veins_unlocked_to, 48)       # nothing applied either
 
     def test_whole_number_floats_are_stored_and_applied_as_integers(self):
         self.post({"stocks": {"stocks.excess": 1500.0}})
-        self.assertIs(type(s.BOMB_EXCESS), int)
-        self.assertEqual(s.BOMB_EXCESS, 1500)
+        self.assertIs(type(registry.read(s, "stocks.excess")), int)
+        self.assertEqual(registry.read(s, "stocks.excess"), 1500)
         self.assertIs(type(self.saved()["stocks"]["stocks.excess"]), int)
 
     def test_a_missing_file_is_created_with_only_the_patch(self):
@@ -321,7 +321,7 @@ class SettingsStrategyIsolationTest(unittest.TestCase):
         self.client = app.test_client()
         self.logs = []
         for target, name, value in ((api, "BASE_DIR", self.root), (strategy, "BASE_DIR", self.root),
-                                    (s, "STAR_MAX_FLOOR", 48)):
+                                    (s, "veins_unlocked_to", 48)):
             patcher = patch.object(target, name, value, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -437,6 +437,11 @@ class LiveKeysTest(unittest.TestCase):
                     if isinstance(sub, ast.Constant) and sub.value in names and isinstance(node, (ast.Assign, ast.AnnAssign)) \
                             and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "getattr" for c in ast.walk(node)):
                         offenders.append(f"{path.name}:{sub.lineno}: module-level getattr of {sub.value}")
+                    # registry.read(s, KEY): the accessor for keys that are not identifiers
+                    if isinstance(sub, ast.Call) and getattr(sub.func, "attr", "") == "read" \
+                            and getattr(getattr(sub.func, "value", None), "id", "") == "registry" \
+                            and any(isinstance(a, ast.Constant) and a.value in names for a in sub.args):
+                        offenders.append(f"{path.name}:{sub.lineno}: module-level registry.read of a live key")
         self.assertEqual(offenders, [])
 
 

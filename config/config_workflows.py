@@ -605,7 +605,7 @@ WORKFLOWS = {
         ],
     },
     'contracts_delve': {
-        'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (starting again only from BOMB_EXCESS_RANGE charges; features/floors.delve_on)',
+        'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (starting again only from stocks.band charges; features/floors.delve_on)',
         'enabled_default': False,
         # owner 2026-12-05: a contract can finish in ~30 s; the hold is 45 s
         'triggers': [{'every_s': 30}],
@@ -1070,14 +1070,13 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/DEEP_HOLD_FLOOR, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/DEEP_HOLD_FLOOR, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, stocks.excess) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'enabled_default': True,
         # owner 2026-12-09: auto-fire checked every 30 s (was 60)
         'triggers': [
             {'every_s': 30, 'variance_pct': 0},
             {'watcher': 'star_buff_start', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
             {'watcher': 'star_buff_end', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
-            {'watcher': 'exp_buff', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 60.0},
             {'watcher': 'sign_rotation', 'priority': 'urgent', 'expires_s': 60.0},
         ],
         'log_level': 'TXT',
@@ -1094,7 +1093,7 @@ WORKFLOWS = {
             # leveling / progression), no longer a code change per run goal
             {'type': 'star_floor', 'mode': 'setting', 'min_sign_floor': 19, 'prefer_floors': '19-24'},
             # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
-            # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
+            # stocks.excess), off below excess - stocks.band, while parked, or while a target saves them;
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
             dict(_AUTOFIRE_STEP),
             # 2026-12-04: a Floor Select read when the tracked floor has been unknown or stale for 60 s
@@ -1118,7 +1117,7 @@ WORKFLOWS = {
         'steps': [{'type': 'build_targets'}],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (setting stocks.excess); reopens the panel only when it was closed',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': True,
         'triggers': [{'every_s': 600}],
@@ -1145,7 +1144,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain and Basic when above the excess count (settings BOMB_EXCESS; Chain owner 2026-12-06, after D20 since 2026-12-08; Basic owner 2026-12-15) (owner 2026-12-03: less lock time, the next run takes the rest). Mega and Infinity were in the rotation from 2026-12-11 / 2026-12-15 and left it on owner 2026-12-27; the floor manager still auto-fires them from BOMB_DESTRUCT_FLOOR upward',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain and Basic when above the excess count (setting stocks.excess; Chain owner 2026-12-06, after D20 since 2026-12-08; Basic owner 2026-12-15) (owner 2026-12-03: less lock time, the next run takes the rest). Mega and Infinity were in the rotation from 2026-12-11 / 2026-12-15 and left it on owner 2026-12-27; the floor manager still auto-fires them from BOMB_DESTRUCT_FLOOR upward',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': False,
         'triggers': [],
@@ -1163,7 +1162,7 @@ WORKFLOWS = {
             # Battery refills; the refills left over are spent by the next run
             # (no capacity pressure). Until then three passes and a Battery first.
             {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: above the excess count (settings BOMB_EXCESS; owner 2026-12-06: always, not gated by BOMB_EXCESS_CLEAR); after D20 (owner 2026-12-08: Battery first spends any free Cherry charges; was first since 2026-12-06 for the Grainbow yield, now off)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: above the excess count (setting stocks.excess; owner 2026-12-06: always, not gated by BOMB_EXCESS_CLEAR); after D20 (owner 2026-12-08: Battery first spends any free Cherry charges; was first since 2026-12-06 for the Grainbow yield, now off)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain', 'value': 'excess'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
@@ -1171,7 +1170,7 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: above the excess count (settings BOMB_EXCESS; owner 2026-12-15: back in the rotation like Chain and Infinity, not gated by BOMB_EXCESS_CLEAR)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: above the excess count (setting stocks.excess; owner 2026-12-15: back in the rotation like Chain and Infinity, not gated by BOMB_EXCESS_CLEAR)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic', 'value': 'excess'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},

@@ -86,7 +86,7 @@ def _int(value, default=0):
 @dataclass(frozen=True)
 class Stocks:
     """`start`: the charges a bomb needs before a pulse begins with it
-    (BOMB_EXCESS_START). A pulse that already runs spends its stock to 0."""
+    (setting stocks.start). A pulse that already runs spends its stock to 0."""
     start: int = 100
 
     @classmethod

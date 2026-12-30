@@ -48,6 +48,7 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import registry
 import config.config_workflows as cfg_wf
 
 from core.file_logger import bot_log
@@ -2224,7 +2225,7 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
         max_floor = activities._v(pre, "max_floor")
         _log_step(f"[WF] star buff running but the claim is {_claim_activity(claim) or 'none'}: "
                   f"known star floors {list(signs)}, signs read {now - float(getattr(floors, '_sign_floors_ts', 0.0) or 0.0):.0f}s ago, "
-                  f"deepest floor {max_floor}, STAR_MAX_FLOOR {getattr(s, 'STAR_MAX_FLOOR', None)}, "
+                  f"deepest floor {max_floor}, veins unlocked to {registry.read(s, 'veins_unlocked_to')}, "
                   f"signs due {_star_signs_due(decision, now)}, star following {_star_following_now(floors)}", wf)
     except Exception:
         pass
@@ -3633,8 +3634,8 @@ def _cond_bomb_count_gt(cond, kind, ctx):
     if raw == "" and not getattr(s, "BOMB_EXCESS_CLEAR", False):
         _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} excess clearing off (settings BOMB_EXCESS_CLEAR)")
         return False, False
-    try:  # the owner's "we have excess" count (settings.BOMB_EXCESS)
-        v = int(getattr(s, "BOMB_EXCESS", 1050)) if raw in ("", "excess") else int(raw)
+    try:  # the owner's "we have excess" count (setting stocks.excess)
+        v = int(registry.read(s, "stocks.excess")) if raw in ("", "excess") else int(raw)
     except (TypeError, ValueError):
         return False, False
     if slot is None:
