@@ -1,4 +1,4 @@
-"""Strategy adapter parity grid (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md
+"""Strategy adapter parity grid (docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md
 section 4, task 7).
 
 Every combination of FLOOR_PRIORITY, auto_prestige, contracts_delve,

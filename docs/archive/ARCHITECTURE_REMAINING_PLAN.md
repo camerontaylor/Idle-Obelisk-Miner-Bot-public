@@ -1,14 +1,16 @@
 # Remaining Architecture Work: Implementation Plan (2026-12-13; R0 and R1 done)
 
-**Superseded on 2026-12-30 by [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md).** Its section 5
+> **Archived 2026-12-31** ([README.md](README.md)): The work left after the audit (R0-R13); superseded 2026-12-30 by [SIMPLIFY_PLAN.md](../SIMPLIFY_PLAN.md), whose section 5 maps each phase. Its section 0 rules are in [STANDING_RULES.md](../STANDING_RULES.md) section 2. This file is history and is no longer kept current.
+
+**Superseded on 2026-12-30 by [SIMPLIFY_PLAN.md](../SIMPLIFY_PLAN.md).** Its section 5
 says where each phase below went. R2 to R13 were not built as written here; the
 rules of section 0 still apply.
 
-A proposal for the work left after the phase 0-6 build and PR #22. It follows the style of docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md: one PR per phase, a behaviour statement, ordered by risk and dependency, shadow before control wherever behaviour could change, and a cold-start/transition check on every cutover. Nothing here is built. Draft for the owner's decisions (section on owner decisions); phases are dispatched only when the owner says so.
+A proposal for the work left after the phase 0-6 build and PR #22. It follows the style of docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md: one PR per phase, a behaviour statement, ordered by risk and dependency, shadow before control wherever behaviour could change, and a cold-start/transition check on every cutover. Nothing here is built. Draft for the owner's decisions (section on owner decisions); phases are dispatched only when the owner says so.
 
 **Basis.**
-- The audit [docs/ARCHITECTURE_AUDIT_2026-12-13.md](ARCHITECTURE_AUDIT_2026-12-13.md) (findings A1-A9, B6, D4-D11, I1-I8, and N1-N4 from the PR #22 review), on `saturn-autoplay` `fa1fe92` plus PR #22 head `5201801`.
-- docs/ARCHITECTURE_PROPOSAL.md (accepted 2026-12-11) and the plan's sections 1, 2 and 11.
+- The audit [docs/archive/ARCHITECTURE_AUDIT_2026-12-13.md](ARCHITECTURE_AUDIT_2026-12-13.md) (findings A1-A9, B6, D4-D11, I1-I8, and N1-N4 from the PR #22 review), on `saturn-autoplay` `fa1fe92` plus PR #22 head `5201801`.
+- docs/archive/ARCHITECTURE_PROPOSAL.md (accepted 2026-12-11) and the plan's sections 1, 2 and 11.
 
 ---
 

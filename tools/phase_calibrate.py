@@ -184,7 +184,7 @@ def match_capture(rows, sigs, img, guess):
 
 
 def report_presses(rows, sigs, meta, clip):
-    """Latency per press, in the worker's terms (docs/INVERTED_HOLD.md 12):
+    """Latency per press, in the worker's terms (docs/archive/INVERTED_HOLD.md 12):
     the phase clock stamps a frame at its arrival, so the latency it needs
     is (hand landing - press-frame capture, both in video time) - (tap_start
     - frame arrival, both host time). No host/video clock alignment enters

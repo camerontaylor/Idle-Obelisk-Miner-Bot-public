@@ -1,5 +1,7 @@
 # Phase 3b: the bomb table against real journal data
 
+> **Archived 2026-12-31** ([README.md](README.md)): Difference review of phase 3b (the bomb table against journal data). The bomb table was deleted on 2026-12-30. This file is history and is no longer kept current.
+
 The difference review of phase 3b
 ([implementation plan](ARCHITECTURE_IMPLEMENTATION_PLAN.md), section 6): the
 phase 3a table replayed on a copy of saturn's arbiter journal, every
@@ -161,7 +163,7 @@ into Plenty on auto-fire with the Transmuter held, as before.
 pre-empt contracts from taking the hold in the first place, i.e. the activity
 order must resolve the `vein_spend` claim above the `delve` hold claim. Today
 owner decision c handles the bomb inside the hold, not the hold itself; see
-`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` phase 4a.
+`docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md` phase 4a.
 
 ### D: comparison artifact, 1 check
 
@@ -175,7 +177,7 @@ agrees; a category cannot be compared with a bomb. No action.
 955 replayed checks. Row counts are the table's final row (the hold can take
 over a row's pick).
 
-Design row numbers from `docs/ARCHITECTURE_PROPOSAL.md` 7.1; the hold is an
+Design row numbers from `docs/archive/ARCHITECTURE_PROPOSAL.md` 7.1; the hold is an
 override after the row, not a numbered row.
 
 | Row | Checks | Notes |

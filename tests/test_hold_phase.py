@@ -1,5 +1,5 @@
 """features/hold_phase.py: the auto-fire timer bar reader, the phase model
-and the resync (docs/INVERTED_HOLD.md 12). Fixtures: tests/data/hold_phase,
+and the resync (docs/archive/INVERTED_HOLD.md 12). Fixtures: tests/data/hold_phase,
 cropped from the 2026-12-12 floor 2 recordings (manifest.json names the clip,
 frame and the fill read there)."""
 import json

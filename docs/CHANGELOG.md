@@ -11,6 +11,34 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Docs: finished plans moved to `docs/archive/`, the binding rules to `STANDING_RULES.md` (S7; branch `docs/simplify-s7-archive`)
+
+- Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) S7, docs item): `docs/` and the list in
+  `AGENTS.md` mixed current documents with finished and superseded plans, and rules that
+  still bind every change (prestige safety, shadow before control) sat inside two of
+  those finished plans.
+- Moved to `docs/archive/` (each with a banner, listed in
+  [archive/README.md](archive/README.md)): `NIGHT_2026-12-05`, `DECISION_INVENTORY`,
+  `ARCHITECTURE_PROPOSAL`, `ARCHITECTURE_IMPLEMENTATION_PLAN`,
+  `ARCHITECTURE_AUDIT_2026-12-13`, `ARCHITECTURE_REMAINING_PLAN`,
+  `ARCH_PHASE3B_DIFFERENCES`, `ARCH_PHASE4A_DIFFERENCES`, `INVERTED_HOLD`.
+- New [STANDING_RULES.md](STANDING_RULES.md): the prestige safety layers, the numbered
+  test cases and the PR checklist (implementation plan 2.2 to 2.4, text unchanged), the
+  rules of the remaining plan's section 0, and the proposal's table "Where new things
+  go". `features/prestige_gate.py`, `tests/test_prestige_safety.py`, PROJECT_CONTEXT and
+  SIMPLIFY_PLAN point there now.
+- Not moved although built: `COMBO_ROWS_PLAN.md`, `WATCHERS_PROPOSAL.md`,
+  `TRANSMUTE_REACT_PLAN.md`, `DRONE_SUIT_PROTOCOL.md`. Each is still the description of
+  live code that `AGENTS.md` sends a session to before a change.
+- Links: every `docs/NAME.md` path and relative link to a moved file was rewritten by
+  script in docs, `AGENTS.md`, code comments and tests (28 files; older entries of this
+  changelog included), and links inside the moved files were re-based. `AGENTS.md` lists
+  the standing rules and one archive entry in place of six.
+- No code behaviour changed: comments and docstrings only.
+- Verified: a link check over all 45 Markdown files (every relative link resolves),
+  `tests.test_prestige_safety`, `tests.test_strategy_adapter`, `tests.test_strategy_store`
+  and `tests.test_hold_phase` (their docstrings changed).
+
 ### `floors.py` keeps its state in one object, `floors.S` (S7 step A; branch `refactor/simplify-s7-floors-state`)
 
 - Phase S7 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), old R11, first step. No
@@ -1008,7 +1036,7 @@ Local, unversioned changes (`config/user_workflows.json`,
 ### Simplification plan and its first phase, S0 (branch `chore/simplify-s0`)
 
 - Problem (owner 2026-12-30: "Look into what remains from
-  docs/ARCHITECTURE_REMAINING_PLAN.md ... Propose a new plan to simplify and improve the
+  docs/archive/ARCHITECTURE_REMAINING_PLAN.md ... Propose a new plan to simplify and improve the
   code", then "Write up the plan, dated, and implement S0"): the remaining plan of
   2026-12-13 predates the frame loop and the combo rows, and none of its phases R2 to R13
   was built as written.
@@ -5858,7 +5886,7 @@ so no restart was needed to deploy it.
   `77:pulse,60:long,1:pulse`, so floors 60-76 ran the continuous `long` hold,
   which has no pulse and therefore no clicks. That band was never measured:
   `60:long` is the migrated form of the old `TRANSMUTE_HOLD=long` +
-  `TRANSMUTE_HOLD_MIN_FLOOR` 60 (`docs/INVERTED_HOLD.md` section 4), and
+  `TRANSMUTE_HOLD_MIN_FLOOR` 60 (`docs/archive/INVERTED_HOLD.md` section 4), and
   `77:pulse` was carved out on top of it for the floor-77 clicks trial.
 - Owner decision: "Remove long as a mechanism, for simplicity. Just pulse now.
   Set active everywhere."
@@ -6054,7 +6082,7 @@ so no restart was needed to deploy it.
     `min_charges` / `bombs_to_start` (`features/targets.py:1762`,
     `features/target_queue.py:55`) is still in the code but is satisfied on
     arrival, so it can only add a wait state that never binds.
-  - `docs/DECISION_INVENTORY.md`: the `target_upgrade` row's "its toggle banks
+  - `docs/archive/DECISION_INVENTORY.md`: the `target_upgrade` row's "its toggle banks
     bombs" is annotated as pointless rather than deliberate.
   - `docs/AUTOPLAY.md`: the prestige buffer's "the best level is where the
     charges run out" premise is marked void. `PRESTIGE_EXP_OUT` (60 charges,
@@ -11021,7 +11049,7 @@ stopped the transmute+pulse presses.
   checked on a fresh frame.
 - Not changed: workflows that hold the lock through a check (floor_manager, part of target_upgrade).
   They need the engine to take the lock at the first input, which needs the owner's agreement first.
-  `docs/ARCHITECTURE_REMAINING_PLAN.md` R8/R9 have status lines.
+  `docs/archive/ARCHITECTURE_REMAINING_PLAN.md` R8/R9 have status lines.
 
 Checks: `tests/test_founders.py` (a busy lock only postpones a seen bundle; a new no-lock case) and
 `tests/test_notices.py` (the same) pass. Unverified in game.
@@ -11360,8 +11388,8 @@ path is untouched.
   `fork/saturn-autoplay`). Open PRs #22 and #23 were retargeted to `main`. `saturn-autoplay` is kept
   as it was (not deleted) and is no longer pushed to.
 - Docs: AGENTS.md (the push branch), docs/AUTOPLAY.md ("Where the code lives", the watcher),
-  docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (branch base, deploy note) and
-  docs/ARCHITECTURE_REMAINING_PLAN.md. Historical mentions of `saturn-autoplay` stay as they are.
+  docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md (branch base, deploy note) and
+  docs/archive/ARCHITECTURE_REMAINING_PLAN.md. Historical mentions of `saturn-autoplay` stay as they are.
 
 ### Stars: re-read the signs right after a rotation, seen on the HUD
 
@@ -11417,7 +11445,7 @@ path is untouched.
 
 - Owner 2026-12-13 14:15: "Switch on the mode that does the auto bomb and manual
   click with a transmute and bop/vein pulse and the 60ms after auto target." That is the
-  inverted hold (`docs/INVERTED_HOLD.md`) with phase timing.
+  inverted hold (`docs/archive/INVERTED_HOLD.md`) with phase timing.
 - Local `config/user_settings.json` `transmute_hold`, applied live through
   `/api/config/settings/patch` and saved: `TRANSMUTE_HOLD_BANDS` "" -> **60:long,1:inverted**,
   `TRANSMUTE_HOLD_HAND_BOMB` plenty -> **auto** (the Veinmorpher where its row picks it, else
@@ -11498,7 +11526,7 @@ path is untouched.
   from the strategy's `buy.craft_buy_before_prestige`) and the actuator's
   legacy flag views (A3/A4 stay as the audit's remaining items). The review
   date for whatever still cannot be judged is 2027-01-15
-  ([ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
+  ([ARCHITECTURE_IMPLEMENTATION_PLAN.md](archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md)
   section 11.8).
 - Review fixes (Sonnet, 2026-12-13): the table-error path keeps its
   pre-cutover answers through `floors._table_fallback` (Chain on the strategy's
@@ -11718,7 +11746,7 @@ path is untouched.
   analysis after the fact, and the cycle position less exposed to capture
   jitter (sd ~26 ms live).
 - Change (`features/hold_phase.py`, `features/transmute_hold.py`,
-  `config/registry.py`; docs/INVERTED_HOLD.md 12 "Fixed timing"):
+  `config/registry.py`; docs/archive/INVERTED_HOLD.md 12 "Fixed timing"):
   `PhaseClock.observe_clear` no longer moves the latency (returns the
   bracket); the latency is always `TRANSMUTE_HOLD_PHASE_LATENCY_MS`. New live
   setting `TRANSMUTE_HOLD_PHASE_PERIOD_MS` (transmute_hold, 200-4000, default 600):
@@ -11830,7 +11858,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`), so no reader changed:
   behaviour is unchanged and every live value keeps its number.
   `config/settings_migration.py` moves every old key (41 mappings, table in
-  `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 9), retires the 15 keys
+  `docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 9), retires the 15 keys
   the strategy store took over, writes one
   `user_settings.json.phase6-<stamp>.bak` and then rewrites the file once.
   The rewrite keeps the old keys in the file for one release, so the previous
@@ -11881,7 +11909,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
 - Problem: trial a2 (floor 2, 09:18-09:28) lost about half its pressing time. Every lock taker
   (event_collect and others) switched the drones on (the leave-mine rule) and the press waited
   20-60 s for the next floor check to pause them again ("drones not paused yet (re-pause
-  pending)"), against docs/INVERTED_HOLD.md section 6.
+  pending)"), against docs/archive/INVERTED_HOLD.md section 6.
 - Change: `ActionLock.set_release_hook` (runs in the releasing thread after the release, same
   guards as the acquire hook). `floors._release_hook`: when the leave-mine resume switched the
   drones on (`_repause_pending`), they are not seen paused yet, the bot is not paused and the read
@@ -12031,7 +12059,7 @@ PR [#17](https://github.com/camerontaylor/Idle-Obelisk-Miner-Bot-public/pull/17)
   reproduce the old answers. They do for the floor and the default questions,
   but not for one row: Chain runs on every crit-requirement floor ahead of
   `chain.run_floor` and `chain.default` (owner decision f,
-  `docs/ARCHITECTURE_PROPOSAL.md` section 7.3 and section 10). With the live
+  `docs/archive/ARCHITECTURE_PROPOSAL.md` section 7.3 and section 10). With the live
   settings (`CHAIN_RUN_FLOOR` 55, `DRONE_PAUSE_BELOW_FLOOR` 62) live paused
   Chain on the "Super crit+ only" floors 43-44 and 49-52 and the branch runs
   it there; 55-58 and 61-64 already ran. The crit floors are a Game fact from
@@ -12217,7 +12245,7 @@ failing (last bullet below, commit `c0f985d`).
   cleaned file. Tests in `tests/test_settings_patch_api.py`: GET 200 with the
   retired `arbiter` section saved, a patch that succeeds and writes the file
   clean, and an unknown key inside a good section costing only that key.
-- Written up in [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md)
+- Written up in [ARCH_PHASE3B_DIFFERENCES.md](archive/ARCH_PHASE3B_DIFFERENCES.md)
   section 13.
 
 ### Phase 3c: phase 3a merged on the phase 2 base; live's buff gate and fallback mirrored
@@ -12344,7 +12372,7 @@ Branch `arch/p3c-bomb-cutover`, merge of `arch/p3a-bomb-table-shadow` head
 
 Branch `feat/hold-phase-calibration` (on `feat/inverted-hold` f1464f3), not
 deployed, not enabled: `TRANSMUTE_HOLD_HAND_TIMING` keeps its default
-`mark`. Design and model: [INVERTED_HOLD.md](INVERTED_HOLD.md) section 12;
+`mark`. Design and model: [INVERTED_HOLD.md](archive/INVERTED_HOLD.md) section 12;
 measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
 
 - Problem (owner 2026-12-12): pressing on the mark is too slow (0.87
@@ -12911,7 +12939,7 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   the floor and default answers, so this one row is the intended change, not a
   drift. Owner 2026-12-11: Chain "can be flexible ... it must run where a floor
   has a crit requirement, to reduce missed ticks"
-  (`docs/ARCHITECTURE_PROPOSAL.md` section 7.3 and section 10, table
+  (`docs/archive/ARCHITECTURE_PROPOSAL.md` section 7.3 and section 10, table
   "Behaviour", row f: "flexible, running by default, always on
   crit-requirement floors").
 - In production since 2026-12-13 ~04:19 (saturn): PR #6 merged as `8e8e904`,
@@ -13001,7 +13029,7 @@ measurements: DEVELOPMENT_NOTES "Auto-fire timer bar and bomb landing".
   "Transmuter on auto -> running", above the setting, Grainbow, guessed-floor
   and pause-floor rows; directly above it is the planned inverted hold's row
   ("inverted" hold mode -> paused, because hand-fired Plenty clears while the
-  hold runs; design only, `docs/INVERTED_HOLD.md` section 6). Its input is
+  hold runs; design only, `docs/archive/INVERTED_HOLD.md` section 6). Its input is
   `facts.hold_mode`, fed by `floors.transmute_hold_mode(floor)`; today that is
   only "off" or the configured kind, so the row never fires.
   `floors.drones_wanted(floor, exact, applied)` mirrors the rule for the
@@ -13075,7 +13103,7 @@ tests OK (one run, `systemd-run -p MemoryMax=3G`), `node --test tests/*.cjs`
   `manage_autofire` check per case and asserts **table == shadow** for each of
   the three values below and above `EXP_MIN_FLOOR`, in the Exp limit's
   fallback and with an excess Veinmorpher against Plenty. Recorded in
-  `docs/ARCH_PHASE3B_DIFFERENCES.md` section 12, including the two places the
+  `docs/archive/ARCH_PHASE3B_DIFFERENCES.md` section 12, including the two places the
   table and live read the order differently (the generic `resource` entry is
   kept as preset data; live's parked pick uses the parked floor, the table
   the current one, which cannot show with the deep preset's empty park order).
@@ -13102,7 +13130,7 @@ tests OK (one run, `systemd-run -p MemoryMax=3G`), `node --test tests/*.cjs`
 ### Inverted transmute hold and per-floor hold bands (off by default)
 
 Branch `feat/inverted-hold` (from `arch/p3c-bomb-cutover`), not deployed,
-not enabled. Design: [INVERTED_HOLD.md](INVERTED_HOLD.md), build notes in its
+not enabled. Design: [INVERTED_HOLD.md](archive/INVERTED_HOLD.md), build notes in its
 section 11.
 
 - New mode `TRANSMUTE_HOLD=inverted`: the Transmuter on auto-fire and a hand
@@ -13227,7 +13255,7 @@ actuation is the table's. Deleting it is an open item of the plan.
 - Owner note for phase 4a (not this PR): a Veinmorpher in excess should
   pre-empt contracts from taking the hold at all, i.e. `vein_spend` must
   claim the tick before `delve`. Recorded in
-  `docs/ARCH_PHASE3B_DIFFERENCES.md` section 5 and the 4a plan section.
+  `docs/archive/ARCH_PHASE3B_DIFFERENCES.md` section 5 and the 4a plan section.
 - `fork/saturn-autoplay` merged (`cacf207`, incl. `da87107`) and the live hold
   fix mirrored in the table: `TRANSMUTE_HOLD_MIN_FLOOR` (live 60) reaches the
   table through `config_belief()` and `autofire._hold_applies`, so the
@@ -13394,7 +13422,7 @@ actuation is the table's. Deleting it is an open item of the plan.
 ### Phase 3c follow-up: the Veinmorpher's own row (row 6)
 
 Branch `arch/p3c-bomb-cutover`. Coordinator follow-up 2026-12-12 after the
-journal replay (docs/ARCH_PHASE3B_DIFFERENCES.md section 11): the table lost
+journal replay (docs/archive/ARCH_PHASE3B_DIFFERENCES.md section 11): the table lost
 the owner's below-excess Veinmorpher on preferred star floors.
 
 - Owner 2026-12-06 (`bp.veinmorph`) and live `f302dcb` (`STAR_PREFER_ZONE`,
@@ -13490,7 +13518,7 @@ rule itself in `100e1ca`.
 - Plan phase 3b. The phase 3a table replayed on a read-only copy of saturn's
   journal (2026-12-11 21:44 to 2026-12-12 09:09): 955 comparable exp checks,
   the table matches the actuated bomb on 954. Review in
-  [ARCH_PHASE3B_DIFFERENCES.md](ARCH_PHASE3B_DIFFERENCES.md).
+  [ARCH_PHASE3B_DIFFERENCES.md](archive/ARCH_PHASE3B_DIFFERENCES.md).
 - Table bugs fixed: an excess Plenty/Transmuter above the destruct floor was
   blocked (`_resource_eligible` applies the destruct-floor gate to the
   "available" rows only now); guard 1 cancelled the 3x buff Exp on a guessed
@@ -13521,7 +13549,7 @@ rule itself in `100e1ca`.
 
 ### Architecture plan: section 11, additions since the plan was accepted
 
-- docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md gains section 11: the owner
+- docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md gains section 11: the owner
   decisions of 2026-12-12 with where each is built (11.1), phase 4d the drone
   suit protocol (11.2, design PR #9), the `platinize` preset (11.3), the
   inverted transmute hold with `TRANSMUTE_HOLD_BANDS` and the tick recorder
@@ -13880,7 +13908,7 @@ rule itself in `100e1ca`.
   with the response guided by the strategy; `grainbow_fire` fires when the
   Grainbow auto-pause (the drone-pause mode button) is detected; the rightmost
   drone pause button never triggers anything; the `challenge` preset is
-  deferred. Recorded in docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md (prestige
+  deferred. Recorded in docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md (prestige
   safety rule 3, phase 2 item 1 and item 5). Docs only, no behaviour change:
   today's Grainbow trigger already reads only the mode button.
 
@@ -13943,7 +13971,7 @@ rule itself in `100e1ca`.
 
 ### Phase 3a: the auto-fire bomb table runs in shadow
 
-- Plan phase 3a (`docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 6). No
+- Plan phase 3a (`docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md` section 6). No
   behaviour change and no new setting: the table is journaled only.
 - New pure modules `features/policy/facts.py` (named facts, stock levels
   `unknown`/`empty`/`available`/`excess` with hysteresis seeded from the
@@ -14684,10 +14712,10 @@ rule itself in `100e1ca`.
 
 ### Architecture implementation plan (docs only)
 
-- Owner: accept `docs/ARCHITECTURE_PROPOSAL.md` and plan its build for
+- Owner: accept `docs/archive/ARCHITECTURE_PROPOSAL.md` and plan its build for
   DeepSeek in jcode, in clear phases, with particular care that no testing
   causes an accidental prestige.
-- New `docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md`: rules for every phase
+- New `docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md`: rules for every phase
   (dev hosts only, never saturn, no ADB, one PR per phase, the coordinator
   merges and deploys), the prestige-safety design (an interlock checked at
   the start of the `prestige` workflow and before both prestige taps,
@@ -14764,7 +14792,7 @@ rule itself in `100e1ca`.
 ### Deep runs: star floors burn excess first; the 3x XP buff spares a Veinmorpher in excess
 
 - Owner decisions on the architecture review (~19:10, questions g and h,
-  docs/ARCHITECTURE_PROPOSAL.md revision 2):
+  docs/archive/ARCHITECTURE_PROPOSAL.md revision 2):
   - (h) "Confirm": on a deep-run star floor (`auto_prestige` off) the deep
     order holds. `floors.star_park_bomb` now runs `bp.deep_pick` there: the
     most valuable stock in excess (Veinmorpher, Transmuter, Plenty, Exp),
@@ -14787,7 +14815,7 @@ rule itself in `100e1ca`.
 
 ### Architecture proposal, revision 2 (docs only)
 
-- [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md) revised after a
+- [ARCHITECTURE_PROPOSAL.md](archive/ARCHITECTURE_PROPOSAL.md) revised after a
   review with the automator session and the owner's answers.
 - Owner decisions (~19:10), recorded in its section 10:
   - 3x Experience buff in a run that never prestiges: Exp takes the slot,
@@ -14838,8 +14866,8 @@ rule itself in `100e1ca`.
 - Owner: design a high-level architecture for the configuration and the
   operation of the bot, with the right abstractions and names, as a base for
   more features and goals; existing structure is not to be anchored on.
-- New [ARCHITECTURE_PROPOSAL.md](ARCHITECTURE_PROPOSAL.md), built on
-  [DECISION_INVENTORY.md](DECISION_INVENTORY.md): an explicit Strategy
+- New [ARCHITECTURE_PROPOSAL.md](archive/ARCHITECTURE_PROPOSAL.md), built on
+  [DECISION_INVENTORY.md](archive/DECISION_INVENTORY.md): an explicit Strategy
   (prestige rule, activities, bomb order, buy plan; presets with per-preset
   overrides), one Activity at a time that owns the miner, one ordered table
   per decision with the guards last, stock levels in place of raw counts,
@@ -14906,7 +14934,7 @@ rule itself in `100e1ca`.
 
 - Owner: the system works "mostly by emergence"; before the redesign, write
   up the intent and implementation of what exists. New
-  [DECISION_INVENTORY.md](DECISION_INVENTORY.md): every decision point with
+  [DECISION_INVENTORY.md](archive/DECISION_INVENTORY.md): every decision point with
   its code, inputs and rule order (the auto-fire chain row by row, the
   arbiter and the legacy overrides after it), every mode-like switch and
   where code branches on it, the workflows and the toggle sets the owner
