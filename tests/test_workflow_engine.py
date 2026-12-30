@@ -1,5 +1,6 @@
 """Workflow engine experiment: condition registry and all/any/not combinators,
 nested if blocks, wait_stable, and the per-step max_times / on_error fields."""
+from features import floor_view
 import sys
 import time
 import types
@@ -37,7 +38,7 @@ def _nest(levels, inner):
 class _Engine(unittest.TestCase):
     def setUp(self):
         safety.WorkflowSafetyTests.setUp(self)
-        self.w.state.star_floor_active = False
+        self.w.state.floor_applied = None
         self.w.state.target_floor = None
         self.w.state.floor_claim_activity = ""
         self.w.state.floor_claim_hold = False
@@ -82,8 +83,8 @@ class ConditionRegistryTests(_Engine):
         for hold in (True, False):
             with self.subTest(hold=hold):
                 self.w.state.floor_claim_hold = hold
-                # The old star/target flags must not compete with the claim.
-                self.w.state.star_floor_active, self.w.state.target_floor = (not hold), (None if hold else 12)
+                # The applied star claim and the target must not compete with the claim.
+                self.w.state.floor_applied, self.w.state.target_floor = (None if hold else floor_view.record("star_park")), (None if hold else 12)
                 self.assertEqual(self.cond({"kind": "floor_free"}), (not hold, False))
 
     def test_delve_workflow_runs_only_while_claimed(self):

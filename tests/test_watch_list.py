@@ -1,6 +1,7 @@
 """The one watch list (features/watch_list.py, PR 3): table values, order,
 shipped trigger names, real-list wiring and the new gating (stars off,
 paused, game off, gap)."""
+from features import floor_view
 import contextlib
 import inspect
 import unittest
@@ -319,7 +320,7 @@ class RealWatchListFrameTest(unittest.TestCase):
 
         with contextlib.ExitStack() as stack:
             tmp = stack.enter_context(tempfile.TemporaryDirectory())
-            stack.enter_context(patch.object(state, "star_floor_active", True, create=True))
+            stack.enter_context(patch.object(state, "floor_applied", floor_view.record("star_park"), create=True))
             for target, name, value in (
                     (s, "TEMP_DIR", Path(tmp)),
                     (state, "game_running", False),
@@ -355,8 +356,7 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (detect_floor, "bot_log", lambda *a, **k: None),
                     (detect_level, "bot_log", lambda *a, **k: None),
                     (buff_zone, "bot_log", lambda *a, **k: None),
-                    (floors, "_parked_floor", 17),
-                    (floors, "_parked_final", False),
+                    (state, "floor_star_floor", 17),
                     (floors, "_hud_sign", {
                         "floor": None, "ref": None, "cand": None,
                         "misses": 0, "frame_ts": 0.0, "rotated": False}),
@@ -388,7 +388,7 @@ class RealWatchListFrameTest(unittest.TestCase):
             self.assertTrue(floors._hud_sign["ref"] is not None)
             self.assertFalse(floors._hud_sign["rotated"])
             self.assertEqual(floors._buff_eval_ts, times[-1])
-            self.assertTrue(state.star_floor_active)
+            self.assertTrue(floor_view.star_active())
             hit_names = {c.args[0] for c in workflows.on_watcher_hit.call_args_list}
             for name in ("lootbug_visible", "founders_crate",
                          "freebie_gauge", "notice_visible"):

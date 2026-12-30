@@ -92,6 +92,10 @@ floor_claim = None
 floor_claim_activity = ""
 floor_claim_hold = False
 floor_claim_published = False      # the actuator published a claim (or none) since the start
+# The claim the actuator last applied successfully, and the last star floor
+# such a claim named (features/floor_view.py derives every "parked?" answer).
+floor_applied = None
+floor_star_floor = None
 # Decision errors since the start, by kind (features/arbiter.note_errors):
 # {"tables" | "claim" | "rows": {"count", "last", "ts"}}. Shown on the Why? card.
 policy_errors = {}

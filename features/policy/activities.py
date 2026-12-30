@@ -76,7 +76,7 @@ class Claim:
     # `star_park` is both the priority label for a star buff and the actual
     # buff park in modes that park. In `stars`/`platinize` it is only the
     # priority label (the step follows, buff or not), so the actuator must not
-    # publish the legacy `_buff_parked` view for it. None keeps old journal
+    # note it as a buff park (features/floor_view.py). None keeps old journal
     # records (and hand-written test claims) reading as a park.
     buff_park: object = None
     # The hold length this claim asked for (Plan.delve_hold_s), so the actuator

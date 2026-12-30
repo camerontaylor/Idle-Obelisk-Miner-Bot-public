@@ -142,7 +142,8 @@ def check_once() -> str:
     """One check. Returns on | unknown | blocked | busy | restored | failed | no_game."""
     if not is_game_running():
         return "no_game"
-    if _blocked() and not getattr(state, "star_floor_active", False):
+    from features import floor_view
+    if _blocked() and not floor_view.star_active():
         return "blocked"
     restore_target_once()
     interval = float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 5.0))

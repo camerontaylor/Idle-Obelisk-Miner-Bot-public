@@ -3,8 +3,9 @@
 
 The contested resources (the floor, the auto-fire slot, the drone pause mode,
 the Chain toggle) are decided today from module memory in features/floors.py
-(`_applied`, `_parked_floor`, `_max_floor`, the last bomb counts) and from
-loose `state` flags (star_floor_active, target_floor, target_hold,
+(`_applied`, `_max_floor`, the last bomb counts), from the applied floor claim
+(features/floor_view.py) and from
+loose `state` flags (target_floor, target_hold,
 floor_hold_until, ...). snapshot() reads all of them
 into one dict of Belief(value, source, ts, exact) without changing anything:
 these are adapters, nothing is rewired.
@@ -93,7 +94,8 @@ def floor_beliefs(r):
         from features import floors
     except Exception:
         return out
-    parked = floors._parked_floor
+    from features import floor_view
+    parked = floor_view.parked_floor()
     out["parked_floor"] = r.memory("parked_floor", parked, "floors.move")
     # Phase 4a: the star floors of the last floor-panel look, so the star
     # activities can claim a floor without reading the panel themselves.
@@ -102,7 +104,7 @@ def floor_beliefs(r):
     out["max_floor"] = Belief(floors._max_floor, "floor panel (memory)",
                               (floors._floor_checked or None) if floors._max_floor is not None else None)
     out["world1_done"] = r.memory("world1_done", bool(floors._world1_done), "floors")
-    out["parked_final"] = r.memory("parked_final", bool(floors._parked_final), "floors")
+    out["parked_final"] = r.memory("parked_final", floor_view.parked_final(), "floor_view")
     out["delve_live"] = r.memory("delve_live", bool(floors._delve_live), "floors._delve_live")
     trace = dict(floors.last_trace)
     slot, slot_ts = trace.get("slot"), trace.get("slot_ts") or 0.0
@@ -116,7 +118,7 @@ def floor_beliefs(r):
         out["applied_memory"] = Belief(floors._applied, "floors._applied", None, False)
     if cur is not None and not stale:
         guess = Belief(cur, out["floor"].source, ts, True)
-    elif _get("star_floor_active", False) and parked:
+    elif floor_view.star_active() and parked:
         guess = Belief(parked, "parked star floor (guess)", out["parked_floor"].ts, False)
     else:
         guess = Belief(floors._max_floor, "deepest floor reached (guess)", out["max_floor"].ts, False)
@@ -167,7 +169,11 @@ def claim_auto_floor():
 
 def flag_beliefs(r):
     out = {}
-    for name in ("star_floor_active", "target_hold", "target_floor", "target_veins", "target_saves_gems", "target_ore",
+    from features import floor_view
+    # the applied floor claim is a star activity or the hold (features/floor_view.py)
+    out["star_floor_active"] = r.memory("star_floor_active", floor_view.star_active(),
+                                        "floor_view.star_active()")
+    for name in ("target_hold", "target_floor", "target_veins", "target_saves_gems", "target_ore",
                  "automation_paused"):
         value = _get(name)
         out[name] = r.memory(name, value, f"state.{name}")
