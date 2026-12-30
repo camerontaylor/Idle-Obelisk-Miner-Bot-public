@@ -416,32 +416,6 @@ def is_collected(name):
     return name in _collected
 
 
-def saving():
-    """Why the Plenty/Transmuter slot looks the way it does, "" when there is
-    nothing to say (owner 2026-12-04): a target is armed, or the targets are
-    switched on with bars still to farm.
-
-    Since owner 2026-12-27 the armed case is a report, not a rule: the auto-fire
-    table no longer holds charges back for it (`bomb_policy.target_banks_charges`).
-    The string is still produced because the dashboard and the journal show it
-    as the reason beside the slot."""
-    armed = armed_name()
-    if armed:
-        return f"target {armed} armed"
-    from features.policy import strategy as policy
-    if "target_farm" not in policy.current().activities:
-        return ""
-    from features import target_queue
-    try:
-        queue = target_queue.queue()
-    except Exception:
-        return "target_upgrade on"
-    for cfg in queue:
-        if cfg["farm"] and not target_done(cfg):
-            return f"saving for {cfg['name']}"
-    return ""
-
-
 def holding_prestige():
     """A target holds the prestige: it holds its floor, or it is armed and gave
     the floor up for a while (yield_floor; coordinator 2026-12-12)."""
