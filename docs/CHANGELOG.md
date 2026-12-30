@@ -41,13 +41,18 @@ Local, unversioned changes (`config/user_workflows.json`,
   load (sign first), the old keys are RETIRED rows; `roman_or_w2w1` becomes
   `neon, warfront, industrial, roman, jungle, valley, beach, deepsea, w1`, which is the
   same floor order. A posted old key (stale tab) changes nothing once the list is saved.
+- CRQ review of dc56b2a0 (request 190e1d58): two minor findings, both fixed. The widget
+  gives the focus back to the control that was used after its redraw (or to "Add"), and
+  the Run settings card sends one save per field at a time: an edit made while a save is
+  on its way is kept (the latest only) and sent after it, so undoing an edit mid-save is
+  no longer dropped. This holds for every Run settings field, not only the tag list.
 - Verified: `tests.test_star_priority` (new), `tests.test_zodiac`, `test_veinmorph`,
   `test_policy_activities`, `test_policy_facts`, `test_arbiter`, `test_targets`,
   `test_build_targets`, `test_config_safety`, `test_settings_retired`,
   `test_settings_migration`, `test_settings_patch_api`, `test_settings_layout`,
   `test_watch_display`, `test_autoplay` (one timing test there,
   `test_next_frame_is_taken_during_the_hold`, failed once under load and is not touched
-  by this change); `node --test tests/*.cjs` (201, with the new
+  by this change); `node --test tests/*.cjs` (203, with the new
   `test_dashboard_tags.cjs`); the widget at 390 px in `tools/dashboard_preview.py` on both
   cards (no horizontal overflow). Not verified in game: the pick on live star floors.
 

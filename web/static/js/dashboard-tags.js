@@ -23,9 +23,9 @@ function tagListInner(id){
   const state = tagLists[id];
   if(!state) return '';
   const chips = state.value.map((tag, i) => `<span class="tag">`
-    + `<button type="button" class="tag-btn" aria-label="Move ${esc(tag)} earlier"${i ? '' : ' disabled'} onclick="tagListAct(${jsArg(id)},'up',${jsArg(tag)})">&#x2039;</button>`
+    + `<button type="button" class="tag-btn" data-act="up" data-tag="${esc(tag)}" aria-label="Move ${esc(tag)} earlier"${i ? '' : ' disabled'} onclick="tagListAct(${jsArg(id)},'up',${jsArg(tag)})">&#x2039;</button>`
     + `<span class="tag-name"><span class="tag-n">${i + 1}</span>${esc(tag)}</span>`
-    + `<button type="button" class="tag-btn" aria-label="Remove ${esc(tag)}" onclick="tagListAct(${jsArg(id)},'del',${jsArg(tag)})">&#xD7;</button></span>`).join('');
+    + `<button type="button" class="tag-btn" data-act="del" data-tag="${esc(tag)}" aria-label="Remove ${esc(tag)}" onclick="tagListAct(${jsArg(id)},'del',${jsArg(tag)})">&#xD7;</button></span>`).join('');
   const tail = state.tail && !state.value.includes(state.tail)
     ? `<span class="tag tag-tail" title="Always the last entry">${state.value.length ? 'then ' : ''}${esc(state.tail)}</span>` : '';
   const groups = state.groups.map(group => `<optgroup label="${esc(group.label)}">`
@@ -42,9 +42,19 @@ function tagListHtml(id, field, value, label, onChange){
   return `<div class="tags" id="${esc(id)}" role="group" aria-label="${esc(label || field.key)}">${tagListInner(id)}</div>`;
 }
 
-function tagListDraw(id){
+/* Redraw; `focus` = [act, tag] names the control that gets the focus back when it was
+   inside the widget (the redraw replaces every control, and a keyboard user would lose
+   their place): the tag's own button, or the "Add" select when that button is gone or disabled. */
+function tagListDraw(id, focus){
   const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null;
-  if(host) host.innerHTML = tagListInner(id);
+  if(!host) return;
+  const inside = !!(focus && host.contains && host.contains(document.activeElement));
+  host.innerHTML = tagListInner(id);
+  if(!inside || !host.querySelectorAll) return;
+  const button = Array.from(host.querySelectorAll('.tag-btn'))
+    .find(el => el.dataset.act === focus[0] && el.dataset.tag === focus[1] && !el.disabled);
+  const target = button || host.querySelector('.tag-add');
+  if(target && target.focus) target.focus();
 }
 
 /* Show `value` (after a save, a failed save, Discard or a refresh); no onChange. */
@@ -60,6 +70,6 @@ function tagListAct(id, act, tag){
   const next = tagListApply(state.value, act, tag);
   const changed = JSON.stringify(next) !== JSON.stringify(state.value);
   state.value = next;
-  tagListDraw(id);                    /* also puts the select back on "Add" */
+  tagListDraw(id, [act, tag]);        /* also puts the select back on "Add" */
   if(changed && state.onChange) state.onChange(next.slice());
 }

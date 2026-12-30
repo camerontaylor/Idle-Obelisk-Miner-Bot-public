@@ -9,12 +9,15 @@ const RUN_REFRESH_MS = 30000;
 const RUN_STEP_DELAY_MS = 700;     /* stepper taps are sent once they stop */
 let runFields = [];
 const runTimers = {};
+/* One save per field at a time: a change made while one is on its way is kept (the
+   latest only) and sent when the reply is in, so the bot ends on the last value asked for. */
+const runSaving = {}, runQueued = {};
 
 function runField(key){return runFields.find(f=>f.key===key);}
 function runBusy(){
   const active=typeof document!=='undefined'&&document.activeElement;
   /* a number being typed (a select or switch keeps the focus after its change was sent) */
-  return Object.keys(runTimers).length>0 || !!(active&&active.tagName==='INPUT'&&active.closest&&active.closest('#run-rows'));
+  return Object.keys(runTimers).length>0 || Object.keys(runSaving).length>0 || !!(active&&active.tagName==='INPUT'&&active.closest&&active.closest('#run-rows'));
 }
 
 function runControl(field){
@@ -66,7 +69,10 @@ function runShow(field,value){
   if(field.kind==='bool'){
     el.classList.toggle('on',!!value);el.classList.toggle('off',!value);
     el.setAttribute('aria-checked',value?'true':'false');
-  }else if(field.kind==='tags') tagListSet('run-'+field.key,value);
+  }else if(field.kind==='tags'){
+    /* a newer edit is waiting to be sent: the chips already show it, and the next edit builds on it */
+    if(!(field.key in runQueued)) tagListSet('run-'+field.key,value);
+  }
   else el.value=value;
 }
 
@@ -88,8 +94,10 @@ function runSet(key,raw){
       return;
     }
   }
+  if(runSaving[key]){runQueued[key]=value;return;}
   if(runSame(value,field.value)) return;
   const previous=field.value;
+  runSaving[key]=true;
   runMark(key,'saving');
   fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({[field.section]:{[key]:value}})})
@@ -103,6 +111,13 @@ function runSet(key,raw){
       runShow(field,previous);
       runMark(key,'error');
       showToast(`${field.label} not changed: ${error.message||error}`,true);
+    }).then(()=>{
+      delete runSaving[key];
+      if(!(key in runQueued)) return;
+      const next=runQueued[key];
+      delete runQueued[key];
+      if(runSame(next,field.value)) runShow(field,field.value);   /* e.g. a failed save put the control back */
+      else runSet(key,next);
     });
 }
 

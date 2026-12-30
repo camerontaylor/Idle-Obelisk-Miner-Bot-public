@@ -134,3 +134,52 @@ test('the Settings tab row edits a hidden array field, so Save sends the list', 
   assert.equal(input.value, 'orion');
   assert.deepEqual(Array.from(run("tagLists['tags-cfg-stars-STAR_PRIORITY'].value")), ['orion']);
 });
+
+test('an edit made while a save is on its way is sent after it, the latest only, and the chips keep it', async () => {
+  const sent = [], replies = [];
+  const {context, node, run} = page({showToast(){},
+    fetch: (url, options) => { sent.push(JSON.parse(options.body).stars.STAR_PRIORITY);
+      return new Promise(resolve => replies.push(() => resolve({json: () => ({ok: true})}))); }});
+  vm.runInContext(read('dashboard-run.js'), context);
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  run('renderRunSettings')([{...FIELD, value: ['w1']}]);
+  node('run-STAR_PRIORITY');
+  run("tagListAct('run-STAR_PRIORITY','add','w2')");
+  run("tagListAct('run-STAR_PRIORITY','add','orion')");          // waits
+  run("tagListAct('run-STAR_PRIORITY','del','w2')");             // replaces the waiting one
+  assert.deepEqual(sent, [['w1', 'w2']]);
+  assert.equal(run('runBusy()'), true);
+  replies.shift()(); await tick(); await tick(); await tick();
+  assert.deepEqual(sent, [['w1', 'w2'], ['w1', 'orion']]);
+  assert.deepEqual(Array.from(run("tagLists['run-STAR_PRIORITY'].value")), ['w1', 'orion']);   // not put back to the first save
+  replies.shift()(); await tick(); await tick(); await tick();
+  assert.deepEqual(Array.from(run('runFields[0].value')), ['w1', 'orion']);
+  assert.equal(run('runBusy()'), false);
+  /* undoing an edit while it is being saved ends on the old list, not on the saved one */
+  run("tagListAct('run-STAR_PRIORITY','del','orion')");
+  run("tagListAct('run-STAR_PRIORITY','add','orion')");
+  replies.shift()(); await tick(); await tick(); await tick();
+  assert.deepEqual(sent.slice(2), [['w1'], ['w1', 'orion']]);
+});
+
+test('a redraw gives the focus back to the control that was used, or to Add', () => {
+  const {context, node, run} = page();
+  const host = node('t');
+  const made = [];
+  const button = (act, tag, disabled) => { const el = {dataset: {act, tag}, disabled: !!disabled,
+    focus(){ made.push(act + ':' + tag); }}; return el; };
+  const add = {focus(){ made.push('add'); }};
+  host.contains = el => el === 'inside';
+  host.querySelectorAll = () => Array.from(run('tagLists.t.value'))
+    .flatMap((tag, i) => [button('up', tag, i === 0), button('del', tag)]);
+  host.querySelector = () => add;
+  host.innerHTML = context.tagListHtml('t', FIELD, ['w1', 'w2', 'orion'], 'Star priority', null);
+  context.document.activeElement = 'inside';
+  run("tagListAct('t','up','orion')");        // still movable: its own button
+  run("tagListAct('t','up','orion')");        // now first, so disabled: Add
+  run("tagListAct('t','del','w2')");          // gone: Add
+  assert.deepEqual(made, ['up:orion', 'add', 'add']);
+  context.document.activeElement = null;      // focus elsewhere: left alone
+  run("tagListAct('t','add','cheapest')");
+  assert.equal(made.length, 3);
+});
