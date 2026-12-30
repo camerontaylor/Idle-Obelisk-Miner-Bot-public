@@ -253,13 +253,6 @@ def _bool_setting(key, default=False):
         return default
 
 
-def _str_setting(key, default=""):
-    try:
-        return str(getattr(s, key, default)).strip().lower()
-    except Exception:
-        return default
-
-
 def _workflow_enabled(workflows, name):
     """A runtime entry counts as on only when its `enabled` is exactly True
     (missing means off; the same rule features/beliefs.py uses)."""
@@ -1483,13 +1476,6 @@ def _fresh_section_read():
     if loaded is None:
         return dict(strategies.EMPTY_SECTION), False
     return loaded[0], True
-
-
-def _fresh_section():
-    """The stored section read now, deep/never when the file or the section is
-    missing. Raises when the file cannot be read: a mutation must not replace
-    a file it cannot parse."""
-    return _fresh_section_read()[0]
 
 
 def _copy_section(section):

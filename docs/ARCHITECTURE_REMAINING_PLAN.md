@@ -1,5 +1,9 @@
 # Remaining Architecture Work: Implementation Plan (2026-12-13; R0 and R1 done)
 
+**Superseded on 2026-12-30 by [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md).** Its section 5
+says where each phase below went. R2 to R13 were not built as written here; the
+rules of section 0 still apply.
+
 A proposal for the work left after the phase 0-6 build and PR #22. It follows the style of docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md: one PR per phase, a behaviour statement, ordered by risk and dependency, shadow before control wherever behaviour could change, and a cold-start/transition check on every cutover. Nothing here is built. Draft for the owner's decisions (section on owner decisions); phases are dispatched only when the owner says so.
 
 **Basis.**

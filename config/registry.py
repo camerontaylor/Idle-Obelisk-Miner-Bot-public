@@ -532,9 +532,6 @@ SETTINGS = (
             hint='deprecated (use TRANSMUTE_HOLD_BANDS): with no bands, TRANSMUTE_HOLD applies only from this '
                  'floor on; 0 = any known floor. Ignored while TRANSMUTE_HOLD_BANDS is set',
             min=0, max=1000),
-    Setting("TRANSMUTE_HOLD_MAX_S", "transmute_hold", 20.0, "float",
-            hint='long: lift and re-check the screen after this long even when nothing else wants it',
-            unit="s", min=1.0, max=600.0),
     Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "transmute_hold", 1250, "int",
             hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate. '
                  'With TRANSMUTE_HOLD_PULSE_TIMING phase, rounded to whole auto-fire ticks (1250: every '
@@ -683,7 +680,7 @@ LIVE_KEYS = frozenset({
     "VEINMORPH_MIN_FLOOR", "STAR_EXP_MIN_FLOOR", "EXP_MIN_FLOOR", "DEEP_RESOURCE_BOMBS", "PLENTY_FIRST", "SUIT_SWITCH",
     "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY", "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS",
     "MINE_HOLDS_BOMB_MIN", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE", "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION",
-    "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR", "TRANSMUTE_HOLD_MAX_S",
+    "EXP_BUFF_AUTOFIRE", "OVERLAY_GUARD", "TRANSMUTE_HOLD", "TRANSMUTE_HOLD_FORCE", "TRANSMUTE_HOLD_MIN_FLOOR",
     "TRANSMUTE_HOLD_TAP_EVERY_MS", "TRANSMUTE_HOLD_CYCLE_MS", "TRANSMUTE_HOLD_MINE_MS",
     "TRANSMUTE_HOLD_BANDS", "TRANSMUTE_HOLD_HAND_BOMB", "TRANSMUTE_HOLD_HAND_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_HAND_TIMING",

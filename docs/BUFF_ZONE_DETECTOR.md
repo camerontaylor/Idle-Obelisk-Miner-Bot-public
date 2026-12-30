@@ -1,6 +1,7 @@
-# Buff / star zone detector (design, not built)
+# Buff / star zone detector (design; built 2026-12-10)
 
-Status: design only, 2026-12-10. Nothing in this file is implemented. Screen is
+Status: built on 2026-12-10 (`features/buff_zone.py`, watchers on the frame loop); the
+Bomb Recharge template is still missing. The text below is the design as written. Screen is
 900x1600 (emulator-5554, game v2.2.62). "Verified" means measured on a live frame
 or fixture; "inference" means derived from docs or the wiki and not seen in game.
 

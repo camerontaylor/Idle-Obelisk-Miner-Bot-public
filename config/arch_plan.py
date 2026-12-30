@@ -77,11 +77,6 @@ def row_specs():
     return {spec["row"]: spec for spec in archaeology.ROWS}
 
 
-def row_kind(row):
-    spec = row_specs().get(row)
-    return spec.get("kind") if spec else None
-
-
 # --- validation ---------------------------------------------------------------
 
 def check_split(value, where):
