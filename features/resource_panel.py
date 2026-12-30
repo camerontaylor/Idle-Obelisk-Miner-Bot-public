@@ -21,7 +21,9 @@ a fading box (fill off by even one level) is not read, the glyphs are
 matched against binary templates in images/digits/panel/ (harvested from
 real frames; "g_*" green gain font, "w_*" white total font), and the icon is
 compared with the labelled crops in images/resource_panel/
-(`<kind>_<name>[_<n>].png`, kind ore/bar/vein/star). An icon not in the
+(`<kind>_<name>[_<n>].png`, kind ore/bar/vein/star; the icons added since
+2026-12-30 carry the resource's name, `ore_steamstone`, `vein_industrial`,
+`star_leo`, the 40 older ones a description, `ore_roman_helmet`). An icon not in the
 library gets a colour signature "u<rgb><size>"; its kind is inferred from the
 row order when the rows around it are known ("ore?"). Nothing here raises
 into the caller; unreadable parts are None.
@@ -66,7 +68,8 @@ TEXT_PAD = 8              # text starts about 20 px right of the box edge
 CANVAS_H, CANVAS_W = 24, 14
 BASE_ROW = 19             # canvas row of the text baseline
 MATCH_MAX = 0.16          # mismatched / inked pixels for a glyph (real reads: 99 % <= 0.09)
-ICON_MATCH_MAX = 22.0     # mean abs BGR difference over the icon mask (distinct icons >= 37)
+ICON_MATCH_MAX = 22.0     # mean abs BGR difference over the icon mask (distinct icons >= 31.9,
+                          # but for bar_blue and bar_runite at 22.03; tests/test_resource_panel.py)
 
 GAIN_RE = re.compile(r"^\+(?P<num>[0-9.]+(?:e[0-9]+|[kmbt])?)(?P<pm>/m)?$")
 TOTAL_RE = re.compile(r"^[0-9.]+(?:e[0-9]+|[kmbt])?$")

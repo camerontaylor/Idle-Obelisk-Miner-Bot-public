@@ -6,6 +6,7 @@ registry settings, and the analysis in tools/resource_rates.py."""
 import csv
 import importlib.util
 import os
+import re
 import sys
 import tempfile
 import types
@@ -153,6 +154,48 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(rp.icon_name_kind("vein_snowman_2"), ("vein_snowman", "vein"))
         self.assertEqual(rp.icon_name_kind("bar_pink"), ("bar_pink", "bar"))
         self.assertEqual(rp.icon_name_kind("u33204x2"), ("u33204x2", "unknown"))
+
+
+class LibraryTests(unittest.TestCase):
+    """images/resource_panel/: the icons labelled on 2026-12-30 from the ones
+    the watcher had saved itself (World 3 ores and bars, the veins from Virtual
+    to Industrial, the zodiac stars)."""
+
+    def test_industrial_floor_rows_are_named(self):
+        # floor 87-90, 2026-12-30 10:47: the rows draw no gain; Industrial Veins unlocked that morning
+        rows = rp.read_panel(frame("industrial_floor_5rows.png"))
+        self.assertEqual([(r.icon, r.kind, r.total) for r in rows], [
+            ("ore_steamstone", "ore", 11.35e9), ("ore_equinine", "ore", 3.980e9),
+            ("bar_steamstone", "bar", 608.2e12), ("bar_equinine", "bar", 117.2e12),
+            ("vein_industrial", "vein", 909818.0)])
+        self.assertTrue(all(r.ok and r.known_icon for r in rows))
+
+    def test_every_icon_file_has_a_kind_and_the_icon_size(self):
+        files = sorted(rp.ICON_DIR.glob("*.png"))
+        library = rp.load_icons()
+        self.assertEqual(len(library), len(files))          # none dropped for its size
+        self.assertEqual(set(library.kinds) - set(rp.KINDS), set())
+        # "_<n>" is another look of the icon before it, so a resource name may
+        # not end in a number of its own (Radion-73 is "radion73")
+        stems = {f.stem for f in files}
+        for stem in stems:
+            look = re.search(r"_(\d+)$", stem)
+            if look:
+                self.assertLess(int(look.group(1)), 10, stem)
+                self.assertIn(stem[:look.start()], stems, stem)
+        for name in ("ore_cognite", "bar_telophite", "ore_dynamite", "bar_palmite", "ore_radion73",
+                     "vein_industrial", "vein_jurassic", "star_hercules", "star_super"):
+            self.assertIn(name, library.names)
+
+    def test_icons_of_different_resources_do_not_match_each_other(self):
+        library = rp.load_icons()
+        for i, name in enumerate(library.names):
+            crop = library._crops[i].astype(np.uint8)
+            others = rp.IconSet([(n, k, c.astype(np.uint8)) for n, k, c
+                                 in zip(library.names, library.kinds, library._crops) if n != name])
+            near = others.match(crop)
+            # closest pair: bar_blue and bar_runite, 22.03
+            self.assertGreater(near[2], rp.ICON_MATCH_MAX, f"{name} reads as {near[0]}")
 
 
 class WatcherTests(unittest.TestCase):
