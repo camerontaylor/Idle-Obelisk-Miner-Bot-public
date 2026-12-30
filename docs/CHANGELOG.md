@@ -11,6 +11,50 @@ Local, unversioned changes (`config/user_workflows.json`,
 `config/user_settings.json`) are listed separately because git ignores them.
 
 ## 2026-12-31
+### Five groups move out of `floors.py` (S7; branch `refactor/simplify-s7-floors-buffs`)
+
+- Phase S7 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md), old R11. No behaviour
+  change. `features/floors.py` goes from 2,157 to 1,472 lines.
+- **Change.** By `tools/floors_split.py`, which moves blocks and named
+  constants of `floors.py` as they are:
+  - `features/floor_base.py`: the state object `S`, the template finder
+    `_found`, the mine HUD and bomb panel constants and `on_mine`.
+    `floors.py` imports these back under the same names.
+  - `features/floor_buffs.py`: the buff reads and the star-buff park end.
+  - `features/floor_drones.py`: the drone pause mode, the right toggle's
+    last look, and switching the drones on before a tap leaves the mine (the
+    tapper's leave hook is registered when it is imported).
+  - `features/floor_panel.py`: the pure readers of a Floor Select frame.
+  - `features/floor_slot.py`: the pure readers of the bomb panel (slot,
+    hidden slot, charge counts, Cherry, Veinmorpher).
+  The last four are real moves: `floors.py` and every other file call
+  `floor_buffs.star_buff_active()`, and every test patch names the new
+  module, so a patch reaches the callers inside it. The import is added
+  beside each file's import of `floors`, in the same scope.
+- **Left in `floors.py` on purpose.** The floor check with the slot switch
+  inside it, the panel visits that open Floor Select and remember what they
+  read, and `settled_sign_frame`, which waits and logs.
+- **Found on the way, fixed first.** `tests/test_transmute_hold.py` saved
+  every `floors` module attribute with `copy.copy` and put it back, which
+  replaced `floors.S` with a second object; with a second module holding the
+  first one a later test read stale state. `_State` now returns itself when
+  copied and that harness restores what the object holds. Tests only.
+- **Review (CodeRabbit) fixed in the tool.** Dotted string patch targets
+  kept their `features.` prefix only by luck of rule order (four pulse tests
+  broke on it during the slot move); a repeat run now also qualifies bare
+  uses of moved names inside `floors.py`; the buff module's docstring no
+  longer says the old names still work.
+- **To bring a branch from before this across:** merge main, then
+  `uv run python tools/floors_state_rewrite.py` and
+  `uv run python tools/floors_split.py`; both are repeatable. A branch's own
+  test that patches `floors._found` (or `on_mine`, `bot_log`) to steer a
+  moved function must be pointed at the new module by hand.
+- **Verified.** Full Python suite: 4,136 of 4,137 pass, the one failure is
+  `test_autoplay.EventSlotsTest.test_next_frame_is_taken_during_the_hold`, a
+  wall-clock test of a hold (a capture landed 6 ms after the hold while the
+  machine ran another suite); it passes alone. 219 JavaScript tests.
+  `tests/test_floors_state.py` keeps the moves moved.
+
 ### Workflow editor: unused step types and conditions removed, Save writes only the differences (S7; branch `feat/simplify-s7-editor`)
 
 - Problem ([SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md) S7, editor item): the editor offered step
