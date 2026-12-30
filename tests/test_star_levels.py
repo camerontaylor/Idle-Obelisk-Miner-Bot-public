@@ -145,6 +145,73 @@ class CalculationTest(Clean):
         never = mock.Mock(side_effect=AssertionError("touched the game"))
         self.assertEqual(sl.tick(never, never, never, self.logs.append), [])
 
+    def test_the_caps_are_read_every_caps_read_s(self):
+        """Owner 2026-12-31: "we need to occasionally read caps (30m)". The
+        export has no caps, so a star whose cap was raised counts as capped
+        (here: every star) until the page is read."""
+        self.levels(aries=21)
+        clock, where = [5000.0], ["menu"]
+        with mock.patch.object(sl.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(sl.ui_nav, "where", side_effect=lambda _img: where[0]), \
+                mock.patch.object(sl, "collect", return_value=([], {"aries", "draco"})) as page:
+            args = (mock.Mock(), mock.Mock(), mock.Mock(), self.logs.append)
+            self.assertEqual(sl.tick(*args, caps_read_s=1800), [])       # not on the mine: not now
+            page.assert_not_called()
+            where[0] = "mine"
+            sl.tick(*args, caps_read_s=1800)                              # the first one after the start
+            self.assertEqual(page.call_count, 1)
+            self.assertEqual(page.call_args.args[0], zodiac.SIGNS)        # down the whole list
+            self.assertEqual(page.call_args.kwargs["max_scrolls"], sl.CAPS_SCROLLS)
+            clock[0] += 1799.0
+            sl.tick(*args, caps_read_s=1800)
+            self.assertEqual(page.call_count, 1)
+            clock[0] += 2.0
+            sl.tick(*args, caps_read_s=1800)
+            self.assertEqual(page.call_count, 2)
+            page.return_value = (None, set())                             # the page did not open
+            clock[0] += 1800.0
+            sl.tick(*args, caps_read_s=1800)
+            clock[0] += sl.RETRY_S - 1
+            sl.tick(*args, caps_read_s=1800)
+            self.assertEqual(page.call_count, 3)
+            clock[0] += 2.0
+            sl.tick(*args, caps_read_s=1800)
+            self.assertEqual(page.call_count, 4)
+        self.assertTrue(any("cap read: aries" in line and "draco" in line for line in self.logs), self.logs)
+
+    def test_no_cap_read_when_switched_off_or_paused(self):
+        self.levels(aries=21)
+        never = mock.Mock(side_effect=AssertionError("touched the game"))
+        self.assertEqual(sl.tick(never, never, never, self.logs.append, caps_read_s=0), [])
+        with mock.patch.object(sl.state, "automation_paused", True, create=True):
+            self.assertEqual(sl.tick(never, never, never, self.logs.append, caps_read_s=1800), [])
+
+    def test_a_cap_read_follows_the_list_past_the_usual_scrolls(self):
+        """One row a frame and a list that keeps moving: a purchase visit
+        stops after MAX_SCROLLS swipes, a cap read goes on."""
+        names = [n for n in zodiac.SIGNS[:sl.MAX_SCROLLS + 4]]
+        at = [0]
+        row = sl.read_rows(frame("draco"))[0]
+
+        def rows(_img):
+            return [{**row, "sign": names[min(at[0], len(names) - 1)], "lit": False, "cap": 30}]
+
+        def swipe(*_a, **_k):
+            at[0] += 1
+            return True
+        with mock.patch.object(sl.targets, "_open_page", return_value=frame("draco")), \
+                mock.patch.object(sl.ui_nav, "back_to_mine", return_value="mine"), \
+                mock.patch.object(sl.ui_nav, "where", return_value="mine"), \
+                mock.patch.object(sl, "read_rows", side_effect=rows), \
+                mock.patch.object(sl, "scroll", side_effect=swipe):
+            io = (lambda: frame("draco"), mock.Mock(), lambda _s: None, self.logs.append)
+            _bought, seen = sl.collect(zodiac.SIGNS, *io)
+            self.assertEqual(len(seen), sl.MAX_SCROLLS + 1)
+            at[0] = 0
+            sl.tick(*io, caps_read_s=1800)
+        self.assertEqual(zodiac._noted_caps, {name: 30 for name in names})
+        self.assertEqual(sum("read off the page" in line for line in self.logs), len(names))
+
     def test_all_capped_reads_nothing_even_when_a_read_is_overdue(self):
         self.levels(aries=21)
         never = mock.Mock(side_effect=AssertionError("touched the game"))

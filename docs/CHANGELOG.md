@@ -36,9 +36,20 @@ Local, unversioned changes (`config/user_workflows.json`,
   stars and the stats export has none of them. Change: the cap of a row read on the Stars
   page ("Lvl 24/28") is kept (`zodiac.note_cap`, saved in `temp/star_caps.json`, so a
   restart keeps it) and `zodiac.cap` / `caps` / `maxed_signs` use it when it is higher than
-  the calculated one. A star whose row the bot has not passed yet keeps the calculated cap:
-  the page is opened only to buy, and its list is read from the top down to the star that
-  is bought.
+  the calculated one.
+- Cap read (owner 2026-12-31: "Are caps not in the stats export? If not, we need to
+  occasionally read caps. (30m)"): they are not. The export has 283 values and no cap array;
+  some cap sources are in it (`stars_super_star_upgrades_array` 6 and 7, `idols_array`, the
+  statues, the fishing tributes), the skill tree and the pet skins are not, and the sum of
+  the ones that are did not give Ophiuchus' 7. So the workflow "Star Levels" now goes down
+  the whole Stars page every `caps_read_s` (new step field, default 1800, 0 = never, in the
+  workflow editor as "Read Star Caps Every (s)"), the first time right after a start, and
+  keeps every row's cap; a new cap is logged (`[STARS] aries: cap 28 read off the page`).
+  It runs in the workflow's own tick: on the mine only, never while "Pause after current"
+  is on, and a level a row can sell is bought on the way as on any visit. This replaces the
+  owner's 2026-12-25 "Don't poll/check the page" for the caps only; balances are still
+  calculated. A purchase visit still stops after 6 swipes; the cap read follows the list to
+  its end (up to 20).
 - Costs: `game/star_costs.py` stopped at base cap + 2, so Aries at 24 had no cost: not
   rankable by `cheapest`, never collected for. It now has every level the wiki lists
   (read 2026-12-31; the old values are an unchanged prefix, and the six costs above the old
@@ -52,9 +63,14 @@ Local, unversioned changes (`config/user_workflows.json`,
   Draco at > 0.95, all 24 saved crops did by hand; no other sign above 0.6),
   `tests.test_currency_panel` and `tests.test_star_levels` on frames captured by agent jobs
   on 2026-12-31 09:26-09:27 (Draco 3/22, 192278 of 422500), `tests.test_resource_panel`,
-  `tests.test_policy_activities`, `tests.test_settings_patch_api`.
+  `tests.test_policy_activities`, `tests.test_settings_patch_api`; the cap read in
+  `tests.test_star_levels` (every `caps_read_s`, not off the mine, not while paused, retry
+  after a page that did not open, the list followed past 6 swipes), the workflow test files
+  and `node --test tests/*.cjs`.
 - Unverified: a full floor panel frame with Draco is not in the tests (only the saved
-  crops); the live bot shows the result once deployed.
+  crops); the cap read has not run in the game (its page, rows and scroll are the ones the
+  purchase visit has used since 2026-12-25, about 20 to 30 s for nine rows by the agent
+  job of 09:26); the live bot shows the result once deployed.
 
 ### Workflow editor: unused step types and conditions removed, Save writes only the differences (S7; branch `feat/simplify-s7-editor`)
 

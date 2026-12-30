@@ -135,8 +135,11 @@ _noted = {}      # {sign: level} read off the Stars page since (features/star_le
 # cap levels is only the least a cap can be: other sources raise single stars
 # (2026-12-31 in game: Aries and Gemini 28, Cancer 38, Capricorn 23, Aquarius
 # 24, Ophiuchus 7, with a calculated 22, 22, 22, 22, 12 and 4), and the export
-# has none of them. So a cap seen on the page counts, and is kept across a
-# restart (the page is opened only to buy, features/star_levels.py).
+# has none of them (searched 2026-12-31: no cap array; some sources are in it,
+# the skill tree and the pet skins are not). So a cap seen on the page counts,
+# is kept across a restart, and features/star_levels.py reads the whole page
+# every `caps_read_s` (owner 2026-12-31: "we need to occasionally read caps
+# (30m)").
 _noted_caps = {}
 _CAPS_PATH = None        # tests set a path; None = temp/star_caps.json
 _caps_loaded = [False]
@@ -213,22 +216,23 @@ def _seen_caps():
 
 def note_cap(name, cap):
     """A cap seen on the Stars page ("Lvl 24/28" -> 28). Caps only rise, so a
-    lower one than known is ignored; a new one is saved."""
+    lower one than known is ignored; a new one is saved. True when it is new."""
     if name not in SIGNS or not isinstance(cap, int) or isinstance(cap, bool) or cap <= 0:
-        return
+        return False
     seen = _seen_caps()
     if cap <= seen.get(name, 0):
-        return
+        return False
     seen[name] = cap
     path = _caps_file()
     if path is None:
-        return
+        return True
     try:
         from config import json_store
         path.parent.mkdir(parents=True, exist_ok=True)
         json_store.atomic_write_json(path, dict(sorted(seen.items())))
     except Exception:
         pass                # not saved: still known until the restart
+    return True
 
 
 def forget_noted():
