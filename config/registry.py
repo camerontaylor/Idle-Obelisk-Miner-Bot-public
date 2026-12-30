@@ -312,10 +312,12 @@ SETTINGS = (
                  'least_level: the star floor whose sign is at the lowest level. Those two ignore the zone '
                  'and rank by the stats export instead; the deepest floor breaks a tie. A floor whose glyph '
                  'is unread is skipped by the ranking, and only when no usable floor can be ranked do the '
-                 'zone and deepest rules pick instead',
+                 'zone and deepest rules pick instead. roman_or_w2w1: the deepest star floor 79 or deeper '
+                 'first, then the deepest 66 or shallower, and floors 67-78 last; the Veinmorpher saves '
+                 'charges as with deepest',
             # most_left / least_level rank by star level, not by floor range:
             # features/floors.py star_rank_mode() and pick_sign() (owner 2026-12-25).
-            choices=("auto", "deepest", "most_left", "least_level",
+            choices=("auto", "deepest", "most_left", "least_level", "roman_or_w2w1",
                      "stone", "stone_lowest", "stone_2_7", "magma", "virtual", "space", "cloud", "atomic",
                      "deepsea", "beach", "valley", "jungle", "volcano", "virtual+cloud", "valley+stone")),
     # Owner 2026-12-13: "Change star chasing to a new mode that chases a
@@ -339,6 +341,12 @@ SETTINGS = (
                  'first. With a star buff at any depth, without one only once the run has reached '
                  'veins_unlocked_to, so the climb can still find a star with levels left. off: maxed stars '
                  'are never chased'),
+    # Owner 2026-12-30: "avoid bomb penalty when star chasing, default on".
+    Setting("STAR_AVOID_BOMB_PENALTY", "stars", True, "bool",
+            hint='on: star chasing ignores a star on a floor that slows the bomb recharge rate (Infernite '
+                 '0.40x on floors 67-68, Arcusite 0.30x on 79-82), whatever the sign and zone rules above say; '
+                 'when only such star floors are known there is no star floor. off: those floors count like '
+                 'any other'),
     # Owner 2026-12-05: background mine holds on the deep (Megabomb) floors,
     # features/mine_holds.py.
     Setting("MINE_HOLDS", "mine_holds", "off", "choice",
@@ -497,7 +505,7 @@ SETTINGS = (
 LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET", "CONTRACT_FLOOR_FOLLOW",
-    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED",
+    "FLOOR_PANEL_READ", "STAR_CHASE_FROM_FLOOR", "STAR_PREFER_ZONE", "STAR_SIGN", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "DEEP_HOLD_FLOOR", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
@@ -515,6 +523,7 @@ QUICK = (
     ("STAR_PREFER_ZONE", "Star zone"),
     ("STAR_SIGN", "Star sign"),          # owner 2026-12-13: which zodiac star is chased
     ("STAR_CHASE_MAXED", "Chase maxed stars"),   # owner 2026-12-27: for super stars
+    ("STAR_AVOID_BOMB_PENALTY", "Stars avoid bomb penalty"),   # owner 2026-12-30
     ("EXP_GAIN_TARGET", "Exp Gain target"),
     ("veins_unlocked_to", "Veins unlocked to"),
     ("stocks.excess", "Bomb excess count"),
