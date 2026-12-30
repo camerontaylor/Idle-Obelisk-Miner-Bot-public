@@ -84,22 +84,13 @@ FILE_LOG_PATH = "bot.log"
 
 # =========== Built-in default workflows ===========
 # The floor manager's auto-fire step; Contracts: Deep Delve runs it right after a jump.
-# owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
-# BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
-# the Exp Bomb fires on any floor from the excess count (tier excess:1); 2026-12-05: during a
-# contract floor hold they replace Mega / Infinity.
-# Owner 2026-12-07 (back to prestige runs, Grainbow off): Exp charges recharge ~8/min and
-# auto-fire burns ~48/min, so Exp only needs ~17% of the time to stay off the cap. Spend all of
-# it where the run's XP/min plateaus: the 21:18 run climbed 7->39 in 16 min, then ~1 floor per
-# 2 min to 48 (reached 1 min before prestige) with XP/min flat at 1-2e13 from floor 43; the
-# level time then grows x1.2 per level (XP needed x1.200/level), so Exp there decides the final
-# levels. Wiki Ores (2026-12-07): XP per ore is flat 4.4-5.0e5 on floors 37-44, then rises
-# (48: 7.1e5, 54: 1.5e6, 60: 3.1e6), and the 21:18 run still insta-cleared to 48 (~2.2 min per
-# World 2 floor = the x15 clear requirement), so Exp fires late on the deepest floors: any
-# stock from 44, the excess from 38 (cap guard). History: 0:38,300:19,excess:1 -> 0:48,excess:38
-# -> 0:38 (2026-12-07 21:5x) -> 0:44,excess:38.
-_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:44,excess:38', 'resource_bombs': True,
-                  'resource_min': 'excess'}
+# It has no parameters of its own: which bomb goes on auto-fire is the combo row for the
+# situation (features/policy/combos.py, the Home card "Bombs & drones"). The Exp floor tiers
+# and the resource-bomb thresholds this step used to carry (history: 0:38,300:19,excess:1 ->
+# 0:48,excess:38 -> 0:38 -> 0:44,excess:38, resource_min excess) fed the old bomb table and
+# went with it (PR 5 of docs/COMBO_ROWS_PLAN.md); a saved workflow that still has them
+# validates and the step ignores them.
+_AUTOFIRE_STEP = {'type': 'exp_autofire'}
 
 
 def _menu_open(note, tile, tile_roi, retries=1, timeout_s=2.0):
@@ -468,30 +459,9 @@ WORKFLOWS = {
                           'kind': 'gold', 'label': 'after_buy_all'},
                      ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
-                    # World 2 upgrade levels (owner 2026-12-14, Dwarf quest data). The scan scrolls
-                    # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
-                    # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
-                    # opens the Exp Bomb's gate (owner 2026-12-26).
-                    #
-                    # The once-per-run data-collection route went the same evening: owner, "remove
-                    # the scrolls from the buy entirely. When buy all is used they are redundant.
-                    # And I think the upgrades are in the stats export so data collection was
-                    # supposed to be removed." It is - `stats.regular_upgrades_array` in
-                    # temp/stats_export carries the row levels without scrolling anything.
-                    #
-                    # `exp_bomb_gate_unmet` stays, and is why this is dormant rather than a
-                    # landmine: `econ.exp_gain_at_least` returns True for a gate of 0 without
-                    # needing a reading, so with the live after_exp_gain=0 nothing scans, while a
-                    # non-zero gate brings the scan back by itself. Do not remove this branch too -
-                    # a gate that waits for a reading nobody takes fails SHUT, which cost ~45% of a
-                    # run's PP/h on 2026-12-26.
-                    {'type': 'if', 'on_missing_template': 'false',
-                     'note': 'while the Exp Bomb waits for its Exp Gain level '
-                             '(features/econ.exp_bomb_gate_unmet)',
-                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
-                         {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
-                          'label': 'craft_and_buy'},
-                     ]}]},
+                    # The World 2 upgrade-row scan that ran here while the Exp Bomb waited for
+                    # its Exp Gain level went with that gate (PR 5 of docs/COMBO_ROWS_PLAN.md);
+                    # `stats.regular_upgrades_array` in temp/stats_export carries the row levels.
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],
@@ -1210,10 +1180,9 @@ WORKFLOWS = {
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
             # Mega and Infinity left the rotation (owner 2026-12-27: "disable mega
-            # and infinity on the bomb rotation"). They are still fired where the
-            # floor rules ask for them: the floor manager puts Mega/Infinity on
-            # auto-fire from BOMB_DESTRUCT_FLOOR (90) upward, so taking them out
-            # here only stops the panel pass from emptying them on every run.
+            # and infinity on the bomb rotation"). They are still fired where a
+            # Bombs & drones row names them, so taking them out here only stops
+            # the panel pass from emptying the stock a row relies on.
             {'type': 'read_metrics', 'note': 'gems after the bombs (records gems_from_bombs)', 'kind': 'gems',
              'label': 'after_bombs'},
         ],

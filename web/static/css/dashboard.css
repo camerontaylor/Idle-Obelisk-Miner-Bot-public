@@ -186,7 +186,7 @@ body[data-run="offline"] .status-grid,body[data-run="offline"] .wf-row,body[data
 #card-combos .switch::after{top:9px;left:3px}
 #card-combos .switch.on{background:transparent;border-color:transparent}
 #card-combos .switch.on::before{background:rgba(34,197,94,.22);border-color:var(--green)}
-.cbo-old,.cbo-preset-notice{margin:0 0 8px;padding:7px 10px;border-left:3px solid var(--yellow);background:rgba(245,158,11,.08);border-radius:4px;font-size:.78rem;line-height:1.4;color:var(--text-hi)}
+.cbo-preset-notice{margin:0 0 8px;padding:7px 10px;border-left:3px solid var(--yellow);background:rgba(245,158,11,.08);border-radius:4px;font-size:.78rem;line-height:1.4;color:var(--text-hi)}
 .cbo-switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 8px;border-bottom:1px solid var(--border)}
 .cbo-switch-text{min-width:0}
 .cbo-switch-text b{display:block;font-size:.92rem;color:var(--text-hi)}

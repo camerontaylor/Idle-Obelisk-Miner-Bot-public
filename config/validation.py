@@ -9,7 +9,6 @@ import re
 from pathlib import PurePosixPath
 
 from config import registry, strategies
-from game.bombs import STOCKED_BOMBS
 
 
 def _error(path, message):
@@ -156,36 +155,6 @@ def _schema(**groups):
     return result
 
 
-def hold_bands(value, path):
-    """TRANSMUTE_HOLD_BANDS: "from:mode,..." (features/policy/hold_bands.py);
-    empty means the legacy TRANSMUTE_HOLD / TRANSMUTE_HOLD_MIN_FLOOR pair."""
-    text(value, path)
-    from features.policy import hold_bands as bands   # pure module, no side effects
-    try:
-        bands.parse(value)
-    except ValueError as exc:
-        _error(path, str(exc))
-
-
-def stock_overrides(value, path):
-    """stocks.excess_overrides: "bomb=count,..." or empty (optional per-bomb
-    excess). Rejects an unknown bomb and a non-numeric count."""
-    text(value, path)
-    for part in str(value).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        name, sep, count = part.partition("=")
-        name = name.strip().lower()
-        if not sep or name not in STOCKED_BOMBS:
-            _error(path, f"{part!r}: expected bomb=count with bomb one of "
-                         f"{', '.join(STOCKED_BOMBS)}")
-        try:
-            number(0, 100000, integer=True)(int(count), path)
-        except ValueError:
-            _error(path, f"{part!r}: the count must be 0 to 100000")
-
-
 def sell_bar_targets(value, path):
     """SELL_BAR_TARGETS: "ore=bars,..." over World 2 ores, or empty
     (features/policy/sell_targets.py)."""
@@ -198,9 +167,7 @@ def sell_bar_targets(value, path):
 
 
 # Registry text settings with a format of their own (default: any string).
-TEXT_RULES = {"TRANSMUTE_HOLD_BANDS": hold_bands,
-              "stocks.excess_overrides": stock_overrides,
-              "SELL_BAR_TARGETS": sell_bar_targets}
+TEXT_RULES = {"SELL_BAR_TARGETS": sell_bar_targets}
 
 
 def rule_for(setting):
@@ -431,7 +398,9 @@ MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean, "hold_floor_s": number(0, 3600),
          "clicks": optional(number(1, 10000, integer=True)), "click_interval_s": optional(N), **TAP}
 def _resource_min(value, path):
-    """exp_autofire resource_min: "excess" (settings BOMB_EXCESS) or a count."""
+    """exp_autofire resource_min: "excess" (settings BOMB_EXCESS) or a count.
+    Retired with the old bomb table: the step ignores it, and it is only
+    still accepted so a saved workflow that carries it keeps validating."""
     if value == "excess" or (isinstance(value, str) and value.strip().isdigit()):
         return
     number(0, 100000, integer=True)(value, path)

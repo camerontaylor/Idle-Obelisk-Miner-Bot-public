@@ -473,28 +473,27 @@ function comboDirty(id){
 function cboAttrs(act, rowId, stepKey, focusKey){
   return `data-act="${act}" data-row="${esc(rowId)}" data-step="${esc(stepKey)}" data-focus="${esc(focusKey)}"`;
 }
-function cboBombControl(rowId, stepKey, auto, readonly, focusKey){
+function cboBombControl(rowId, stepKey, auto, focusKey){
   return `<div class="cbo-tiles" role="radiogroup" aria-label="Bomb">${comboBombs().map(bomb => `<label class="cbo-tile">
-      <input type="radio" name="${esc(focusKey)}" value="${esc(bomb.id)}" ${cboAttrs('bomb', rowId, stepKey, focusKey + '-' + bomb.id)}${bomb.id === auto ? ' checked' : ''}${readonly ? ' disabled' : ''}>
+      <input type="radio" name="${esc(focusKey)}" value="${esc(bomb.id)}" ${cboAttrs('bomb', rowId, stepKey, focusKey + '-' + bomb.id)}${bomb.id === auto ? ' checked' : ''}>
       <img class="cbo-bomb-icon" src="/static/images/game/${encodeURIComponent(bomb.icon || '')}.png" alt="">
       <span>${esc(comboBombName(bomb.id))}</span></label>`).join('')}</div>`;
 }
-function cboPulseControl(rowId, stepKey, pulse, readonly, focusKey){
+function cboPulseControl(rowId, stepKey, pulse, focusKey){
   const on = pulse === 'transmuter';
   return `<button class="switch ${on ? 'on' : 'off'}" type="button" role="switch" aria-checked="${on}"
-    aria-label="Transmuter pulse" ${cboAttrs('pulse', rowId, stepKey, focusKey)}${readonly ? ' disabled' : ''}></button>`;
+    aria-label="Transmuter pulse" ${cboAttrs('pulse', rowId, stepKey, focusKey)}></button>`;
 }
-function cboClicksControl(rowId, stepKey, extra, readonly, focusKey){
-  const dis = readonly ? ' disabled' : '';
+function cboClicksControl(rowId, stepKey, extra, focusKey){
   const value = extra && Number.isInteger(extra.clicks) ? extra.clicks : 0;
   return `<span class="cbo-stepper">
-    <button class="run-step" type="button" ${cboAttrs('clicks-minus', rowId, stepKey, focusKey + '-minus')} aria-label="Fewer clicks"${dis}>&#x2212;</button>
+    <button class="run-step" type="button" ${cboAttrs('clicks-minus', rowId, stepKey, focusKey + '-minus')} aria-label="Fewer clicks">&#x2212;</button>
     <input type="number" inputmode="numeric" min="0" max="${cboClicksMax()}" step="1" value="${esc(value)}"
-      ${cboAttrs('clicks-input', rowId, stepKey, focusKey)} aria-label="Clicks"${dis}>
-    <button class="run-step" type="button" ${cboAttrs('clicks-plus', rowId, stepKey, focusKey + '-plus')} aria-label="More clicks"${dis}>+</button>
+      ${cboAttrs('clicks-input', rowId, stepKey, focusKey)} aria-label="Clicks">
+    <button class="run-step" type="button" ${cboAttrs('clicks-plus', rowId, stepKey, focusKey + '-plus')} aria-label="More clicks">+</button>
   </span>`;
 }
-function cboDronesControl(rowId, stepKey, drones, readonly, focusKey){
+function cboDronesControl(rowId, stepKey, drones, focusKey){
   const list = Array.isArray(drones) ? drones : [], limit = cboMaxSuits();
   const full = list.length >= limit;
   const note = !list.length ? 'None picked: the suits stay as they are.'
@@ -502,24 +501,24 @@ function cboDronesControl(rowId, stepKey, drones, readonly, focusKey){
   return `<div class="cbo-chips" role="group" aria-label="Drones">${comboSuits().map(suit => {
     const at = list.indexOf(suit.id);
     return `<label class="cbo-chip">
-      <input type="checkbox" value="${esc(suit.id)}" ${cboAttrs('drone', rowId, stepKey, focusKey + '-' + suit.id)}${at >= 0 ? ' checked' : ''}${readonly || (full && at < 0) ? ' disabled' : ''}>
+      <input type="checkbox" value="${esc(suit.id)}" ${cboAttrs('drone', rowId, stepKey, focusKey + '-' + suit.id)}${at >= 0 ? ' checked' : ''}${full && at < 0 ? ' disabled' : ''}>
       ${comboSuitIconHtml(suit.id)}<span>${esc(suit.label || suit.id)}</span></label>`;
   }).join('')}</div><p class="cbo-hint">${esc(note)}</p>`;
 }
-function cboPartControl(part, rowId, stepKey, value, readonly){
+function cboPartControl(part, rowId, stepKey, value){
   const focusKey = [part, rowId, stepKey].join('-');
   const draw = {auto: cboBombControl, pulse: cboPulseControl, extra: cboClicksControl, drones: cboDronesControl}[part];
-  return draw(rowId, stepKey, value, readonly, focusKey);
+  return draw(rowId, stepKey, value, focusKey);
 }
 /* One setting: its value, then the floors where it changes. */
-function cboPartHtml(rowId, draft, part, readonly){
+function cboPartHtml(rowId, draft, part){
   const label = COMBO_PART_LABELS[part], line = part === 'pulse' || part === 'extra';
   if (part === 'extra' && !comboNamesExtra(draft)){
     /* The card decides the clicks until this row takes them over. */
     return `<div class="cbo-part" data-part="extra">
       <div class="cbo-part-label">${esc(label)}</div>
       <button class="cbo-add" type="button" ${cboAttrs('extra-own', rowId, 'base', 'extra-own-' + rowId)}
-        aria-label="Set the clicks for this row"${readonly ? ' disabled' : ''}>+ for this row</button>
+        aria-label="Set the clicks for this row">+ for this row</button>
       <p class="cbo-default-text">Card default: ${esc(comboDefaultsText())}</p>
     </div>`;
   }
@@ -530,23 +529,23 @@ function cboPartHtml(rowId, draft, part, readonly){
     return `<div class="cbo-floor-change${line ? ' cbo-line' : ''}">
       <label class="cbo-floor"><span>From floor</span>
         <input type="number" inputmode="numeric" min="1" max="999" step="1" value="${Number.isInteger(step.from) ? step.from : ''}"
-          ${cboAttrs('floor', rowId, key, 'floor-' + rowId + '-' + key)} aria-label="${esc(label)}: from floor"${readonly ? ' disabled' : ''}></label>
-      <div class="cbo-floor-ctl">${cboPartControl(part, rowId, key, step[part], readonly)}</div>
+          ${cboAttrs('floor', rowId, key, 'floor-' + rowId + '-' + key)} aria-label="${esc(label)}: from floor"></label>
+      <div class="cbo-floor-ctl">${cboPartControl(part, rowId, key, step[part])}</div>
       <button class="cbo-x" type="button" ${cboAttrs('remove-step', rowId, key, 'remove-' + rowId + '-' + key)} data-part="${part}"
-        aria-label="Remove this ${esc(label)} change"${readonly ? ' disabled' : ''}>&#x2715;</button>
+        aria-label="Remove this ${esc(label)} change">&#x2715;</button>
     </div>`;
   }).join('');
   const back = part === 'extra'
     ? `<button class="cbo-add cbo-part-back" type="button" ${cboAttrs('extra-default', rowId, 'base', 'extra-default-' + rowId)}
-        aria-label="Use the card's clicks default again"${readonly ? ' disabled' : ''}>use the card default</button>`
+        aria-label="Use the card's clicks default again">use the card default</button>`
     : '';
-  const swap = part === 'auto' ? cboSwapInRowHtml(rowId, draft, readonly) : '';
+  const swap = part === 'auto' ? cboSwapInRowHtml(rowId, draft) : '';
   return `<div class="cbo-part${line ? ' cbo-part-line' : ''}" data-part="${part}">
     <div class="cbo-part-label">${esc(label)}</div>
     <button class="cbo-add" type="button" ${cboAttrs('add-step', rowId, 'base', 'add-' + part + '-' + rowId)} data-part="${part}"
-      aria-label="Change ${esc(label)} at a floor"${readonly || full ? ' disabled' : ''}>+ at a floor</button>
+      aria-label="Change ${esc(label)} at a floor"${full ? ' disabled' : ''}>+ at a floor</button>
     ${back}
-    <div class="cbo-part-ctl">${cboPartControl(part, rowId, 'base', draft[part], readonly)}</div>
+    <div class="cbo-part-ctl">${cboPartControl(part, rowId, 'base', draft[part])}</div>
     ${floors}
     ${swap}
   </div>`;
@@ -554,14 +553,14 @@ function cboPartHtml(rowId, draft, part, readonly){
 /* The bomb that replaces the Veinmorpher past the last vein floor: one card
    setting, shown at the top and again beside the bomb of a row that uses the
    Veinmorpher (owner 2026-12-28). A change is saved at once. */
-function cboSwapControl(where, readonly){
+function cboSwapControl(where){
   const chosen = comboDefaults().vein_swap;
   const ids = Array.isArray(comboData.vein_swaps) ? comboData.vein_swaps
     : comboBombs().map(bomb => bomb.id).filter(id => id !== 'veinmorph');
   const options = ids.map(id =>
     `<option value="${esc(id)}"${id === chosen ? ' selected' : ''}>${esc(comboBombName(id))}</option>`).join('');
   return `<select class="cbo-swap" data-act="def-swap" data-focus="def-swap-${esc(where)}"
-    aria-label="Bomb past the last vein floor"${readonly || cboDefBusy ? ' disabled' : ''}>${options}</select>`;
+    aria-label="Bomb past the last vein floor"${cboDefBusy ? ' disabled' : ''}>${options}</select>`;
 }
 function cboVeinFloorText(){
   const last = comboData.vein_last_floor;
@@ -572,11 +571,11 @@ function cboRowUsesVeinmorph(draft){
   if (draft.auto === 'veinmorph') return true;
   return (Array.isArray(draft.steps) ? draft.steps : []).some(step => step && step.auto === 'veinmorph');
 }
-function cboSwapInRowHtml(rowId, draft, readonly){
+function cboSwapInRowHtml(rowId, draft){
   if (rowId === 'target_veins' || !cboRowUsesVeinmorph(draft)) return '';
   return `<div class="cbo-swap-row">
     <span>${esc(cboVeinFloorText())} it fires</span>
-    ${cboSwapControl('row-' + rowId, readonly)}
+    ${cboSwapControl('row-' + rowId)}
     <span class="cbo-hint">in every row</span>
   </div>`;
 }
@@ -591,8 +590,8 @@ function cboDefValues(){
   return cboDefDraft || comboDefaults();
 }
 function cboDefaultsHtml(){
-  const readonly = !comboData.actuate, d = cboDefValues();
-  const dis = readonly || cboDefBusy ? ' disabled' : '';
+  const d = cboDefValues();
+  const dis = cboDefBusy ? ' disabled' : '';
   const rows = (comboData.rows || []).filter(row => !comboNamesExtra(row.value)).length;
   const who = rows === 4 ? 'used by all four rows'
     : rows ? `used by ${rows} of the four rows` : 'no row uses them';
@@ -611,7 +610,7 @@ function cboDefaultsHtml(){
     </div>
     <div class="cbo-def-line">
       <span>${esc(cboVeinFloorText())} the Veinmorpher fires</span>
-      ${cboSwapControl('top', readonly)}
+      ${cboSwapControl('top')}
     </div>
     <div class="cbo-actions cbo-def-actions">${cboDefActionsHtml()}</div>
   </div>`;
@@ -619,7 +618,7 @@ function cboDefaultsHtml(){
 /* Save, Discard and the error: the only part that changes while a number is
    typed, so it is swapped in place (as a row's actions are). */
 function cboDefActionsHtml(){
-  const dis = !comboData.actuate || cboDefBusy ? ' disabled' : '';
+  const dis = cboDefBusy ? ' disabled' : '';
   return (cboDefError ? `<div class="cbo-error" role="alert">${esc(cboDefError)}</div>` : '')
     + (cboDefDirty() ? `<button class="btn" type="button" data-act="def-cancel" data-focus="def-cancel">Discard</button>
       <button class="btn primary" type="button" data-act="def-save" data-focus="def-save"${dis}>Save</button>` : '');
@@ -643,7 +642,7 @@ function cboUndoFor(at){
   return cboUndo && cboUndo.at === at && cboUndo.items.length && cboUndoValid(cboUndo) ? cboUndo : null;
 }
 function cboUndoHtml(at){
-  const undo = comboData.actuate ? cboUndoFor(at) : null;
+  const undo = cboUndoFor(at);
   return undo ? `<div class="cbo-undo" role="status"><span>${esc(undo.text)}</span>
     <button class="btn" type="button" data-act="undo" data-focus="undo-${esc(at)}">Undo</button></div>` : '';
 }
@@ -653,7 +652,7 @@ function cboActionsHtml(rowId){
   if (!dirty && !error) return cboUndoHtml(rowId);
   return `${error ? `<div class="cbo-error" role="alert">${esc(error)}</div>` : ''}
     <button class="btn" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}">Discard</button>
-    <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}"${comboData.actuate ? '' : ' disabled'}>Save</button>`;
+    <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}">Save</button>`;
 }
 function cboFold(key, label, html){
   const open = cboMore.has(key);
@@ -661,31 +660,31 @@ function cboFold(key, label, html){
     aria-expanded="${open}"><span>${esc(label)}</span><span aria-hidden="true">${open ? '\u2212' : '+'}</span></button>
     ${open ? html : ''}</div>`;
 }
-function cboBodyHtml(row, draft, readonly){
-  const rowId = row.id, dis = readonly ? ' disabled' : '';
+function cboBodyHtml(row, draft){
+  const rowId = row.id;
   const sources = comboCopySources(comboData, rowId);
   const preset = `${comboDronesText(row.preset_value.drones, comboData)} \u00b7 ${comboSummary(row.preset_value, comboData)}`;
   return `<div class="cbo-body" id="cbo-body-${esc(rowId)}">
-    <select class="cbo-copy" data-act="copy" data-row="${esc(rowId)}" data-focus="copy-${esc(rowId)}" aria-label="Copy from"${dis}>
+    <select class="cbo-copy" data-act="copy" data-row="${esc(rowId)}" data-focus="copy-${esc(rowId)}" aria-label="Copy from">
       <option value="">Copy from&#x2026;</option>${sources.map(src =>
         `<option value="${esc(src.key)}">${esc(`${src.label}: ${comboBombName(src.value.auto)}, ${comboDronesText(src.value.drones)}`)}</option>`).join('')}
     </select>
     <div class="cbo-warnings">${cboWarningsHtml(rowId, draft)}</div>
-    ${COMBO_PART_LIST.map(part => cboPartHtml(rowId, draft, part, readonly)).join('')}
+    ${COMBO_PART_LIST.map(part => cboPartHtml(rowId, draft, part)).join('')}
     ${cboFold(rowId, 'Save as a combo, reset', `
       <div class="cbo-save-combo">
         <input type="text" maxlength="40" value="${esc(cboSavedNames[rowId] || '')}" placeholder="Name for this combo" data-act="combo-name" data-row="${esc(rowId)}"
-          data-focus="combo-name-${esc(rowId)}" aria-label="Name for the saved combo"${dis}>
-        <button class="btn" type="button" data-act="save-combo" data-row="${esc(rowId)}" data-focus="save-combo-${esc(rowId)}"${dis}>Save as a combo</button>
+          data-focus="combo-name-${esc(rowId)}" aria-label="Name for the saved combo">
+        <button class="btn" type="button" data-act="save-combo" data-row="${esc(rowId)}" data-focus="save-combo-${esc(rowId)}">Save as a combo</button>
       </div>
       <p class="cbo-hint">Preset ${esc(comboData.preset)}: ${esc(preset)}</p>
-      <button class="btn" type="button" data-act="reset" data-row="${esc(rowId)}" data-focus="reset-${esc(rowId)}"${readonly || !row.changed ? ' disabled' : ''}>${
+      <button class="btn" type="button" data-act="reset" data-row="${esc(rowId)}" data-focus="reset-${esc(rowId)}"${!row.changed ? ' disabled' : ''}>${
         row.changed ? 'Reset this row to the preset' : 'Same as the preset'}</button>`)}
     <div class="cbo-actions">${cboActionsHtml(rowId)}</div>
   </div>`;
 }
 function cboRowHtml(row){
-  const id = row.id, open = cboOpen.has(id), readonly = !comboData.actuate;
+  const id = row.id, open = cboOpen.has(id);
   const now = comboData.now && comboData.now.row === id ? comboNowText(comboData) : null;
   const drones = Array.isArray(row.value.drones) ? row.value.drones : [];
   const pills = drones.length ? drones.map(suit => `<span class="cbo-pill">${comboSuitIconHtml(suit)}${esc(comboSuitName(suit))}</span>`).join('')
@@ -704,39 +703,37 @@ function cboRowHtml(row){
       </span>
       <span class="cbo-chev" aria-hidden="true">${open ? '\u2212' : '+'}</span>
     </button>
-    ${open ? cboBodyHtml(row, comboDraft(id), readonly)
+    ${open ? cboBodyHtml(row, comboDraft(id))
       : cboErrors[id] ? `<div class="cbo-error" role="alert">${esc(cboErrors[id])}</div>` : ''}
   </div>`;
 }
 function cboTopHtml(){
-  const data = comboData, readonly = !data.actuate;
+  const data = comboData;
   const pause = Number.isInteger(data.drone_pause_below) && data.drone_pause_below > 1
     ? ` All drones pause below floor ${data.drone_pause_below}.` : '';
   /* A forced bomb (prestige) belongs to no row. */
   const forced = data.now && !data.now.row && data.now.why ? data.now.why : '';
   return (cboPresetNotice ? `<div class="cbo-preset-notice" role="status">${esc(cboPresetNotice)}</div>` : '')
-    + (readonly ? '<div class="cbo-old" role="status">Old rules in use. The rows below are read-only until the new bomb and drone rules are switched on.</div>' : '')
     + (forced ? `<div class="cbo-preset-notice" role="status">Now: ${esc(forced)}</div>` : '')
     + `<div class="cbo-switch-row">
       <div class="cbo-switch-text"><b>Drone swapping</b><span>${data.switching
         ? 'On: the row in use picks the drones.' : 'Off: the drones below are not put on.'}${esc(pause)}</span></div>
       <button class="switch ${data.switching ? 'on' : 'off'}" type="button" role="switch" aria-checked="${data.switching ? 'true' : 'false'}"
-        aria-label="Drone swapping" data-act="switching" data-focus="switching"${readonly || cboSwitchBusy ? ' disabled aria-disabled="true"' : ''}></button>
+        aria-label="Drone swapping" data-act="switching" data-focus="switching"${cboSwitchBusy ? ' disabled aria-disabled="true"' : ''}></button>
     </div>`
     + cboDefaultsHtml();
 }
 function cboSavedHtml(){
   const saved = Array.isArray(comboData.saved) ? comboData.saved : [];
-  const dis = comboData.actuate ? '' : ' disabled';
   const changed = (comboData.rows || []).some(row => row.changed);
   return cboUndoHtml('all')
     + (cboSavedError ? `<div class="cbo-error" role="alert">${esc(cboSavedError)}</div>` : '')
     + cboFold('card', `Saved combos (${saved.length}), reset all`, `
       ${saved.length ? saved.map(item => `<div class="cbo-saved-row">
         <span class="cbo-saved-name"><b>${esc(item.name)}</b><span>${esc(`${comboDronesText(item.value.drones)} \u00b7 ${comboSummary(item.value)}`)}</span></span>
-        <button class="btn" type="button" data-act="delete-saved" data-name="${esc(item.name)}" aria-label="Delete ${esc(item.name)}"${dis}>Delete</button>
+        <button class="btn" type="button" data-act="delete-saved" data-name="${esc(item.name)}" aria-label="Delete ${esc(item.name)}">Delete</button>
       </div>`).join('') : '<p class="cbo-hint">None yet. Open a row to save its settings under a name.</p>'}
-      <button class="btn danger cbo-reset-all" type="button" data-act="reset-all" data-focus="reset-all"${changed ? dis : ' disabled'}>Reset all four rows to preset ${esc(comboData.preset)}</button>`);
+      <button class="btn danger cbo-reset-all" type="button" data-act="reset-all" data-focus="reset-all"${changed ? '' : ' disabled'}>Reset all four rows to preset ${esc(comboData.preset)}</button>`);
 }
 function cboRender(focusKey){
   const top = document.getElementById('combo-top'), rows = document.getElementById('combo-rows'), saved = document.getElementById('combo-saved');
@@ -940,7 +937,7 @@ function cboKeepUndo(at, text, preset, shown){
 }
 function cboUndoRun(){
   const undo = cboUndo && cboUndoFor(cboUndo.at);
-  if (!undo || cboUndoBusy || !comboData.actuate) return Promise.resolve(false);
+  if (!undo || cboUndoBusy) return Promise.resolve(false);
   cboUndoBusy = true;
   const next = () => {
     const item = undo.items[0];
@@ -977,7 +974,7 @@ function cboUndoRun(){
   }).finally(() => { cboUndoBusy = false; });
 }
 function cboSaveRow(rowId){
-  if (!comboData || !comboData.actuate) return Promise.resolve(false);
+  if (!comboData) return Promise.resolve(false);
   const row = cboRow(rowId);
   if (!row) return Promise.resolve(false);
   const draft = cboDrafts[rowId] || comboDraftFrom(row.value);
@@ -1029,7 +1026,7 @@ function cboSaveRow(rowId){
     });
 }
 function cboDeleteRow(rowId){
-  if (!comboData || !comboData.actuate) return Promise.resolve(false);
+  if (!comboData) return Promise.resolve(false);
   const row = cboRow(rowId);
   if (!row) return Promise.resolve(false);
   const before = cboDrafts[rowId];
@@ -1075,7 +1072,7 @@ function cboDeleteRow(rowId){
     });
 }
 function cboDeleteAll(){
-  if (!comboData || !comboData.actuate) return Promise.resolve(false);
+  if (!comboData) return Promise.resolve(false);
   if (!confirm(`Reset all four rows to preset ${comboData.preset}? Your bombs, drones, clicks and floor changes are replaced.`)) return Promise.resolve(false);
   const beforeDrafts = {};
   for (const id of Object.keys(cboDrafts)){
@@ -1128,7 +1125,7 @@ function cboFieldByAttr(attrs){
   }) || null;
 }
 function cboSaveCombo(rowId){
-  if (!comboData || !comboData.actuate) return Promise.resolve(false);
+  if (!comboData) return Promise.resolve(false);
   const row = cboRow(rowId);
   if (!row) return Promise.resolve(false);
   const input = cboFieldByAttr({act: 'combo-name', row: rowId});
@@ -1198,7 +1195,7 @@ function cboSaveCombo(rowId){
     });
 }
 function cboDeleteSaved(name){
-  if (!comboData || !comboData.actuate || !name) return Promise.resolve(false);
+  if (!comboData || !name) return Promise.resolve(false);
   if (!confirm(`Delete the saved combo "${name}"?`)) return Promise.resolve(false);
   cboSavedError = '';
   return cboRequest('DELETE', '/api/combos/saved/' + encodeURIComponent(name))
@@ -1226,7 +1223,7 @@ function cboDeleteSaved(name){
 }
 /* The card's own settings, whole. `text` names the change in the toast. */
 function cboSaveDefaults(value, text){
-  if (!comboData || !comboData.actuate || cboDefBusy) return Promise.resolve(false);
+  if (!comboData || cboDefBusy) return Promise.resolve(false);
   cboDefBusy = true;
   cboDefError = '';
   return cboRequest('PUT', '/api/combos/defaults', {preset: comboData.preset, value})
@@ -1258,7 +1255,7 @@ function cboSaveDefaults(value, text){
     });
 }
 function cboToggleSwitching(){
-  if (!comboData || !comboData.actuate || cboSwitchBusy) return Promise.resolve(false);
+  if (!comboData || cboSwitchBusy) return Promise.resolve(false);
   const value = !comboData.switching;
   const preset = comboData.preset;
   cboSwitchBusy = true;
@@ -1348,7 +1345,6 @@ function cboClick(event){
     return;
   }
   if (act === 'switching'){ cboToggleSwitching(); return; }
-  if (!comboData.actuate) return;
   if (act === 'def-clicks-minus' || act === 'def-clicks-plus'){
     const d = {...cboDefValues()};
     d.clicks = Math.max(0, Math.min(cboClicksMax(), d.clicks + (act === 'def-clicks-plus' ? 1 : -1)));
@@ -1443,7 +1439,6 @@ function cboChange(event){
   const field = event.target.closest && event.target.closest('[data-act]');
   if (!field) return;
   const act = field.dataset.act, rowId = field.dataset.row;
-  if (!comboData.actuate) return;
   if (act === 'def-swap'){
     const chosen = field.value;
     if (!chosen || chosen === comboDefaults().vein_swap) return;
@@ -1515,7 +1510,7 @@ function cboChange(event){
   }
 }
 function cboInput(event){
-  if (!comboData || !comboData.actuate) return;
+  if (!comboData) return;
   const field = event.target.closest && event.target.closest('[data-act]');
   if (!field) return;
   const act = field.dataset.act, rowId = field.dataset.row;

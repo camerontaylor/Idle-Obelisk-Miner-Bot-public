@@ -163,11 +163,12 @@ verified or dropped.
 
 ### Automated and verified live
 
-With the live Tuning switch `COMBO_ROWS_ACTUATE` on (default off), the four
-combo rows on the Home "Bombs & drones" card decide the auto-fire bomb, the
-Transmuter pulse, clicks and the drone suits for each situation, and the old
-bomb/suit rules in this table apply only while it is off (see
-[COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)).
+The four combo rows on the Home "Bombs & drones" card decide the auto-fire
+bomb, the Transmuter pulse, clicks and the drone suits for each situation
+([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)). The bomb and suit rules that some
+rows of this table still describe (Exp floor tiers, excess counts, the
+Megabomb floor, suit pairs by bomb) were deleted on 2026-12-30 (PR 5 of that
+plan); read those passages as history.
 
 | Workflow / feature | Interval | What it does | Verified |
 | --- | --- | --- | --- |
@@ -496,7 +497,7 @@ deepest 91`. Code: `features/prestige_gate.limits_due`. Not yet seen firing
 in the game (2026-12-30): tests only.
 
 One level per preset: `prestige.mode_level` ("Floor mode prestige level")
-is gone since store version 7. The check always prestiged at
+is gone since store version 8. The check always prestiged at
 `prestige.at_level`; `mode_level` only told the `prestige_level` watcher when
 to ask for an earlier check, which is how a preset could show two different
 levels (pets, 2026-12-26: 180 and 163). The watcher now takes the same one

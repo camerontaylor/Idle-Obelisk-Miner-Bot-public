@@ -83,7 +83,6 @@ ACTIVITY_DELVE = "delve"
 # The floor activities phase 4a adds through `strategies.ACTIVITY_FIELDS`.
 ACTIVITY_STAR_PARK = "star_park"
 ACTIVITY_STAR_FOLLOW = "star_follow"
-ACTIVITY_VEIN_SPEND = "vein_spend"
 ACTIVITY_HOLD = "hold"
 
 # The five workflows whose Auto switch is a strategy control from phase 2.
@@ -114,27 +113,6 @@ class Prestige:
 
 
 @dataclass(frozen=True)
-class Exp:
-    """The Exp Bomb preference (design section 7.1)."""
-    rule: str = "exp_gain_gate"  # exp_gain_gate | tiers_happybot
-    floor_estimate_ok: bool = False   # a guessed floor may still fire it
-    first: bool = False          # ahead of the destructive bombs (prestige runs)
-    after_exp_gain: int = 0      # the Exp Gain gate (0: the floor tiers are the gate)
-    from_floor: int = 0          # its start floor with ordinary charges
-    excess_from_floor: int = 0   # its start floor while the stock is in excess
-    min_floor: int = 0           # preset floor minimum (0: no additional limit)
-
-
-@dataclass(frozen=True)
-class Bombs:
-    """The auto-fire bomb data (design 7.1). `order` and `park` are tuples of
-    `(bomb, stock)` entries; `park` empty means a star floor uses `order`."""
-    order: tuple = ()
-    park: tuple = ()
-    exp: Exp = Exp()
-
-
-@dataclass(frozen=True)
 class Chain:
     """The Chain table's strategy rows (design 7.3)."""
     always_running: bool = False  # a strategy row; no longer the buying switch
@@ -144,15 +122,9 @@ class Chain:
 
 @dataclass(frozen=True)
 class Drones:
-    """The drone table's strategy rows (design 7.4; phase 4d protocol).
-
-    `protocol` names the suit pair rows in `config.strategies.SUIT_PROTOCOLS`
-    ("off": no suit changes). A clear no longer puts a suit back (4d retired
-    `chain_restore`) and the golden-clear row that ranked a clear urgent went
-    with `chain_clear` (PR 1 of docs/COMBO_ROWS_PLAN.md): `plenty_in_use`
-    applies while Plenty is the auto-fire bomb, so the Plenty pair is restored
-    by the normal settle once the clear ends."""
-    protocol: str = "stars_gold"      # stars_gold | off
+    """The drone rows of the strategy (design 7.4). Which suits are worn is
+    the combo row's `drones` (features/policy/combos.py); `switching` off
+    stops every suit change."""
     switching: bool = True            # owner toggle 2026-12-13: off = no suit changes at all
     pause_below_floor: int = 0        # right toggle: all drones paused below (0: always running)
 
@@ -188,7 +160,6 @@ class Strategy:
     prestige: Prestige = Prestige()
     floor_mode: str = DEFAULT_FLOOR_MODE
     activities: frozenset = frozenset()
-    bombs: Bombs = Bombs()
     chain: Chain = Chain()
     drones: Drones = Drones()
     buy: Buy = Buy()
@@ -350,7 +321,23 @@ def _raw_floors(raw):
         values = raw.get(new_section)
         if old_section == "floors" and isinstance(values, dict) and new_key in values:
             out.setdefault(old_key, values[new_key])
+    # The one `bombs` key the old Chain rule read (`_old_destruct_floor`).
+    bombs = raw.get("bombs")
+    if isinstance(bombs, dict) and "BOMB_DESTRUCT_FLOOR" in bombs:
+        out.setdefault("BOMB_DESTRUCT_FLOOR", bombs["BOMB_DESTRUCT_FLOOR"])
     return out
+
+
+def _old_destruct_floor(floors):
+    """BOMB_DESTRUCT_FLOOR as an old file saved it (its last default, 90, when
+    it did not): the floor an old CHAIN_RUN_FLOOR of 0 stood for. The setting
+    itself went with the old bomb rules; only this migration still reads a
+    saved value (`_raw_floors` carries it over from the `bombs` section)."""
+    from config.settings_migration import OLD_DESTRUCT_FLOOR_DEFAULT
+    try:
+        return max(0, int(floors.get("BOMB_DESTRUCT_FLOOR", OLD_DESTRUCT_FLOOR_DEFAULT)))
+    except (TypeError, ValueError):
+        return OLD_DESTRUCT_FLOOR_DEFAULT
 
 
 def _chain_fields(floors):
@@ -368,34 +355,25 @@ def _chain_fields(floors):
             value = None
         if value is not None and value >= 0:
             return Chain(always_running=always,
-                         run_floor=value or _int_setting("BOMB_DESTRUCT_FLOOR", 60),
+                         run_floor=value or _old_destruct_floor(floors),
                          default="paused")
     return Chain(always_running=always, run_floor=0, default="running")
 
 
 def _drones_fields(floors):
-    """The legacy suit setup as the protocol row: GRAINBOW_CHAIN_SUIT named the
-    suit the Chain Bomber replaced (off: no suit management), RESTORE put it
-    back. Phase 4d replaces both with the pair protocol: `off` becomes protocol
-    "off", any named suit becomes stars_gold (a configuration without the key
-    gets the preset, stars_gold). DRONE_PAUSE_BELOW_FLOOR is the right toggle's
-    row; an absent key adopts the preset default (55), an explicit 0 keeps the
-    old always-running rule."""
+    """The old drone settings as the record's drone rows.
+    GRAINBOW_CHAIN_SUIT "off" meant "no suit management": suit switching off.
+    Any named suit meant the bot manages the suits; which ones is the combo
+    rows' business now. DRONE_PAUSE_BELOW_FLOOR is the right toggle's row; an
+    absent key adopts the preset default (55), an explicit 0 keeps the old
+    always-running rule."""
     try:
         below = max(0, int(floors.get("DRONE_PAUSE_BELOW_FLOOR",
                                       strategies.DRONE_PAUSE_BELOW_DEFAULT) or 0))
     except (TypeError, ValueError):
         below = 0
-    if "GRAINBOW_CHAIN_SUIT" in floors:
-        value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
-        if value == "off":
-            return Drones(protocol="off", pause_below_floor=below)
-        if value in strategies.SUITS:
-            # The old single suit and the Plenty suit are superseded by the
-            # protocol (owner 2026-12-12); a named suit still means "manage
-            # the suits" with the protocol on.
-            return Drones(protocol="stars_gold", pause_below_floor=below)
-    return Drones(pause_below_floor=below)
+    off = str(floors.get("GRAINBOW_CHAIN_SUIT", "")).strip().lower() == "off"
+    return Drones(switching=not off, pause_below_floor=below)
 
 
 def _build(workflows=None, raw=None):
@@ -418,23 +396,11 @@ def _build(workflows=None, raw=None):
         if enabled:
             activities.add(name)
     name = _name(mode, rule, workflows)
-    bombs = strategies.bomb_data(name)
-    exp_flat = strategies.EXP_ORDER_HAPPYBOT if mode == "happybot" \
-        else (bombs.get("bombs.exp") or {})
     return Strategy(
         name=name,
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level, source=source),
         floor_mode=mode,
         activities=frozenset(activities),
-        bombs=Bombs(order=strategies.bomb_entries(bombs.get("bombs.order")),
-                    park=strategies.bomb_entries(bombs.get("bombs.park")),
-                    exp=Exp(rule="tiers_happybot" if mode == "happybot" else "exp_gain_gate",
-                            floor_estimate_ok=mode == "happybot",
-                            first=rule != "never",
-                            after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
-                            from_floor=_safe_int(exp_flat.get("from_floor"), 0),
-                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0),
-                            min_floor=_safe_int(exp_flat.get("min_floor"), 0))),
         chain=_chain_fields(floors),
         drones=_drones_fields(floors),
         buy=_buy_fields(workflows, mode, raw),
@@ -532,7 +498,6 @@ def _flat_for(record):
         "activities.delve": ACTIVITY_DELVE in record.activities,
         "activities.star_park": ACTIVITY_STAR_PARK in record.activities,
         "activities.star_follow": ACTIVITY_STAR_FOLLOW in record.activities,
-        "activities.vein_spend": ACTIVITY_VEIN_SPEND in record.activities,
         "activities.hold": ACTIVITY_HOLD in record.activities,
         "buy.upgrades": record.buy.upgrades,
         "buy.buy_all_passes": record.buy.buy_all_passes,
@@ -545,17 +510,8 @@ def _flat_for(record):
         "chain.run_floor": record.chain.run_floor,
         "chain.default": record.chain.default,
         "chain.always_running": record.chain.always_running,
-        "drones.protocol": record.drones.protocol,
         "drones.switching": record.drones.switching,
         "drones.pause_below_floor": record.drones.pause_below_floor,
-        # Internal preset data, not stored fields (phase 3a): included so the
-        # conservative no-store fallback can override it back to empty.
-        "bombs.order": tuple(record.bombs.order),
-        "bombs.park": tuple(record.bombs.park),
-        "bombs.exp": {"after_exp_gain": record.bombs.exp.after_exp_gain,
-                      "from_floor": record.bombs.exp.from_floor,
-                      "excess_from_floor": record.bombs.exp.excess_from_floor,
-                      "floor_estimate_ok": record.bombs.exp.floor_estimate_ok},
     }
 
 
@@ -703,12 +659,6 @@ def _record(section):
     contracts_on = flat.get("buy.contracts_on") is True
     pets = floor in ("pets", "happybot")
     upgrades = flat.get("buy.upgrades") is True
-    # The Exp start floors follow the effective floor mode: a migrated
-    # Happy-Bot configuration is active `deep` with `floor_mode` happybot
-    # (auto_prestige off), and must still use the Happy-Bot floors.
-    bombs = strategies.bomb_data(name, fields)
-    exp_flat = strategies.EXP_ORDER_HAPPYBOT if floor == "happybot" \
-        else (bombs.get("bombs.exp") or {})
     return Strategy(
         name=name,
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level,
@@ -716,24 +666,12 @@ def _record(section):
                           after_minutes=after_minutes, at_floor=at_floor),
         floor_mode=floor,
         activities=activities,
-        bombs=Bombs(order=strategies.bomb_entries(bombs.get("bombs.order")),
-                    park=strategies.bomb_entries(bombs.get("bombs.park")),
-                    exp=Exp(rule="tiers_happybot" if floor == "happybot" else "exp_gain_gate",
-                            floor_estimate_ok=floor == "happybot",
-                            first=rule != "never",
-                            after_exp_gain=_safe_int(exp_flat.get("after_exp_gain"), 0),
-                            from_floor=_safe_int(exp_flat.get("from_floor"), 0),
-                            excess_from_floor=_safe_int(exp_flat.get("excess_from_floor"), 0),
-                            min_floor=_safe_int(exp_flat.get("min_floor"), 0))),
         chain=Chain(
             always_running=flat.get("chain.always_running") is True,
             run_floor=max(0, _safe_int(flat.get("chain.run_floor"), 0)),
             default=(flat.get("chain.default") if flat.get("chain.default") in strategies.CHAIN_STATES
                      else "running")),
         drones=Drones(
-            protocol=(flat.get("drones.protocol")
-                      if flat.get("drones.protocol") in strategies.SUIT_PROTOCOL_CHOICES
-                      else "stars_gold"),
             switching=flat.get("drones.switching") is not False,
             pause_below_floor=max(0, _safe_int(flat.get("drones.pause_below_floor"), 0))),
         buy=Buy(upgrades=upgrades,
@@ -871,7 +809,7 @@ def _seeded_overrides():
 
     A floor mode's `prestige.at_level` is its own level when that is positive,
     else the generic target: `PETS_PRESTIGE_LEVEL` 0 with
-    `PRESTIGE_TARGET_LEVEL` 160 gives at_level 160. (Until store version 7 the
+    `PRESTIGE_TARGET_LEVEL` 160 gives at_level 160. (Until store version 8 the
     mode's own level was also kept apart as `prestige.mode_level`.)"""
     target, bad_target = _legacy_level("PRESTIGE_TARGET_LEVEL")
     top, bad_top = _legacy_level("PRESTIGE_MAX_LEVEL")
@@ -932,7 +870,7 @@ def _seed_chain_drones(raw):
             # The old 0 meant "from the destruct floor"; the old pause above
             # the floor is kept by the paused default, so the row stays
             # meaningful with Chain running by default elsewhere (owner f).
-            run_floor = value or max(0, int(getattr(s, "BOMB_DESTRUCT_FLOOR", 60)))
+            run_floor = value or _old_destruct_floor(floors)
             if not _field_in_bounds("chain.run_floor", run_floor):
                 notes.append(f"CHAIN_RUN_FLOOR {floors['CHAIN_RUN_FLOOR']!r} ignored "
                              f"(outside the row's range)")
@@ -945,21 +883,18 @@ def _seed_chain_drones(raw):
     if "GRAINBOW_CHAIN_SUIT" in floors:
         value = str(floors["GRAINBOW_CHAIN_SUIT"]).strip().lower()
         if value == "off":
-            seeds["drones.protocol"] = "off"
+            # "No suit management": suit switching off. A named suit only
+            # said the bot manages the suits; the combo rows say which.
+            seeds["drones.switching"] = False
         elif value in strategies.SUITS:
-            # The named suit is superseded by the pair protocol (4d): the old
-            # setting only tells us the owner wanted suit management on.
-            seeds["drones.protocol"] = "stars_gold"
             notes.append(f"GRAINBOW_CHAIN_SUIT {value!r}: the single suit is superseded by "
-                         f"the suit protocol (stars_gold)")
+                         f"the Bombs & drones rows")
         else:
             notes.append(f"GRAINBOW_CHAIN_SUIT {floors['GRAINBOW_CHAIN_SUIT']!r} ignored (unknown suit)")
     if "GRAINBOW_CHAIN_SUIT_RESTORE" in floors:
         value = str(floors["GRAINBOW_CHAIN_SUIT_RESTORE"]).strip().lower()
-        # Retired by 4d: the pair is restored by the protocol row, not by a
-        # put-back after the clear.
-        notes.append(f"GRAINBOW_CHAIN_SUIT_RESTORE {value!r} retired (the suit protocol "
-                     f"restores the Plenty pair itself)")
+        notes.append(f"GRAINBOW_CHAIN_SUIT_RESTORE {value!r} retired (the Bombs & drones rows "
+                     f"name the suits)")
     if "DRONE_PAUSE_BELOW_FLOOR" in floors:
         value = floors["DRONE_PAUSE_BELOW_FLOOR"]
         try:
@@ -1027,7 +962,6 @@ def migration_section(workflows, raw=None):
         "activities.delve": ACTIVITY_DELVE in legacy.activities,
         "activities.star_park": bool(mode_activities.get(ACTIVITY_STAR_PARK, False)),
         "activities.star_follow": bool(mode_activities.get(ACTIVITY_STAR_FOLLOW, False)),
-        "activities.vein_spend": bool(mode_activities.get(ACTIVITY_VEIN_SPEND, False)),
         "activities.hold": bool(mode_activities.get(ACTIVITY_HOLD, False)),
         "buy.upgrades": legacy.buy.upgrades,
         "buy.buy_all_passes": legacy.buy.buy_all_passes,
@@ -1041,7 +975,7 @@ def migration_section(workflows, raw=None):
     }
     flat = _flat_for(legacy)
     for key in ("chain.run_floor", "chain.default", "chain.always_running",
-                "drones.protocol"):
+                "drones.switching"):
         value = flat[key]
         if not _field_in_bounds(key, value):
             # A hand-edited old setting outside the row's range must not make
@@ -1081,10 +1015,12 @@ def _saved_auto_raw():
 
 
 def _upgrade_store(raw):
-    """The phase 4c/4d seed on a store that already exists: one commit adds the
-    Chain and drone rows the old settings imply, maps every preset's 4c suit
-    rows to `drones.protocol` (config.strategies.map_retired_suit_rows, on the
-    read) and rewrites the store at STORE_VERSION. Idempotent: a store at that
+    """The phase 4c seed on a store that already exists: one commit adds the
+    Chain and drone rows the old settings imply and rewrites the store at
+    STORE_VERSION. The retired suit protocol and `activities.vein_spend`
+    overrides are already gone from the section this reads
+    (config.strategies.drop_retired_fields, on the read), so the rewrite
+    drops them from the file (version 7). Idempotent: a store at that
     version is left alone. Never raises; returns the section read back (or None
     on failure)."""
     state = {"seeded": [], "clicks_rows": 0}
@@ -1668,13 +1604,8 @@ def payload(section=None):
     flat = strategies.resolve(name, overrides)
     record = _record(section)
     fields_out = []
-    combo_actuate = combo_rows_actuate()
     for field in strategies.FIELDS:
         if not field.editable:
-            continue
-        if combo_actuate and field.key == "drones.protocol":
-            # Replaced by the combo rows' drones while the switch is on; the
-            # store and the API still accept it when it is shown again.
             continue
         value = flat[field.key]
         fields_out.append({**field.field_dict(), "value": value, "preset_value": base[field.key],
@@ -1696,7 +1627,6 @@ def payload(section=None):
         # Derived from the floor mode; shown beside buy.buy_all_passes so the
         # stored limit and the pets/happybot "every pass" are not confused.
         "buy_all_unlimited": record.buy.buy_all_unlimited,
-        "combo_actuate": combo_actuate,
         "fields": fields_out,
         "changed": any(f["changed"] for f in fields_out),
         "store_unavailable": unavailable,
@@ -1809,13 +1739,6 @@ class ComboNotFound(KeyError):
     """No saved combo has this name (the API answers 404)."""
 
 
-def combo_rows_actuate():
-    """COMBO_ROWS_ACTUATE (Tuning, live, default off): the combo rows decide
-    bombs, pulse and suits and the old rules are the reverse shadow
-    (docs/COMBO_ROWS_PLAN.md PR 3). Read at call time, never at import."""
-    return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
-
-
 def _combo_section(section=None):
     if section is not None:
         return section
@@ -1863,39 +1786,24 @@ def _default_combo_row(preset, row):
 
 def _combo_value(section, preset, row):
     from features.policy import combos
-    if not rows_stored(section):
-        return combo_rows_from_legacy(section, preset)[row]
     stored = ((section.get("rows") or {}).get(preset) or {}).get(row)
     if stored is not None:
         return combos.validate_row(stored)
     return _default_combo_row(preset, row)
 
 
-def combo_rows_from_legacy(section=None, preset=None):
-    """The rows carried over from the live old settings for one preset
-    (docs/COMBO_ROWS_PLAN.md section 4). Used while `rows` is absent so the
-    read-only card and effective_rows show what the bot would do.
-
-    The derivation goes through beliefs' cache so the API, the card and the
-    check share one cached answer for the same settings and preset."""
-    from features import beliefs
-    section = _combo_section(section)
-    name = section["active"] if preset is None else preset
-    return beliefs.legacy_rows_cached(section, name)
-
-
 def effective_rows(preset=None, section=None):
     """{row: value} for one preset: the stored row where one exists, else the
-    preset's default from config.strategies.COMBO_ROWS. While `rows` itself
-    is absent the old settings are carried over (section 11.2)."""
+    preset's default from config.strategies.COMBO_ROWS (also for a store that
+    never had a `rows` key)."""
     from features.policy import combos
     section = _combo_section(section)
     name = section["active"] if preset is None else preset
     if name not in strategies.COMBO_ROWS:
         raise ValueError(f"preset: unknown combo row preset {name!r}")
-    if not rows_stored(section):
-        return combo_rows_from_legacy(section, name)
-    stored = ((section.get("rows") or {}).get(name) or {})
+    stored = (section.get("rows") or {}).get(name) or {}
+    if not isinstance(stored, dict):
+        stored = {}
     return {row_id: combos.validate_row(stored[row_id] if row_id in stored
                                        else strategies.COMBO_ROWS[name][row_id])
             for row_id in combos.ROWS}
@@ -1907,7 +1815,6 @@ def payload_rows(preset=None, section=None):
     from features.policy import combos
     section = _combo_section(section)
     name = section["active"] if preset is None else preset
-    stored_rows = rows_stored(section)
     effective = effective_rows(name, section)
     previous = ((section.get("rows_previous") or {}).get(name) or {})
     out = []
@@ -1920,7 +1827,7 @@ def payload_rows(preset=None, section=None):
             "label": combos.ROW_LABELS[row_id],
             "value": value,
             "preset_value": preset_value,
-            "changed": bool(stored_rows and value != preset_value),
+            "changed": value != preset_value,
             "previous": combos.validate_row(prev) if prev is not None else None,
         })
     return out
@@ -1997,8 +1904,6 @@ def _combo_maps(section):
 def _clean_combo_maps(section, rows, previous):
     rows = {preset: row_map for preset, row_map in rows.items() if row_map}
     previous = {preset: row_map for preset, row_map in previous.items() if row_map}
-    # Even empty, the key stays: `{}` means all rows are at their defaults
-    # and the old settings must not be carried over again.
     section["rows"] = rows
     if previous:
         section["rows_previous"] = previous
@@ -2019,87 +1924,6 @@ def _combo_row_brief(value):
             f"steps {len(value.get('steps') or ())}")
 
 
-def rows_stored(section=None):
-    """True when the store's `rows` key is present as an object, even empty:
-    the rows were set up. An absent key, or one that is not an object, means
-    they were never written (docs/COMBO_ROWS_PLAN.md section 11.2)."""
-    section = _combo_section(section)
-    return isinstance(section.get("rows"), dict)
-
-
-def store_rows(rows_by_preset):
-    """The first write of the combo rows (the old-settings carry-over calls
-    this): {preset: {row: value}}. It writes only while `rows` is still
-    absent, checked inside the commit, and leaves out every row equal to its
-    preset default. No `rows_previous` entry is written. One owner log line."""
-    from features.policy import combos
-    if not isinstance(rows_by_preset, dict):
-        raise ValueError("rows: expected an object of preset row maps")
-    clean_rows = {}
-    for preset_name, row_map in rows_by_preset.items():
-        if preset_name not in strategies.COMBO_ROWS:
-            raise ValueError(f"preset: unknown combo row preset {preset_name!r}")
-        if not isinstance(row_map, dict):
-            raise ValueError(f"rows.{preset_name}: expected an object")
-        kept = {}
-        for row_id, value in row_map.items():
-            if row_id not in combos.ROWS:
-                raise ValueError(f"{row_id}: unknown combo row")
-            # Clicks that are the card's default stop being a row override
-            # (store version 6), so a carry-over of the live settings leaves
-            # the rows at their preset defaults.
-            clean = combos.validate_row(strip_default_clicks(
-                combos.validate_row(value)))
-            if clean != _default_combo_row(preset_name, row_id):
-                kept[row_id] = clean
-        if kept:
-            clean_rows[preset_name] = kept
-    state = {"wrote": False}
-
-    def mutate(section):
-        if isinstance(section.get("rows"), dict):
-            return None
-        state["wrote"] = True
-        section["rows"] = copy.deepcopy(clean_rows)
-        section["version"] = strategies.STORE_VERSION
-        return section
-
-    def action(saved):
-        return "rows: stored from the old settings" if state["wrote"] else None
-
-    result = _commit(mutate, confirm=False, owner_action=action, require_store=True)
-    return result if result.get("needs_confirm") else result["payload"]
-
-
-def _carry_combo_rows_into(section):
-    """Carry every preset's rows over on a first row edit while the switch is
-    on and `rows` is absent. All presets are derived and put in this same
-    section (one commit); a derivation failure refuses the edit."""
-    from features.policy import combos
-    if isinstance(section.get("rows"), dict) or not combo_rows_actuate():
-        return False
-    if not store_available():
-        raise ValueError("combo rows: cannot carry over the old settings without a saved strategy store")
-    try:
-        carried = {}
-        for preset_name in strategies.PRESET_NAMES:
-            rows = combo_rows_from_legacy(section, preset_name)
-            kept = {}
-            for row_id, value in rows.items():
-                clean = combos.validate_row(strip_default_clicks(
-                    combos.validate_row(value)))
-                if clean != _default_combo_row(preset_name, row_id):
-                    kept[row_id] = clean
-            if kept:
-                carried[preset_name] = kept
-    except Exception as exc:
-        raise ValueError(f"combo rows: cannot carry over the old settings: "
-                         f"{type(exc).__name__}: {exc}") from None
-    section["rows"] = carried
-    section["version"] = strategies.STORE_VERSION
-    return True
-
-
 def set_row(row, value, *, preset):
     """Save one whole combo row on the active preset. Saving a row equal to
     the preset's own default removes the stored row. `rows_previous` records
@@ -2112,7 +1936,6 @@ def set_row(row, value, *, preset):
     state = {"changed": False}
 
     def mutate(section):
-        carried = _carry_combo_rows_into(section)
         name = section["active"]
         rows, previous = _combo_maps(section)
         preset_rows = rows.setdefault(name, {})
@@ -2120,8 +1943,6 @@ def set_row(row, value, *, preset):
         base = _default_combo_row(name, row)
         state["changed"] = before != clean
         if not state["changed"]:
-            if carried or "rows" not in section:
-                return _clean_combo_maps(section, rows, previous)
             if clean == base and row in preset_rows:
                 preset_rows.pop(row, None)
                 return _clean_combo_maps(section, rows, previous)
@@ -2151,13 +1972,10 @@ def reset_row(row, *, preset):
     state = {"changed": False}
 
     def mutate(section):
-        carried = _carry_combo_rows_into(section)
         name = section["active"]
         rows, previous = _combo_maps(section)
         preset_rows = rows.get(name) or {}
         if row not in preset_rows:
-            if carried or "rows" not in section:
-                return _clean_combo_maps(section, rows, previous)
             return None
         before = _combo_value(section, name, row)
         base = _default_combo_row(name, row)
@@ -2186,13 +2004,10 @@ def reset_rows(*, preset):
     state = {"changed": False}
 
     def mutate(section):
-        carried = _carry_combo_rows_into(section)
         name = section["active"]
         rows, previous = _combo_maps(section)
         preset_rows = rows.get(name)
         if not preset_rows:
-            if carried or "rows" not in section:
-                return _clean_combo_maps(section, rows, previous)
             return None
         changed_rows = []
         for row in list(preset_rows):

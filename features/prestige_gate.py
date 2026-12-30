@@ -49,7 +49,7 @@ PR #300). Then, per limit:
                  least `min_run_s` old, the check step's own minimum.
 
 `early_check_level` is the level the `prestige_level` watcher asks an earlier
-check for. It replaces `prestige.mode_level` (store version 7).
+check for. It replaces `prestige.mode_level` (store version 8).
 """
 from dataclasses import dataclass
 

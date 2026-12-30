@@ -551,7 +551,6 @@ class ExpBuffDetectorTests(unittest.TestCase):
                         mock.patch.object(state, "exp_buff_seen_ts", 0.0, create=True),
                         mock.patch.object(state, "star_buff_seen_ts", 0.0, create=True),
                         mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
-                        mock.patch.object(s, "EXP_BUFF_AUTOFIRE", True, create=True),
                         mock.patch.object(floors, "_applied", None),
                         mock.patch.object(buff_zone, "bot_log")]
         self.log = [p.start() for p in self.patches][-1]
@@ -607,23 +606,16 @@ class ExpBuffDetectorTests(unittest.TestCase):
         floors.note_buffs(self.gray("no_star_gen_buff.png"), now=241.0)
         self.assertFalse(floors.star_buff_active(241.0))
 
-    def test_rising_edge_queues_the_floor_manager_unless_exp_is_on(self):
+    def test_the_rising_edge_is_logged_and_queues_nothing(self):
+        """The detector keeps the buff state fresh and logs the start; it never
+        hits, so no floor manager run is queued for the buff."""
         on, off = frame("exp_3x_buff_floor58.png"), frame("no_star_gen_buff.png")
         out = [buff_zone.exp_buff_detect(make_frame(i, ts=1000.0 + k))
                for k, i in enumerate([off, on, on, on])]
-        self.assertEqual(out, [None, None, "3x Experience buff started", None])
-        buff_zone.reset()
-        with mock.patch.object(floors, "_applied", "exp"):
-            out = [buff_zone.exp_buff_detect(make_frame(i, ts=2000.0 + k))
-                   for k, i in enumerate([off, on, on])]
-        self.assertEqual(out, [None, None, None])          # logged, no trigger
-        buff_zone.reset()
-        with mock.patch.object(s, "EXP_BUFF_AUTOFIRE", False, create=True):
-            out = [buff_zone.exp_buff_detect(make_frame(i, ts=3000.0 + k))
-                   for k, i in enumerate([off, on, on])]
-        self.assertEqual(out, [None, None, None])
-        texts = " ".join(str(c.args[0]) for c in self.log.call_args_list)
-        self.assertIn("3x Experience buff started", texts)
+        self.assertEqual(out, [None, None, None, None])
+        texts = [str(c.args[0]) for c in self.log.call_args_list]
+        self.assertEqual(sum("3x Experience buff started" in t for t in texts), 1)
+        self.assertGreater(state.exp_buff_seen_ts, 0.0)
 
     def test_mode_off_does_nothing(self):
         with mock.patch.object(s, "BUFF_ZONE_MODE", "off", create=True):

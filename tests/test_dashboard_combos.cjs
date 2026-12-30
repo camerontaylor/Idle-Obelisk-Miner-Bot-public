@@ -36,7 +36,7 @@ function payload(over = {}) {
   const otherValue = row({steps: [{from: 43, extra: {clicks: 4}}]});
   const veins = row({auto: 'veinmorph', drones: ['veinseeker', 'void', 'elixir']});
   const data = {
-    ok: true, actuate: true, preset: 'deep', bombs: BOMBS, suits: SUITS,
+    ok: true, preset: 'deep', bombs: BOMBS, suits: SUITS,
     pulses: ['transmuter', 'off'], clicks_max: 12, max_suits: 3, max_steps: 8,
     rows: [
       {id: 'star', label: 'Star floor', value: row({drones: ['elixir', 'bombbear', 'starburst']}),
@@ -212,7 +212,7 @@ test('the card renders four rows, what is in use, and every setting with its own
   const saved = () => ctx.els['combo-saved'].innerHTML;
   assert.match(top(), /role="switch"[^>]*aria-checked="true"[^>]*data-act="switching"/);
   assert.match(top(), /All drones pause below floor 55\./);
-  assert.doesNotMatch(top(), /Reset all|Old rules in use/);
+  assert.doesNotMatch(top(), /Reset all/);
   const names = ['Star floor', 'Target ore', 'Target veins', 'Everything else'].map(name => rows().indexOf(name));
   assert.deepEqual(names, [...names].sort((a, b) => a - b));
   assert.ok(names[0] >= 0);
@@ -248,13 +248,6 @@ test('the card renders four rows, what is in use, and every setting with its own
   assert.doesNotMatch(rows(), /cbo-badge-now/);
   assert.doesNotMatch(top(), /All drones pause/);
   assert.match(top(), /Off: the drones below are not put on\./);
-  value(ctx, 'comboData.actuate = false; cboRender();');
-  assert.match(top(), /Old rules in use/);
-  for (const act of ['bomb', 'drone', 'pulse', 'clicks-plus', 'floor', 'add-step', 'copy']) {
-    assert.doesNotMatch(rows(), new RegExp(`data-act="${act}"(?![^>]*disabled)`), act);
-  }
-  assert.match(saved(), /data-act="delete-saved"[^>]*disabled/);
-  assert.match(saved(), /data-act="reset-all"[^>]*disabled/);
 });
 
 test('bombs are radio tiles in the API order with icons; drones are checkboxes that stop at the limit', () => {

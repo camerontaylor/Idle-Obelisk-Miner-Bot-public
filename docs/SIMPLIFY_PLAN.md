@@ -231,7 +231,7 @@ buy halves of R13, change 2 of R8 and most of R12's readers.
 As built:
 
 - Fields `prestige.after_minutes` (0 to 10080) and `prestige.at_floor` (0 to
-  999), store version 7. `prestige_gate.limits_due` is the one reader; the
+  999), store version 8. `prestige_gate.limits_due` is the one reader; the
   `prestige_check` step asks it on all three of its paths (level, XP, stall)
   after the target hold and before the buff hold. A limit only ever turns
   "not due" into "due", and only while the rule is `level` or `xp`.

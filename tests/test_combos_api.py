@@ -12,8 +12,8 @@ from flask import Flask
 import config.app_state as state
 import config.settings as s
 from config import registry, strategies
-from features import arbiter, beliefs, workflows
-from features.policy import combos, combos_legacy as cl, strategy
+from features import arbiter, workflows
+from features.policy import combos, strategy
 from web import combos_api as api
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,10 +23,9 @@ def default_row(preset="deep", row="star"):
     return combos.validate_row(strategies.COMBO_ROWS[preset][row])
 
 
-def legacy_rows(section, preset="deep"):
-    settings = {name: getattr(s, name) for name in cl.SETTING_NAMES
-                if getattr(s, name, None) is not None}
-    return cl.rows_from_legacy(settings, section, preset)
+def preset_rows(preset="deep"):
+    """The rows a store without stored rows answers with."""
+    return {row: default_row(preset, row) for row in combos.ROWS}
 
 
 class CombosApiTestCase(unittest.TestCase):
@@ -42,7 +41,6 @@ class CombosApiTestCase(unittest.TestCase):
         self.logs = []
         self.warnings = []
         self.queued = []
-        self.actuate = True
         self.latest = {"decision": {"floor": None, "floor_exact": False}}
         self.real_vein_last_floor = api._vein_last_floor
 
@@ -65,10 +63,7 @@ class CombosApiTestCase(unittest.TestCase):
                   mock.patch("core.file_logger.bot_log",
                              lambda message, *a, **k: self.logs.append(message)),
                   mock.patch("web.combos_api._vein_last_floor", return_value=78),
-                  mock.patch.object(arbiter, "latest", side_effect=lambda *a, **k: self.latest),
-                  mock.patch(
-                      "web.combos_api._actuate",
-                      side_effect=lambda: self.actuate)):
+                  mock.patch.object(arbiter, "latest", side_effect=lambda *a, **k: self.latest)):
             p.start()
             self.addCleanup(p.stop)
         app = Flask(__name__)
@@ -109,7 +104,7 @@ class CombosApiTestCase(unittest.TestCase):
     def test_get_lists_the_choices_from_game_and_strategy_and_the_four_rows(self):
         data = self.get()
         self.assertTrue(data["ok"])
-        self.assertTrue(data["actuate"])
+        self.assertNotIn("actuate", data)
         self.assertEqual(data["preset"], "deep")
         self.assertEqual([b["id"] for b in data["bombs"]], list(combos.AUTO_CHOICES))
         for bomb in data["bombs"]:
@@ -134,7 +129,7 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual([row["id"] for row in data["rows"]], list(combos.ROWS))
         self.assertEqual([row["label"] for row in data["rows"]],
                          ["Star floor", "Target ore", "Target veins", "Everything else"])
-        expected = legacy_rows(self.section)
+        expected = preset_rows()
         for row in data["rows"]:
             self.assertEqual(row["value"], expected[row["id"]])
             self.assertEqual(row["preset_value"], default_row("deep", row["id"]))
@@ -151,15 +146,6 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual(data["vein_swaps"], list(combos.VEIN_SWAP_CHOICES))
         self.assertNotIn("veinmorph", data["vein_swaps"])
 
-    def test_get_caches_the_legacy_row_derivation_across_polls(self):
-        with mock.patch.object(beliefs, "_combo_cache", {}), \
-                mock.patch.object(cl, "rows_from_legacy",
-                                  wraps=cl.rows_from_legacy) as rows:
-            first = self.get()
-            second = self.get()
-        self.assertEqual(rows.call_count, 1)
-        self.assertEqual(first["rows"], second["rows"])
-
     def test_get_reports_the_pause_and_switching_and_the_active_preset(self):
         strategy.set_active("leveling")
         strategy.set_field("drones.switching", False)
@@ -168,7 +154,7 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual(data["preset"], "leveling")
         self.assertFalse(data["switching"])
         self.assertEqual(data["drone_pause_below"], 60)
-        expected = legacy_rows({"active": "leveling", "overrides": {}}, "leveling")
+        expected = preset_rows("leveling")
         self.assertEqual(data["rows"][0]["value"], expected["star"])
         self.assertEqual(data["rows"][0]["preset_value"], default_row("leveling", "star"))
 
@@ -243,7 +229,7 @@ class CombosApiTestCase(unittest.TestCase):
         star = next(row for row in data["rows"] if row["id"] == "star")
         self.assertTrue(star["changed"])
         self.assertEqual(star["value"], value)
-        expected = legacy_rows(self.section)["star"]
+        expected = preset_rows()["star"]
         self.assertEqual(star["previous"], expected)
         stored = self.saved()
         self.assertEqual(stored["rows"]["deep"]["star"], value)
@@ -320,18 +306,6 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), after_switch)
         self.assertEqual(self.queued, [])
 
-    def test_the_card_defaults_are_read_only_while_actuate_is_off(self):
-        self.actuate = False
-        before = self.path.read_text(encoding="utf-8")
-        for r in (self.put_defaults({"clicks": 1}),
-                  self.client.delete("/api/combos/defaults", json={"preset": "deep"})):
-            self.assertEqual(r.status_code, 409, r.get_json())
-            payload = r.get_json()
-            self.assertFalse(payload["ok"])
-            self.assertIn("read-only", payload["error"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual(self.queued, [])
-
     def test_a_row_may_leave_its_clicks_to_the_card(self):
         value = default_row("deep", "star")
         value.pop("extra", None)
@@ -345,7 +319,7 @@ class CombosApiTestCase(unittest.TestCase):
     def test_row_route_status_codes(self):
         value = self.custom_star()
         before = self.path.read_text(encoding="utf-8")
-        # 404 for an unknown row, on both methods, before touching actuate.
+        # 404 for an unknown row, on both methods.
         for r in (self.put_row("nope", value), self.delete_row("nope")):
             self.assertEqual(r.status_code, 404)
             self.assertFalse(r.get_json()["ok"])
@@ -383,35 +357,6 @@ class CombosApiTestCase(unittest.TestCase):
             self.assertTrue(payload["stale"])
             self.assertIn("preset", payload["error"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), after_switch)
-        self.assertEqual(self.queued, [])
-
-    def test_read_only_when_actuate_is_off_refuses_every_row_change(self):
-        self.actuate = False
-        data = self.get()
-        self.assertFalse(data["actuate"])
-        before = self.path.read_text(encoding="utf-8")
-        value = self.custom_star()
-        for r in (self.put_row("star", value),
-                  self.delete_row("star"),
-                  self.client.delete("/api/combos", json={"preset": "deep"})):
-            self.assertEqual(r.status_code, 409, r.get_json())
-            payload = r.get_json()
-            self.assertFalse(payload["ok"])
-            self.assertNotIn("stale", payload)
-            self.assertIn("read-only", payload["error"])
-            self.assertIn("COMBO_ROWS_ACTUATE", payload["error"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertEqual(self.queued, [])
-        # Saved-combo routes are behind the same switch as the row routes.
-        saved_value = self.custom_star()
-        for r in (self.put_saved("hold", saved_value), self.delete_saved("hold")):
-            self.assertEqual(r.status_code, 409, r.get_json())
-            payload = r.get_json()
-            self.assertFalse(payload["ok"])
-            self.assertNotIn("stale", payload)
-            self.assertIn("read-only", payload["error"])
-            self.assertIn("COMBO_ROWS_ACTUATE", payload["error"])
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
         self.assertEqual(self.queued, [])
 
     def test_saved_combo_routes_names_with_slashes_and_status_codes(self):
@@ -501,15 +446,12 @@ class CombosApiTestCase(unittest.TestCase):
         self.assertTrue(any("the workflow queue refused it" in line
                             for line in self.logs), self.logs)
 
-    def test_the_registry_has_the_live_tuning_switch_off_by_default(self):
-        setting = registry.by_key("COMBO_ROWS_ACTUATE")
-        self.assertIsNotNone(setting)
-        self.assertEqual((setting.section, setting.kind, setting.default),
-                         ("tuning", "bool", False))
-        self.assertIn("COMBO_ROWS_ACTUATE", registry.LIVE_KEYS)
-        self.assertEqual(setting.hint,
-                         "on: the Bombs & drones card decides; off: the old rules "
-                         "decide and the card is read-only")
+    def test_the_card_has_no_switch_setting(self):
+        """The rows always decide: no setting turns the card read-only."""
+        self.assertNotIn("COMBO_ROWS_ACTUATE", {setting.key for setting in registry.SETTINGS})
+        self.assertNotIn("COMBO_ROWS_ACTUATE", registry.LIVE_KEYS)
+        self.assertFalse(hasattr(s, "COMBO_ROWS_ACTUATE"))
+        self.assertFalse(hasattr(api, "_actuate"))
 
     def test_saved_combo_writes_refuse_a_missing_store_or_section_and_leave_the_file(self):
         value = self.custom_star()

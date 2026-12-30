@@ -19,11 +19,7 @@ GOLDEN = Path(__file__).parent / "golden" / "bombs_section.json"
 PROBES = [0, 1, 2, 50, 1050, 100000, 100001, 1000000, 1000001, -1, 1.5, 0.5, True, False,
           "x", "", "grainbow", "rainbow", "golden", "Grainbow", None, [], [1], {},
           float("inf"), float("nan")]
-OVERRIDES = {"bombs": {
-    "BOMB_EXCESS_CLEAR": True, "BOMB_DESTRUCT_ON": False,
-    "BOMB_DESTRUCT_FLOOR": 9, "BOMB_DESTRUCT_MIN": 4,
-    "DEEP_RESOURCE_BOMBS": "plenty", "PLENTY_FIRST": "on",
-    "EXP_MIN_FLOOR": 61}}
+OVERRIDES = {"bombs": {"BOMB_EXCESS_CLEAR": True, "BOMB_DESTRUCT_MIN": 4}}
 
 
 def probe_label(value):
@@ -89,12 +85,15 @@ class RegistryShape(unittest.TestCase):
             self.assertTrue(field["hint"], field["key"])
             self.assertIn("default", field)
             self.assertFalse(field["restart_required"])    # live since 2026-12-10 (registry.LIVE_KEYS)
-        mode = next(f for f in schema["fields"] if f["key"] == "DEEP_RESOURCE_BOMBS")
-        self.assertEqual(mode["kind"], "choice")
-        self.assertEqual(mode["choices"], ["transmuter+plenty", "plenty+transmuter", "plenty"])
-        # PR 1 of docs/COMBO_ROWS_PLAN.md removed the Grainbow settings.
-        self.assertNotIn("BOMB_FARM_PULSE", [f["key"] for f in schema["fields"]])
-        self.assertFalse([f["key"] for f in schema["fields"] if f["key"].startswith("BOMB_GRAINBOW")])
+        self.assertEqual(keys, ["BOMB_EXCESS_CLEAR", "BOMB_DESTRUCT_MIN"])
+        kinds = {f["key"]: f["kind"] for f in schema["fields"]}
+        self.assertEqual(kinds, {"BOMB_EXCESS_CLEAR": "bool", "BOMB_DESTRUCT_MIN": "int"})
+        # The Grainbow settings and the settings of the old bomb rules are not
+        # in the section (docs/COMBO_ROWS_PLAN.md).
+        self.assertNotIn("BOMB_FARM_PULSE", keys)
+        self.assertFalse([key for key in keys if key.startswith("BOMB_GRAINBOW")])
+        self.assertFalse({"BOMB_DESTRUCT_ON", "BOMB_DESTRUCT_FLOOR", "DEEP_RESOURCE_BOMBS",
+                          "PLENTY_FIRST", "EXP_MIN_FLOOR"} & set(keys))
 
     def test_schema_defaults_equal_settings_module(self):
         from config import registry, settings as s

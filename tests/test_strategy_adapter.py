@@ -24,12 +24,12 @@ SWITCHES = (("on", True), ("off", False), ("missing", None))
 # The phase 4a floor activities each transitional floor mode stands for
 # (a literal reference on purpose: the adapter must not edit its own answer).
 FLOOR_ACTIVITIES = {
-    "progression": {"star_park", "star_follow", "vein_spend", "hold"},
-    "pets": {"star_park", "star_follow", "vein_spend", "hold"},
-    "happybot": {"star_park", "star_follow", "vein_spend", "hold"},
-    "stars": {"star_park", "star_follow", "vein_spend"},
-    "veinmorph": {"star_park", "star_follow", "vein_spend"},
-    "contracts": {"star_park", "vein_spend"},
+    "progression": {"star_park", "star_follow", "hold"},
+    "pets": {"star_park", "star_follow", "hold"},
+    "happybot": {"star_park", "star_follow", "hold"},
+    "stars": {"star_park", "star_follow"},
+    "veinmorph": {"star_park", "star_follow"},
+    "contracts": {"star_park"},
     "leveling": set(),
 }
 
@@ -160,10 +160,6 @@ class ParityGridTest(unittest.TestCase):
             wants.add("delve")
         wants |= FLOOR_ACTIVITIES[mode]
         self.assertEqual(record.activities, frozenset(wants))
-        self.assertEqual(record.bombs.exp.rule,
-                         "tiers_happybot" if old_happybot_mode() else "exp_gain_gate")
-        self.assertEqual(record.bombs.exp.floor_estimate_ok, old_happybot_mode())
-        self.assertEqual(record.bombs.exp.first, prestige)
         pets = mode in ("pets", "happybot")
         self.assertEqual((record.buy.upgrades, record.buy.buy_all_unlimited,
                           record.buy.craft_buy_before_prestige, record.buy.buy_all_passes,
@@ -171,14 +167,11 @@ class ParityGridTest(unittest.TestCase):
                          (bool(getattr(s, "CRAFT_BUY_UPGRADES", True)), pets, pets,
                           int(getattr(s, "BUY_ALL_PASSES", 0) or 0), "deep", bool(getattr(s, "SELL_SURPLUS", False)),
                           ("transmuter",) if getattr(s, "PRESTIGE_TRANSMUTER", False) else ()))
-        # active_priority keeps its run-state hysteresis; outside veinmorph it
-        # resolves pets / happybot to progression, and veinmorph to stars or
-        # contracts by the Veinmorpher state (here contracts, none read).
-        floors._vein_stars = False
-        floors._last_vein = None
+        # active_priority folds pets / happybot into progression and veinmorph
+        # into stars (plain star following); every other mode is itself.
         self.assertEqual(floors.active_priority(),
                          "progression" if mode in ("pets", "happybot") else
-                         "contracts" if mode == "veinmorph" else mode)
+                         "stars" if mode == "veinmorph" else mode)
 
 
 class ReviewFollowupTest(unittest.TestCase):
@@ -250,7 +243,6 @@ class ReviewFollowupTest(unittest.TestCase):
         self.assertEqual(record.prestige.at_level, 0)
         self.assertEqual(record.floor_mode, "happybot")
         self.assertTrue(record.buy.buy_all_unlimited)
-        self.assertEqual(record.bombs.exp.rule, "tiers_happybot")
         self.assertFalse(prestige_gate.prestige_allowed()[0])
 
     def test_unknown_rule_strings_are_refused(self):
@@ -260,13 +252,11 @@ class ReviewFollowupTest(unittest.TestCase):
                 allowed, why = prestige_gate.prestige_allowed()
             self.assertFalse(allowed, rule)
             self.assertIn(rule, why)
-        # Only the two known rules make a prestige run. The tables read it
-        # from the strategy record (Facts.prestige); the arbiter's legacy
-        # prestige_on flag is gone (audit 2026-12-13, D6).
+        # Only the two known rules make a prestige run: `facts.is_prestige` is
+        # the one definition the tables and the activity claims share.
         from features.policy import facts
         for rule, want in (("never", False), ("banana", False), ("level", True), ("xp", True)):
-            b = {"strategy": beliefs.Belief({"prestige": {"rule": rule}}, "test")}
-            self.assertEqual(facts.build(b, b["strategy"].value).prestige, want, rule)
+            self.assertEqual(facts.is_prestige(rule), want, rule)
 
     def test_enabled_must_be_exactly_true(self):
         self.apply(auto=None)
@@ -303,9 +293,9 @@ class RecordShapeTest(unittest.TestCase):
     def test_as_dict_is_json_safe_and_carries_the_fields(self):
         data = policy.current().as_dict()
         json.dumps(data)   # no frozenset or dataclass left
-        self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "bombs", "chain",
+        self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "chain",
                                      "drones", "buy"})
-        self.assertEqual(set(data["drones"]), {"protocol", "switching", "pause_below_floor"})
+        self.assertEqual(set(data["drones"]), {"switching", "pause_below_floor"})
         self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "after_minutes", "at_floor"})
         self.assertIsInstance(data["activities"], list)
         self.assertTrue(all(isinstance(a, str) for a in data["activities"]))

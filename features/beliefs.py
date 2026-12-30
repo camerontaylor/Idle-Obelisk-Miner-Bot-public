@@ -20,7 +20,6 @@ timestamp gets "unchanged since" (the first snapshot that saw the value),
 `source` ends in "(memory)". Only the shadow check updates that memory;
 snapshot(remember=False) (the dashboard) is read-only.
 """
-import copy
 import time
 from dataclasses import dataclass
 
@@ -132,12 +131,10 @@ def floor_beliefs(r):
     counts.update({k: floors._last_early.get(k) for k in ("plenty", "transmuter")})
     counts.update({k: floors._last_destruct.get(k) for k in ("mega", "infinity")})
     counts["veinmorph"] = floors._last_vein
-    # The transmute hold already runs when the previous decision carried its
-    # hand (owner 2026-12-13): its bombs then spend down to 0; to begin, each
-    # needs stocks.start (hold_bands.stocked).
+    # The Transmuter pulse already runs when the previous decision carried its
+    # hand (owner 2026-12-13): the stock is then spent down to 0; to begin it
+    # needs stocks.start (combos.pulse_stocked).
     out["hold_running"] = Belief(hold_running(now), "the previous auto-fire decision", None, True)
-    # the bomb transmute+pulse pulses by hand (the suit rows count it as in use)
-    out["hold_pulse"] = Belief(hold_pulse(now), "the previous auto-fire decision's hand", None, True)
     read = floors._panel_read_ts or None
     fresh = read is not None and now - read <= COUNT_STALE_S
     for name in BOMBS:
@@ -155,15 +152,6 @@ def hold_running(now=None):
         return floors.hold_running(now)
     except Exception:
         return False
-
-
-def hold_pulse(now=None):
-    """floors.hold_pulse(): the bomb the running transmute+pulse hold pulses, or None."""
-    try:
-        from features import floors
-        return floors.hold_pulse(now)
-    except Exception:
-        return None
 
 
 def flag_beliefs(r):
@@ -262,65 +250,27 @@ def veins_last_floor(setting):
     return last if last is not None else setting
 
 
-def config_belief(step=None):
-    """Settings and the exp_autofire step parameters the policy reads."""
+def config_belief():
+    """The settings the policy reads: the activity table (star floors, the
+    hold floors, the Deep Delve hold), the combo rows (the pulse's start
+    stock, the destructive bombs' minimum, the last vein floor and the bomb
+    that replaces the Veinmorpher past it) and the mine-hold field."""
     from features import floors
-    step = dict(step or {})
     cfg = {
-        "tiers": step.get("tiers"),
-        "resource_bombs": step.get("resource_bombs", True),
-        "resource_min": step.get("resource_min"),
-        "excess": int(getattr(s, "BOMB_EXCESS", 1050)),
-        "excess_range": int(getattr(s, "BOMB_EXCESS_RANGE", 100)),
-        "stocks_start": int(getattr(s, "BOMB_EXCESS_START",
-                                       getattr(s, "BOMB_EXCESS_RANGE", 100)) or 0),
-        "stocks_overrides": str(getattr(s, "BOMB_EXCESS_OVERRIDES", "") or ""),
-        # through floors.destruct_floor(), not the setting: BOMB_DESTRUCT_ON can
-        # turn the depth rule off, and the beliefs must carry the number the
-        # decision actually used. `deep_floor` is the floor itself, which the
-        # switch does not move, for the rules that mean "where deep begins"
-        # rather than "where Mega replaces Plenty" (owner 2026-12-27).
-        "destruct_floor": floors.destruct_floor(),
-        "deep_floor": floors.deep_floor(),
+        # stocks.start: a pulse begins from this many Transmuter charges
+        "stocks_start": int(getattr(s, "BOMB_EXCESS_START", 100) or 0),
         "destruct_min": int(getattr(s, "BOMB_DESTRUCT_MIN", 50)),
         "mine_holds": str(getattr(s, "MINE_HOLDS", "off")).strip().lower() == "on",
-        "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 0) or 0),
-        "mine_holds_bomb_min": int(getattr(s, "MINE_HOLDS_BOMB_MIN", 300)),
-        "star_exp_min_floor": int(getattr(s, "STAR_EXP_MIN_FLOOR", 25)),
-        "veinmorph_min_floor": int(getattr(s, "VEINMORPH_MIN_FLOOR", 0) or 0),
-        # owner 2026-12-11: the Exp Bomb on auto-fire while the 3x Experience buff is on
-        "exp_buff_autofire": bool(getattr(s, "EXP_BUFF_AUTOFIRE", True)),
-        # owner 2026-12-12 (adopted TRANSMUTE_HOLD=long): the hold's pick is
-        # Plenty; TRANSMUTE_HOLD_FORCE=hold_floor applies it on the hold floor
-        "transmute_hold": str(getattr(s, "TRANSMUTE_HOLD", "off")).strip().lower(),
-        "transmute_hold_force": str(getattr(s, "TRANSMUTE_HOLD_FORCE", "off")).strip().lower(),
-        # owner 2026-12-12: the hold's worker holds only from this floor, so the
-        # table's Plenty swap belongs to those floors too (floors.transmute_hold_here)
-        "transmute_hold_min_floor": int(getattr(s, "TRANSMUTE_HOLD_MIN_FLOOR", 0) or 0),
-        # coordinator 2026-12-12 (docs/INVERTED_HOLD.md 4): the floor picks the
-        # hold mode ("" = the legacy pair above); inverted presses this bomb
-        "transmute_hold_bands": str(getattr(s, "TRANSMUTE_HOLD_BANDS", "") or ""),
-        "transmute_hold_hand_bomb": str(getattr(s, "TRANSMUTE_HOLD_HAND_BOMB", "plenty") or "plenty"),
-        # owner 2026-12-12 (live 68ce27a): no Exp Bomb below EXP_MIN_FLOOR
-        # owner 2026-12-12 (live 5bd9c50): the deep run's resource bombs and their rank
-        "deep_resource_bombs": str(getattr(s, "DEEP_RESOURCE_BOMBS", "transmuter+plenty")),
-        # owner 2026-12-13: Plenty before the Veinmorpher (deep runs)
-        "plenty_first": str(getattr(s, "PLENTY_FIRST", "off")).strip().lower() == "on",
-        "exp_min_floor": int(getattr(s, "EXP_MIN_FLOOR", 0) or 0),
+        "mine_holds_min_floor": int(getattr(s, "MINE_HOLDS_MIN_FLOOR", 90) or 0),
     }
-    try:   # Veinmorpher (owner 2026-12-06): vein floors and the star tracking preference
-        from features import floors
+    try:   # star floors: the account's vein limit, the chase switch and the zone
         cfg["star_max_floor"] = floors.star_max_floor()
         cfg["star_chase_maxed"] = floors.chase_maxed()
-        cfg["star_prefer"] = floors.vein_prefer()
-        # Phase 4a: the star zone (STAR_PREFER_ZONE, with auto's target-vein
-        # fallback then the deepest floor) and the excess-Veinmorpher latch
-        # read without moving it (phase 3a review follow-up 2).
+        # the star zone (STAR_PREFER_ZONE, with auto's target-vein fallback
+        # then the deepest floor)
         cfg["star_zone"] = floors.star_prefer(floors.STAR_PREFER_DEFAULT)[0]
-        cfg["vein_excess"] = bool(floors.vein_excess_peek())
     except Exception:
-        cfg["star_max_floor"], cfg["star_prefer"] = None, None
-        cfg["star_zone"], cfg["vein_excess"] = None, None
+        cfg["star_max_floor"], cfg["star_zone"] = None, None
     cfg["veins_last_floor"] = veins_last_floor(cfg["star_max_floor"])
     try:   # owner 2026-12-28: the card's replacement for the Veinmorpher past
         # the last vein floor (combos fixed rule 1); the repo default on any
@@ -331,55 +281,18 @@ def config_belief(step=None):
         from config import strategies as _strategies
         cfg["vein_swap"] = _strategies.COMBO_DEFAULTS["vein_swap"]
     # The Deep Delve hold: one source for the claim's expiry, the actuator's
-    # `floor_hold_until` and its landed-jump tolerance (audit B8). Phase 4b
-    # removed the click_template `hold_floor_s` side effect, so the workflow
-    # option no longer sets this; `activities` owns the default.
+    # `floor_hold_until` and its landed-jump tolerance (audit B8).
     from features.policy.activities import DEFAULT_DELVE_HOLD_S
     cfg["delve_hold_s"] = DEFAULT_DELVE_HOLD_S
-    try:   # owner 2026-12-09: the Exp Bomb waits for this run's Exp Gain
-        # econ.exp_gain_ready() lazily loads the per-run metrics file once
-        # (`_loaded`); that is an idempotent load of this process's own state
-        # from disk, not a decision or a screen read (review follow-up 2).
-        from features import econ
-        cfg["exp_gain_ready"] = bool(econ.exp_gain_ready())
-        # the Exp Bomb's gate compares these with the strategy's
-        # after_exp_gain (policy/autofire._exp_gate, owner 2026-12-15)
-        cfg["exp_gain_level"] = econ.exp_gain_level()
-        cfg["exp_gain_released"] = bool(econ.released())
-    except Exception:
-        cfg["exp_gain_ready"] = None    # unknown: the table does not block Exp
-        cfg["exp_gain_level"], cfg["exp_gain_released"] = None, None
-    try:   # the hold floors the table's activity claims know: DEEP_HOLD_FLOOR
-        # (owner turned the floor 65 hold off 2026-12-12, df09028: 0 means
-        # off) and the prestige run's climb floor. climb_floor() only reads a
-        # setting; the once-per-run "floor reached" log is in note_floor().
-        from features import floors
+    try:   # the hold floors the activity claims know: DEEP_HOLD_FLOOR (owner
+        # turned the floor 65 hold off 2026-12-12, df09028: 0 means off) and
+        # the prestige run's climb floor. climb_floor() only reads a setting;
+        # the once-per-run "floor reached" log is in note_floor().
         cfg["deep_hold_floor"] = int(floors.deep_hold_floor() or 0)
         cfg["climb_floor"] = int(floors.climb_floor())
     except Exception:
         cfg["deep_hold_floor"], cfg["climb_floor"] = 0, 0
-    try:   # owner 2026-12-12: in delve_stars a target yields its farm floor
-        # while the Veinmorpher is in excess (features/targets.release), so the
-        # claims must not keep target farming first on that tick. `peek=True`
-        # (review follow-up 2): the shadow path must not move the live
-        # `floors._vein_stars` latch or write the `[FLOORS]` transition log.
-        from features import floors
-        cfg["vein_yield"] = bool(floors.vein_yield(peek=True))
-    except Exception:
-        cfg["vein_yield"] = False
-    return Belief(cfg, "settings + exp_autofire step", None)
-
-
-def saving_belief(r, resource_min):
-    """targets.saving() (only consulted by legacy when resource_min is set)."""
-    if resource_min is None:
-        return Belief("", "not consulted (resource_min unset)", None)
-    try:
-        from features import targets
-        value = targets.saving()
-    except Exception as exc:
-        return Belief("", f"targets.saving failed: {type(exc).__name__}", None, False)
-    return r.memory("saving", value, "targets.saving()")
+    return Belief(cfg, "settings", None)
 
 
 _MISSING = object()
@@ -397,19 +310,7 @@ def strategy_belief(record=_MISSING):
         return Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
 
 
-_combo_cache = {}       # (preset, frozen overrides, frozen settings) -> rows
 _combo_errors = set()   # distinct error messages already logged
-
-
-def _freeze(value):
-    """A hashable copy of a settings or strategy field value."""
-    if isinstance(value, dict):
-        return tuple(sorted((key, _freeze(item)) for key, item in value.items()))
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze(item) for item in value)
-    if isinstance(value, set):
-        return tuple(sorted((_freeze(item) for item in value), key=repr))
-    return value
 
 
 def _combo_error(message):
@@ -422,55 +323,6 @@ def _combo_error(message):
             pass
 
 
-def combo_actuate():
-    """COMBO_ROWS_ACTUATE read once for this snapshot (live)."""
-    try:
-        from features.policy import strategy
-        return bool(strategy.combo_rows_actuate())
-    except Exception:
-        return bool(getattr(s, "COMBO_ROWS_ACTUATE", False))
-
-
-def _combo_settings_snapshot(combos_legacy):
-    """The old settings the carry-over reads, taken once and frozen for the
-    cache key. Missing attributes count as absent, not registry defaults."""
-    settings, frozen = {}, []
-    for name in combos_legacy.SETTING_NAMES:
-        value = getattr(s, name, _MISSING)
-        if value is _MISSING:
-            frozen.append((name, False, None))
-        else:
-            settings[name] = value
-            frozen.append((name, True, _freeze(value)))
-    return settings, tuple(frozen)
-
-
-def legacy_rows_cached(section, preset):
-    """`rows_from_legacy` for one preset through the shared combo cache.
-
-    The cache key is the preset, its stored overrides and a frozen snapshot of
-    every old setting, so a settings or override change derives again while
-    repeated polls of the card or check reuse one answer. Returns a deep copy
-    so callers cannot mutate the cached rows."""
-    from config import strategies
-    from features.policy import combos_legacy
-    if not isinstance(section, dict):
-        section = {}
-    if preset not in strategies.COMBO_ROWS:
-        raise ValueError(f"unknown combo row preset {preset!r}")
-    overrides = section.get("overrides")
-    overrides = overrides if isinstance(overrides, dict) else {}
-    settings, frozen = _combo_settings_snapshot(combos_legacy)
-    key = (preset, _freeze(overrides.get(preset)), frozen)
-    entry = _combo_cache.get(key)
-    if entry is None:
-        entry = combos_legacy.rows_from_legacy(settings, section, preset)
-        if len(_combo_cache) >= 128:
-            _combo_cache.clear()
-        _combo_cache[key] = entry
-    return copy.deepcopy(entry)
-
-
 def _rows_with_defaults(rows, section):
     """Every row with the card's clicks default written in where the row names
     no `extra` of its own (docs/COMBO_ROWS_PLAN.md section 4). Done once here,
@@ -480,75 +332,48 @@ def _rows_with_defaults(rows, section):
     return {name: combos.with_defaults(row, defaults) for name, row in rows.items()}
 
 
-def combo_rows_belief(actuate=None, migrate=False, record=_MISSING, section=_MISSING,
-                      genuine=_MISSING):
-    """The combo rows for the active preset and where they came from.
+def combo_rows_belief(record=_MISSING, section=_MISSING, genuine=_MISSING):
+    """The combo rows for the active preset: the stored row where one exists,
+    else the preset's default (docs/COMBO_ROWS_PLAN.md section 11.2), each
+    with the card's clicks default written in.
 
-    Stored rows win whenever the store has the `rows` key, even empty
-    (docs/COMBO_ROWS_PLAN.md section 11.2). Without it the rows are derived
-    from the live legacy settings through the shared cache. `migrate=True`
-    (only the floor check's snapshot) writes every preset's rows when the
-    switch is on, from a genuinely read store only; a failed carry-over or
-    store writes no belief, logs one line per distinct error, falls back to
-    the old rules and is retried next call. A missing store or the fallback
-    with the switch on yields no rows belief and never writes."""
-    if actuate is None:
-        actuate = combo_actuate()
+    None when they cannot be read: an unknown preset, a row that does not
+    validate, or a strategy store that could not be read (the conservative
+    fallback record is not the owner's, so its rows are not used either). The
+    check then has no rows and keeps what is applied; one log line per
+    distinct error."""
     try:
         from config import strategies
         from features.policy import strategy
         if record is _MISSING:
             record = strategy.current()
             section = strategy._store_section()
-            if genuine is _MISSING:
-                genuine = strategy.store_available()
         elif section is _MISSING:
             section = None
         if genuine is _MISSING:
             genuine = strategy.store_available()
+        if not genuine:
+            return None
         if not isinstance(section, dict):
             section = {}
         preset = getattr(record, "name", None)
         if preset not in strategies.COMBO_ROWS:
             raise ValueError(f"unknown combo row preset {preset!r}")
-        if strategy.rows_stored(section):
-            return Belief(_rows_with_defaults(
-                strategy.effective_rows(preset, section), section),
-                "stored rows", None)
-        if actuate and not genuine:
-            return None
-        rows = legacy_rows_cached(section, preset)
-        if actuate and migrate:
-            rows_by_preset = {}
-            for name in strategies.PRESET_NAMES:
-                rows_by_preset[name] = (rows if name == preset else
-                                        legacy_rows_cached(section, name))
-            try:
-                strategy.store_rows(rows_by_preset)
-            except Exception as exc:
-                message = f"[COMBO] rows not stored: {type(exc).__name__}: {exc}"
-                _combo_error(message)
-                return None
-            _combo_cache.clear()
-            return Belief(_rows_with_defaults(rows, section), "stored rows", None)
-        return Belief(_rows_with_defaults(rows, section), "legacy settings", None)
+        return Belief(_rows_with_defaults(
+            strategy.effective_rows(preset, section), section), "stored rows", None)
     except Exception as exc:
         _combo_error(f"[COMBO] rows unavailable: {type(exc).__name__}: {exc}")
         return None
 
-def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_screen=False,
-             carry_rows=False):
-    """All beliefs as {key: Belief}. `step`: the exp_autofire step parameters
-    (tiers, resource_bombs, resource_min). `memory_from`: an earlier snapshot
+
+def snapshot(now=None, memory_from=None, remember=True, slot_from_screen=False):
+    """All beliefs as {key: Belief}. `memory_from`: an earlier snapshot
     whose MEMORY_KEYS are used instead, so a snapshot taken after a legacy
     check can be judged on the hysteresis memory that check started from.
     `remember` False: do not update the "unchanged since" memory.
     `slot_from_screen`: take the applied bomb from the slot the last
     manage_autofire saw (floors.last_trace, before it acted) when that is
-    recent; otherwise it is floors._applied, a guess.
-    `carry_rows`: the floor check's own snapshot passes True so a first check
-    with COMBO_ROWS_ACTUATE on writes the rows; every other snapshot defaults
-    off (read-only)."""
+    recent; otherwise it is floors._applied, a guess."""
     r = _Reader(time.time() if now is None else now, remember)
     r.slot_from_screen = slot_from_screen
     out = {}
@@ -556,8 +381,6 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     out.update(flag_beliefs(r))
     out.update(drone_beliefs(r))
     out.update(workflow_beliefs(r))
-    actuate = combo_actuate()
-    out["combo_actuate"] = Belief(actuate, "settings.COMBO_ROWS_ACTUATE", None, True)
     try:
         from features.policy import strategy
         record, section, genuine = strategy.current_snapshot_context()
@@ -565,10 +388,8 @@ def snapshot(now=None, step=None, memory_from=None, remember=True, slot_from_scr
     except Exception as exc:
         record, section, genuine = None, None, False
         out["strategy"] = Belief(None, f"strategy unavailable: {type(exc).__name__}", None, False)
-    out["cfg"] = config_belief(step)
-    out["saving"] = saving_belief(r, out["cfg"].value["resource_min"])
-    rows = combo_rows_belief(actuate, migrate=carry_rows, record=record, section=section,
-                             genuine=genuine)
+    out["cfg"] = config_belief()
+    rows = combo_rows_belief(record=record, section=section, genuine=genuine)
     if rows is not None:
         out["combo_rows"] = rows
     if memory_from:

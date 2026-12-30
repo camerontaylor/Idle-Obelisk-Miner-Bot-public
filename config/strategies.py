@@ -19,8 +19,7 @@ The store (section `strategy`):
      "overrides": {"<preset>": {"<dotted.field>": value}}}
 
 Only the fields below are stored. Fields the record derives keep no store
-entry: `prestige.source` (from the floor mode), `bombs.exp.rule` / `bombs.exp.floor_estimate_ok` (happybot's
-floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
+entry: `prestige.source` (from the floor mode), `chain.always_running`
 (buy.upgrades), `buy.buy_all_unlimited` / `buy.craft_buy_before_prestige`
 (the pets and happybot floor modes) and `buy.before_prestige` (from
 `buy.prestige_transmuter` and `buy.prestige_bomb`).
@@ -29,7 +28,7 @@ floor mode), `bombs.exp.first` (the prestige rule), `chain.always_running`
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
 
-Store version 7 (simplification plan S2, 2026-12-30) adds the prestige limits
+Store version 8 (simplification plan S2, 2026-12-30) adds the prestige limits
 `prestige.after_minutes` and `prestige.at_floor` (both 0: off) and retires
 `prestige.mode_level`: one level, `prestige.at_level`, is what the check
 prestiges at and what the level watcher asks an earlier check for.
@@ -38,6 +37,13 @@ Store version 3 adds `drones.pause_below_floor` (the retired settings key
 `DRONE_PAUSE_BELOW_FLOOR`, owner 2026-12-12); version 2 added the Chain and
 Drones rows. The migration carries explicit old values as per-preset
 overrides and leaves the old keys in the file until phase 6.
+
+Which bomb fires and which suits are worn is not a field here: the combo rows
+(`COMBO_ROWS`, `COMBO_DEFAULTS`; features/policy/combos.py) decide both, one
+row per situation. The bomb order, the star-park order, the Exp tiers, the
+suit protocols and the `vein_spend` activity went with the old rules (PR 5 of
+docs/COMBO_ROWS_PLAN.md); `RETIRED_FIELD_KEYS` names the stored keys that
+load quietly and are written no more.
 """
 from dataclasses import dataclass
 import math
@@ -58,8 +64,10 @@ FLOOR_MODE_CHOICES = ("setting", "progression", "stars", "contracts", "leveling"
 # migration or a saved floor_mode override persists them as the matching
 # activity overrides (features/policy/strategy.py). `hold` is off in the
 # never-prestige modes until DEEP_HOLD_FLOOR is set again (owner, 2026-12-12).
-_STAR = {"star_park": True, "star_follow": True, "vein_spend": True, "hold": False}
-_CLIMB_HOLD = {"star_park": True, "star_follow": True, "vein_spend": True, "hold": True}
+# `veinmorph` and `delve_stars` are plain star following since the Veinmorpher
+# excess rule went (docs/COMBO_ROWS_PLAN.md section 7).
+_STAR = {"star_park": True, "star_follow": True, "hold": False}
+_CLIMB_HOLD = {"star_park": True, "star_follow": True, "hold": True}
 FLOOR_MODE_ACTIVITIES = {
     "progression": _CLIMB_HOLD,
     "pets": _CLIMB_HOLD,
@@ -67,14 +75,13 @@ FLOOR_MODE_ACTIVITIES = {
     "stars": _STAR,
     "veinmorph": _STAR,
     "delve_stars": _STAR,
-    "contracts": {"star_park": True, "star_follow": False, "vein_spend": True, "hold": False},
-    "leveling": {"star_park": False, "star_follow": False, "vein_spend": False, "hold": False},
+    "contracts": {"star_park": True, "star_follow": False, "hold": False},
+    "leveling": {"star_park": False, "star_follow": False, "hold": False},
     # Platinize: permanent Stone star tracking, no climb hold.
     "platinize": _STAR,
 }
 ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
                    ("activities.star_follow", "star_follow"),
-                   ("activities.vein_spend", "vein_spend"),
                    ("activities.hold", "hold"))
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
@@ -87,11 +94,6 @@ PRESTIGING_PRESETS = ("prestige", "pets", "happybot")
 # still inherits.
 THRESHOLD_KEYS = frozenset({"prestige.at_level", "prestige.after_minutes",
                             "prestige.at_floor"})
-# Fields an older store may still hold. `prestige.mode_level` (the floor
-# mode's own level, pets and Happy-Bot) merged into `prestige.at_level` with
-# store version 7: the check always prestiged at `at_level`, so the saved
-# `at_level` stays and the second number is dropped on the read.
-RETIRED_FIELDS = ("prestige.mode_level",)
 
 # The owner's Auto-Prestige switch on a preset whose own rule is never. It is
 # not a field (the dashboard has no row for it); the switch writes it, and a
@@ -129,125 +131,24 @@ SUIT_LABELS = {
 }
 MAX_SUITS = 3   # suits worn at once: the third drone (skill "Three's A Crowd", owner 2026-12-22)
 
-# Drone suit protocols (phase 4d, docs/DRONE_SUIT_PROTOCOL.md section 2). A
-# protocol is an ordered list of (condition, (suit_a, suit_b, suit_c)); the
-# first row whose condition holds gives the wanted suits. No row holds: the
-# suits are left as they are (the owner's "neither bomb" state). A row names two
-# or three different known suits in priority order: with only two slots the
-# actuator wears the first two. Owner 2026-12-12: the goals are super stars and
-# gold; ~22:15 superseded "Elixir is not kept" for the star-chasing pair
-# (Veinmorpher: Void + Elixir, so the Elixir buffs stay while the Veinmorpher
-# runs); Plenty stays Chain Bomber + Midas. Live in a4052c1.
-# Owner 2026-12-19: "When locked on a floor to harvest veins, the drone swapping
-# mechanism should switch to vein drone and void": `vein_farm` (a build target
-# holds the floor for its short veins, state.target_veins) is the first row of every
-# protocol that swaps suits.
-# Owner 2026-12-20: "Starburst should never be used when not on a star parked":
-# `star_parked` (the star_park / star_follow activity on its star floor) is the
-# only row that wears Starburst; every other known slot wears Elixir + Void.
-# Third drone (owner 2026-12-22: "possible to have 3 drone skills at once"). The
-# first two suits of each row are the owner's pairs; the third is chosen here
-# from the owner's earlier rules: Elixir is always worn (its random buffs keep
-# running; "leave elixir in the other slot", 2026-12-12), Veinseeker is the
-# "otherwise" suit (same message), Midas stays Plenty only and Starburst star
-# park only. Void + Chain + Elixir is also the wiki's Platinize Statues trio.
-SUIT_CONDITIONS = ("vein_farm", "plenty_in_use", "veinmorph_in_use", "transmuter_in_use",
-                   "star_parked", "always")
-STAR_PARK_ROW = ("star_parked", ("elixir", "starburst", "void"))
-VEIN_FARM_ROW = ("vein_farm", ("veinseeker", "void", "elixir"))
-SUIT_PROTOCOLS = {
-    # Owner 2026-12-16: "Anything where there is midas but not plenty should be
-    # changed ... all cases not with plenty (main or pulsed) to be elixir and
-    # starburst (changed from void)". Every known slot that is not Plenty
-    # (Veinmorpher, Exp, Transmuter, destructive, off) now has a row.
-    "stars_gold": {
-        "label": "Vein farm: Veinseeker + Void + Elixir; Plenty (auto or pulsed): Chain + Midas + Elixir; "
-                 "star parked: Elixir + Starburst + Void; otherwise: Elixir + Void + Veinseeker",
-        "rows": (VEIN_FARM_ROW,
-                 ("plenty_in_use", ("chain", "midas", "elixir")),
-                 STAR_PARK_ROW,
-                 ("always", ("elixir", "void", "veinseeker"))),
-    },
-    # Owner 2026-12-13: Plenty engaged on auto-fire or pulsed by transmute+pulse
-    # -> Chain Bomber + Void; no Plenty -> Elixir + Starburst.
-    "stars_bars": {
-        "label": "Vein farm: Veinseeker + Void + Elixir; Plenty (auto or pulsed): Chain + Void + Elixir; "
-                 "star parked: Elixir + Starburst + Void; otherwise: Elixir + Void + Veinseeker",
-        "rows": (VEIN_FARM_ROW,
-                 ("plenty_in_use", ("chain", "void", "elixir")),
-                 STAR_PARK_ROW,
-                 ("always", ("elixir", "void", "veinseeker"))),
-    },
-    # Owner 2026-12-23: Elixir + Bomb Bear always; the third suit follows the
-    # activity (Starburst on a star, Veinseeker on a vein target, else Frogger).
-    # No Plenty row on purpose: the bomb in use does not change the suits.
-    "el_bear_plus": {
-        "label": "Star parked: Elixir + Bomb Bear + Starburst; vein farm: Elixir + Bomb Bear + Veinseeker; "
-                 "otherwise: Elixir + Bomb Bear + Frogger",
-        "rows": (("star_parked", ("elixir", "bombbear", "starburst")),
-                 ("vein_farm", ("elixir", "bombbear", "veinseeker")),
-                 ("always", ("elixir", "bombbear", "frogger"))),
-    },
-    # Owner 2026-12-27 (Pinnacle ore card challenge: many ores at once): as
-    # el_bear_plus, with Void instead of Frogger outside stars and vein farms.
-    "el_bear_void": {
-        "label": "Star parked: Elixir + Bomb Bear + Starburst; vein farm: Elixir + Bomb Bear + Veinseeker; "
-                 "otherwise: Elixir + Bomb Bear + Void",
-        "rows": (("star_parked", ("elixir", "bombbear", "starburst")),
-                 ("vein_farm", ("elixir", "bombbear", "veinseeker")),
-                 ("always", ("elixir", "bombbear", "void"))),
-    },
-    "off": {"label": "No suit changes", "rows": ()},
-}
-SUIT_PROTOCOL_CHOICES = tuple(SUIT_PROTOCOLS)
+# Stored override keys an older store may carry and this one no longer has.
+# They load without a warning and are not written back (store version 7):
+# `drones.protocol` and the 4c suit rows before it (the combo row's `drones`
+# decide the suits), and `activities.vein_spend` (the activity is gone).
+# Store version 8 adds `prestige.mode_level` (the floor mode's own level,
+# pets and Happy-Bot): it merged into `prestige.at_level`. The check always
+# prestiged at `at_level`, so the saved `at_level` stays and the second number
+# is dropped on the read, whatever its value; nothing reads it, so it can
+# neither arm nor move a prestige.
+RETIRED_FIELD_KEYS = ("drones.protocol", "drones.suit", "drones.plenty_suit",
+                      "drones.chain_restore", "activities.vein_spend",
+                      "prestige.mode_level")
 CHAIN_STATES = ("running", "paused")
 # Owner 2026-12-12: the first floor where a bomb no longer one-shots the ore
 # ("Ultra crit+ only"), so all drones pause below it.
 # The preset default and the value an absent old DRONE_PAUSE_BELOW_FLOOR
 # adopts; an explicit 0 keeps the old always-running rule.
 DRONE_PAUSE_BELOW_DEFAULT = ULTRA_CRIT_FIRST_FLOOR
-
-# The auto-fire bomb table's strategy data (design 7.1). An order entry is
-# `(bomb, stock)`: `bomb` is one of BOMB_ENTRIES, `stock` the minimum stock
-# level it needs ("available", "excess") or None for the bomb's own
-# eligibility. "resource" means Plenty or the Transmuter (the one that
-# qualifies and is firing, else the fuller one). "destruct" means Mega,
-# Infinity or Founders from BOMB_DESTRUCT_FLOOR. These keys are preset data,
-# not stored fields yet: phase 3a has no dashboard editor for an order (phase
-# 6), so an override for them is dropped like any unknown key.
-BOMB_ENTRIES = ("exp", "veinmorph", "plenty", "transmuter", "destruct", "resource", "off")
-STOCK_LEVELS = ("available", "excess")
-INTERNAL_FIELD_KEYS = ("bombs.order", "bombs.park", "bombs.exp")
-# The step's `exp_floor_tiers` (config/config_workflows.py `_AUTOFIRE_STEP`):
-# 0:44,excess:38. Happy-Bot replaces it with HAPPYBOT_EXP_FLOOR /
-# HAPPYBOT_EXP_EXCESS_FLOOR (30 / 22). `after_exp_gain` is the Exp Gain gate
-# (24, read against this run's Exp Gain level); 0 means the floor tiers are the gate
-# (Happy-Bot). Since 2026-12-15 it no longer follows EXP_GAIN_TARGET, which gates buying only.
-EXP_ORDER_DEFAULT = {"after_exp_gain": 24, "from_floor": 44, "excess_from_floor": 38,
-                     "floor_estimate_ok": False}
-EXP_ORDER_HAPPYBOT = {"after_exp_gain": 0, "from_floor": 30, "excess_from_floor": 22,
-                      "floor_estimate_ok": True}
-# Owner decisions a and b as rows (design section 10): the prestige order
-# fires on the climb hold floor (it is not a star park) with the Veinmorpher
-# preferred over the resource bombs, and Exp only from its own start floor;
-# a star park uses `park` (Exp, Veinmorpher, then the order and the
-# fallback; owner 2026-12-15: no "off" entry). Applied at cutover.
-PRESTIGE_BOMB_ORDER = (("exp", None), ("veinmorph", None), ("destruct", None),
-                       ("resource", "excess"))
-PRESTIGE_BOMB_PARK = (("exp", None), ("veinmorph", None))
-# Deep run (owner decision h): in excess first (Veinmorpher, Transmuter,
-# Plenty), then destructive from the destruct floor, then the same three and
-# Exp while available. No park order: a star floor uses this order. Owner
-# 2026-12-20: no "Exp in excess" entry (it put Exp on auto-fire ahead of the
-# destructive bombs on every World 3 floor).
-# This is the default order; the live setting DEEP_RESOURCE_BOMBS picks the
-# resource bombs and their rank and drops the Exp entries below
-# EXP_MIN_FLOOR (`bomb_policy.deep_order`, applied in `facts.value_order` for
-# a run that does not prestige). Live `5bd9c50`.
-DEEP_BOMB_ORDER = (("veinmorph", "excess"), ("transmuter", "excess"), ("plenty", "excess"),
-                   ("destruct", None), ("veinmorph", "available"),
-                   ("transmuter", "available"), ("plenty", "available"), ("exp", "available"))
-
 
 PRESTIGE_AFTER_MINUTES_MAX = 10080   # one week
 
@@ -310,10 +211,6 @@ FIELDS = (
     Field("activities.star_follow", "Star floors", "bool",
           "Follow the deepest star floor when no buff needs parking, in the strategy's zone.",
           "Activities"),
-    Field("activities.vein_spend", "Vein spending", "bool",
-          "Move to a floor with veins while the Veinmorpher is in excess and the floor it would hold "
-          "has none (owner 2026-12-11, decision i).",
-          "Activities"),
     Field("activities.hold", "Hold a floor", "bool",
           "Hold the run's climb floor after it is reached (prestige runs); DEEP_HOLD_FLOOR in "
           "never-prestige runs.",
@@ -339,10 +236,10 @@ FIELDS = (
     Field("buy.exp_gain_rush", "Exp Gain rush", "bool",
           "Run Craft + Buy every 2 minutes while Exp Gain is below EXP_GAIN_TARGET on Sandcasium floors.",
           "Buying"),
-    # Phase 4c: the Chain and drone rows (design 7.3, 7.4 and owner decisions
-    # f and j). The old CHAIN_RUN_FLOOR / chain_kept_running / GRAINBOW_CHAIN_SUIT
-    # keys stay in the settings file until phase 6 and are retired from the form;
-    # the migration carries their explicit values here.
+    # Phase 4c: the Chain and drone rows (design 7.3, 7.4 and owner decision
+    # f). The old CHAIN_RUN_FLOOR / chain_kept_running keys stay in the settings
+    # file until phase 6 and are retired from the form; the migration carries
+    # their explicit values here.
     Field("chain.run_floor", "Chain from floor", "int",
           "0: no floor row (the default below decides). Otherwise Chain runs from this floor down; "
           "a migrated CHAIN_RUN_FLOOR also sets the default to paused, so the old pause above the floor "
@@ -355,27 +252,13 @@ FIELDS = (
           "Run Chain on every exact floor (the old no-upgrades challenge rule, now a stored row). "
           "It no longer follows the buying switch.",
           "Chain"),
-    Field("drones.protocol", "Suit protocol", "choice",
-          "Which suits to wear (up to three; with two drone slots, the first two). stars_gold - Plenty in use, "
-          "on auto-fire or pulsed by transmute+pulse: Chain Bomber + Midas + Elixir. stars_bars - Plenty "
-          "in use: Chain Bomber + Void + Elixir. Both of these - vein farm: Veinseeker + Void + Elixir; star park: "
-          "Elixir + Starburst + Void (owner 2026-12-20: Starburst only star parked); otherwise: "
-          "Elixir + Void + Veinseeker (not while the slot is unknown). A bomb pulsed by transmute+pulse counts as in use for the Plenty and "
-          "Veinmorpher rows of every protocol. el_bear_plus - Elixir + Bomb Bear always, plus Starburst "
-          "star parked, Veinseeker on a vein farm, else Frogger; the bomb in use does not matter. "
-          "el_bear_void - the same with Void instead of Frogger. "
-          "off: no suit changes. Replaces the 4c "
-          "'Suit otherwise' / 'Suit while Plenty' / 'Put the suit back' rows.",
-          "Drones", choices=SUIT_PROTOCOL_CHOICES),
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not
     # optimal to switch). I request a new toggle that turns such switching on
-    # and off." Off: no suit changes from either actuator (the interim pair
-    # switcher and the protocol); the protocol choice is kept for when it is
-    # switched back on.
+    # and off." Off: no suit changes at all; the combo rows keep their drones
+    # for when it is switched back on.
     Field("drones.switching", "Drone swapping", "bool",
-          "On: the drone suits are swapped as the suit protocol says. Off: no suit changes at all, "
-          "e.g. while there is no drone fuel; the protocol choice is "
-          "kept for when it is back on.",
+          "On: the drone suits are swapped as the Bombs & drones rows say. Off: no suit changes at all, "
+          "e.g. while there is no drone fuel; the rows keep their drones for when it is back on.",
           "Drones"),
     Field("drones.pause_below_floor", "Pause all drones below", "int",
           "0: off (the right toggle always runs). Otherwise all drones are paused on an exactly read "
@@ -405,19 +288,13 @@ FIELD_BY_KEY = {field.key: field for field in FIELDS}
 # - deep: the deep run / deep dive (2026-12-04, 12-11): no prestige,
 #   veinmorph floors, Deep Delve for the overflowing resource bombs, the deep
 #   contract plan. The live configuration of 2026-12-11 migrates here.
-#   DEEP_RESOURCE_BOMBS (owner 2026-12-12: transmuter+plenty | plenty+transmuter |
-#   plenty, and no Exp below EXP_MIN_FLOOR) stays a plain setting until phase 3
-#   puts it into `bombs.order`; SUIT_SWITCH and the suit pairs are phase 4 rows
-#   (plan section 11, "Where new things go").
 # - farm: removed (PR 1 of docs/COMBO_ROWS_PLAN.md): it was the Grainbow
 #   resource farm (12-04 evening to 12-07, star floors, Grainbow hunting and
 #   Deep Delve on cheap floors). A store on it loads as deep, never prestiging.
 # - platinize: the Platinize Statues resource run (owner 2026-12-12, after
 #   contracts hunting): permanent star tracking on Stone floors 1-8 with the
 #   LOWEST inside Stone (owner: "more time on 2 and less on 5; far more of
-#   those resources are required"), the Veinmorpher before the resource
-#   bombs, no Exp and no prestige. It reads TRANSMUTE_HOLD and the floor
-#   bands; it sets no hold mode.
+#   those resources are required"), no prestige. Its bombs are its combo rows.
 # - leveling: climb with floor Auto and destructive bombs (12-05 15:58), no
 #   star floors, no contract jumps, no target farming.
 #
@@ -439,7 +316,6 @@ PRESETS = {
             "activities.target_farm": True,
             "activities.star_park": True,
             "activities.star_follow": True,
-            "activities.vein_spend": True,
             "activities.hold": True,
             "activities.delve": False,
             "buy.upgrades": True,
@@ -453,80 +329,8 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.protocol": "stars_gold",
             "drones.switching": True,
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
-            # Owner 2026-12-26: "Veinmorpher should definitely not be on. Not
-            # only is plenty prioritised, exp upgrade threshold is also met. So
-            # it should be exp and vein is way off." The resource bombs move
-            # ahead of the Veinmorpher, as on `pets`, so Plenty carries the
-            # climb below the Exp start floor instead of the Veinmorpher taking
-            # the slot (`value order: veinmorph -> veinmorph`, live at floor 68
-            # on 2026-12-26 08:2x).
-            #
-            # The Exp Gain gate is OFF for this preset (after_exp_gain 0):
-            # the floor tiers are the gate, so Exp takes the slot from
-            # excess_from_floor 38 (Exp is always in excess since owner
-            # 2026-12-26, "income now exceeds possible expenditure ... for all
-            # bombs") instead of from_floor 44. Owner 2026-12-26: "You may
-            # switch off the delay for exp bomb use at a level that suits
-            # (including before the relevant floor). Just ensure adequate
-            # upgrades are being purchased."
-            #
-            # It replaced the gate at 24, which failed SHUT on an unread level:
-            # the level resets to None each run (features/econ.py:102) and only
-            # Craft + Buy's row scan sets it, so a 15-min pause at 15:01 on
-            # 2026-12-26 left `Exp Gain unread/24` for a whole run - Plenty held
-            # the slot, the Exp Bomb fired ~0 times and base PP/h halved to
-            # 1.46e+08 from 2.57e+08. `pets` extends this preset and does not
-            # override `bombs.exp`, so it inherits the gate-off; `happybot`
-            # already had it off. The independent presets (`deep`,
-            # `platinize`, `leveling`) set EXP_ORDER_DEFAULT themselves and
-            # keep the gate at 24.
-            "bombs.order": (("exp", None), ("resource", "excess"),
-                            ("veinmorph", None), ("destruct", None)),
-            "bombs.park": PRESTIGE_BOMB_PARK,
-            # History of the start floor, kept because it explains why the
-            # numbers in the changelog move around. 55 was first set for a
-            # reason that turned out to be wrong - the apparent fall from 251-262 to 153/155 World 2 upgrades
-            # was a counting artefact, because the mid-run row scan was reachable
-            # only through the Exp Gain gate and the total counts a row the game
-            # hides at its cap only when an earlier scan in the same run saw it
-            # (the corrected figures, 259 and 261, are inside the baseline band).
-            # The real measured cost of the early start is gold held before the
-            # prestige: 6.9e15 and 9.2e15 against 14e15-27e15. The scan now runs
-            # once a run regardless of the gate (config/config_workflows.py,
-            # econ.w2_rows_unread), so the measurement no longer disappears with
-            # it and the next comparison is on real numbers.
-            # Arm C, and the end of the World 2-only rule (owner 2026-12-26
-            # ~20:00: "I thought this was testing the consequences of removing
-            # the rule. Remove permanently. Add back if data indicates drastic
-            # cost."). The Exp Bomb now starts in World 1.
-            #
-            # The rule it replaces was "start the Exp Bomb only after a World 2
-            # floor" (owner ~16:05), which produced arm A at 55 and arm B at 43.
-            # Those arms are closed: three clean runs at 55 gave 1026 +/- 19
-            # contracts and four at 43 gave 996 +/- 32, a 2.9% difference at
-            # t ~ 1.4, p ~ 0.2 - no detectable cost, and every run in both arms
-            # cleared the 750 the pet levels need by minute 5. The data cannot
-            # exclude a real cost of up to about 5%, which is why the owner's
-            # "add back if data indicates drastic cost" is the standing
-            # condition rather than a closed question. docs/CHANGELOG.md has the
-            # per-run table and the two withdrawn measurements.
-            #
-            # 30 and 22 are the happybot values, but only those two fields are
-            # taken: EXP_ORDER_HAPPYBOT also sets floor_estimate_ok=True, which
-            # is happybot's floor mode and not part of this change.
-            #
-            # excess_from_floor is the field that governs the real start, since
-            # the Exp stock sits permanently at its cap and the bot is therefore
-            # always in the excess tier (features/policy/autofire.py:121). For
-            # 22 to do anything, EXP_MIN_FLOOR must be at or below 22: it is 30
-            # in the live config/user_settings.json (default 0) and
-            # exp_floor_blocked would otherwise make this silently inert. It
-            # never bound at 55 or 43, which is why the arms did not expose it.
-            "bombs.exp": dict(EXP_ORDER_DEFAULT, after_exp_gain=0,
-                              from_floor=30, excess_from_floor=22),
         },
     },
     "pets": {
@@ -540,27 +344,17 @@ PRESETS = {
             "floor_mode": "pets",
             "buy.buy_all_passes": 0,
             "buy.prestige_bomb": "plenty",   # owner 2026-12-14: Plenty, not the Transmuter
-            # Owner 2026-12-26: "Plenty is the needed bomb currently, until exp
-            # starts" - for the polychrome ores and to finish contracts for the
-            # pet quest. Exp keeps the slot first, so Plenty yields the moment
-            # Exp can fire; Plenty in excess then outranks the Veinmorpher
-            # instead of trailing it. Without this the inherited prestige order
-            # put Plenty last and an in-excess Veinmorpher (22.6k charges) took
-            # every World 1 floor after a prestige.
-            "bombs.order": (("exp", None), ("resource", "excess"),
-                            ("veinmorph", None), ("destruct", None)),
         },
     },
     "happybot": {
         "label": "Happy-Bot",
-        "note": "Rapid prestige runs for the most level-ups per minute: prestige at 135 and the Exp Bomb on "
-                "World 1 floors (HAPPYBOT_EXP_FLOOR / HAPPYBOT_EXP_EXCESS_FLOOR).",
+        "note": "Rapid prestige runs for the most level-ups per minute: prestige at 135 and the Exp Bomb "
+                "from World 1 floors (its Bombs & drones rows).",
         "extends": "pets",
         "fields": {
             "prestige.at_level": 135,
             "prestige.latest_level": 0,
             "floor_mode": "happybot",
-            "bombs.exp": dict(EXP_ORDER_HAPPYBOT),
         },
     },
     "deep": {
@@ -578,7 +372,6 @@ PRESETS = {
             "activities.target_farm": True,
             "activities.star_park": True,
             "activities.star_follow": True,
-            "activities.vein_spend": True,
             "activities.hold": False,
             "activities.delve": True,
             "buy.upgrades": True,
@@ -592,38 +385,24 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.protocol": "stars_gold",
             "drones.switching": True,
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
-            "bombs.order": DEEP_BOMB_ORDER,
-            "bombs.park": (),
-            "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
     },
     "platinize": {
         "label": "Platinize",
         "note": "Platinized statue resource collection after contracts: permanent Stone star tracking on the "
-                "lowest floor, Veinmorpher then the resource bombs, no Exp, no prestige.",
+                "lowest floor, no prestige.",
         "extends": "deep",
         "fields": {
             "floor_mode": "platinize",
             "activities.target_farm": True,
             "activities.star_park": True,
             "activities.star_follow": True,
-            "activities.vein_spend": True,
             "activities.hold": False,
             "activities.delve": False,
             "buy.contracts_on": False,
             "buy.exp_gain_rush": False,
-            # Owner 2026-12-12: Veinmorpher first, then the resource bombs.
-            # No Exp row. The preset's own floor minimum blocks the 3x-buff
-            # Exp row (and any other Exp pick) below floor 60 without relying
-            # on the user's EXP_MIN_FLOOR setting; the live `exp_floor_min`
-            # uses the higher of the two.
-            "bombs.order": (("veinmorph", None), ("resource", "excess"),
-                            ("resource", "available")),
-            "bombs.park": (),
-            "bombs.exp": dict(EXP_ORDER_DEFAULT, min_floor=60),
         },
     },
     "leveling": {
@@ -641,7 +420,6 @@ PRESETS = {
             "activities.target_farm": False,
             "activities.star_park": False,
             "activities.star_follow": False,
-            "activities.vein_spend": False,
             "activities.hold": False,
             "activities.delve": False,
             "buy.upgrades": True,
@@ -655,12 +433,8 @@ PRESETS = {
             "chain.run_floor": 0,
             "chain.default": "running",
             "chain.always_running": False,
-            "drones.protocol": "stars_gold",
             "drones.switching": True,
             "drones.pause_below_floor": DRONE_PAUSE_BELOW_DEFAULT,
-            "bombs.order": (("destruct", None),),
-            "bombs.park": (),
-            "bombs.exp": dict(EXP_ORDER_DEFAULT),
         },
     },
 }
@@ -669,11 +443,11 @@ PRESETS = {
 # validation live in features/policy/combos.py). One whole row per activity:
 # `star`, `target_ore`, `target_veins` and `other` (everything else, including
 # on the way to a star). Every row carries the Transmuter pulse with 0 clicks.
-# The drones are taken from each preset's current `drones.protocol` in
-# SUIT_PROTOCOLS (all of these presets use stars_gold): star_parked -> `star`,
-# vein_farm -> `target_veins`, `always` -> the rest, and the plenty_in_use
-# suits where the row's bomb is Plenty. A step that changes the bomb of a
-# stars_* protocol the drones depend on also names the drones it needs.
+# The drones are the suits the retired `stars_gold` protocol wore (every
+# preset used it): its star-parked trio on `star`, its vein-farm trio on
+# `target_veins`, its Plenty trio where the row's bomb is Plenty and its
+# "always" trio on the rest. A step that changes the bomb to or from Plenty
+# also names the drones that go with it.
 # `farm` is intentionally absent (removed by the Grainbow PR).
 _COMBO_PLENTY_SUITS = ("chain", "midas", "elixir")
 _COMBO_STAR_SUITS = ("elixir", "starburst", "void")
@@ -769,10 +543,11 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # rows, 5 adds the combo rows, their previous values and the saved combos:
 # `rows`, `rows_previous` and `saved_combos`; 6 adds the card's own settings
 # `combo_defaults` and takes the clicks each row repeated out of the stored
-# rows where they match it; 7 adds the prestige limits `prestige.after_minutes`
-# and `prestige.at_floor` and drops `prestige.mode_level`, see RETIRED_FIELDS).
-# The old keys stay in the settings file until phase 6.
-STORE_VERSION = 7
+# rows where they match it; 7 drops RETIRED_FIELD_KEYS: the suit protocol and
+# the vein_spend activity, PR 5 of docs/COMBO_ROWS_PLAN.md; 8 adds the prestige
+# limits `prestige.after_minutes` and `prestige.at_floor` and drops
+# `prestige.mode_level`, see RETIRED_FIELD_KEYS).
+STORE_VERSION = 8
 
 
 def preset(name):
@@ -813,94 +588,28 @@ def resolve(name, overrides=None):
         # An explicit disarm wins over the marker: a contradictory hand-edited
         # pair reads as never, the safe answer.
         fields["prestige.rule"] = "never"
-    # Internal bomb data (bombs.order/park/exp) travels through bomb_data(),
-    # not here: resolve() answers exactly the stored field set.
     return {key: fields[key] for key in FIELD_BY_KEY if key in fields}
 
 
-def bomb_data(name, overrides=None):
-    """A preset's internal bomb data (order, park, exp) with any internal
-    overrides on top. Separate from `resolve`/`field_names` on purpose: these
-    are not stored fields yet, so the dashboard must not offer them (phase 6
-    adds an order editor)."""
-    data = preset(name)
-    for key in INTERNAL_FIELD_KEYS:
-        if overrides and key in overrides:
-            data[key] = overrides[key]
-    return {key: data.get(key) for key in INTERNAL_FIELD_KEYS}
+def drop_retired_fields(fields, preset_name, warnings=None, rows_set_up=True):
+    """One preset's overrides without RETIRED_FIELD_KEYS. Returns a new dict.
 
-
-def bomb_entries(value):
-    """Normalize a preset's bomb order to ((bomb, stock), ...). Accepts the
-    tuples of the presets and the lists a JSON round trip produces."""
-    out = []
-    for item in value or ():
-        if isinstance(item, str):
-            bomb, stock = item, None
-        elif isinstance(item, dict):
-            bomb, stock = item.get("bomb"), item.get("stock")
-        elif isinstance(item, (tuple, list)) and item:
-            bomb = item[0]
-            stock = item[1] if len(item) > 1 else None
-        else:
-            continue
-        if bomb in BOMB_ENTRIES:
-            out.append((bomb, stock if stock in STOCK_LEVELS else None))
-    return tuple(out)
-
-
-def suit_protocol(name):
-    """The named protocol's entry (label, rows) or None for an unknown name."""
-    entry = SUIT_PROTOCOLS.get(str(name or "").strip().lower())
-    return dict(entry) if entry else None
-
-
-def suit_rows(name):
-    """A protocol's validated rows: ((condition, (suit, ...)), ...). A row with
-    an unknown condition or without two to MAX_SUITS different known suits is
-    dropped (the strategy loader warns); an unknown protocol has no rows."""
-    entry = suit_protocol(name)
-    if entry is None:
-        return ()
-    out = []
-    for row in entry.get("rows") or ():
-        if not isinstance(row, (tuple, list)) or len(row) != 2:
-            continue
-        condition, suits = row[0], row[1]
-        if condition not in SUIT_CONDITIONS:
-            continue
-        if not isinstance(suits, (tuple, list)) or not 2 <= len(suits) <= MAX_SUITS:
-            continue
-        suits = tuple(str(name) for name in suits)
-        if len(set(suits)) != len(suits) or any(name not in SUITS for name in suits):
-            continue
-        out.append((condition, suits))
-    return tuple(out)
-
-
-def map_retired_suit_rows(fields, preset_name, warnings=None):
-    """Phase 4d: a preset's 4c suit rows collapse into `drones.protocol`.
-
-    `drones.suit` "off" means no suit management (protocol "off"), any other
-    stored suit means the owner managed the suits and stars_gold is the
-    protocol (owner 2026-12-12). `drones.plenty_suit` and
-    `drones.chain_restore` are retired: the pair names both suits and the
-    Plenty row restores it after a clear. Returns a new dict; the store is
-    rewritten at the current STORE_VERSION by the next migration commit."""
-    out = dict(fields)
-    announce = warnings if isinstance(warnings, list) else None
-    for gone in ("drones.plenty_suit", "drones.chain_restore"):
-        if gone in out:
-            out.pop(gone)
-            if announce is not None:
-                announce.append(f"strategy.overrides.{preset_name}: {gone} retired in 4d (dropped)")
-    if "drones.suit" in out:
-        value = out.pop("drones.suit")
-        protocol = "off" if str(value).strip().lower() == "off" else "stars_gold"
-        out.setdefault("drones.protocol", protocol)
-        if announce is not None:
-            announce.append(f"strategy.overrides.{preset_name}: drones.suit {value!r} -> "
-                            f"drones.protocol {out['drones.protocol']!r}")
+    The retired keys are dropped quietly: every store written before version
+    7 may carry them, and a warning on each start would only be noise. One
+    value still means something and is carried over: a suit protocol (or the
+    4c suit row before it) of "off" said "never change the suits". On a store
+    whose combo rows were never set up (`rows_set_up` False) that becomes
+    `drones.switching` false, unless the preset already says. With rows set
+    up, the rows' own drones ("leave" included) already carry the owner's
+    choice, so nothing is added."""
+    out = {key: value for key, value in fields.items() if key not in RETIRED_FIELD_KEYS}
+    off = any(str(fields.get(key)).strip().lower() == "off"
+              for key in ("drones.protocol", "drones.suit") if key in fields)
+    if off and not rows_set_up and "drones.switching" not in out:
+        out["drones.switching"] = False
+        if isinstance(warnings, list):
+            warnings.append(f"strategy.overrides.{preset_name}: the suit protocol was off -> "
+                            f"drones.switching false (the rows decide the suits now)")
     return out
 
 
@@ -1182,16 +891,10 @@ def normalize_section(value):
             if preset_name == active:
                 force_never = True
             continue
-        fields = map_retired_suit_rows(fields, preset_name, warnings)
+        fields = drop_retired_fields(fields, preset_name, warnings,
+                                     rows_set_up=isinstance(value.get("rows"), dict))
         kept = {}
         for key, item in fields.items():
-            if key in RETIRED_FIELDS:
-                # Read and forgotten, whatever the value: nothing reads it, so
-                # it can neither arm nor move a prestige. The store upgrade
-                # rewrites the section without it.
-                warnings.append(f"strategy.overrides.{preset_name}.{key}: retired in store "
-                                f"version 7 (prestige.at_level is the one level); dropped")
-                continue
             if key == "prestige.rule":
                 # A file may only disarm; arming is the owner's dashboard
                 # switch. An unreadable value still reads as never, so the
