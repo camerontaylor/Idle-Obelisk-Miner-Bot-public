@@ -4,11 +4,11 @@
    of its own opens them; switching and opening are separate buttons. The order
    comes from the server (config/strategies.py LAYOUT), the store does the rest
    (dashboard-run-store.js).
-   For other pages: `StrategySelect`, `StrategySwitch` and `runStore`. An element
+   For other pages: `StrategySelect`, `StrategyWarning`, `StrategySwitch` and `runStore`. An element
    that shows one of them needs data-needs~="run": it is refreshed while it is seen.
    ============================================================ */
 const RUN_REFRESH_MS=30000;
-const RUN_VIEW='home';                /* the view that holds #run-page */
+const RUN_VIEW='run';                 /* the view that holds #run-page */
 const runStore=createRunStore({ask:text=>confirm(text),say:(text,bad)=>showToast(text,bad),
   changed:patch=>{if(patch) settingsApplied(patch); else combosStore.load();}});
 const useRun=()=>useStore(runStore);
@@ -32,6 +32,9 @@ function runSummary(key,{strategy}){
   }
   return '';
 }
+
+const strategyPreset=strategy=>strategy.presets.find(p=>p.name===strategy.active)||{};
+function strategyPrestige({prestige}){const text=runPrestigeText(prestige);return text?`Prestiges ${text}`:'Never prestiges';}
 
 /* ---------- one field ---------- */
 function RunControl({field,state}){
@@ -86,13 +89,15 @@ function StrategySwitch({id}){
   const field=runStore.field(id);
   return field?html`<${Switch} label=${field.label} on=${runStore.shown(id)} onToggle=${next=>runStore.save(id,next)} />`:null;
 }
+/* The bot then runs on a safe record, which is also what the page shows. */
+const StrategyWarning=({strategy})=>strategy.store_unavailable?html`<p class="notice bad" role="alert">The saved strategy cannot be read. The bot plays it safe: no prestige, no activities.
+  Repair config/user_settings.json; a change here writes a new one.</p>`:null;
 function StrategyCard({strategy}){
-  const preset=strategy.presets.find(p=>p.name===strategy.active)||{}, changed=strategy.fields.filter(f=>f.changed);
-  const text=(field,value)=>runText(field,value,strategy.choice_names), prestige=runPrestigeText(strategy.prestige);
+  const preset=strategyPreset(strategy), changed=strategy.fields.filter(f=>f.changed);
+  const text=(field,value)=>runText(field,value,strategy.choice_names);
   return html`<div class="card">
-    ${strategy.store_unavailable?html`<p class="notice bad" role="alert">The saved strategy cannot be read. The bot plays it safe: no prestige, no activities.
-      Repair config/user_settings.json; a change here writes a new one.</p>`:null}
-    <${Line} title="Strategy" hint=${prestige?`Prestiges ${prestige}`:'Never prestiges'}><${StrategySelect} /><//>
+    <${StrategyWarning} strategy=${strategy} />
+    <${Line} title="Strategy" hint=${strategyPrestige(strategy)}><${StrategySelect} /><//>
     ${preset.note?html`<p class="hint">${preset.note}</p>`:null}
     ${changed.length?html`<details class="wf-demand"><summary><span>${plural(changed.length,'change')} to ${preset.label||strategy.active}</span><${Chevron} /></summary>
       ${changed.map(field=>html`<${Line} key=${field.key} title=${field.label} hint=${`${text(field,field.value)}, strategy: ${text(field,field.preset_value)}`}>

@@ -1,6 +1,6 @@
 # Dashboard redesign
 
-Status: design and plan final, 2026-12-31. PRs 1 to 3 and 5 are built; the rest is not.
+Status: design and plan final, 2026-12-31. PRs 1 to 5 are built; the rest is not.
 The clickable mockup is
 [mockups/dashboard-redesign.html](mockups/dashboard-redesign.html): open it in a
 browser from this checkout. It uses the icons in `web/static/images/game/`, holds
@@ -197,12 +197,25 @@ drafts and changing lists, so Bombs profits most, Run less, and Now mainly becau
 shares the target components. Views that only show text (Log, Report, Resources) gain
 nothing and should stay as they are.
 
-### PR 4: navigation and Now
+### PR 4: navigation and Now (built 2027-01-01)
 
 - Bottom bar, rail, hash redirects, header status line, Now.
 - Now reuses the target components of PR 3.
 - "What it did" comes from the hits the workflows already record.
 - `test_dashboard_shell.cjs` changes with the shell. Pause tests stay as they are.
+
+**As built.**
+
+- The cards moved to their places unchanged; PRs 5 and 6 rework them. The status tiles and
+  the game screen of the old Home are under More.
+- Navigation is links with a hash per view. Back returns to the view and to where it was left.
+- "What it did" has one line per workflow, its latest hit and today's count. The bot stores
+  only that, so it is not a history. A true history needs a change in the bot.
+- The header gives the time of the automatic resume while paused. It cannot say how long the
+  current action still takes: "finishing the current action".
+- On a phone held sideways the bar is 52 px high and Pause 44 px.
+- Pause drops a second tap within 0.6 s: with a fast bot the second tap of a double tap
+  resumed. The two-button dashboard had the same fault.
 
 ### PR 5: Run, stars and Bombs (built 2027-01-01)
 

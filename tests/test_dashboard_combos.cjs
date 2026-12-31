@@ -288,19 +288,24 @@ test('the lines of a row join what changes at one floor and count the default cl
   assert.deepEqual(lines(rowNoExtra({pulse: 'off'})), {base: 'Plenty · no pulse', steps: []});       // clicks that never go out
 });
 
-test('the row in use can be shown on another page: to open, or what is in force instead', async () => {
-  const h = shown();
+test('the row in use fits one line on another page, opens its sheet, and says what is in force instead of a row', async () => {
+  const h = shown(), now = () => h.draw('html`<${ComboNowRow} />`');
+  assert.equal(now().text, '');                                                  // not loaded yet
   await h.ready;
-  const drawn = h.draw('html`<${ComboNowRow} />`');
-  assert.match(drawn.text, /^Everything else In use/);
+  let drawn = now();
+  assert.equal(drawn.elements[0].text, 'Everything else In use Plenty · pulse · 4 clicks');
+  assert.deepEqual(drawn.elements.filter(e => e.type === 'img').map(e => e.props.alt), ['', 'Elixir', 'Bomb Bear', 'Void']);
   drawn.elements[0].props.onClick();
   assert.equal(h.store.get().sheet.id, 'other');
-  assert.equal(h.draw('html`<${ComboRow} row=${data.rows[0]} data=${data} />`', {data: payload()}).elements[0].type, 'div');
   h.store.discard();
-  await h.set(payload({now: {row: null, why: 'Paused'}}));
-  assert.equal(h.draw('html`<${ComboNowRow} />`').text, 'Paused');
+  await h.set(payload({now: {...payload().now, backup: true, why: 'no charges', drones: ['angler']}}));
+  assert.match(now().text, /Angler Backup bomb: no charges$/);                   // a drone without an icon by its name
+  await h.set(payload({switching: false}));
+  assert.equal(now().elements.filter(e => e.type === 'img').length, 1);
+  await h.set(payload({now: {row: null, auto: 'plenty', why: 'Prestige: Bomb of Plenty (forced)'}}));
+  assert.equal(now().text, 'Prestige: Bomb of Plenty (forced)');
   await h.set(payload({now: null}));
-  assert.equal(h.draw('html`<${ComboNowRow} />`').text, '');
+  assert.equal(now().text, 'No decision yet.');
 });
 
 test('the sheet shows every part with its own floor changes, and Save only with a change', async () => {

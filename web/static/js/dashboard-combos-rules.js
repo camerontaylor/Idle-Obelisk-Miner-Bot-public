@@ -140,14 +140,19 @@ function comboLines(value, data){
     steps: steps.map(step => ({from: step.from, text: parts.filter(part => comboHas(step, part)).map(part => text(part)(step)).join(' \u00b7 ')}))
       .filter(step => step.text)};
 }
+/* "Plenty \u00b7 pulse \u00b7 4 clicks" of a decision (`data.now`). */
+function comboForceText(now, data){
+  const bits = [comboBombName(now.auto, data), now.pulse ? 'pulse' : 'no pulse'];
+  if (now.pulse && now.clicks > 0) bits.push(comboPartText('extra', {clicks: now.clicks}, data));
+  return bits.join(' \u00b7 ');
+}
 /* What the last decision put in force on the row in use, or null. */
 function comboNowText(data){
   const now = data && data.now;
   if (!now) return null;
   const where = Number.isInteger(now.floor) ? `Floor ${now.floor}${now.exact ? '' : ' (not sure)'}` : 'Now';
   if (!now.auto) return {text: now.why || '', backup: false};
-  const bits = [comboBombName(now.auto, data), now.pulse ? 'pulse' : 'no pulse'];
-  if (now.pulse && now.clicks > 0) bits.push(comboPartText('extra', {clicks: now.clicks}, data));
+  const bits = [comboForceText(now, data)];
   /* The row's own drones are already shown: name them only when others are wanted. */
   const row = (Array.isArray(data.rows) ? data.rows : []).find(item => item.id === now.row);
   const worn = Array.isArray(now.drones) ? now.drones : [];

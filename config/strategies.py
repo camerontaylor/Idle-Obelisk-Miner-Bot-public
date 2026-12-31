@@ -307,8 +307,8 @@ CHAIN_MODES = ("running", "paused", "from_floor")
 CONTROL_TEXT = {
     CONTROL_PRESTIGE: ("Prestige", "Prestige by itself when the rule below is met."),
     CONTROL_SELL: ("Sell surplus ore",
-                   "Sell ore the run has no further use for. Keep bar targets: not before "
-                   "the ore's bar target is reached."),
+                   "Sell ore this run no longer needs. Bar goals first: an ore with a goal in "
+                   "Settings, Selling is sold only once you have that many bars."),
     CONTROL_CHAIN: ("Chain", "Run the Chain bomb always, never, or from a floor down. "
                              "Floors with a crit requirement always run it."),
 }
@@ -341,7 +341,7 @@ LAYOUT = (
 LAYOUT_PLACES = {"activities.star_follow": "stars", CONTROL_PRESTIGE: "prestige", "buy.upgrades": "buying"}
 # What the dashboard calls a choice, where the stored word does not say it.
 CHOICE_NAMES = {
-    CONTROL_SELL: {"off": "Off", "surplus": "Sell all of it", "targets": "Keep bar targets"},
+    CONTROL_SELL: {"off": "Off", "surplus": "Sell all of it", "targets": "Bar goals first"},
     CONTROL_CHAIN: {"running": "Always", "paused": "Never", "from_floor": "From a floor"},
     "buy.contracts": {"prestige": "Prestige runs", "deep": "Deep runs", "fight": "Damage first"},
     "buy.prestige_bomb": {"transmuter": "Transmuter", "plenty": "Plenty"},

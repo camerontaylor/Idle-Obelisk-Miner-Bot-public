@@ -88,12 +88,12 @@ _STOCKS_NOTE = ('<b>Stock levels</b> (Tuning): the owner\'s "we have excess" cha
                 'Infinity / Chain / Mega above it, and Deep Delve is live while the larger of Plenty / Transmuter '
                 'is at it, down to <code>excess - stocks.band</code>. <code>stocks.start</code>: the Transmuter '
                 'pulse begins from this many Transmuter charges and then spends them to 0. Which bomb is on '
-                'auto-fire does not depend on these counts: that is the <b>Bombs</b> page. '
+                'auto-fire does not depend on these counts. '
                 'Saved changes apply at once.')
 
 _BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinity count as empty. '
-              'The "we have excess" count is under <b>Bomb stock levels</b>; which bomb is on auto-fire is '
-              'the <b>Bombs</b> page. Saved changes apply at once.')
+              'The "we have excess" count is under <b>Bomb stock levels</b>. '
+              'Saved changes apply at once.')
 
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
@@ -133,7 +133,7 @@ _STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow 
 
 _PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): the Exp Gain buying target and how '
                   'long a due prestige may hold for a buff or the XP bar. The prestige rule and its target '
-                  'levels are fields of the Home <b>Strategy</b> card; these are the remaining knobs the '
+                  'levels are fields of the <b>Strategy</b> under Plan, Run; these are the remaining knobs the '
                   'prestige code reads. Saved changes apply at once.')
 
 _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): background holds on the deep '
@@ -141,8 +141,8 @@ _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): backgro
                     'apply at once.')
 
 _TRANSMUTE_HOLD_NOTE = ('<b>Transmuter pulse</b> (Tuning, features/transmute_hold.py): how the pulse and its '
-                        'clicks are timed. Whether a situation pulses at all, and with how many clicks, is its row '
-                        'on the <b>Bombs</b> page. Saved changes apply at once.')
+                        'clicks are timed. '
+                        'Saved changes apply at once.')
 
 _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
                    'Saved changes apply at once where marked live; the rest needs a restart.')
@@ -546,7 +546,8 @@ QUICK = (
     ("STAR_AVOID_BOMB_PENALTY", "Skip floors that slow bombs",
      "Ignore star floors on which bombs recharge more slowly."),   # owner 2026-12-30
     ("STAR_CHASE_FROM_FLOOR", "Climb to floor",
-     "Climb first, then stars goes this deep before it follows stars. In a prestige run, Hold a floor stays here."),
+     "How deep the run goes before it follows stars, when Climb first, then stars is on. "
+     "With Hold a floor on, a run that prestiges stays on this floor."),
     ("PRESTIGE_HOLD_MAX_MIN", "Wait for buffs, at most",
      "A due prestige waits this long in total while an Exp or star buff runs or the next level is close. 0: no wait."),
     ("EXP_GAIN_TARGET", "Exp Gain target",

@@ -175,7 +175,8 @@ when the result lists failures.
 
 ## The Archaeology tab
 
-Since 2026-12-28 the dashboard has an **Arch** tab
+Since 2026-12-28 the dashboard has an **Archaeology** view
+(under Plan, `#arch`)
 (`web/static/js/dashboard-arch.js`, `web/arch_api.py`) for the four things
 that used to need an agent and a terminal. It polls `GET /api/arch/plan` only
 while it is on screen; one answer carries the plan, the builds and what the

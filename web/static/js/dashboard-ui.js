@@ -9,8 +9,8 @@ const UI_TAP_MS=300;                  /* a click comes this soon after the finge
 /* The icons of dashboard-icons.js: <${Icon} href="#i-plus" /> */
 const Icon=({href})=>html`<svg class="i" aria-hidden="true"><use href=${href} /></svg>`;
 const Chevron=()=>html`<span class="card-toggle"><${Icon} href="#i-chevron-down" /></span>`;
-/* Pixel art of the game, or nothing without a name. The name stands beside it, so it has no alt text. */
-const GameIcon=({name,size=20})=>name?html`<img class="px" src=${`/static/images/game/${encodeURIComponent(name)}.png`} width=${size} height=${size} alt="" />`:null;
+/* Pixel art of the game, or nothing without a name. `label` where its name does not stand beside it. */
+const GameIcon=({name,size=20,label=''})=>name?html`<img class="px" src=${`/static/images/game/${encodeURIComponent(name)}.png`} width=${size} height=${size} alt=${label} title=${label||null} />`:null;
 
 /* Redraw with every change of a store (`get`, `subscribe`). */
 function useStore(store){

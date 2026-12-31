@@ -174,6 +174,9 @@ Two edges follow from `due()` comparing against the pause *start*
 
 Put the revert in the script that ends the operation so it cannot be forgotten.
 
+A second tap within 0.6 s of the first is ignored: the bot can confirm between the
+two taps of a double tap, and the second would undo the first.
+
 The button stays usable while the dashboard reconnects (a phone freezes the tab
 whenever it is left). The page carries the bot's state, a page that comes back
 into view reconnects at once, and a command given before the socket is up waits

@@ -50,9 +50,10 @@
   --r1:8px;--r2:14px;--r3:999px;
   --tap:44px;
   --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
-  --dock-h:72px;      /* phone dock: the pause button */
+  --dock-h:68px;      /* the bar at the bottom of a phone; 0 with the rail */
 }
-html{color-scheme:dark;-webkit-text-size-adjust:100%}
+/* The padding keeps what gets the focus clear of the header and the bar. */
+html{color-scheme:dark;-webkit-text-size-adjust:100%;scroll-padding:72px 0 calc(var(--dock-h) + env(safe-area-inset-bottom) + 12px)}
 
 /* Scrollbars */
 *::-webkit-scrollbar{width:6px;height:6px}
@@ -73,68 +74,97 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 :focus-visible{outline:2px solid var(--act);outline-offset:2px}
 
 /* ============ SHELL ============
-   Phone first: sticky top bar (run state, level, floor, view tabs), one view at a
-   time, and the pause button docked at the bottom. From 1100 px the Home,
-   Workflows and Log views sit side by side and the pause button moves into the
-   top bar. */
-.topbar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:8px;
-  padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
-  background:rgba(11,13,18,.92);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.brand{display:none;align-items:center;flex-shrink:0}
-.brand-logo{height:40px;width:auto;display:block}
-.run-state{display:flex;align-items:center;gap:8px;flex:1;min-width:0;font-size:var(--t3);font-weight:700;color:var(--hi);white-space:nowrap}
+   Phone first: the header (run state, level, floor, what runs now), one view at a
+   time, and the bar with the four places and Pause at the bottom. From 1100 px the
+   bar is a rail on the left with Pause at its foot, and what the bot did stands
+   beside some of the views. */
+.topbar{position:sticky;top:0;z-index:50;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 10px;min-height:56px;
+  padding:calc(6px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 6px max(16px,env(safe-area-inset-left));
+  background:rgba(11,13,18,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+body[data-run="paused"] .topbar,body[data-run="pausing"] .topbar{border-bottom-color:var(--warn)}
+.run-state{display:flex;align-items:center;gap:10px;min-width:0;font-size:var(--t3);font-weight:700;color:var(--hi);white-space:nowrap}
 .run-state span:last-child{overflow:hidden;text-overflow:ellipsis}
-.run-dot{width:10px;height:10px;border-radius:var(--r3);flex-shrink:0;background:var(--dim)}
+.run-dot{width:10px;height:10px;margin-left:4px;border-radius:var(--r3);flex-shrink:0;background:var(--dim)}
 .run-state[data-state="running"] .run-dot{background:var(--on);box-shadow:0 0 0 4px var(--on-bg)}
 .run-state[data-state="pausing"] .run-dot{background:var(--warn);animation:pulse 1.2s ease-in-out infinite}
 .run-state[data-state="paused"] .run-dot{background:var(--warn)}
-.run-state[data-state="paused"]{color:var(--warn)}
+.run-state[data-state="paused"],.run-state[data-state="pausing"]{color:var(--warn)}
 .run-state[data-state="stopped"] .run-dot{background:var(--bad)}
-.top-chips{order:2;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;flex-shrink:1;min-width:0;max-width:100%}
+.run-state[data-state="stopped"]{color:var(--bad)}
+.top-chips{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;min-width:0;max-width:100%}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:var(--t1);padding:3px 10px;border-radius:var(--r3);background:var(--s2);color:var(--dim);white-space:nowrap;max-width:100%}
 .chip b{color:var(--hi);font-weight:700}
 .chip.on{background:var(--on-bg);color:var(--on)}.chip.warn{background:var(--warn-bg);color:var(--warn)}
 .chip-warn{color:var(--warn);background:var(--warn-bg);white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .chip[hidden]{display:none}
-.conn-badge{order:1;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;font-size:var(--t1);color:var(--dim)}
+.conn-badge{display:inline-flex;align-items:center;gap:6px;font-size:var(--t1);color:var(--dim)}
+/* On a phone only a lost connection shows; the run state says the rest. */
 .conn-badge #conn-text{display:none}
+@media(max-width:1099px){.conn-badge:has(.conn-dot.on){display:none}}
 .conn-dot{width:8px;height:8px;border-radius:var(--r3);background:var(--bad);flex-shrink:0}
-.conn-dot.on{background:var(--on);box-shadow:0 0 0 3px var(--on-bg)}
-body[data-run="paused"] .topbar,body[data-run="pausing"] .topbar{border-bottom-color:var(--warn)}
+.conn-dot.on{background:var(--on)}
+/* One line that never changes the header's height, except for a warning. Tap to read all of it. */
+.home-runtime{grid-column:1/-1;min-width:0;min-height:1.5em;font-size:var(--t1);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.home-runtime.has-warning{color:var(--warn);white-space:normal;overflow-wrap:anywhere}
 
-.tabs{order:10;flex:1 0 100%;display:flex;margin:2px -4px 0;overflow-x:auto;scrollbar-width:none}
-.tabs::-webkit-scrollbar{display:none}
-.tab{position:relative;flex:1 0 auto;min-height:var(--tap);padding:0 8px;background:none;border:0;border-bottom:2px solid transparent;
-  color:var(--dim);font-size:var(--t2);font-weight:600;white-space:nowrap;cursor:pointer}
-/* Eight tabs and the notice badge fit a 390 px phone without scrolling. */
-@media(max-width:430px){.tab{padding:0 2px;font-size:var(--t1)}.tab-badge{margin-left:3px}}
-.tab[aria-selected="true"]{color:var(--hi);border-bottom-color:var(--act)}
-.tab-badge{display:inline-block;min-width:17px;margin-left:5px;padding:0 5px;border-radius:var(--r3);background:var(--act);color:var(--ink);font-size:var(--t1);font-weight:700;line-height:17px;vertical-align:1px}
+.nav{position:fixed;z-index:60;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr 116px 1fr 1fr;align-items:center;
+  height:calc(var(--dock-h) + env(safe-area-inset-bottom));
+  padding:0 max(6px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px,env(safe-area-inset-left));background:var(--s1);border-top:1px solid var(--line)}
+.brand{display:none}
+.go{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:56px;min-width:0;border-radius:var(--r2);
+  font-size:var(--t1);font-weight:600;color:var(--dim);-webkit-tap-highlight-color:transparent}
+.go svg.i{width:22px;height:22px}
+.go[aria-current]{color:var(--hi)}.go[aria-current] svg.i{color:var(--act)}
+.nav-badge{position:absolute;top:4px;left:calc(50% + 4px);min-width:18px;padding:0 5px;border-radius:var(--r3);background:var(--act);color:var(--ink);font-size:var(--t1);font-weight:700;line-height:18px;text-align:center}
+/* Pause is last in the page, where the rail shows it, and in the middle of the bar. */
+.go[data-place="now"]{order:1}.go[data-place="plan"]{order:2}.nav .pause-btn{order:3}.go[data-place="activity"]{order:4}.go[data-place="more"]{order:5}
 
-.app{max-width:760px;margin:0 auto;padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
-.view{display:none;min-width:0}
-body[data-view="home"] .view-home,body[data-view="workflows"] .view-workflows,body[data-view="log"] .view-log,
-body[data-view="targets"] .view-targets,body[data-view="arch"] .view-arch,
-body[data-view="resources"] .view-resources,body[data-view="settings"] .view-settings,body[data-view="more"] .view-more{display:block}
-
-/* ============ PAUSE BUTTON ============ */
-.dock{position:fixed;left:0;right:0;bottom:0;z-index:60;
-  padding:10px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
-  background:linear-gradient(to bottom,rgba(11,13,18,0),var(--bg) 34%);pointer-events:none}
-.dock .pause-btn{pointer-events:auto;max-width:736px;margin:0 auto}
-.pause-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:100%;min-height:54px;padding:4px 16px;
-  border-radius:var(--r3);border:0;background:var(--warn);color:#231800;cursor:pointer;user-select:none;
-  box-shadow:0 6px 24px rgba(0,0,0,.4);transition:background .15s,color .15s,transform .08s}
-.pause-btn:active{transform:scale(.985)}
-.pause-label{font-size:var(--t3);font-weight:800;line-height:1.2}
-.pause-sub{font-size:var(--t1);font-weight:500;opacity:.85;line-height:1.2}
-.pause-sub:empty{display:none}
+.pause-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:116px;height:52px;padding:0 10px;border-radius:var(--r3);border:0;
+  background:var(--warn);color:#231800;font-size:var(--t3);font-weight:750;white-space:nowrap;cursor:pointer;user-select:none;transition:background .15s,color .15s,transform .08s}
+.pause-btn:active{transform:scale(.97)}
+.pause-btn svg.i{fill:currentColor;stroke:none;width:18px;height:18px}
+.pause-btn svg.i,.pause-btn[data-state="paused"] svg.i:first-child{display:none}
+.pause-btn[data-state="running"] svg.i:first-child,.pause-btn[data-state="paused"] svg.i:nth-child(2){display:block}
 .pause-btn[data-state="pausing"]{background:var(--warn-bg);color:var(--warn)}
 .pause-btn[data-state="pausing"] .pause-label{animation:pulse 1.2s ease-in-out infinite}
 .pause-btn[data-state="paused"]{background:var(--on);color:#04210f}
-.pause-btn[data-state="offline"]{background:var(--s2);color:var(--dim);cursor:not-allowed;box-shadow:none}
+.pause-btn[data-state="offline"]{background:var(--s2);color:var(--dim);cursor:not-allowed}
 .pause-btn[data-pending]{opacity:.65}
-.pause-top{display:none}
+.pause-btn[data-pending] svg.i{display:none!important}
+
+.app{max-width:760px;margin:0 auto;padding:14px max(12px,env(safe-area-inset-right)) 14px max(12px,env(safe-area-inset-left))}
+.view,.seg,.crumb,.side-events{display:none;min-width:0}
+body[data-view="now"] .view-now,body[data-view="run"] .view-run,body[data-view="targets"] .view-targets,body[data-view="bombs"] .view-bombs,
+body[data-view="arch"] .view-arch,body[data-view="workflows"] .view-workflows,body[data-view="log"] .view-log,body[data-view="report"] .view-report,
+body[data-view="more"] .view-more,body[data-view="resources"] .view-resources,body[data-view="settings"] .view-settings,body[data-view="editor"] .view-settings{display:block}
+
+/* The views of a place, and the way back to More. */
+.seg{gap:4px;margin-bottom:14px;padding:4px;border-radius:var(--r2);background:var(--s1);overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+body[data-place="plan"] .seg[data-seg="plan"],body[data-place="activity"] .seg[data-seg="activity"]{display:flex}
+.seg a{flex:1 0 auto;display:grid;place-items:center;min-height:var(--tap);padding:0 10px;border-radius:var(--r1);color:var(--dim);font-size:var(--t2);font-weight:600}
+.seg a[aria-current]{background:var(--s3);color:var(--hi)}
+.crumb{align-items:center;gap:4px;width:max-content;min-height:var(--tap);margin:-8px 0 6px;padding-right:12px;color:var(--act);font-size:var(--t2);font-weight:650}
+body[data-place="more"]:not([data-view="more"]) .crumb{display:inline-flex}
+.links{padding:4px 16px}
+
+/* ============ NOW ============ */
+.now{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.now .card,.side .card{margin-bottom:0}
+.now-floor{font-size:var(--t5);font-weight:750;line-height:1.15;color:var(--hi)}
+.now-why{color:var(--dim);overflow-wrap:anywhere}
+.now-warn{margin-top:8px;font-size:var(--t1);color:var(--warn);overflow-wrap:anywhere}
+.now-target{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;margin-top:6px;padding:6px 0;border:0;background:none;color:inherit;font-size:inherit;text-align:left;cursor:pointer}
+.now-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin-top:8px;font-size:var(--t1);color:var(--dim)}
+.more-link{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 4px;color:var(--act);font-weight:650;white-space:nowrap}
+.now .card-hdr+*{margin-top:8px}
+.now .card-hdr select{min-width:0;max-width:60%}
+.now-combo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.now-combo .row-main{flex:1 1 160px}
+.now-suits{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.now-events{list-style:none}
+.now-events li{display:grid;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.now-events li:first-child{border-top:0}
 
 /* ============ CARDS ============ */
 .card{background:var(--s1);border-radius:var(--r2);padding:16px;margin-bottom:14px;min-width:0}
@@ -153,13 +183,6 @@ body[data-view="resources"] .view-resources,body[data-view="settings"] .view-set
 .card-note{font-size:var(--t1);color:var(--dim);margin-top:8px;line-height:1.45}
 
 /* ============ STATUS ============ */
-.hero{margin-bottom:12px}
-.hero-title{font-size:var(--t4);font-weight:750;color:var(--hi);line-height:1.2}
-.home-runtime{font-size:var(--t1);line-height:1.45;color:var(--dim);margin:-8px 0 10px;min-height:1.45em;overflow-wrap:anywhere}
-.home-runtime.has-warning{color:var(--warn)}
-body[data-run="paused"] .hero-title{color:var(--warn)}
-body[data-run="pausing"] .hero-title{color:var(--warn)}
-body[data-run="stopped"] .hero-title{color:var(--bad)}
 .status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
 .stat{min-width:0;background:var(--s2);border-radius:var(--r1);padding:8px 12px;display:flex;flex-direction:column}
 .stat-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--t1);color:var(--dim);font-weight:600}
@@ -398,11 +421,11 @@ html:has(dialog.sheet[open]){overflow:hidden}
 .cfg-count{margin-left:auto;font-size:var(--t1);font-weight:600;color:var(--dim)}
 .cfg-advanced-body{padding-bottom:10px}
 .cfg-advanced-body>.cfg-tier:first-of-type{margin-top:6px}
-/* Edited but not saved: row, section title, Advanced fold, Settings tab, save bar (markUnsaved). */
+/* Edited but not saved: row, section title, Advanced fold, More in the bar, save bar (markUnsaved). */
 .cfg-row.unsaved{margin:0 -8px;padding-left:8px;padding-right:8px;background:var(--warn-bg);border-radius:var(--r1)}
 .cfg-row.unsaved .cfg-val:not(.bool){border-color:var(--warn)}
 .cfg-row.unsaved .cfg-key::after,.has-unsaved>.cfg-section-title::after,.has-unsaved>.cfg-advanced-title .cfg-count::after{content:"not saved";display:inline-block;margin-left:6px;padding:0 6px;border-radius:var(--r3);font-size:var(--t1);font-weight:700;line-height:16px;color:#231800;background:var(--warn)}
-.settings-unsaved #tabs .tab[data-view="settings"]::after{content:"";position:absolute;top:9px;right:0;width:8px;height:8px;border-radius:var(--r3);background:var(--warn)}
+.settings-unsaved .go[data-place="more"]::after{content:"";position:absolute;top:6px;right:calc(50% - 18px);width:8px;height:8px;border-radius:var(--r3);background:var(--warn)}
 .settings-unsaved #cfg-save-bar{border-top:2px solid var(--warn)}
 .settings-unsaved #cfg-save{background:var(--warn);color:#231800}
 .settings-unsaved #cfg-save-bar #cfg-save-status{color:var(--warn)}
@@ -629,6 +652,7 @@ html:has(dialog.sheet[open]){overflow:hidden}
 .why-beliefs .guess{color:var(--warn)}
 .why-beliefs .dim{color:var(--dim)}
 .report-bar{display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:var(--t1)}
+#report-panel[aria-busy]{opacity:.6}
 .report-sec{margin:6px 0 2px;font-weight:600;color:var(--hi)}
 .report-kv span{margin-right:12px}
 .report-kv b{color:var(--hi);font-weight:600}
@@ -686,7 +710,8 @@ button.tgt-open{cursor:pointer}
 .tgt-amounts .met,.tgt-amounts .met b,.tgt-cost.met,.tgt-cost.met b{color:var(--on)}
 .tgt-old{opacity:.7}
 .tgt-cost{display:grid;grid-template-columns:22px 1fr auto;gap:3px 10px;align-items:center;padding:6px 0}
-.tgt-cost .tgt-cost .bar{grid-column:2/4}
+.tgt-cost .px{grid-row:1/3}
+.tgt-cost .bar{grid-column:2/4}
 
 /* Touch screens: form controls at 16 px so iOS does not zoom the page on focus. */
 @media(max-width:700px){
@@ -703,13 +728,13 @@ button.tgt-open{cursor:pointer}
   .inc-shot{flex:1 1 100%}
 }
 
-/* Phones held sideways: the pause button becomes a pill in the corner so the page keeps its height. */
-@media(max-height:520px) and (min-width:560px) and (max-width:1099px){
-  body{padding-bottom:0}
-  .dock{left:auto;width:min(300px,46vw);background:none;padding-top:0}
-  .pause-btn{min-height:46px;flex-direction:row;gap:8px}
-  .toasts{bottom:calc(64px + env(safe-area-inset-bottom))}
-  .save-bar{bottom:0;padding-right:min(310px,48vw)}
+/* Phones held sideways: a lower bar, with the names beside the icons. */
+@media(max-height:520px) and (max-width:1099px){
+  :root{--dock-h:52px}
+  .go{flex-direction:row;gap:6px;height:44px}
+  .pause-btn{height:44px}
+  .nav-badge{position:static}
+  .topbar{min-height:0;position:static}
 }
 
 /* ============ RESOURCES ============ */
@@ -735,36 +760,45 @@ button.tgt-open{cursor:pointer}
 
 /* ============ WIDE SCREENS ============ */
 @media(min-width:1100px){
-  body{padding-bottom:0}
-  .dock{display:none}
-  .topbar{flex-wrap:nowrap;gap:14px;padding:8px 20px}
-  .brand{display:flex}
-  .run-state{flex:0 0 auto}
-  .tabs{order:3;flex:1;margin:0;justify-content:center;overflow:visible}
-  .tab{flex:0 0 auto;min-height:var(--tap);padding:0 18px}
-  .tab[data-view="workflows"],.tab[data-view="log"]{display:none}
-  body[data-view="workflows"] .tab[data-view="home"],body[data-view="log"] .tab[data-view="home"]{color:var(--hi);border-bottom-color:var(--act)}
-  .conn-badge{order:5}
+  :root{--dock-h:0px}
+  body{padding:0 0 24px 216px}
+  .topbar{grid-template-columns:auto minmax(0,1fr) auto auto;gap:0 20px;min-height:64px;padding:0 28px}
+  .home-runtime{grid-column:auto;order:1;min-height:0}
+  .top-chips{order:2}.conn-badge{order:3}
   .conn-badge #conn-text{display:inline}
-  .pause-top{order:4;display:flex;flex-direction:row;gap:10px;width:auto;min-width:230px;min-height:44px;box-shadow:none}
-  .pause-top .pause-label{font-size:var(--t3)}
-  .app{max-width:1720px;padding:16px 20px 40px}
-  /* Home, Workflows and Log side by side; their tabs all select this dashboard. */
-  body[data-view="home"] .app,body[data-view="workflows"] .app,body[data-view="log"] .app{
-    display:grid;grid-template-columns:minmax(360px,1fr) minmax(380px,1.1fr) minmax(420px,1.4fr);gap:14px;align-items:start}
-  body[data-view="home"] .view-workflows,body[data-view="home"] .view-log,
-  body[data-view="workflows"] .view-home,body[data-view="workflows"] .view-log,
-  body[data-view="log"] .view-home,body[data-view="log"] .view-workflows{display:block}
-  .view-log{position:sticky;top:72px}
-  #log-panel{height:calc(100dvh - 170px)}
-  .view-settings,.view-targets,.view-arch{max-width:980px;margin:0 auto}
+  .nav{top:0;right:auto;width:216px;height:auto;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:14px 12px;border-top:0;border-right:1px solid var(--line)}
+  .brand{display:block;margin-bottom:12px}
+  .brand-logo{display:block;width:100%;height:auto}
+  .go{flex-direction:row;justify-content:flex-start;gap:12px;height:46px;padding:0 14px;font-size:var(--t2)}
+  .go:hover{color:var(--hi)}
+  .go[aria-current]{background:var(--s3)}
+  .nav-badge{position:static;margin-left:auto}
+  .nav .pause-btn{order:9;width:100%;margin-top:auto}
+  .app{max-width:980px;padding:20px 28px 0}
+  .phone-only{display:none}
+  /* What it did and the log stand beside Now, the plan's lists and the workflows. */
+  body:is([data-view="now"],[data-view="run"],[data-view="targets"],[data-view="bombs"],[data-view="workflows"]) .app{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,38%);gap:0 14px;align-items:start;max-width:1280px}
+  .seg{grid-column:1/-1;width:max-content;max-width:100%}
+  .seg a{padding:0 20px}
+  body:is([data-view="now"],[data-view="run"],[data-view="targets"],[data-view="bombs"],[data-view="workflows"]) .side{
+    grid-column:2;position:sticky;top:84px;display:grid;gap:14px;height:calc(100dvh - 174px);grid-template-rows:auto minmax(180px,1fr)}
+  body:is([data-view="now"],[data-view="run"],[data-view="targets"],[data-view="bombs"],[data-view="workflows"]) :is(.side-events,.view-log){display:block;min-height:0}
+  body[data-view="now"] .side{height:calc(100dvh - 108px)!important}
+  .side-events{max-height:50dvh;overflow-y:auto}
+  .side .view-log .card{display:flex;flex-direction:column;height:100%}
+  .side .view-log .card-body{flex:1;min-height:0}
+  body:not([data-view="log"]) #log-panel{height:100%;min-height:0}
+  body[data-view="log"] #log-panel{height:calc(100dvh - 230px)}
+  .now{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .now>.wide{grid-column:1/-1}
   .view-more{columns:2;column-gap:14px}
   .view-more .card{break-inside:avoid}
   #res-groups{columns:2;column-gap:14px}
   #res-groups .card{break-inside:avoid}
-  .save-bar{bottom:0}
   .toasts{left:auto;right:20px;bottom:20px;align-items:flex-end}
 }
+@media(min-width:1100px) and (max-width:1279px){.now{grid-template-columns:minmax(0,1fr)}}
 
 /* ============ ARCHAEOLOGY TAB ============
    The build buttons are one row each: the split, what it was measured at, and

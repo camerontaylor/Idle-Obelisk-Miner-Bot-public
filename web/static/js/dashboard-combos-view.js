@@ -4,7 +4,7 @@
    Save. The store has the state (dashboard-combos-store.js), the rules say what a
    row means (dashboard-combos-rules.js).
    For other pages: `ComboNowRow` (the row in use; opens its sheet over any page),
-   `ComboRow`, `useCombos` and `combosStore.openRow(id)`. An element that shows one
+   `useCombos` and `combosStore.openRow(id)`. An element that shows one
    of them needs data-needs="combos": it is refreshed while it is seen.
    ============================================================ */
 const COMBO_REFRESH_MS=5000;
@@ -33,13 +33,19 @@ function ComboRow({row,data,dirty,onOpen}){
       <span class="row-end"><${Icon} href="#i-chevron-right" /></span></button>`
     :html`<div class="row combo-row">${body}</div>`;
 }
-/* The row in use, or what is in force instead of one. */
-function ComboNowRow({onOpen=combosStore.openRow}){
-  const {data}=useCombos();
-  if(!data||!data.now) return null;
-  const row=data.rows.find(item=>item.id===data.now.row);
-  return row?html`<${ComboRow} row=${row} data=${data} dirty=${combosStore.dirty(row.id)} onOpen=${onOpen} />`
-    :data.now.why?html`<div class="row"><span class="row-main">${data.now.why}</span></div>`:null;
+/* The row in use in one line, for the Now page: what is in force, the drones as icons. A tap opens its sheet. */
+function ComboNowRow(){
+  const {data}=useCombos(), now=data&&data.now, row=now&&data.rows.find(item=>item.id===now.row);
+  if(!data) return null;
+  if(!row||!now.auto) return html`<p class="now-why">${(now&&now.why)||'No decision yet.'}</p>`;
+  const backup=comboNowText(data).backup, drones=data.switching&&Array.isArray(now.drones)?now.drones:[];
+  return html`<button type="button" class="row now-combo" data-combo=${row.id} onClick=${()=>combosStore.openRow(row.id)}>
+      <${GameIcon} name=${comboBombIcon(now.auto,data)} size=${34} />
+      <span class="row-main"><span class="row-name">${row.label} <span class="chip on">In use</span>${combosStore.dirty(row.id)?html` <span class="chip warn">Not saved</span>`:null}</span>
+        <span class="row-sub">${comboForceText(now,data)}</span></span>
+      <span class="now-suits">${drones.map(id=>{const name=comboSuitName(id,data), icon=comboSuitIcon(id,data);
+        return icon?html`<${GameIcon} key=${id} name=${icon} size=${26} label=${name} />`:html`<span key=${id} class="chip">${name}</span>`;})}</span></button>
+    ${backup?html`<p class="now-warn">Backup bomb: ${backup}</p>`:null}`;
 }
 
 function OpenLine({id,title,hint,onOpen}){

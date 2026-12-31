@@ -223,10 +223,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('DOMContentLoaded',()=>{
     render(html`<${TargetsPage} />`,document.getElementById('tgt-rows'));
     mountSheets('tgt-sheets',TargetSheets);
-    holdWhileTouched('#tgt-rows,#tgt-sheets',targetsStore);
-    const refresh=()=>{if(!document.hidden&&(currentView()==='targets'||targetsStore.get().sheet)) targetsStore.load();};
-    onViewChange(refresh);
-    refresh();
-    setInterval(refresh,TGT_REFRESH_MS);
+    holdWhileTouched('[data-needs~="targets"],#tgt-sheets',targetsStore);
+    pollWhileSeen('[data-needs~="targets"]',TGT_REFRESH_MS,targetsStore.load,()=>!!targetsStore.get().sheet);
   });
 }

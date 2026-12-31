@@ -401,7 +401,7 @@ conditions read these values.
   validation rejects a slug that starts with `@`), and persist in
   `temp/watch_hits.json` with the workflow hits (same day and count reset
   rules, star saves throttled to 5 s), so today's numbers survive restarts.
-  Home gains one line with what runs now, the next scheduled work and
+  The header has one line with what runs now, the next scheduled work and
   capture/input fallback or stale-frame warnings; while paused it says the
   bot is paused and runs continue after resume instead of showing a due timer
   as "now". The old hero subtitle is removed and `updateRunState` keeps that
@@ -476,22 +476,32 @@ the available flow, not its current reliability in the game.
 Redesigned 2026-12-10 (owner: usable from a phone, pause is the most common
 action, "Why?" is seldom read, targets/modes/priorities without a restart).
 
-- **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): sticky top
-  bar with the run state, level, floor and eight view tabs; one view at a time
-  below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
-  from 1100 px Home, Workflows and Log are a three-column grid and their tabs
-  collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
-  Views: **Home** (status tiles and runtime line, the Bombs and Run pages,
-  Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
-  **Arch** (the stat build buttons, the last Archaeology read, the crosshair
-  workflows and the optimizer, [ARCH_PLAN.md](ARCH_PLAN.md)),
-  **Workflows** (one unified list and Reload), **Log**,
-  **Resources** (balances with the game's names and icons),
-  **Settings** (settings form with search, workflow editor), **More**
-  (Notices, Statistics, Morning report, Why?, Watchers diagnostics, Incident
-  viewer, Recognition inspector, Restart bot, Save incident). Touch screens
-  have no hover: tapping an element marked
-  `data-tip` shows its `title` texts as a toast.
+- **Shell** (`index.html`, `dashboard.css`, `dashboard-core.js`): a sticky header with
+  the run state, level, floor and one line on what runs now (`#home-runtime`), and
+  `#nav` with four places and Pause: a bar at the bottom, from 1100 px a rail on the left.
+  `PLACES` maps each place to its views: **Now**; **Plan** (`run`, `targets`, `bombs`,
+  `arch`); **Activity** (`workflows`, `log`, `report`); **More** (`more`, `resources`,
+  `settings`, `editor`). A view is a leaf name in `body[data-view]`, the URL hash and
+  `localStorage`; `body[data-place]` is its place. `showView(name)` accepts a view, a
+  place (its view opened last) and the old `home`. Navigation is plain links, so back
+  and forward work; a link opens its view at the top, back where it was left, which
+  needs a view to keep its height while it reloads. On wide screens what the bot did and
+  the log stand beside Now, Run, Targets, Bombs and Workflows. Unread notices put a
+  badge on More. Card collapse states use `obeliskbot_card_states_v2`.
+  **Run** has the strategy, the activities and the live settings, **Bombs** the combo rows,
+  **Report** the morning report and Statistics, **More** the links to Resources, Settings
+  and the workflow editor, Notices, the status tiles, Game screen, Why?, Watchers
+  diagnostics, Incident viewer, Recognition inspector, Restart bot and Save incident;
+  **Targets** is described in [BUILD_TARGETS.md](BUILD_TARGETS.md), **Archaeology** in
+  [ARCH_PLAN.md](ARCH_PLAN.md). Touch screens have no hover: tapping an element marked
+  `data-tip` shows its `title` texts as a toast. The scripts share one global scope: a
+  top-level name used twice stops the second file (`test_dashboard_shell.cjs` checks it).
+- **Now** (`dashboard-now-store.js`, `dashboard-now-view.js`, Preact): draws only what other
+  scripts already have: `nowStore` keeps the bot's state (`renderBotState`) and the XP, the
+  rest comes from `targetsStore`, `runStore` and `combosStore`. It shows the floor and why, the
+  target being collected for, the strategy (`StrategySelect`), the combo row in use
+  (`ComboNowRow`, a tap opens its sheet), the next targets and "What it did". That list has the latest hit per
+  workflow with today's count, from `watch_hits`: the bot stores no history of hits.
 - **Visual system** (`dashboard.css`, [DASHBOARD_REDESIGN.md](DASHBOARD_REDESIGN.md)):
   five text sizes, three radii, a 44 px tap target and one meaning per colour
   (green on, running or met; blue can be pressed; amber paused, waiting or
@@ -504,14 +514,16 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   font size or radius outside the tokens, an undefined variable, an unused or
   missing icon and an icon-only button without a label.
 - **Pause** (`dashboard-status.js` `runState`, `pauseView`, `updateRunState`,
-  `pauseTap`): one button docked at the bottom on phones (`#btn-pause`) and one
-  in the top bar on wide screens (`#btn-pause-top`). States: running (Pause),
+  `pausePress`, `pauseTap`): one button, `#btn-pause`, in the middle of the bar on phones and
+  at the foot of the rail on wide screens. States: running (Pause),
   pausing (an action still holds the lock), paused (Resume), offline. The
   offline state covers two cases: reconnecting has failed (see RELIABILITY.md
   "Global Pause"), and a live connection whose bot has not started yet, shown
   as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
+  `pausePress` also drops a tap within 0.6 s of another: the bot can confirm between
+  the two taps of a double tap, and the second would undo the first.
 - **Amounts** (`dashboard-format.js`, `fmtGame`): the Resources and Targets views
   write amounts in the game's engineering notation (plain integer below 1e5,
   otherwise three digits and an exponent that is a multiple of 3: `13.6e12`).
@@ -551,8 +563,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   not touch it, Save sends what differs in one PATCH (the counted level goes to
   `/progress`), and a problem keeps the sheet open. Other pages can draw `TargetRow`,
   `CostBars` and `CostAmounts` with `useTargets()`; `targetsStore.openTarget(id)` opens
-  the sheet over any page (the list is polled on the Targets view and while a sheet
-  is open, so another page must call `targetsStore.load()`). A cost shows the balance and
+  the sheet over any page (the list is polled on Targets, on Now and while a sheet
+  is open). A cost shows the balance and
   the amount needed with a bar; the balance alone until the cost was read; the last
   reading, dimmed with its age, once `game_data.balance` no longer trusts it
   (`last` and `age_s` of `targets.cost_status`, display only: decisions use
@@ -605,13 +617,14 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   are not live: several are copied into
   `app_state` or read once when a worker starts.
 
-Tests: `tests/test_dashboard_shell.cjs` (template, views),
+Tests: `tests/test_dashboard_shell.cjs` (template, places, hashes, back),
 `tests/test_dashboard_strategy.cjs` (Run page and its store), `tests/test_dashboard_combos.cjs`
-(Bombs page, rules and store), `tests/test_dashboard_tags.cjs` (tag list; the three share
+(Bombs page, rules and store), `tests/test_dashboard_tags.cjs` (tag list),
+`tests/test_dashboard_now.cjs` (Now: targets, texts of hits; the four share
 `tests/helpers/dashboard_page.cjs`), `tests/test_dashboard_visual.cjs` (tokens, icons, sheet),
 `tests/test_resources.py` and `tests/test_dashboard_resources.cjs` (Resources
 tab), `tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
-Home line, shared hit fields, escaping, watcher diagnostics),
+header line, shared hit fields, escaping, watcher diagnostics),
 `tests/test_dashboard_state.py` (trigger text, frame age, shared feature
 hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, live
 badges, forced defaults and engine-default parity),
