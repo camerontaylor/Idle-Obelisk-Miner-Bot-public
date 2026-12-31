@@ -2118,7 +2118,16 @@ def _record_row_level(name, img, cy, row_state):
 # Bomb panel slots (centre of the icon) for the counts read by read_metrics.
 _BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131), "d20": (411, 1131),
                "basic": (140, 1231), "chain": (232, 1231), "exp": (412, 1231), "mega": (501, 1231),
-               "infinity": (591, 1231)}
+               "infinity": (591, 1231), "founders": (501, 1131)}
+
+
+def _slot_count(img, name):
+    """Charge count of a _BOMB_SLOTS bomb on an open panel, None when unreadable."""
+    from core.digit_reader import read_int, read_int_cut_top
+    cx, cy = _BOMB_SLOTS[name]
+    if name == "founders":   # its coin covers the digits' top row
+        return read_int_cut_top(img, (cx - 38, cy + 27, cx + 42, cy + 46))
+    return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
 
 
 # The Contracts page header, "Contract 988": the contract in progress, so 987 are
@@ -2172,8 +2181,8 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
                     metrics.record("gems_from_bombs", gems - before)
     elif kind == "bombs":
         found = {}
-        for name, (cx, cy) in _BOMB_SLOTS.items():
-            value = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+        for name in _BOMB_SLOTS:
+            value = _slot_count(img, name)
             if value is not None:
                 found[name] = value
                 label = str(step.get("label") or "").strip()
@@ -3194,8 +3203,7 @@ _delve_waiter = ""
 def _cond_bomb_count_gt(cond, kind, ctx):
     # Charge count of one bomb panel slot (panel open) on a fresh frame;
     # unreadable counts as not above (the next run tries again).
-    from core.digit_reader import read_int
-    slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
+    bomb = str(cond.get("bomb") or "").strip().lower()
     # No value: the excess count, only with BOMB_EXCESS_CLEAR on (the rotation's
     # excess clearing, off by setting, owner 2026-12-04). value "excess": the
     # same count without that switch (owner 2026-12-06: Chain back in the rotation).
@@ -3207,13 +3215,12 @@ def _cond_bomb_count_gt(cond, kind, ctx):
         v = int(registry.read(s, "stocks.excess")) if raw in ("", "excess") else int(raw)
     except (TypeError, ValueError):
         return False, False
-    if slot is None:
+    if bomb not in _BOMB_SLOTS:
         return False, False
     img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
     if img is None:
         return False, False
-    cx, cy = slot
-    count = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+    count = _slot_count(img, bomb)
     _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} = {count} (> {v}?)")
     return (count is not None and count > v), False
 

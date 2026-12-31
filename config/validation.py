@@ -561,7 +561,8 @@ CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
 MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH
 CONDITION = {"kind": choice(*CONDITION_LEAF_KINDS, *RETIRED_CONDITION_KINDS), "template": text,
-    "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity")),
+    "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity",
+                            "founders")),
     "roi": optional_roi, "threshold": UNIT,
     # bomb_count_gt also takes "excess" (settings.BOMB_EXCESS without the BOMB_EXCESS_CLEAR switch)
     "value": optional(lambda v, p: None if v == "excess" else number(0, 100000, integer=True)(v, p)),
