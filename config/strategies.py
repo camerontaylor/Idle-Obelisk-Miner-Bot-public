@@ -275,7 +275,7 @@ FIELDS = (
     # Owner 2026-12-13: "Suspend suit switching (currently don't have fuel so not
     # optimal to switch). I request a new toggle that turns such switching on
     # and off." Off: no suit changes at all; the combo rows keep their drones
-    # for when it is switched back on. Shown on the Bombs & drones card only.
+    # for when it is switched back on. Shown on the Bombs page only.
     Field("drones.switching", "Drone swapping", "bool",
           "Change drone suits as the rows on the Bombs page say. Off: no suit changes at all.",
           "Chain and drones"),
@@ -318,7 +318,7 @@ CONTROL_FIELDS = {
     CONTROL_SELL: ("buy.sell_surplus",),
     CONTROL_CHAIN: ("chain.default", "chain.run_floor", "chain.always_running"),
 }
-# Fields shown on another card: Drone swapping is on Bombs & drones only.
+# Fields shown on another page: Drone swapping is on Bombs only.
 SHOWN_ELSEWHERE = ("drones.switching",)
 
 # The Run page in order: a row, then the settings it opens (field keys). Every

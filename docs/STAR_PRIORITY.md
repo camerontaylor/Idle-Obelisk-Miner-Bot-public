@@ -20,9 +20,11 @@ problems followed:
 
 ## The Setting
 
-`STAR_PRIORITY` (section `stars`, live, on the Home card "Run settings" as
-"Star priority"): an ordered list of tags, each used at most once. The dashboard
-shows the list as numbered chips with a grouped "Add" select beside them.
+`STAR_PRIORITY` (section `stars`, live, on the Run page under Follow
+star floors as "Which star floor first"): an ordered list of tags, each used at most
+once. The dashboard shows it as numbered chips with names and icons
+(`TAG_DETAILS`); "Add" opens a sheet where several are picked in order. The group
+"Meta" below is called "By rule" there.
 
 | Group | Tags | Kind | Matches / ranks |
 | --- | --- | --- | --- |
@@ -117,10 +119,10 @@ old value that is not a tag today is left out.
 | --- | --- |
 | The rule (pure) | `features/star_priority.py` `choose` |
 | Live inputs, penalty and maxed filters | `features/floors.py` `pick_sign`, `star_priority` |
-| Setting, tags and groups | `config/registry.py` `STAR_PRIORITY`, `STAR_TAG_GROUPS`; kind `tags` |
+| Setting, tags and groups | `config/registry.py` `STAR_PRIORITY`, `STAR_TAG_GROUPS`, `TAG_DETAILS`; kind `tags` |
 | Validation | `config/validation.py` `tags` |
 | Migration | `config/settings_migration.py` |
-| Chip list widget | `web/static/js/dashboard-tags.js` (Settings tab and Run settings card) |
+| Chip list widget | `web/static/js/dashboard-tags.js` (Run page and Settings tab) |
 | Tests | `tests/test_star_priority.py`, `tests/test_dashboard_tags.cjs` |
 
 A newly discovered star is unread until it is added (2026-12-31, Draco): its

@@ -33,7 +33,7 @@ class Setting:
     hint: str = ""                # dashboard tooltip / help text
     unit: str = ""                # dashboard unit suffix
     restart_required: bool = True  # general settings need a process restart (False: LIVE_KEYS below)
-    quick: bool = False           # shown on the dashboard Home card "Run settings" (QUICK_KEYS below)
+    quick: bool = False           # shown on the dashboard Run page (QUICK_KEYS below)
     retired: bool = False         # phase 2: still saved and validated, but set on the Strategy card
                                   # (the bot no longer reads it; phase 6 removes the key)
 
@@ -88,12 +88,12 @@ _STOCKS_NOTE = ('<b>Stock levels</b> (Tuning): the owner\'s "we have excess" cha
                 'Infinity / Chain / Mega above it, and Deep Delve is live while the larger of Plenty / Transmuter '
                 'is at it, down to <code>excess - stocks.band</code>. <code>stocks.start</code>: the Transmuter '
                 'pulse begins from this many Transmuter charges and then spends them to 0. Which bomb is on '
-                'auto-fire does not depend on these counts: that is the Home card <b>Bombs &amp; drones</b>. '
+                'auto-fire does not depend on these counts: that is the <b>Bombs</b> page. '
                 'Saved changes apply at once.')
 
 _BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinity count as empty. '
               'The "we have excess" count is under <b>Bomb stock levels</b>; which bomb is on auto-fire is '
-              'the Home card <b>Bombs &amp; drones</b>. Saved changes apply at once.')
+              'the <b>Bombs</b> page. Saved changes apply at once.')
 
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
@@ -142,7 +142,7 @@ _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): backgro
 
 _TRANSMUTE_HOLD_NOTE = ('<b>Transmuter pulse</b> (Tuning, features/transmute_hold.py): how the pulse and its '
                         'clicks are timed. Whether a situation pulses at all, and with how many clicks, is its row '
-                        'on the Home card <b>Bombs &amp; drones</b>. Saved changes apply at once.')
+                        'on the <b>Bombs</b> page. Saved changes apply at once.')
 
 _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
                    'Saved changes apply at once where marked live; the rest needs a restart.')
@@ -162,7 +162,7 @@ _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): rea
                         '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
 
 _SELLING_NOTE = ('<b>Selling</b> (Strategy tier, features/econ.py): how Craft + Buy picks the World 2 ores it '
-                  'sells when the Strategy card\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
+                  'sells when the Run page\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
                   '<code>SELL_MODE</code> pass: every World 2 ore an earlier pass of this run crafted; targets: '
                   'the same ores, but an ore listed in <code>SELL_BAR_TARGETS</code> is kept until its bars '
                   '(Currencies panel, read by the pass itself) reach the target. In both modes an ore an '
@@ -316,7 +316,7 @@ SETTINGS = (
                  '(Sandcasium kept below EXP_GAIN_TARGET). targets: the same ores, but one listed in '
                  'SELL_BAR_TARGETS is sold only once its bars reach the target; the pass reads the World 2 '
                  'tab of the Currencies panel first, and an ore whose bars could not be read is kept. Needs '
-                 'Sell surplus ore on (Strategy card)',
+                 'Sell surplus ore on (Run page)',
             choices=("pass", "targets")),
     Setting("SELL_BAR_TARGETS", "selling", SELL_BAR_TARGETS_PLATINIZE, "text",
             hint='SELL_MODE targets: World 2 bar targets as ore=bars,... (e.g. lapis=3.6e12, blood_onyx=1e12). '
@@ -559,7 +559,7 @@ QUICK = (
      "Press and hold the mine on deep floors while nothing else needs the game."),
     # The four entries that chose a bomb (Transmute hold, Plenty before
     # Veinmorpher, Megabomb by depth / from floor) went with the old rules:
-    # the Home card "Bombs & drones" has a row per situation instead.
+    # the Bombs page has a row per situation instead.
 )
 QUICK_KEYS = tuple(key for key, _label, _text in QUICK)
 # The activity a quick field is shown under (config/strategies.py LAYOUT_PLACES).
@@ -670,7 +670,7 @@ def quick(settings_module):
 
 def schema():
     """JSON-serialisable description for /api/config/schema and the dashboard form.
-    Retired settings (phase 2: set on the Strategy card) are not shown."""
+    Retired settings (phase 2: set on the Run page) are not shown."""
     out = {}
     for section in SECTIONS:
         fields = [field(s) for s in for_section(section.name) if not s.retired]

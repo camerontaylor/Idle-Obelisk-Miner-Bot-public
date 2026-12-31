@@ -270,7 +270,9 @@ As built:
 
 ### S3. One switch per feature
 
-Status: built 2026-12-31 in three PRs: S3a (#311), S3b (#318) and S3c.
+Status: built 2026-12-31 in three PRs: S3a (#311), S3b (#318) and S3c. Since
+2027-01-01 (DASHBOARD_REDESIGN.md PR 5) the sections are gone: the Run page shows
+each control once, with the settings of an activity under its row.
 
 - Section 3's table, built: the Activities card, the sections, and the
   switches repeated on their pages through one shared control. **Built in

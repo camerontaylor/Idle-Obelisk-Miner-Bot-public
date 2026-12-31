@@ -252,6 +252,16 @@ would start swapping suits.
 
 ## 5. The card (Home, "Bombs & drones")
 
+**Replaced 2027-01-01 by the Bombs page** (DASHBOARD_REDESIGN.md PR 5;
+`dashboard-combos-rules.js`, `-store.js`, `-view.js`). Same API, same rules. The rows
+are read-only and open a sheet: bomb, pulse, clicks, drones, each with its floor
+changes, "Copy from", saving as a combo and the reset. Cancel drops the draft; closing
+the sheet another way keeps it ("Not saved"). While a request is on its way nothing
+can be edited. The defaults for all rows (clicks, the floor they start at, the bomb
+past the last vein floor) are one sheet with one Save; the replacement bomb is no
+longer offered inside a row, whose warning names it. The rest of this section
+describes the card before that.
+
 Replaces the Drones protocol row on the Strategy card and, on Run settings,
 "Plenty before Veinmorpher", "Megabomb by depth", "Megabomb from floor" and
 "Transmute hold".

@@ -1,6 +1,6 @@
 # Dashboard redesign
 
-Status: design and plan final, 2026-12-31. PRs 1 to 3 are built; the rest is not.
+Status: design and plan final, 2026-12-31. PRs 1 to 3 and 5 are built; the rest is not.
 The clickable mockup is
 [mockups/dashboard-redesign.html](mockups/dashboard-redesign.html): open it in a
 browser from this checkout. It uses the icons in `web/static/images/game/`, holds
@@ -204,12 +204,19 @@ nothing and should stay as they are.
 - "What it did" comes from the hits the workflows already record.
 - `test_dashboard_shell.cjs` changes with the shell. Pause tests stay as they are.
 
-### PR 5: Run, stars and Bombs
+### PR 5: Run, stars and Bombs (built 2027-01-01)
 
 - Activities that expand; the star widget refinements; bomb rows with sheets,
   including the floor steps, which the mockup does not draw.
 - `strategies.LAYOUT` stays the source of names and order.
 - Labels and icons for tags come from the registry payload, not from the script.
+
+**As built.** 2189 lines in four files became 1453 in seven (`dashboard-ui.js` is shared
+with Targets). `LAYOUT` is now a list of rows with their settings instead of sections, so
+each control is on the Run page once. The live settings have plain names and texts of
+their own (`registry.QUICK`). What differs from the preset is one list under the
+strategy, not a mark on each row. The bomb past the last vein floor is set in the
+defaults sheet only.
 
 ### PR 6: Activity, Settings, More
 

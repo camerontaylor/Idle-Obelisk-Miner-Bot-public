@@ -449,7 +449,7 @@ function sameSetting(a,b){
 }
 
 /* Only the fields changed since the form was loaded: a value changed elsewhere
-   in the meantime (another browser, Home > Run settings) is never written back. */
+   in the meantime (another browser, the Run page) is never written back. */
 function settingsChanges(){
   const all=collectSettings(), changes={};
   for(const[s,vals]of Object.entries(all)){

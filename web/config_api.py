@@ -416,7 +416,7 @@ def settings_pending():
 
 @config_bp.route("/api/config/live", methods=["GET"])
 def settings_live():
-    """Home card "Run settings": the quick fields (registry.QUICK_KEYS) with the values in use."""
+    """Run page: the quick fields (registry.QUICK_KEYS) with the values in use."""
     from config import settings as s
     try:
         return jsonify({"fields": registry.quick(s)})
