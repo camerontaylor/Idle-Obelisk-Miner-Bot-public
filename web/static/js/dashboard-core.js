@@ -168,7 +168,7 @@ const PLACES={
   now:['now'],
   plan:['run','targets','bombs','arch'],
   activity:['workflows','log','report'],
-  more:['more','resources','settings','editor'],
+  more:['more','resources','notices','settings','editor','diagnostics'],
 };
 const VIEW_STORAGE_KEY='obeliskbot_view';
 const placeView={};                /* the view last open in each place, for its link */
@@ -241,11 +241,6 @@ function loadCardStates() {
       const parsed = JSON.parse(saved);
       Object.assign(cardStates, parsed);
       for (const [id, collapsed] of Object.entries(cardStates)) {
-        if (id === 'wf-demand') {
-          const details = document.getElementById('wf-demand');
-          if (details) details.open = !collapsed;
-          continue;
-        }
         const body = document.getElementById('body-'+id);
         if (body) body.classList.toggle('collapsed', collapsed);
       }
@@ -375,19 +370,6 @@ function initTips(){
 /* Restore card states on page load */
 document.addEventListener('DOMContentLoaded', function(){
   loadCardStates();
-  const demand = document.getElementById('wf-demand');
-  if (demand && demand.addEventListener) {
-    demand.addEventListener('toggle', function(){
-      const collapsed = !demand.open;
-      cardStates['wf-demand'] = collapsed;
-      saveCardStates();
-    });
-  }
-  /* Apply initial visibility for gs-info-btn and vis toggles */
-  if(cardStates['gem-stats']){
-    var ib=document.getElementById('gs-info-btn');if(ib)ib.style.display='none';
-    var vt=document.getElementById('gs-vis-toggles');if(vt)vt.style.display='none';
-  }
   if(document.body&&typeof window!=='undefined'){initCardHeaders();initViews();initTips();}
   /* The page carries the bot's state, so it is usable before the socket is up. */
   const initial=document.getElementById('initial-state');
@@ -411,7 +393,6 @@ function renderBotState(data){
   if(typeof updateRunState==='function') updateRunState(data);
   if (!data.started) return;
   updateStatus(data);
-  updateWorkflows(data);
   if(typeof nowStore!=='undefined') nowStore.set({bot:data});
   if(typeof updateWatcherList==='function') updateWatcherList(data);
   if(typeof updateGemStatsCard==='function') updateGemStatsCard(data);
@@ -431,27 +412,6 @@ function renderBotState(data){
   }
 }
 
-/* ============ TABS ============ */
-function switchTab(tab,btnEl){
-  /* ── Mobile scroll-anchor: keep card header pinned ── */
-  const cardHdr = document.querySelector('#card-config .card-hdr');
-  const hdrTop  = cardHdr ? cardHdr.getBoundingClientRect().top : null;
-
-  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
-  document.getElementById('tab-'+tab).classList.add('active');
-  if(btnEl) btnEl.classList.add('active');
-
-  /* ── After DOM reflow: restore scroll so card header stays put ── */
-  if(cardHdr && hdrTop !== null){
-    requestAnimationFrame(()=>{
-      const newTop = cardHdr.getBoundingClientRect().top;
-      const drift  = newTop - hdrTop;
-      if(Math.abs(drift) > 2) window.scrollBy({top: drift, behavior:'instant'});
-    });
-  }
-}
-
 /* ============ HELPERS ============ */
 function fmtSec(s){
   s=Math.max(0,Math.round(s));
@@ -466,7 +426,7 @@ function jsArg(value){return esc(JSON.stringify(String(value)))}
 
 /* ============ RESTART ============ */
 function restartBot(){
-  if(!confirm('Are you sure you want to restart the bot?'))return;
+  if(!confirm('Restart the bot?\n\nIt stops for about a minute and applies the saved settings. The game keeps running.'))return;
   fetch('/api/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()).then(r=>{
     if(r.ok){
       showToast('Restarting… page will reconnect automatically');

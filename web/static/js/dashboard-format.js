@@ -1,7 +1,7 @@
 /* ============================================================
-   dashboard-format.js — amounts written the way the game writes them:
-   engineering notation, the exponent a multiple of 3, three digits.
-   Used by the Resources and the Targets view.
+   dashboard-format.js — numbers.
+   fmtGame: amounts of the game, the way it writes them: engineering notation,
+   the exponent a multiple of 3, three digits. fmtCount: what the bot counted.
    ============================================================ */
 /* 15366 -> "15366", 137000 -> "137e3", 1.09e12 -> "1.09e12", 1.36e13 -> "13.6e12" */
 function fmtGame(value){
@@ -11,4 +11,8 @@ function fmtGame(value){
   let digits=(value/10**exp).toPrecision(3);
   if(Math.abs(Number(digits))>=1000){exp+=3;digits=(value/10**exp).toPrecision(3);}
   return digits+'e'+exp;
+}
+/* 1920 -> "1,920", 7.1 -> "7.1": the page is in English, whatever the browser's language is. */
+function fmtCount(value){
+  return typeof value==='number'&&isFinite(value)?value.toLocaleString('en-US',{maximumFractionDigits:1}):'—';
 }

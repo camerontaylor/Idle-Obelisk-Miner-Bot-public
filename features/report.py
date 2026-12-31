@@ -438,7 +438,8 @@ def build_report(hours=DEFAULT_HOURS, base_dir=None, temp_dir=None, now=None):
                   "near_misses": log.near_misses,
                   "near_misses_per_hour": round(log.near_misses / h, 1),
                   "star_floor_moves": log.star_moves},
-        "targets": {"bought_in_window": dict(log.t_bought),
+        "targets": {"names": target_names([*log.t_bought, targets.get("_armed")]),
+                    "bought_in_window": dict(log.t_bought),
                     "bought_total": {k: v for k, v in targets.items()
                                      if not k.startswith("_") and isinstance(v, int)},
                     "armed": targets.get("_armed"),
@@ -537,6 +538,20 @@ def render_markdown(rep):
 CACHE_TTL_S = 60.0
 _cache = {}                 # hours -> (built_at, report)
 _cache_lock = threading.Lock()
+
+
+def target_names(ids):
+    """{id: name in the game} of the build targets among `ids` (the progress file and
+    the log use the id; a challenge's id ends with its ore)."""
+    from game import upgrade_catalog as catalog
+    names = {}
+    for name in filter(None, ids):
+        challenge, _, ore = str(name).partition(catalog.CHALLENGE + "_")
+        if name in catalog.BY_ID:
+            names[name] = catalog.BY_ID[name].label
+        elif not challenge and ore:
+            names[name] = f"{catalog.BY_ID[catalog.CHALLENGE].label} ({ore.replace('_', ' ').title()})"
+    return names
 
 
 def cached_report(hours=DEFAULT_HOURS, ttl=CACHE_TTL_S, **kwargs):

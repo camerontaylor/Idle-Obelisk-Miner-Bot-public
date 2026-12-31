@@ -50,16 +50,21 @@ const NOW_HITS=[
   [/^notices \w+ \((\d+) dismissed\)$/,n=>`Dismissed ${nowCount(n,'game notice')}`],
   [/^auto-fire switched to (\w+)/,(bomb,combos)=>`Auto-fire bomb: ${comboBombName(bomb,combos)}`],
   [/^floor claim: moved to floor (\d+)/,n=>`Moved to floor ${n}`],
+  [/^bought (.+) (\d+)$/,(name,combos,level)=>`Bought ${name}, level ${level}`],
   [/^armed (.+)$/,name=>`Started on ${name}`],
   [/^star levels: (.+)$/,list=>`Star level: ${list.replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/->/g,'to')}`],
   [/^archaeology plan: (\d+) level\(s\)(.*)$/,(n,combos,rest)=>`Archaeology: bought ${nowCount(n,'level')}${rest}`],
   [/^(\d+) crosshair tap\(s\) in (\d+)s$/,(n,combos,s)=>`Archaeology: ${nowCount(n,'crosshair tap')} in ${fmtAgo(s)}`],
+  [/^((?:battery|gem|cherry|d20) \d+(?:, )?)+$/,(last,combos,rest,all)=>`Bomb rotation: ${all.split(', ').map(part=>part.replace(/^(\w+) (\d+)$/,(whole,bomb,n)=>`${bomb.replace(/^./,first=>first.toUpperCase())} at ${fmtCount(Number(n))}`)).join(', ')}`],
+  [/^items: ok: used (?!nothing)([^;]+)/,names=>`Used ${names}`],
+  [/^items: /,()=>'Looked after the items'],
+  [/^prestige due$/,()=>'A prestige was due'],
 ];
-function nowCount(n,word){return `${n} ${word}${Number(n)===1?'':'s'}`;}
+function nowCount(n,word){return `${fmtCount(Number(n))} ${word}${Number(n)===1?'':'s'}`;}
 function nowHitText(name,hit,combos){
   for(const [pattern,say] of NOW_HITS){
     const found=pattern.exec(hit);
-    if(found) return say(found[1],combos,found[2]);
+    if(found) return say(found[1],combos,found[2],hit);
   }
   /* A matched condition is for the log ("if template_visible(...)", kept from before PR #340). */
   if(!hit||hit==='ran'||/^if\b/.test(hit)) return `${name} ran`;

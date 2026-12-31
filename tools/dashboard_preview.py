@@ -39,6 +39,7 @@ SCAN = {"enabled": True, "next_check_ts": 0, "next_check_remaining": 45}
 def _preview_workflows(now):
     """The shipped workflow list with replayed runtime for a few rows."""
     from config import config_workflows
+    from config.workflow_summaries import SUMMARIES
     from web import state_builder
     defs = config_workflows._DEFAULT_WORKFLOWS
     says = state_builder._watcher_says()
@@ -76,6 +77,7 @@ def _preview_workflows(now):
             "slug": slug,
             "name": wf.get("name", slug),
             "description": wf.get("description", ""),
+            "summary": SUMMARIES.get(slug, ""),
             "order": int(wf.get("order", 999)),
             "triggers": triggers,
             "trigger_text": state_builder._trigger_text(triggers, says),

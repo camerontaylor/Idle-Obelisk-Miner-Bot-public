@@ -1,5 +1,7 @@
 /* ============================================================
-   dashboard-settings.js — Settings editor (Obelisk Bot)
+   dashboard-settings.js — the Settings page
+   Names, tiers and section notes come from the server (config/registry.py layout());
+   the key of a setting is in its detail, and the search finds it too.
    ============================================================ */
 
 let settingsData={};
@@ -24,8 +26,9 @@ const FIELD_HINTS={
   'FLIGHT_RECORDER_MAX_FRAMES':'frame limit of the ring buffer (1-1000); the oldest frame is dropped first',
   'FLIGHT_RECORDER_MAX_MB':'PNG data limit of the ring buffer in MiB (1-500); a 900x1600 frame is about 0.1-0.15 MiB',
   'FLIGHT_RECORDER_AUTO_DUMP':'write an incident bundle when a workflow step reports failure and aborts the workflow (at most one per 30 s)',
-  'FLIGHT_RECORDER_INCIDENTS_KEEP':'number of bundles kept in temp/incidents/ (1-500); older ones are deleted',
+  'FLIGHT_RECORDER_INCIDENTS_KEEP':'number of bundles kept in the incident list (1-500); older ones are deleted',
   'NOTICES_SCREEN_REUSE_AGE_S':'maximum game_scr cache age in seconds; follow-ups always capture fresh',
+  'NOTICES_DETECT_ROI':'x1,y1,x2,y2 search area for the notice frame; the default covers both known sizes',
   'NOTICES_TEMPLATE_GLOB':'image-relative frame glob; each frame requires a matching _mask.png',
   'NOTICES_MATCH_THRESHOLD':'minimum score for every masked frame strip, 0-1; higher is stricter',
   'NOTICES_TAP_X':'single dismiss tap X coordinate in screen pixels',
@@ -39,9 +42,9 @@ const FIELD_HINTS={
   'TAP_HOLD_MS':'base press duration (0-2000, default 40). 0 or anything under the input backend\'s minimum sends that minimum: 100 ms over adb, 20 ms over gRPC (the game reads touches once per frame, ~17 ms)',
   'TAP_HOLD_VARIANCE_PCT':'bounded +/- duration variation (0-100); values near the base are more frequent',
   'TAP_JITTER_PX':'default +/- position jitter (0-100); feature and workflow jitter settings take precedence',
-  'INPUT_METHOD':'adb | grpc. adb (default): every press is an adb input command (~216 ms). grpc: presses, swipes and holds go to the Android Studio emulator over its gRPC API (0.2 ms per event; needs the emulator started with -grpc-use-token and the grpcio package). Key presses stay on adb. After a gRPC failure the bot uses adb until restart. Restart required',
-  'INPUT_MIN_GAP_MS':'gRPC input only: least time from one finger lift to the next touch (0-1000, default 40, 0 = off). The game drops a touch that follows another at once; an adb command\'s own start-up already parts two touches, so adb is never paced. A time-critical press queued right behind another input goes out up to this much later. Restart required',
-  'EMULATOR_GRPC_DISCOVERY_FILE':'path of the launcher\'s copy of the emulator discovery file (pid_<pid>.ini, holds the gRPC port and token); empty = search the emulator\'s discovery directory. Used only by the grpc methods. Restart required',
+  'INPUT_METHOD':'adb | grpc. adb (default): every press is an adb input command (~216 ms). grpc: presses, swipes and holds go to the Android Studio emulator over its gRPC API (0.2 ms per event; needs the emulator started with -grpc-use-token and the grpcio package). Key presses stay on adb. After a gRPC failure the bot uses adb until restart. ',
+  'INPUT_MIN_GAP_MS':'gRPC input only: least time from one finger lift to the next touch (0-1000, default 40, 0 = off). The game drops a touch that follows another at once; an adb command\'s own start-up already parts two touches, so adb is never paced. A time-critical press queued right behind another input goes out up to this much later. ',
+  'EMULATOR_GRPC_DISCOVERY_FILE':'path of the launcher\'s copy of the emulator discovery file (pid_<pid>.ini, holds the gRPC port and token); empty = search the emulator\'s discovery directory. Used only by the grpc methods. ',
   'gem_statistics_enabled':'Gem Statistics tracking + card',
   'screenshot_visible':'show Screenshot card',
   'detect_level_enabled':'auto-start Detect Level feature on bot launch (required by workflow level_* if-conditions)',
@@ -56,7 +59,7 @@ const FIELD_HINTS={
   'DETECT_FLOOR_INTERVAL_S':'seconds between looks at the mine',
   'DETECT_FLOOR_MAX_DIST':'0.0-1.0 histogram distance a floor profile may have and still match',
   'DETECT_FLOOR_MARGIN':'0.0-1.0 how much further the next floor must be for a confident match',
-  'DETECT_FLOOR_LEARN':'save a mine sample after every Floor Select read or floor tap (learns profiles in temp/)',
+  'DETECT_FLOOR_LEARN':'save a mine sample after every Floor Select read or floor tap ',
   'DETECT_FLOOR_LOG_LEVEL':'FULL | TXT | UI',
   /* workflows */
   'WF_INTERVAL_VARIANCE_PCT':'global +/- variance applied to each WF interval (per-WF override possible)',
@@ -71,7 +74,7 @@ const FIELD_HINTS={
   'SCREENSHOT_RETRY_DELAY_S':'pause between failed full capture attempts (0–10 sec); ADB reconnect may take longer',
   'SCREENSHOT_LOG_LEVEL':'TXT = file; FULL = file + WebUI; UI = WebUI only',
   'SCREENSHOT_LOG_CACHE_HITS':'verbose cache reuse diagnostics; enable temporarily when investigating problems',
-  'SCREENSHOT_VIEWER_FILES':'comma-separated filenames in ./temp/ to check (newest wins)',
+  'SCREENSHOT_VIEWER_FILES':'comma-separated filenames to look at (newest wins)',
   /* running detection */
   'RUNNING_ROI':'x1, y1, x2, y2 search area for game_running.png',
   'RUNNING_MATCH_THRESHOLD':'0.0-1.0 template match score',
@@ -87,7 +90,7 @@ const FIELD_HINTS={
   'FREEBIES_DIAMONDS_PER_CLAIM':'gems per confirmed claim; used by statistics',
   'FREEBIES_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'FREEBIES_CLOSE_ROI':'x1,y1,x2,y2 search area for the close button after claim',
-  'FREEBIES_CLOSE_TEMPLATE':'close-button template path relative to images/ (default close_menu.png; when it is not found, workflows/menu/close_menu_tpl.png is tried, which matches current game builds)',
+  'FREEBIES_CLOSE_TEMPLATE':'close-button template path in the images folder (default close_menu.png; when it is not found, workflows/menu/close_menu_tpl.png is tried, which matches current game builds)',
   'FREEBIES_POST_CLAIM_DELAY_S':'wait after the claims before searching the close button',
   /* founders */
   'FOUNDERS_MAX_CLAIMS_PER_CYCLE':'maximum Founders taps per cycle (1-100); fresh recheck after every tap; remaining bundles use a short retry',
@@ -113,7 +116,7 @@ const FIELD_HINTS={
   'ITEMS_COMBINE_SKILL_BITS':'combine 10 Skill Bits into a Skill Point (bag: Use) whenever 10 or more are held; checked every 10 min',
   'ITEMS_SKILL_TREE':'spend Skill Points in the Skill Tree after a combine and every ITEMS_SKILL_TREE_INTERVAL_S: buyable nodes (children of owned ones) top-down, left to right, each when its cost button is lit',
   'ITEMS_SKILL_TREE_INTERVAL_S':'seconds between Skill Tree visits (a visit with 0 points only reads the counter)',
-  'ITEMS_SKILL_TREE_DRY_RUN':'only select and log affordable nodes (frames in temp/skill_tree_debug/), never press the cost button',
+  'ITEMS_SKILL_TREE_DRY_RUN':'only select and log affordable nodes , never press the cost button',
   /* lootbug */
   'LOOTBUG_DETECT_ROI':'x1,y1,x2,y2 search area for the lootbug',
   'LOOTBUG_MATCH_THRESHOLD':'0.0-1.0 template match score',
@@ -123,11 +126,11 @@ const FIELD_HINTS={
   'LOOTBUG_POST_CLICK_DELAY_S':'wait before the first Buy scan after a Lootbug tap or when resuming an open dialog (default 2 seconds)',
   'LOOTBUG_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'LOOTBUG_BONUS_TAP_JITTER_PX':'random +/- pixel jitter on buy-box tap',
-  'LOOTBUG_BONUS_BUY_TEMPLATE':'buy-box template path relative to images/',
+  'LOOTBUG_BONUS_BUY_TEMPLATE':'buy-box template path in the images folder',
   'LOOTBUG_BONUS_BUY_ROI':'x1,y1,x2,y2 search area for the buy-box template; tap the matched center and verify disappearance',
   'LOOTBUG_CLOSE_POPUP':'tap the popup close button (X) when the popup is still open after a verified Buy or after LOOTBUG_BUY_MAX_ATTEMPTS; off = never close (original behaviour)',
-  'LOOTBUG_POPUP_CLOSE_TEMPLATE':'popup close-button template path relative to images/',
-  'LOOTBUG_BANK_TEMPLATE':'banked-lootbug counter ("All" icon) template path relative to images/; when visible on the mine, tap it twice to loot all banked lootbugs, then Buy Checked as usual',
+  'LOOTBUG_POPUP_CLOSE_TEMPLATE':'popup close-button template path in the images folder',
+  'LOOTBUG_BANK_TEMPLATE':'banked-lootbug counter ("All" icon) template path in the images folder; when visible on the mine, tap it twice to loot all banked lootbugs, then Buy Checked as usual',
   'LOOTBUG_BANK_ROI':'x1,y1,x2,y2 search area for the banked-lootbug counter (left HUD column)',
   'LOOTBUG_BANK_THRESHOLD':'0.0-1.0 template match score for the banked-lootbug counter',
   'LOOTBUG_POPUP_CLOSE_ROI':'x1,y1,x2,y2 search area for the popup close button',
@@ -178,30 +181,10 @@ const FIELD_UNITS={
   'WORKFLOWS_BUSY_RETRY_S':'s',
 };
 
-/* Descriptions shown below certain sections */
-const SECTION_NOTES={
-  'star_catcher':'<b>Stars</b>: taps moving zodiac stars on the mine from the shared frame loop (one frame every ~0.43 s). It never takes the action lock (a visible star is never behind a button), so it also runs while workflows run, for example with the bomb panel open. A tap is dropped when another feature sent input since shortly before the triggering frame, and never overlaps another touch. The HUD buttons that reach into the mine are never tapped. Toggle it with the Stars button; auto-start is under Startup Defaults. Settings require a bot restart.',
-  'stuck_guard':'<b>Stuck Guard</b> (experiment, after AzurLaneAutoScript): watches named taps, frame signatures, workflow steps and the mine HUD for click loops and stuck screens. Repeated taps of star catching, event collection and hold-and-wiggle are never counted. <b>observe</b> logs <code>[STUCK]</code> and writes an incident bundle once per reason per 10 min; <b>act</b> also aborts the running workflow at its next step and closes pages until the mine shows. Settings require a bot restart.',
-  'flight_recorder':'<b>Flight Recorder</b> (experiment): keeps the last captured frames (as captured, no re-encoding), every input sent and the log lines with the calling feature/workflow in memory. <b>Save incident</b> in the header (or a workflow step that aborts its workflow, with AUTO_DUMP) writes them with a state snapshot to <code>temp/incidents/&lt;time&gt;_&lt;reason&gt;/</code>; <code>tools/replay.py</code> replays such frames through a feature function with taps recorded, not sent. Settings require a bot restart.',
-  'notices':'<b>Notices</b>: the <code>notice_visible</code> watcher checks a shared frame every 30 seconds. The <code>notices</code> workflow (<b>dismiss_notices</b>) captures fresh workflow frames, saves each notice image before its single dismiss tap, takes the action lock before saving an attempt and rechecks on a fresh frame after the animation delay. It supports multiple masked frame variants; text and icons are ignored. Search ROI defaults to 0,740,390,925 to cover both known frame sizes. Templates use a matching _mask.png. Images persist in temp/notices until acknowledged. An unchanged image is never blindly tapped twice. Test detection uses active settings and the cache, capturing a new screenshot if the cache is missing or stale, without clicking.',
-  'tapping':'<b>Humanized Taps</b>: varies the default press duration, keeping most values near the base. Default: 40 ms with +/-30% (28-52 ms); over adb every press is raised to 100 ms, over gRPC to at least 20 ms. Explicit workflow hold durations stay exact when at or above that minimum (shorter ones are raised to it); existing feature-specific position jitter takes precedence over the global default. The switch controls duration variation only. Save and restart the bot to apply. This does not guarantee undetectable automation.',
-  'screenshot_capture':'All features capture full-device PNGs using separate Android files per slot and attempt. Only validated complete images replace the local cache. Failed fresh captures return no image, never an old fallback. Logs include request/capture IDs, slot, device, attempt, phase and elapsed time. Settings require a process restart.',
-  'screenshot_viewer':'Shows the newest valid PNG from <code>./temp/</code> without taking a new screenshot. Plain slot filenames only, e.g. <code>star_stream_scr.png, wf_scr.png</code>. The viewer can display an older last successful image during capture failures.',
-  'adb':'<span style="color:var(--warn)">\u26A0 DEVICE</span> is the <b>main device</b>. If unreachable, the bot tries <b>ADB_SCAN_PORTS</b> as fallbacks.',
-  'startup_defaults':'Controls which features are <b>ON</b> or <b>OFF</b> when the bot starts, and which UI panels are visible. Requires <b>restart</b> to take effect.',
-  'scroll':'The game requires a <b>drag</b> gesture (finger stays down). Higher <b>duration</b> = more drag-like. Too short = flick, ignored by the game. <b>SCROLL_DEFAULT_AREA</b> is used when a feature calls <code>scroll()</code> without an explicit area.',
-  'running_detection':'Detects if the game is foregrounded by matching <code>game_running.png</code> in ROI. Cached screenshots younger than <b>CACHE_AGE</b>s are reused — no extra ADB pull.',
-  'freebies':'<b>Freebies</b>: the <code>freebie_gauge</code> watcher reads the green gauge on the bottom-right shop button every 10 seconds. The <code>freebies</code> workflow triggers on the gauge (5 minute cooldown while it stays high) and on a 3 hour safety timer. It opens the main menu and the <b>Store</b> on fresh workflow frames, finds the <b>Freebie Pack</b> row (scrolling through <b>CLAIM_ROI</b> if needed), reads <b>Banked N/M</b> and claims every banked pack (one tap normally takes all), each claim confirmed by a lower banked count, then closes the menu. <b>GAUGE_TRIGGER</b> sets the gauge level that triggers a visit. The workflow owns timing, its Auto switch and the shared action lock.',
-  'founders':'<b>Founders Bundle</b>: the <code>founders_crate</code> watcher checks a shared frame every 10 seconds for the crate colour emblem (and no open menu). The <code>founders</code> workflow claims visible crates on fresh workflow frames, up to <b>MAX_CLAIMS_PER_CYCLE</b> per run, verifies each fresh frame before tapping and queues the urgent bomb rotation after each claim. The workflow owns timing, its Auto switch and the action lock. Only enable it if you own the Founders Bundle.',
-  'lootbug':'<b>Lootbug</b>: the <code>lootbug_visible</code> watcher checks a shared frame every 2 seconds for a Lootbug, an open Buy dialog or a banked counter, and skips a rainbow floor while a drone pause mode is set. The <code>lootbug</code> workflow buys the visible Lootbug on fresh workflow frames, verifies the Buy box on fresh screenshots and runs a bounded Buy search up to <b>BUY_MAX_ATTEMPTS</b> attempts. Existing Buy dialogs are resumed; successful buys and exhausted searches close the popup only with <b>CLOSE_POPUP</b>. The workflow owns timing, its Auto switch and the action lock.<br><b>Gem-Bonus selection</b>: disable the workflow, wait for a Lootbug popup, select the bonuses you want in-game, then click <b>Buy</b>. The game remembers your selection. Enable the workflow again afterwards.<br><b>Required in-game setting</b>: enable <b>Remove lootbug gem confirmation</b> so buying requires only one click.',
-  'workflows':'<b>Workflows</b>: user-defined step sequences (taps, swipes, template clicks). Edit them in the <b>Workflows</b> tab above. Each workflow runs from its watcher and timer triggers or the Run button; Pause stops all automation. Timers get a global variance (set here) plus an optional per-trigger override.',
-  'detect_level':'<b>Detect Level</b>: the level watcher reads <b>ROI</b> from the frame loop every 5 s for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
-  'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
-};
-
-/* Settings tab layout from /api/config/layout (config/registry.py): the tiers shown
-   by default and the short Tuning list. Everything else is under the Advanced fold. */
-let settingsLayout={default_tiers:['Account','Strategy'],tuning:[]};
+/* From /api/config/layout (config/registry.py): the tiers shown by default, the short
+   Tuning list (everything else is under the Advanced fold), the name of every setting,
+   and label and note of the sections that are not in the schema. */
+let settingsLayout={default_tiers:['Account','Strategy'],tuning:[],names:{},sections:{}};
 /* The owner's choice for the Advanced fold; a search opens it without changing this. */
 let advancedOpen=false;
 
@@ -209,7 +192,7 @@ function loadSettings(){
   const json=(url,fallback)=>fetch(url).then(r=>r.ok?r.json():fallback).catch(()=>fallback);
   Promise.all([json('/api/config/schema',{}),json('/api/config/layout',null)]).then(([schema,layout])=>{
     settingsSchema=schema&&typeof schema==='object'?schema:{};
-    if(layout&&Array.isArray(layout.tuning)&&Array.isArray(layout.default_tiers))settingsLayout=layout;
+    if(layout&&Array.isArray(layout.tuning)&&Array.isArray(layout.default_tiers))settingsLayout={...settingsLayout,...layout};
     return fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data);loadPendingRestart()});
   }).catch(()=>{});
 }
@@ -219,47 +202,41 @@ function schemaField(section,key){
   return s&&s.fields?s.fields.find(f=>f.key===key):undefined;
 }
 
-/* A row: key (tooltip = hint), optional "live" badge, the hint as a second line
-   (two lines, tap to read all of it: touch screens have no tooltips), control, unit.
-   A long key breaks after an underscore. */
-function cfgLabel(keyHtml,tooltip,hintHtml,live){
-  return `<div class="cfg-label" onclick="toggleCfgHint(this)"><span class="cfg-key" title="${tooltip}">${keyHtml.replace(/_/g,'_<wbr>')}</span>`
-    +(live?'<span class="cfg-badge live" title="Applies as soon as it is saved">live</span>':'')
-    +(hintHtml?`<span class="cfg-hint">${hintHtml}</span>`:'')+'</div>';
+const settingName=key=>settingsLayout.names[key]||key;
+/* A hint names other settings by their key: say their name instead. */
+function plainHint(text){
+  return String(text||'').replace(/\b(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|stocks\.\w+|veins_unlocked_to)\b/g,key=>settingsLayout.names[key]?`"${settingsLayout.names[key]}"`:key);
 }
-function boolInput(id,tooltip,val,meta){
-  return `<input class="cfg-val bool" id="${id}" title="${tooltip}" type="text" value="${esc(val)}" data-on="${esc(val)}" readonly inputmode="none" role="switch" aria-checked="${esc(val)}" onclick="toggleBool(this)" ${meta}>`;
+const RESTART_BADGE='<span class="cfg-badge">needs a restart</span>';
+
+/* The name of a row: a tap shows the whole hint and the key. */
+function cfgLabel(key,hint,restart){
+  return `<button type="button" class="cfg-label" aria-expanded="false" onclick="toggleCfgHint(this)"><span class="cfg-key">${esc(settingName(key))}${restart?` ${RESTART_BADGE}`:''}</span>`
+    +(hint?`<span class="cfg-hint">${esc(hint)}</span>`:'')+`<code class="cfg-id">${esc(key)}</code></button>`;
+}
+function boolInput(id,name,val,meta){
+  return `<input class="cfg-val bool" id="${id}" aria-label="${name}" type="text" value="${esc(val)}" data-on="${esc(val)}" readonly inputmode="none" role="switch" aria-checked="${esc(val)}" onclick="toggleBool(this)" ${meta}>`;
 }
 
-/* `label` (the Tuning list) replaces the key as the row's name; the key stays
-   findable by the search box through data-find. */
-function rowOpen(wide,key,label){
-  return `<div class="cfg-row${wide?' wide':''}"${label?` data-find="${esc(key)}"`:''}>`;
-}
+const cfgRow=(wide,label,control,unit)=>`<div class="cfg-row${wide?' wide':''}">${label}${control}${unit==null?'':`<span class="cfg-unit">${esc(unit)}</span>`}</div>`;
 
-function schemaRow(section,field,val,label){
-  const id=`cfg-${section}-${field.key}`;
-  const key=field.key,hint=esc(field.hint||key);
-  const name=esc(label||key);
-  const meta=`data-section="${esc(section)}" data-key="${esc(key)}"`;
-  const live=field.restart_required===false;
-  if(field.kind==='bool'){
-    return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}${boolInput(id,hint,val,meta)}<span class="cfg-unit"></span></div>`;
-  }
-  if(field.kind==='choice'){
-    const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
-    return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
-  }
-  if(field.kind==='tags'){
+/* `restart`: mark this row; a section that needs one for every row says so in its title. */
+function schemaRow(section,field,val,restart){
+  const {key,kind}=field,id=`cfg-${section}-${key}`,name=esc(settingName(key));
+  const meta=`data-section="${esc(section)}" data-key="${esc(key)}" aria-label="${name}"`;
+  let hint=plainHint(field.hint);
+  if((kind==='int'||kind==='float')&&(field.min!=null||field.max!=null))
+    hint+=`${hint?'. ':''}${field.min==null?`Up to ${field.max}`:field.max==null?`From ${field.min}`:`${field.min} to ${field.max}`}`;
+  const label=cfgLabel(key,hint,restart&&field.restart_required!==false);
+  if(kind==='bool')return cfgRow(false,label,boolInput(id,name,val,meta.replace(/ aria-label=.*/,'')),'');
+  if(kind==='choice')return cfgRow(false,label,`<select class="cfg-val" id="${id}" ${meta}>${field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('')}</select>`,field.unit||'');
+  if(kind==='tags'){
     /* The chips edit a hidden .cfg-val, so collecting, "not saved" and Discard work as for any array. */
     const list=Array.isArray(val)?val:[];
-    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="hidden" value="${esc(list.join(', '))}" ${meta} data-ftype="array">${tagListHtml('tags-'+id,field,list,label||key,next=>cfgTagsChanged(id,next))}</div>`;
+    return cfgRow(true,label,`<input class="cfg-val" id="${id}" type="hidden" value="${esc(list.join(', '))}" ${meta} data-ftype="array">${tagListHtml('tags-'+id,field,list,settingName(key),next=>cfgTagsChanged(id,next))}`);
   }
-  if(field.kind==='text'){
-    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
-  }
-  const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
-  return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  if(kind==='text')return cfgRow(true,label,`<input class="cfg-val" id="${id}" type="text" value="${esc(val==null?'':val)}" ${meta}>`,field.unit||'');
+  return cfgRow(false,label,`<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}>`,field.unit||'');
 }
 
 function cfgTagsChanged(id,list){
@@ -269,24 +246,16 @@ function cfgTagsChanged(id,list){
 }
 
 /* One setting's row: from the registry schema when the section has one, else from
-   the value's own type (hand-written sections). */
-function settingRow(section,key,val,label){
+   the value's own type (hand-written sections, which all need a restart). */
+function settingRow(section,key,val,restart){
   const field=schemaField(section,key);
-  if(field)return schemaRow(section,field,val,label);
-  const id=`cfg-${section}-${key}`;
-  const unit=FIELD_UNITS[key]||'';
-  const hint=FIELD_HINTS[key]||'';
-  const tooltip=esc(hint||key);
-  const name=label?esc(label):key;
-  const meta=`data-section="${section}" data-key="${key}"`;
-  if(typeof val==='boolean'){
-    return `${rowOpen(false,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}${boolInput(id,tooltip,val,meta)}<span class="cfg-unit"></span></div>`;
-  }
-  if(Array.isArray(val)){
-    return `${rowOpen(true,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" ${meta} data-ftype="array"><span class="cfg-unit"></span></div>`;
-  }
+  if(field)return schemaRow(section,field,val,restart);
+  const id=`cfg-${section}-${key}`,unit=FIELD_UNITS[key]||'',name=esc(settingName(key));
+  const meta=`data-section="${section}" data-key="${key}"`,label=cfgLabel(key,plainHint(FIELD_HINTS[key]),restart);
+  if(typeof val==='boolean')return cfgRow(false,label,boolInput(id,name,val,meta),'');
+  if(Array.isArray(val))return cfgRow(true,label,`<input class="cfg-val" id="${id}" type="text" aria-label="${name}" value="${esc(val.join(', '))}" ${meta} data-ftype="array">`,'');
   const wide=typeof val==='string'&&!/^(FULL|TXT|UI)$/.test(val);
-  return `${rowOpen(wide,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}><span class="cfg-unit">${unit}</span></div>`;
+  return cfgRow(wide,label,`<input class="cfg-val" id="${id}" type="text" aria-label="${name}"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}>`,unit);
 }
 
 function renderSettings(data){
@@ -310,7 +279,7 @@ function renderSettings(data){
     /* The strategy store (nested rows and overrides) is edited on the Run and Bombs pages; the
        settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
     if(section==='strategy')continue;
-    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
+    const told=settingsLayout.sections[section]||{label:section,note:''};
     const sch=settingsSchema[section];
     const tier=sch&&sch.tier&&groups[sch.tier]?sch.tier:'System';
     /* Registry sections keep the registry's field order (the API sorts keys by name). */
@@ -318,14 +287,13 @@ function renderSettings(data){
     const entries=Object.entries(vals).filter(([key])=>!inShort.has(section+'\n'+key))
       .sort((a,b)=>(order.indexOf(a[0])<0?order.length:order.indexOf(a[0]))-(order.indexOf(b[0])<0?order.length:order.indexOf(b[0])));
     if(!entries.length)continue;         /* every key of the section is on the Tuning list */
-    const label=sch?esc(sch.label):sectionLabel;
-    const open=tier==='Account'?' open':'';     /* one short section: no tap needed to read it */
-    let h=`<div class="cfg-section"><div class="cfg-section-title${open}" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields${open}">`;
-    const note=sch?sch.note:SECTION_NOTES[section];
-    if(note){
-      h+=`<div class="cfg-note">${note}</div>`;
-    }
-    for(const[key,val]of entries)h+=settingRow(section,key,val);
+    const open=tier==='Account';        /* one short section: no tap needed to read it */
+    /* A section with nothing live says it once, in its title. */
+    const restart=!hasLive(section);
+    let h=`<div class="cfg-section"><button type="button" class="cfg-section-title${open?' open':''}" aria-expanded="${open}" onclick="toggleCfgSection(this)"><span>${esc((sch||told).label)}${restart?` ${RESTART_BADGE}`:''}</span></button><div class="cfg-fields${open?' open':''}">`;
+    const note=(sch||told).note;
+    if(note)h+=`<div class="cfg-note">${note}</div>`;
+    for(const[key,val]of entries)h+=settingRow(section,key,val,!restart);
     h+='</div></div>';
     groups[tier].push(h);
     if(!shown.includes(tier))folded+=entries.length;
@@ -334,12 +302,12 @@ function renderSettings(data){
   let html=TIERS.filter(t=>shown.includes(t)).map(tierHtml).join('');
   if(short.length){
     html+='<div class="cfg-tier"><div class="cfg-tier-title">Tuning</div><div class="cfg-section cfg-short"><div class="cfg-fields open">'
-      +short.map(t=>settingRow(t.section,t.key,data[t.section][t.key],t.label)).join('')+'</div></div></div>';
+      +short.map(t=>settingRow(t.section,t.key,data[t.section][t.key],true)).join('')+'</div></div></div>';
   }
   const advanced=TIERS.filter(t=>!shown.includes(t)).map(tierHtml).join('');
   if(advanced){
     html+=`<div class="cfg-advanced${advancedOpen?' open':''}"><button type="button" class="cfg-advanced-title" aria-expanded="${advancedOpen}" onclick="toggleAdvanced()">Advanced<span class="cfg-count">${folded} setting${folded===1?'':'s'}</span></button>`
-      +`<div class="cfg-advanced-body"${advancedOpen?'':' hidden'}><div class="cfg-note">Detection areas, thresholds, timings and logging. The defaults suit the supported setup; use the search box to find one by name.</div>${advanced}</div></div>`;
+      +`<div class="cfg-advanced-body"${advancedOpen?'':' hidden'}><div class="cfg-note">Detection areas, thresholds, timings and logging. The defaults suit the supported setup.</div>${advanced}</div></div>`;
   }
   c.innerHTML=html;
   const search=document.getElementById('cfg-search');
@@ -347,8 +315,13 @@ function renderSettings(data){
   markUnsaved();
 }
 
-function toggleCfgSection(el){el.classList.toggle('open');el.nextElementSibling.classList.toggle('open')}
-function toggleCfgHint(el){el.parentElement.classList.toggle('open')}
+function openCfgSection(title,open){
+  title.classList.toggle('open',open);
+  title.setAttribute('aria-expanded',String(open));
+  title.nextElementSibling.classList.toggle('open',open);
+}
+function toggleCfgSection(el){openCfgSection(el,!el.classList.contains('open'));}
+function toggleCfgHint(el){el.setAttribute('aria-expanded',String(el.parentElement.classList.toggle('open')));}
 function toggleBool(el){
   el.value=el.value==='true'?'false':'true';
   if(el.dataset)el.dataset.on=el.value;
@@ -379,11 +352,11 @@ function filterSettings(query){
   const container=document.getElementById('cfg-container');
   let shown=0;
   container.querySelectorAll('.cfg-section').forEach(section=>{
-    const title=section.querySelector('.cfg-section-title'), fields=section.querySelector('.cfg-fields');
+    const title=section.querySelector('.cfg-section-title');
     const inTitle=!!title&&words.length>0&&words.every(w=>title.textContent.toLowerCase().includes(w));
     let hits=0;
     section.querySelectorAll('.cfg-row').forEach(row=>{
-      const text=(row.textContent+' '+(row.dataset.find||'')).toLowerCase();
+      const text=row.textContent.toLowerCase();
       const match=!words.length||inTitle||words.every(w=>text.includes(w));
       row.hidden=!match;
       if(match)hits++;
@@ -394,10 +367,10 @@ function filterSettings(query){
     if(title&&words.length){
       /* Remember how the section stood, so clearing the search puts it back. */
       if(!('was' in section.dataset))section.dataset.was=title.classList.contains('open')?'1':'';
-      title.classList.toggle('open',hits>0);fields.classList.toggle('open',hits>0);
+      openCfgSection(title,hits>0);
     }else if(title&&'was' in section.dataset){
       const was=!!section.dataset.was;
-      title.classList.toggle('open',was);fields.classList.toggle('open',was);
+      openCfgSection(title,was);
       delete section.dataset.was;
     }
     shown+=hits;
@@ -534,8 +507,8 @@ function saveSettings(){
     settingsApplied(changes);
     const live=(r.live||[]).map(c=>c.key), restart=r.restart||[];
     const parts=[];
-    if(live.length)parts.push('Applied now: '+live.join(', '));
-    if(restart.length)parts.push('Saved, restart to apply: '+restart.join(', '));
+    if(live.length)parts.push('Applied now: '+live.map(settingName).join(', '));
+    if(restart.length)parts.push('Saved, restart to apply: '+restart.map(settingName).join(', '));
     showToast(parts.join('\n')||'Saved (no value changed)',false,{ms:restart.length?7000:4000});
     setSaveStatus(count+' change'+(count===1?'':'s')+' saved');
     loadPendingRestart();
@@ -550,8 +523,10 @@ function loadPendingRestart(){
   if(!note||!text||note===text)return;
   fetch('/api/config/pending',{cache:'no-store'}).then(r=>r.json()).then(r=>{
     const keys=(r&&r.restart)||[];
-    text.textContent=keys.length?'Saved but not applied yet: '+keys.slice(0,6).join(', ')+(keys.length>6?' and '+(keys.length-6)+' more':'')+'.':'';
+    text.textContent=keys.length?'Saved but not applied yet: '+keys.slice(0,6).map(settingName).join(', ')+(keys.length>6?' and '+(keys.length-6)+' more':'')+'.':'';
     note.hidden=!keys.length;
+    const more=document.getElementById('more-restart');
+    if(more)more.textContent=keys.length?`Applies ${keys.length} saved setting${keys.length===1?'':'s'}. The game keeps running`:'The game keeps running';
   }).catch(()=>{});
 }
 
@@ -570,9 +545,8 @@ if(typeof window!=='undefined'&&window.addEventListener){
 if(typeof onViewChange==='function'){
   /* Opening Settings with an untouched form reloads it, so it never shows stale values. */
   onViewChange(view=>{
-    if(view!=='settings'&&view!=='editor')return;
-    switchTab(view==='editor'?'workflows':'settings',document.querySelector(`.tab-btn[data-tab="${view==='editor'?'workflows':'settings'}"]`));
-    if(view==='editor')return;
+    if(view==='more')loadPendingRestart();
+    if(view!=='settings')return;
     let dirty=false;
     try{dirty=Object.keys(settingsChanges()).length>0;}catch(e){}
     if(dirty)loadPendingRestart();else loadSettings();

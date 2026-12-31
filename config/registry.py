@@ -9,12 +9,14 @@ A migrated section is declared here once and everything else is generated:
 * ``/api/config/schema`` (``schema``) and with it the dashboard form
   (``web/static/js/dashboard-settings.js``: label, note, hint, unit, select).
 
-This module is pure data: it imports nothing from the project, so settings,
+This module is pure data: it imports only the plain names (config/setting_names.py), so settings,
 validation, the API and the tests can all import it without cycles or side
 effects. Sections not listed here still use the hand-written path; see
 "Adding a setting" in docs/DEVELOPMENT_NOTES.md.
 """
 from dataclasses import dataclass, replace
+
+from config import setting_names
 
 KINDS = ("int", "float", "bool", "choice", "text", "tags")
 
@@ -78,27 +80,17 @@ class Section:
     tier: str = "Tuning"          # Account | Strategy | Tuning | System (design section 4)
 
 
-_ACCOUNT_NOTE = ('<b>Account</b>: what the account has unlocked. These values change when the account '
-                 'progresses, not when a plan changes. <code>veins_unlocked_to</code> is the last floor of '
-                 'the deepest vein zone unlocked (0: none known, no limit); the star-floor cap and the '
-                 'Veinmorpher limit both derive from it. Saved changes apply at once.')
+_ACCOUNT_NOTE = ('What the account has unlocked. It changes when the account progresses, not with a plan.')
 
-_STOCKS_NOTE = ('<b>Stock levels</b> (Tuning): the owner\'s "we have excess" charge count and its band, for '
-                'the bomb rotation and Deep Delve. <code>stocks.excess</code>: the rotation fires Basic / '
-                'Infinity / Chain / Mega above it, and Deep Delve is live while the larger of Plenty / Transmuter '
-                'is at it, down to <code>excess - stocks.band</code>. <code>stocks.start</code>: the Transmuter '
-                'pulse begins from this many Transmuter charges and then spends them to 0. Which bomb is on '
-                'auto-fire does not depend on these counts. '
-                'Saved changes apply at once.')
+_STOCKS_NOTE = ('How many charges count as plenty. The bomb rotation and Deep Delve use these numbers; which bomb '
+                'is on auto-fire does not depend on them.')
 
-_BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinity count as empty. '
-              'The "we have excess" count is under <b>Bomb stock levels</b>. '
-              'Saved changes apply at once.')
+_BOMB_NOTE = ('When Megabomb and Infinity count as empty, and what a workflow of your own may use. The number of '
+              'charges that is enough is under <b>Bomb stock levels</b>.')
 
 
-_STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
-                     'shared frame loop (one frame every ~0.43 s, compared over the last three). The catch lead '
-                     'aims a moving star ahead for the capture and tap latency. Saved changes apply at once.')
+_STAR_STREAM_NOTE = ('How the bot catches moving stars. It looks at the mine about twice a second and taps a little ahead '
+                     'of the star, because a tap takes time to arrive.')
 
 # The tags of STAR_PRIORITY by group (features/star_priority.py reads them by
 # name). Keep the zones in step with game/zones.py ZONE_ORDER and the stars
@@ -126,48 +118,31 @@ TAG_DETAILS = {"STAR_PRIORITY": {
     "tail": "deepest",
 }}
 
-_STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow and how deep to chase. '
-               'Since phase 4b the activities and the floor '
-               'actuator own the move; these are the inputs they read. The account\'s deepest unlocked vein '
-               'zone caps the star floors under <b>Account</b>. Saved changes apply at once.')
+_STARS_NOTE = ('Which star floor to follow and how deep to go for it. The deepest vein zone unlocked, under '
+               '<b>Account</b>, limits the star floors. The switches are under Plan, Run.')
 
-_PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): the Exp Gain buying target and how '
-                  'long a due prestige may hold for a buff or the XP bar. The prestige rule and its target '
-                  'levels are fields of the <b>Strategy</b> under Plan, Run; these are the remaining knobs the '
-                  'prestige code reads. Saved changes apply at once.')
+_PRESTIGE_NOTE = ('When to put experience first, and how long a due prestige may wait for a buff or the next level. '
+                  'The prestige rule itself is under Plan, Run.')
 
-_MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): background holds on the deep '
-                    'floors while nothing else needs the game. They do not choose a bomb. Saved changes '
-                    'apply at once.')
+_MINE_HOLDS_NOTE = ('Presses and holds the mine on deep floors while nothing else needs the game. It does not choose '
+                    'a bomb.')
 
-_TRANSMUTE_HOLD_NOTE = ('<b>Transmuter pulse</b> (Tuning, features/transmute_hold.py): how the pulse and its '
-                        'clicks are timed. '
-                        'Saved changes apply at once.')
+_TRANSMUTE_HOLD_NOTE = ('When the Transmuter is fired and when the clicks follow. Which floors use the pulse is under '
+                        'Plan, Bombs.')
 
-_OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
-                   'Saved changes apply at once where marked live; the rest needs a restart.')
+_OPERATION_NOTE = ('How a running bot behaves: automatic resume, and how it keeps the floor button on Auto.')
 
-_BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): watchers on the frame loop / '
-                   'star stream frames that read the left buff column. "act": the star buff start queues the floor '
-                   'manager at once and the star buff end is noticed faster. "observe": detect, log and save '
-                   'fixtures under <code>temp/buffzone/</code>, react to nothing. The Chaos Totem on a Bomb '
-                   'Recharge buff is not set here: its one switch is the workflow <b>Buff zone: Chaos Totem on '
-                   'Bomb Recharge</b> (needs <code>images/workflows/hud/bomb_recharge_buff_tpl.png</code>, inert '
-                   'until it exists). Saved changes apply at once.')
+_BUFF_ZONE_NOTE = ('Reads the column of buffs on the left of the mine. <b>act</b>: a star buff that starts moves the '
+                   'bot at once, and its end is noticed sooner. <b>observe</b>: only log what it sees and save '
+                   'pictures of it. The Chaos Totem for a Bomb Recharge buff has its own workflow, <b>Buff zone: '
+                   'Chaos Totem on Bomb Recharge</b>.')
 
-_RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): reads the collected-resources panel '
-                        '(top right of the mine: gain, stock and icon per row) on the frame loop, records the stocks '
-                        'as balances (Resources tab, targets, star levels) and appends the rows to <code>temp/resource_panel.csv</code> (floor, auto-fire bomb and transmute-hold '
-                        'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
-                        '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
+_RESOURCE_PANEL_NOTE = ('Reads the collected resources at the top right of the mine and keeps the balances up to date '
+                        '(Resources, targets, star levels). It only looks, it never taps. The log is a table of '
+                        'the income per floor and bomb, for comparing them.')
 
-_SELLING_NOTE = ('<b>Selling</b> (Strategy tier, features/econ.py): how Craft + Buy picks the World 2 ores it '
-                  'sells when the Run page\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
-                  '<code>SELL_MODE</code> pass: every World 2 ore an earlier pass of this run crafted; targets: '
-                  'the same ores, but an ore listed in <code>SELL_BAR_TARGETS</code> is kept until its bars '
-                  '(Currencies panel, read by the pass itself) reach the target. In both modes an ore an '
-                  'unfinished upgrade target needs is kept (in targets mode only up to its listed number), and '
-                  'a list entry no unfinished target needs is ignored. Saved changes apply at once.')
+_SELLING_NOTE = ('Which World 2 ores Craft + Buy sells while <i>Sell surplus ore</i> is on (Plan, Run). World 1 ores '
+                 'are never sold, and an ore an unfinished target needs is kept.')
 
 # Owner 2026-12-18: the first bar targets are the World 2 bars of the remaining Platinize
 # Statues, from the wiki's "Complete Resource Checklist"
@@ -184,15 +159,12 @@ SELL_BAR_TARGETS_PLATINIZE = (
     "frostbite=3.47e12, icebloom=3.33e12, pinguinus=3.08e12, "
     "infernite=8.55e9, blood_onyx=8.55e9")
 
-_LOOTBUG_REWARDS_NOTE = ('<b>Lootbug rewards</b> (Strategy tier, features/lootbug.py): which gem rewards the '
-                         'lootbug\'s <i>Buy Checked</i> button buys. <code>ignore</code>: leave the game\'s '
-                         'checkbox as it is; <code>check</code> / <code>uncheck</code>: set the checkbox before '
-                         'buying, the next time the reward is offered. The game remembers its checkboxes, so '
-                         'going back to <code>ignore</code> keeps the last state. Saved changes apply at once.')
+_LOOTBUG_REWARDS_NOTE = ('Which gem rewards the Lootbug\'s <i>Buy Checked</i> button buys. <b>ignore</b> leaves the game\'s '
+                         'checkbox as it is; <b>check</b> and <b>uncheck</b> set it the next time the reward is '
+                         'offered. The game remembers its checkboxes, so going back to <b>ignore</b> keeps the '
+                         'last state.')
 
-_TUNING_NOTE = ('<b>Tuning</b>: how the bot does things whatever the strategy is, for example timings '
-                'that keep a menu navigation from repeating every tick. '
-                'Saved changes apply at once where marked live; the rest needs a restart.')
+_TUNING_NOTE = ('What the bot does in unexpected situations, whatever the strategy is.')
 
 SECTIONS = (
     Section("account", "Account", _ACCOUNT_NOTE, "Account"),
@@ -344,8 +316,7 @@ SETTINGS = (
             hint='seconds between floor Auto checks; a check only reads the latest screenshot unless Auto is off',
             unit="s", min=5, max=3600),
     Setting("STAR_CHASE_FROM_FLOOR", "stars", 48, "int",
-            hint='progression: follow the star floors once this floor is reached (48: the first World 2 range; '
-                 'was 42, the end of World 1)',
+            hint='progression: follow the star floors once this floor is reached (48: the first World 2 range)',
             min=1, max=1000),
     # Owner 2026-12-30: one ordered tag list replaces STAR_PREFER_ZONE (owner
     # 2026-12-05) and STAR_SIGN (owner 2026-12-13). docs/STAR_PRIORITY.md.
@@ -379,8 +350,7 @@ SETTINGS = (
                  'else needs the game',
             choices=("off", "on")),
     Setting("MINE_HOLDS_MIN_FLOOR", "mine_holds", 90, "int",
-            hint='mine holds from this read floor on (55: the "Ultra crit+ only" floors; 90: the deep floors, '
-                 'where the old 0 = "from BOMB_DESTRUCT_FLOOR" pointed)',
+            hint='mine holds from this read floor on (55: the "Ultra crit+ only" floors; 90: the deep floors)',
             min=1, max=1000),
     Setting("MINE_HOLDS_FRAMES", "mine_holds", "own", "choice", choices=("own", "shared"),
             hint='trial (default own): where a round of holds gets its picture of the mine. own: a capture of '
@@ -391,14 +361,13 @@ SETTINGS = (
             unit="ms", min=100, max=2000),
     Setting("TRANSMUTE_HOLD_HAND_PRESS_MS", "transmute_hold", 100, "int",
             hint='pulse timing phase and react: length of one Fire press; 0 or anything shorter than the '
-                 'minimum press for the input backend (core/tapper.min_press_ms: adb 100, gRPC 20) sends that '
+                 'minimum press for the way taps are sent (adb 100, gRPC 20) sends that '
                  'minimum',
             unit="ms", min=0, max=3000),
     Setting("TRANSMUTE_HOLD_PHASE_LATENCY_MS", "transmute_hold", 235, "int",
             hint='pulse timing phase: the time from the tap call to the Transmuter landing, on the clock '
-                 'that stamps frames at their arrival (so the screenshot age is included). Measured from the '
-                 'swipe call: live trials 226 / 239 ms, v3 257; a harness or anything between the press call '
-                 'and the swipe adds to it. Fixed, not fitted live',
+                 'that stamps frames at their arrival (so the screenshot age is included). Live trials measured '
+                 '226 to 257 ms. It is not adjusted by itself',
             unit="ms", min=0, max=2000),
     # Owner 2026-12-16: the game speed replaces TRANSMUTE_HOLD_PHASE_PERIOD_MS;
     # the auto-fire period is 1250 ms / speed (hold_phase.auto_fire_period_s).
@@ -414,7 +383,7 @@ SETTINGS = (
             hint='Stats export (workflow "Stats: export JSON"): after each export, watch ~12 s of auto-fire '
                  'ticks on the mine (read only) and set GAME_SPEED to the overall speed they show, without the floor\'s modifiers '
                  '(saved and applied at once). The export\'s own game_speed_multi is logged beside it but '
-                 'not used: it can lag (2026-12-17: 1.6% low at 13:43, matched at 18:18). Off: GAME_SPEED stays as set by hand'),
+                 'not used: it can lag. Off: GAME_SPEED stays as set by hand'),
     # Owner 2026-12-12 ("add hardening"): features/overlay_guard.py.
     Setting("OVERLAY_GUARD", "tuning", "on", "choice",
             hint='on: when the game has looked "not running" for a minute, clear what covers it: an Android '
@@ -431,7 +400,7 @@ SETTINGS = (
                  'back to the interval). Uses GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS and '
                  'TRANSMUTE_HOLD_HAND_PRESS_MS; react: from the frames the emulator pushes (gRPC input only, from '
                  'TRANSMUTE_REACT_FROM on): Fire when the set comes back, mine clicks from Plenty\'s '
-                 'landing on, until it is dead (docs/TRANSMUTE_REACT_PLAN.md); phase wherever that cannot run',
+                 'landing on, until it is dead; phase wherever that cannot run',
             choices=("interval", "phase", "react")),
     # Owner 2026-12-29 (docs/TRANSMUTE_REACT_PLAN.md).
     Setting("TRANSMUTE_REACT_FROM", "transmute_hold", 73, "int",
@@ -474,7 +443,7 @@ SETTINGS = (
             unit="ms", min=0, max=500),
     Setting("TRANSMUTE_HOLD_CLICKS_STYLE", "transmute_hold", "taps", "choice",
             hint='pulse clicks: taps = the row\'s number of presses; hold = one press held over the '
-                 'window (comparison, owner 2026-12-20)',
+                 'window (for comparison)',
             choices=("taps", "hold")),
     Setting("TRANSMUTE_HOLD_CLICKS_GATE", "transmute_hold", "off", "choice",
             hint='pulse clicks (phase): off = click after every phase pulse; marks = click only when a fresh '
@@ -485,20 +454,20 @@ SETTINGS = (
     Setting("STAR_CATCH_LEAD_MS", "star_stream", 200, "int",
             hint='how far ahead of a moving star (and an event flake) a catch tap aims, for the capture and '
                  'tap latency; the time since the last frame is added on top. 200 (default) fits adb input; '
-                 'gRPC input lands about 200 ms sooner. features/stars.py logs a catch summary every 5 minutes '
+                 'gRPC input lands about 200 ms sooner. The log has a catch summary every 5 minutes '
                  '([STREAM] catches) to tune it',
             unit="ms", min=0, max=1000),
     # Owner 2026-12-10: react to the left buff column (star buff start/end, Bomb Recharge buff).
     Setting("BUFF_ZONE_MODE", "buff_zone", "act", "choice",
             hint='act (default): star buff start queues the floor manager, the star buff end is noticed '
                  'faster, a Bomb Recharge buff queues one Chaos Totem use; observe: detect, log ([BUFFZONE]) and '
-                 'save buff column fixtures to temp/buffzone/, no reaction; off: nothing '
-                 '(the star buff end watcher keeps its old 4 s cadence)',
+                 'save pictures of the buff column, no reaction; off: nothing (the end of a star buff is then '
+                 'checked every 4 s)',
             choices=("off", "observe", "act")),
     # Resource income measurement (features/resource_panel.py, tools/resource_rates.py).
     Setting("RESOURCE_PANEL_LOG", "resource_panel", "on", "choice",
             hint='on (default): log every readable row of the collected-resources panel to '
-                 'temp/resource_panel.csv; off: no log. The totals update the recorded balances either way',
+                 'a table file; off: no log. The totals update the recorded balances either way',
             choices=("off", "on")),
     Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
             hint='seconds between two panel reads, for the balances and the log (frames come every ~0.43 s)',
@@ -506,8 +475,8 @@ SETTINGS = (
     # Do the Transmuter pulses land? (features/transmute_stats.py, docs/TRANSMUTE_STATS.md)
     Setting("TRANSMUTE_STATS", "resource_panel", "off", "choice",
             hint='on: watch every frame the emulator draws and count which Transmuter pulses mark the rocks, '
-                 'and why the others do not, to temp/transmute_stats.jsonl and every 5 minutes to the log '
-                 '(gRPC only, about 25 % of one core, no taps); read it with tools/transmute_stats.py report. '
+                 'and why the others do not, to a file and every 5 minutes to the log '
+                 '(gRPC only, about 25 % of one core, no taps). '
                  'off (default): nothing',
             choices=("off", "on")),
 ) + tuple(
@@ -686,18 +655,18 @@ def schema():
 # fold enough"): Account, the Strategy sections and this short list are shown; every
 # other setting sits under one closed "Advanced" fold. The list is what the owner
 # changed in practice (the local-configuration tables of docs/CHANGELOG.md), as
-# (section, key, label). A key may come from a hand-written section, so the pairs are
+# (section, key). A key may come from a hand-written section, so the pairs are
 # checked against the API's defaults in tests/test_settings_layout.py, not here.
 TUNING = (
-    ("transmute_hold", "GAME_SPEED", "Game speed"),
-    ("stocks", "stocks.excess", "Bomb excess count"),
-    ("stocks", "stocks.start", "Bomb start count"),
-    ("stocks", "stocks.band", "Bomb excess band"),
-    ("mine_holds", "MINE_HOLDS", "Mine holds"),
-    ("tapping", "TAP_HOLD_MS", "Tap press time"),
-    ("tapping", "INPUT_MIN_GAP_MS", "Gap between taps"),
-    ("star_stream", "STAR_CATCH_LEAD_MS", "Star catch lead"),
-    ("operation", "AUTO_RESUME_PAUSE_MIN", "Auto-resume after a pause"),
+    ("transmute_hold", "GAME_SPEED"),
+    ("stocks", "stocks.excess"),
+    ("stocks", "stocks.start"),
+    ("stocks", "stocks.band"),
+    ("mine_holds", "MINE_HOLDS"),
+    ("tapping", "TAP_HOLD_MS"),
+    ("tapping", "INPUT_MIN_GAP_MS"),
+    ("star_stream", "STAR_CATCH_LEAD_MS"),
+    ("operation", "AUTO_RESUME_PAUSE_MIN"),
 )
 
 # Tiers of the default view; a section of any other tier (and every hand-written
@@ -705,8 +674,16 @@ TUNING = (
 DEFAULT_TIERS = ("Account", "Strategy")
 
 
+def names():
+    """{key: plain name} of every setting of the form; one name per setting on every page."""
+    return {**setting_names.NAMES, **dict(LOOTBUG_REWARDS), **{key: label for key, label, _text in QUICK}}
+
+
 def layout():
-    """JSON-serialisable layout of the Settings tab for /api/config/layout."""
+    """JSON-serialisable layout of the Settings page for /api/config/layout: what is shown
+    by default, the names, and the label and note of the sections not declared above."""
     return {"default_tiers": list(DEFAULT_TIERS),
-            "tuning": [{"section": section, "key": key, "label": label}
-                       for section, key, label in TUNING]}
+            "tuning": [{"section": section, "key": key} for section, key in TUNING],
+            "names": names(),
+            "sections": {section: {"label": label, "note": note}
+                         for section, (label, note) in setting_names.SECTIONS.items()}}

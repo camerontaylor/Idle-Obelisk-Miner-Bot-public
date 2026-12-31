@@ -1,69 +1,76 @@
 /* ============================================================
-   Morning report card (features/report.py): GET /api/report?hours=N.
-   Loaded when its view or the card is opened, or Refresh is pressed; read-only.
+   Morning report (features/report.py): GET /api/report?hours=N.
+   Loaded when its view is opened, another time span is picked, or Refresh is
+   pressed; read-only.
    ============================================================ */
-function _repPairs(rows) {
-  return (rows || []).map(r => `${esc(r[0])} <b>${esc(r[1])}</b>`).join(', ') || 'none';
+const REPORT_WAIT=/^(?:farming floor \S+|waiting to move to floor .*?) for \['(.+)'\]$/;
+
+/* A line of facts: [name, value] pairs; a missing value leaves its pair out. */
+function _repFacts(pairs) {
+  return `<dl class="facts">${pairs.filter(([, value]) => value !== null && value !== undefined && value !== '')
+    .map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(typeof value === 'number' ? fmtCount(value) : value)}</dd></div>`).join('')}</dl>`;
 }
+/* [[text, count], ...] as "text 47, other 22" with the counts of the same text added up. */
+function _repCounts(rows, say = text => text) {
+  const sums = new Map();
+  for (const [text, count] of rows || []) sums.set(say(text), (sums.get(say(text)) || 0) + count);
+  return [...sums].map(([text, count]) => `${text}: ${fmtCount(count)}`).join(', ');
+}
+/* "farming floor N for ['Equinine']" -> "Equinine" */
+const _repWait = text => (REPORT_WAIT.exec(text) || [])[1]?.replace(/', '/g, ' and ') || text;
+/* "bomb_gem_chain step 1 (bomb_chain)" -> "Bomb-Rotation: gem chain, step 1" */
+function _repStep(text) {
+  const [, slug, step] = /^(\S+) step (\S+)/.exec(text) || [];
+  const workflow = slug && ((typeof botState !== 'undefined' && botState && botState.workflows) || []).find(wf => wf.slug === slug);
+  return slug ? `${workflow ? workflow.name : slug}, step ${step}` : text;
+}
+function _repMinutes(minutes) { return typeof minutes === 'number' ? fmtAgo(minutes * 60) : null; }
 
 function renderReport(d) {
   const el = document.getElementById('report-panel');
   if (!el) return;
   el.removeAttribute('aria-busy');
-  if (!d || d.error) { el.textContent = `error: ${d && d.error ? d.error : 'no data'}`; return; }
-  const w = d.window, r = d.runs, f = d.floors, s = d.stars;
-  const t = d.targets, b = d.bombs, wf = d.workflows, a = d.arbiter, e = d.errors, rs = d.restarts;
-  const sec = (title, html) => `<div class="report-sec">${esc(title)}</div><div class="report-kv">${html}</div>`;
-  const kv = (k, v) => `<span>${esc(k)} <b>${esc(v)}</b></span>`;
-  const floors = f.samples
-    ? kv('min/median/max', `${f.min}/${f.median}/${f.max}`) + kv('last', f.last)
-      + kv('star-floor flag', `${f.star_floor_min} of ${f.star_floor_observed_min} min`)
-      + `<div class="dim">time by floor (min): ${_repPairs(f.time_by_floor_min)}</div>`
-    : 'no floor samples';
-  const bought = Object.entries(t.bought_in_window || {}).map(([k, v]) => `${esc(k)} x${esc(v)}`).join(', ') || 'none';
-  el.innerHTML =
-    `<div class="dim">${esc(w.from)} to ${esc(w.to)}, ${esc(w.log_lines)} log lines</div>`
-    + sec('Runs', kv('runs seen', r.runs_seen) + kv('prestiges', r.prestiges) + kv('best level', r.best_level ?? '-')
-        + kv('current run (min)', r.current_run.minutes ?? '-'))
-    + sec('Floors', floors)
-    + sec('Stars', kv('taps', s.taps) + kv('taps/h', s.taps_per_hour) + kv('near misses', s.near_misses)
-        + kv('rainbow bursts', s.rainbow_bursts) + kv('star moves', s.star_floor_moves))
-    + sec('Targets', kv('bought', bought) + kv('armed', t.armed || '-')
-        + `<div class="dim">waiting: ${_repPairs((t.waiting_reasons || []).slice(0, 3))}</div>`)
-    + sec('Bombs', `<div>auto-fire switches: ${_repPairs(b.auto_fire_switches)}</div>` + kv('Fire All taps', b.fire_all_taps))
-    + sec('Workflows', `<div>aborts: ${_repPairs(wf.aborts)}</div>` + kv('incident bundles', (wf.incident_bundles || []).length))
-    + sec('Decisions', kv('checks', a.checks) + kv('with differences', a.with_differences)
-        + `<div class="dim">${_repPairs(a.by_kind)}</div>`)
-    + sec('Errors and restarts', kv('tracebacks', e.tracebacks) + kv('error lines', (e.error_lines || []).length)
-        + kv('restarts', rs.count));
+  if (!d || d.error) { el.textContent = `The report could not be made: ${d && d.error ? d.error : 'no data'}`; return; }
+  const w = d.window, r = d.runs, f = d.floors, s = d.stars, t = d.targets, b = d.bombs, wf = d.workflows, a = d.arbiter, e = d.errors, rs = d.restarts;
+  const named = id => (t.names || {})[id] || id;
+  const section = (title, html) => `<section class="report-sec"><h3>${esc(title)}</h3>${html}</section>`;
+  const fold = (title, html) => `<details class="wf-demand"><summary><span>${esc(title)}</span><span class="card-toggle">${icon('chevron-down')}</span></summary>${html}</details>`;
+  const bought = Object.entries(t.bought_in_window || {}).map(([id, count]) => `${named(id)}${count > 1 ? ` (${fmtCount(count)} levels)` : ''}`);
+  const problems = e.tracebacks + (e.error_lines || []).length;
+  el.innerHTML = `<p class="hint">${esc(w.from)} to ${esc(w.to)}</p>`
+    + section('Run', _repFacts([['Prestiges', r.prestiges], ['Highest level', r.best_level], ['This run', _repMinutes((r.current_run || {}).minutes)]]))
+    + section('Floors', f.samples
+      ? _repFacts([['Now', f.last], ['Middle', f.median], ['Lowest and highest', `${f.min} and ${f.max}`],
+        ['On star floors', f.star_floor_observed_min ? `${Math.round(100 * f.star_floor_min / f.star_floor_observed_min)}% of the time` : null],
+        ['Longest on', (f.time_by_floor_min || []).slice(0, 4).map(([floor, minutes]) => `floor ${floor}: ${_repMinutes(minutes)}`).join(', ')]])
+      : '<p class="dim">No floor was read.</p>')
+    + section('Stars', _repFacts([['Taps', s.taps], ['Per hour', s.taps_per_hour], ['Near misses', s.near_misses], ['Rainbow bursts', s.rainbow_bursts], ['Moves to a star floor', s.star_floor_moves]]))
+    + section('Targets', _repFacts([['Bought', bought.join(', ') || 'Nothing'], ['Working on', t.armed ? named(t.armed) : 'Nothing'],
+      ['Checks spent collecting', _repCounts((t.waiting_reasons || []).slice(0, 6), _repWait)]]))
+    + section('Bombs', _repFacts([['Auto-fire switched to', _repCounts(b.auto_fire_switches)], ['Fire All taps', b.fire_all_taps]]))
+    + section('Trouble', _repFacts([['Restarts', rs.count], ['Errors in the log', problems], ['Workflows stopped early', (wf.aborts || []).reduce((sum, [, count]) => sum + count, 0)],
+      ['Incidents saved', (wf.incident_bundles || []).length]])
+      + ((wf.aborts || []).length || a.checks || problems ? fold('Details', _repFacts([['Stopped early at', _repCounts(wf.aborts, _repStep)],
+        ['Decisions checked', a.checks], ['With differences', a.with_differences], ['Differences', _repCounts(a.by_kind)],
+        ['Error lines', _repCounts(e.error_lines)], ['Log lines read', w.log_lines]])) : ''));
 }
 
 function refreshReport() {
   const hours = (document.getElementById('report-hours') || {}).value || 12;
   const el = document.getElementById('report-panel');
   /* The last report stays until the new one is here, so the page keeps its height and the back button its place. */
-  if (el && !el.querySelector('.report-sec')) el.textContent = 'loading...';
+  if (el && !el.querySelector('.report-sec')) el.textContent = 'Loading…';
   if (el) el.setAttribute('aria-busy', 'true');
   fetch(`/api/report?hours=${encodeURIComponent(hours)}`, {cache: 'no-store'})
     .then(r => r.json())
     .then(renderReport)
-    .catch(err => renderReport({error: String(err)}));
+    .catch(() => renderReport({error: 'the bot cannot be reached'}));
 }
 
 document.addEventListener('DOMContentLoaded', function () {
-  const hdr = document.querySelector('#card-report .card-hdr');
-  if (hdr) hdr.addEventListener('click', () => setTimeout(() => {
-    const body = document.getElementById('body-report');
-    if (body && !body.classList.contains('collapsed')) refreshReport();
-  }, 0));
-  const open = () => {
-    const body = document.getElementById('body-report');
-    if (currentView() === 'report' && body && !body.classList.contains('collapsed')) refreshReport();
-  };
+  const open = () => { if (currentView() === 'report') refreshReport(); };
   onViewChange(open);
   open();
-  const btn = document.getElementById('report-refresh');
-  if (btn) btn.addEventListener('click', refreshReport);
-  const sel = document.getElementById('report-hours');
-  if (sel) sel.addEventListener('change', refreshReport);
+  document.getElementById('report-refresh').addEventListener('click', refreshReport);
+  document.getElementById('report-hours').addEventListener('change', refreshReport);
 });
