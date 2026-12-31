@@ -33,7 +33,7 @@ class Setting:
     hint: str = ""                # dashboard tooltip / help text
     unit: str = ""                # dashboard unit suffix
     restart_required: bool = True  # general settings need a process restart (False: LIVE_KEYS below)
-    quick: bool = False           # shown on the dashboard card "Run settings" (Plan, Run) (QUICK_KEYS below)
+    quick: bool = False           # shown on the dashboard Run page (QUICK_KEYS below)
     retired: bool = False         # phase 2: still saved and validated, but set on the Strategy card
                                   # (the bot no longer reads it; phase 6 removes the key)
 
@@ -88,12 +88,12 @@ _STOCKS_NOTE = ('<b>Stock levels</b> (Tuning): the owner\'s "we have excess" cha
                 'Infinity / Chain / Mega above it, and Deep Delve is live while the larger of Plenty / Transmuter '
                 'is at it, down to <code>excess - stocks.band</code>. <code>stocks.start</code>: the Transmuter '
                 'pulse begins from this many Transmuter charges and then spends them to 0. Which bomb is on '
-                'auto-fire does not depend on these counts: that is <b>Bombs &amp; drones</b> under Plan. '
+                'auto-fire does not depend on these counts. '
                 'Saved changes apply at once.')
 
 _BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinity count as empty. '
-              'The "we have excess" count is under <b>Bomb stock levels</b>; which bomb is on auto-fire is '
-              '<b>Bombs &amp; drones</b> under Plan. Saved changes apply at once.')
+              'The "we have excess" count is under <b>Bomb stock levels</b>. '
+              'Saved changes apply at once.')
 
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
@@ -104,13 +104,27 @@ _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star a
 # name). Keep the zones in step with game/zones.py ZONE_ORDER and the stars
 # with features/zodiac.py SIGNS; tests/test_star_priority.py compares them.
 STAR_TAG_GROUPS = (
-    ("Meta", ("target_veins", "cheapest", "most_left", "least_level", "deepest", "shallowest")),
+    ("By rule", ("target_veins", "cheapest", "most_left", "least_level", "deepest", "shallowest")),
     ("Vein zones", ("stone", "magma", "virtual", "space", "cloud", "atomic", "deepsea", "beach", "valley",
                     "jungle", "volcano", "jurassic", "roman", "industrial", "warfront", "neon")),
     ("Stars", ("aries", "taurus", "gemini", "cancer", "leo", "virgo", "libra", "scorpio", "sagittarius",
                "capricorn", "aquarius", "pisces", "ophiuchus", "orion", "hercules", "draco")),
     ("Worlds", ("w1", "w2", "w3")),
 )
+
+# What the dashboard needs to show the tags: names and icons
+# (web/static/images/game/), the orders, and the tag that always comes last.
+_STAR_TAG_NAMES = {"target_veins": "Zone a target needs", "cheapest": "Cheapest star",
+                   "most_left": "Most levels left", "least_level": "Lowest level", "deepest": "Deepest floor",
+                   "shallowest": "Shallowest floor", "w1": "World 1", "w2": "World 2", "w3": "World 3"}
+_STAR_TAG_ICONS = {**{zone: f"{zone}_veins" for zone in STAR_TAG_GROUPS[1][1] if zone not in ("warfront", "neon")},
+                   **{sign: sign for sign in STAR_TAG_GROUPS[2][1]}}
+TAG_DETAILS = {"STAR_PRIORITY": {
+    "tag_names": {tag: _STAR_TAG_NAMES.get(tag, tag.capitalize()) for _label, tags in STAR_TAG_GROUPS for tag in tags},
+    "tag_icons": _STAR_TAG_ICONS,
+    "orders": ["cheapest", "most_left", "least_level", "deepest", "shallowest"],
+    "tail": "deepest",
+}}
 
 _STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow and how deep to chase. '
                'Since phase 4b the activities and the floor '
@@ -127,8 +141,8 @@ _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): backgro
                     'apply at once.')
 
 _TRANSMUTE_HOLD_NOTE = ('<b>Transmuter pulse</b> (Tuning, features/transmute_hold.py): how the pulse and its '
-                        'clicks are timed. Whether a situation pulses at all, and with how many clicks, is its row '
-                        'in <b>Bombs &amp; drones</b> under Plan. Saved changes apply at once.')
+                        'clicks are timed. '
+                        'Saved changes apply at once.')
 
 _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
                    'Saved changes apply at once where marked live; the rest needs a restart.')
@@ -148,7 +162,7 @@ _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): rea
                         '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
 
 _SELLING_NOTE = ('<b>Selling</b> (Strategy tier, features/econ.py): how Craft + Buy picks the World 2 ores it '
-                  'sells when the Strategy card\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
+                  'sells when the Run page\'s <i>Sell surplus ore</i> is on. World 1 ores are never sold. '
                   '<code>SELL_MODE</code> pass: every World 2 ore an earlier pass of this run crafted; targets: '
                   'the same ores, but an ore listed in <code>SELL_BAR_TARGETS</code> is kept until its bars '
                   '(Currencies panel, read by the pass itself) reach the target. In both modes an ore an '
@@ -302,7 +316,7 @@ SETTINGS = (
                  '(Sandcasium kept below EXP_GAIN_TARGET). targets: the same ores, but one listed in '
                  'SELL_BAR_TARGETS is sold only once its bars reach the target; the pass reads the World 2 '
                  'tab of the Currencies panel first, and an ore whose bars could not be read is kept. Needs '
-                 'Sell surplus ore on (Strategy card)',
+                 'Sell surplus ore on (Run page)',
             choices=("pass", "targets")),
     Setting("SELL_BAR_TARGETS", "selling", SELL_BAR_TARGETS_PLATINIZE, "text",
             hint='SELL_MODE targets: World 2 bar targets as ore=bars,... (e.g. lapis=3.6e12, blood_onyx=1e12). '
@@ -522,25 +536,35 @@ LIVE_KEYS = frozenset({
     "RESOURCE_PANEL_INTERVAL_S", "TRANSMUTE_STATS", "STAR_CATCH_LEAD_MS", "SELL_MODE", "SELL_BAR_TARGETS",
 }) | {key for key, _name in LOOTBUG_REWARDS}
 
-# The targets, modes and priorities changed most often: (key, label), in the order of the
-# Home card "Run settings". Each must be in LIVE_KEYS: the card applies a change at once.
+# The targets, modes and priorities changed most often: (key, name, what it does in plain
+# words), in the order of the Run page. Each must be in LIVE_KEYS: the card applies a change at once.
 QUICK = (
-    ("STAR_PRIORITY", "Star priority"),   # owner 2026-12-30: zones, worlds, stars and orders in one list
-    ("STAR_CHASE_MAXED", "Chase maxed stars"),   # owner 2026-12-27: for super stars
-    ("STAR_AVOID_BOMB_PENALTY", "Stars avoid bomb penalty"),   # owner 2026-12-30
-    ("STAR_CHASE_FROM_FLOOR", "Chase stars from floor"),
-    ("PRESTIGE_HOLD_MAX_MIN", "Wait for buffs, at most"),
-    ("EXP_GAIN_TARGET", "Exp Gain target"),
-    ("veins_unlocked_to", "Veins unlocked to"),
-    ("stocks.excess", "Bomb excess count"),
-    ("MINE_HOLDS", "Mine holds"),
+    ("STAR_PRIORITY", "Which star floor first",
+     "The first tag that fits decides; the next ones choose among the floors it left."),   # owner 2026-12-30: zones, worlds, stars and orders in one list
+    ("STAR_CHASE_MAXED", "Also stars at their highest level",
+     "When no star can gain a level, still go to star floors for super stars."),   # owner 2026-12-27: for super stars
+    ("STAR_AVOID_BOMB_PENALTY", "Skip floors that slow bombs",
+     "Ignore star floors on which bombs recharge more slowly."),   # owner 2026-12-30
+    ("STAR_CHASE_FROM_FLOOR", "Climb to floor",
+     "How deep the run goes before it follows stars, when Climb first, then stars is on. "
+     "With Hold a floor on, a run that prestiges stays on this floor."),
+    ("PRESTIGE_HOLD_MAX_MIN", "Wait for buffs, at most",
+     "A due prestige waits this long in total while an Exp or star buff runs or the next level is close. 0: no wait."),
+    ("EXP_GAIN_TARGET", "Exp Gain target",
+     "From World 2, buy only the pickaxe and Exp Gain until Exp Gain has this level. 0: off."),
+    ("veins_unlocked_to", "Veins unlocked to",
+     "The last floor of the deepest vein zone you have. Star floors and the Veinmorpher stop there. 0: no limit."),
+    ("stocks.excess", "Bombs to spare",
+     "The bomb rotation and the contract jumps start at this many charges."),
+    ("MINE_HOLDS", "Hold the mine",
+     "Press and hold the mine on deep floors while nothing else needs the game."),
     # The four entries that chose a bomb (Transmute hold, Plenty before
     # Veinmorpher, Megabomb by depth / from floor) went with the old rules:
-    # the Home card "Bombs & drones" has a row per situation instead.
+    # the Bombs page has a row per situation instead.
 )
-QUICK_KEYS = tuple(key for key, _label in QUICK)
-# Where a quick field is drawn on Home (docs/SIMPLIFY_PLAN.md section 3): beside
-# the switches of its own section. A key not named here is on the "Run settings" card.
+QUICK_KEYS = tuple(key for key, _label, _text in QUICK)
+# The activity a quick field is shown under (config/strategies.py LAYOUT_PLACES).
+# A key not named here is under "Other settings" on the Run page.
 QUICK_PLACE = {
     "STAR_PRIORITY": "stars", "STAR_CHASE_MAXED": "stars",
     "STAR_AVOID_BOMB_PENALTY": "stars", "STAR_CHASE_FROM_FLOOR": "stars",
@@ -626,6 +650,7 @@ def field(s):
     if s.kind == "tags":
         out["default"] = list(s.default)
         out["groups"] = [{"label": label, "tags": list(tags)} for label, tags in s.groups]
+        out.update(TAG_DETAILS.get(s.key, {}))
     if s.kind in ("int", "float"):
         out["min"], out["max"] = s.min, s.max
     if s.kind == "choice":
@@ -634,11 +659,11 @@ def field(s):
 
 
 def quick(settings_module):
-    """Home card rows: the QUICK_KEYS fields with section and the value in use right now."""
+    """Rows of the Run page: the QUICK_KEYS fields with section and the value in use right now."""
     rows = []
-    for key, label in QUICK:
+    for key, label, text in QUICK:
         s = by_key(key)
-        rows.append({**field(s), "label": label, "section": s.section,
+        rows.append({**field(s), "label": label, "text": text, "section": s.section,
                      "place": QUICK_PLACE.get(key, "run"),
                      "value": getattr(settings_module, s.name)})
     return rows
@@ -646,7 +671,7 @@ def quick(settings_module):
 
 def schema():
     """JSON-serialisable description for /api/config/schema and the dashboard form.
-    Retired settings (phase 2: set on the Strategy card) are not shown."""
+    Retired settings (phase 2: set on the Run page) are not shown."""
     out = {}
     for section in SECTIONS:
         fields = [field(s) for s in for_section(section.name) if not s.retired]

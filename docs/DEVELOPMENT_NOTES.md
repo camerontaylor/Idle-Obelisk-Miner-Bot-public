@@ -2017,14 +2017,14 @@ Pitfalls:
   `assert.deepEqual` against outer objects (different prototypes); compare a
   JSON round trip.
 - Never test controls on the live dashboard (port 6001): the pause button, the
-  switches and Run settings act on the running bot at once.
+  switches and the Run and Bombs pages act on the running bot at once.
 
 ## Strategy store (phase 2)
 
 - The store is the `strategy` section of `config/user_settings.json`; presets
   and fields are in `config/strategies.py`, the read/write actions in
-  `features/policy/strategy.py`. The dashboard card is
-  `web/static/js/dashboard-strategy.js`; the API routes are in
+  `features/policy/strategy.py`. The Run page is
+  `web/static/js/dashboard-run-store.js` and `-view.js`; the API routes are in
   `web/config_api.py` (`/api/strategy`, `/active`, `/field`, `/reset`).
 - Migration runs once, from `web.app.run_server` before the bot thread. To
   re-run it on a development copy: back up the file, delete only the
@@ -2237,8 +2237,8 @@ and suits after PR 5 of the combo rows".)
    `/api/config/settings/patch`); a value read at import time or once when a
    worker starts must stay out.
    `tests/test_settings_patch_api.py` fails on a module-level read of a live
-   key. For the Home card "Run settings" add `(key, label)` to `QUICK` (live
-   keys only).
+   key. For the Run page add `(key, name, plain text)` to `QUICK` (live keys
+   only) and, to put it under an activity, its place to `QUICK_PLACE`.
 4. Check with `tests/test_registry.py`. Its golden file
    `tests/golden/bombs_section.json` was captured from the hand-written code
    before the migration and proves identical validation messages, API defaults
@@ -2815,7 +2815,7 @@ describes the running bot. What does:
 
 - One decision: `arbiter.decide` -> the activity claim -> `combos.decide` on
   that claim's row -> bomb, Transmuter pulse, suits. To change what fires
-  where, edit a row on the Home card "Bombs & drones" (or `PUT
+  where, edit a row on the Bombs page (or `PUT
   /api/combos/<row>`), not the code. A new rule that applies to every row is
   a fixed rule in `features/policy/combos.py` (there are six) with its test
   in `tests/test_combos.py`.

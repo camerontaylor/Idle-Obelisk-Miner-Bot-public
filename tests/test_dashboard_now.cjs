@@ -1,32 +1,11 @@
 // Run with: node --test tests/test_dashboard_now.cjs
 // The Now page: what it makes of the bot's answers, and what it draws.
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
-const {join} = require('node:path');
 const {test} = require('node:test');
-const vm = require('node:vm');
-const read = path => readFileSync(join(__dirname, '../web/static', path), 'utf8');
+const {page, read} = require('./helpers/dashboard_page.cjs');
 
-const context = vm.createContext({console, confirm: () => true, showToast() {}, fmtAgo: s => Math.round(s) + ' s', stratSelect() {}, stratPrestigeText: () => 'never prestiges'});
-for (const file of ['vendor/htm-preact-3.1.1.umd.js', 'js/dashboard-format.js', 'js/dashboard-combos.js', 'js/dashboard-targets-store.js',
-                    'js/dashboard-targets-view.js', 'js/dashboard-now-store.js', 'js/dashboard-now-view.js']) vm.runInContext(read(file), context);
-const plain = value => JSON.parse(JSON.stringify(value));
-const run = (code, values) => plain(vm.runInContext(code, Object.assign(context, values)) ?? null);
-
-/* The text and the elements a component draws; hooks need a renderer, so only components without them. */
-function draw(code, values) {
-  Object.assign(context, values);
-  const elements = [], words = [];
-  (function walk(node) {
-    if (node == null || typeof node === 'boolean') return;
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (typeof node !== 'object') return words.push(String(node));
-    if (typeof node.type === 'function') return walk(node.type(node.props));
-    elements.push(node);
-    walk(node.props.children);
-  })(vm.runInContext(code, context));
-  return {text: words.join(' ').replace(/\s+/g, ' ').trim(), elements};
-}
+const h = page({extra: {fmtAgo: s => Math.round(s) + ' s'}}), {draw} = h;
+const run = (code, values) => { Object.assign(h.context, values); return h.json(code) ?? null; };
 
 const COMBOS = {switching: true, bombs: [{id: 'veinmorph', label: 'Veinmorpher Bomb', icon: 'bomb_veinmorph'}],
   suits: [{id: 'elixir', label: 'Elixir', icon: 'suit_elixir'}, {id: 'angler', label: 'Angler', icon: ''}],
@@ -55,22 +34,6 @@ test('the current target is the active one; done and off targets are not next', 
   assert.equal(run('nowTargets(rows)', {rows: rows.slice(0, 2)}).current, null);
 });
 
-test('the combo row in use names its bomb, pulse, clicks and drones', () => {
-  const got = run('nowCombo(combos)', {combos: COMBOS});
-  assert.equal(got.text, 'Veinmorpher \u00b7 pulse \u00b7 4 clicks');
-  assert.deepEqual(got.suits.map(suit => [suit.name, suit.icon]), [['Elixir', 'suit_elixir'], ['Angler', '']]);
-  assert.equal(run('nowCombo(combos)', {combos: {...COMBOS, now: {...COMBOS.now, backup: true, why: 'no charges'}}}).backup, 'no charges');
-  assert.deepEqual(run('nowCombo(combos)', {combos: {...COMBOS, switching: false}}).suits, []);
-  assert.equal(run('nowCombo(combos)', {combos: {...COMBOS, now: null}}), null);
-  const forced = {...COMBOS, now: {auto: 'veinmorph', row: null, drones: [], why: 'Prestige: Veinmorpher (forced)'}};
-  assert.equal(draw('html`<${NowCombo} combos=${combos} />`', {combos: forced}).text, 'Bombs and drones All rows Prestige: Veinmorpher (forced)');
-  const paused = {...COMBOS, now: {auto: null, row: 'star', drones: [], why: 'Paused: keeping what is applied'}};
-  assert.match(draw('html`<${NowCombo} combos=${combos} />`', {combos: paused}).text, /Star floor In use Paused: keeping what is applied$/);
-  const page = draw('html`<${NowCombo} combos=${combos} />`', {combos: COMBOS});
-  assert.match(page.text, /Star floor In use Veinmorpher/);
-  assert.ok(page.elements.some(e => e.type === 'img' && e.props.alt === 'Elixir'));
-});
-
 test('recorded hits read as sentences, newest first, without conditions', () => {
   const say = (hit, name = 'Some workflow') => run('nowHitText(name, hit, combos)', {name, hit, combos: COMBOS});
   assert.deepEqual(['lootbug bought', 'claimed 3 Founders bundle(s)', 'claimed 1 Founders bundle(s)', 'notices dismissed (2 dismissed)',
@@ -96,10 +59,10 @@ test('the page draws the target with its bars as a button, and says when there i
   assert.equal(shown.elements.find(e => e.type === 'button').props['data-target'], '<b>X</b>');
   assert.match(hero(null).text, /No target is being worked on/);
   assert.doesNotMatch(hero(null, false).text, /No target/);                      // not before the list is there
-  const strategy = {active: 'deep', presets: [{name: 'deep', label: 'Deep run', note: 'Follow the stars.'}, {name: 'pets', label: 'Pets', note: ''}], prestige: {}};
-  const card = draw('html`<${NowStrategy} strategy=${strategy} />`', {strategy});
-  assert.equal(card.elements.find(e => e.type === 'select').props.value, 'deep');
-  assert.match(card.text, /Follow the stars\. Now: never prestiges$/);
-  assert.match(draw('html`<${NowStrategy} strategy=${strategy} />`', {strategy: {...strategy, store_unavailable: true}}).text, /cannot be read/);
+  const strategy = {active: 'deep', presets: [{name: 'deep', label: 'Deep run', note: 'Follow the stars.'}, {name: 'pets', label: 'Pets', note: ''}], prestige: {rule: 'never'}, fields: [], controls: {}};
+  const card = over => { h.context.data = {...strategy, ...over}; h.run('runStore.get().strategy=data'); return draw('html`<${NowStrategy} />`'); };
+  assert.equal(card().elements.find(e => e.type === 'select').props.value, 'deep');
+  assert.match(card().text, /Follow the stars\. Never prestiges$/);
+  assert.match(card({store_unavailable: true}).text, /cannot be read/);
   assert.doesNotMatch(read('js/dashboard-now-view.js') + read('js/dashboard-now-store.js'), /dangerouslySetInnerHTML|innerHTML/);
 });

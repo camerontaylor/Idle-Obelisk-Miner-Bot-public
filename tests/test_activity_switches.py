@@ -18,12 +18,15 @@ from features.policy import strategy
 from web import config_api as api
 
 ROOT = Path(__file__).resolve().parent.parent
+SHOWN = [key for row, settings in strategies.LAYOUT for key in (row, *settings)]     # the Run page
 
 
 class LayoutTest(unittest.TestCase):
     def test_every_editable_field_has_exactly_one_home(self):
         """A row of the layout, a control that stands for it, or another card."""
-        shown = {key for _section, rows in strategies.LAYOUT for key in rows}
+        rows = SHOWN
+        shown = set(rows)
+        self.assertEqual(len(rows), len(shown))              # each once
         covered = {key for control in strategies.CONTROL_KEYS
                    for key in strategies.CONTROL_FIELDS[control]}
         for field in strategies.FIELDS:
@@ -40,7 +43,7 @@ class LayoutTest(unittest.TestCase):
             "activities.target_farm": ("Build targets", "Farm what the next target costs, then buy it."),
             "activities.star_park": ("Park on star buffs", "Stay on a star floor while a star buff runs."),
             "activities.star_follow": ("Follow star floors",
-                                       "Between buffs, move to the best star floor of the chosen zone."),
+                                       "Between buffs, move to the best star floor."),
             "activities.delve": ("Contract farming", "Jump to contract floors and clear them."),
             "buy.contracts_on": ("Contract buys", "Complete contracts and buy the plan's rows."),
             "buy.upgrades": ("Buy upgrades", "Buy on the Upgrades page during Craft + Buy. Off: craft only."),
@@ -53,24 +56,24 @@ class LayoutTest(unittest.TestCase):
                          ("Prestige", "Prestige by itself when the rule below is met."))
         self.assertEqual(strategies.CONTROL_TEXT[strategies.CONTROL_SELL][0], "Sell surplus ore")
 
-    def test_the_main_activities_are_in_one_place_and_again_beside_their_settings(self):
+    def test_the_settings_of_an_activity_are_under_its_row(self):
         layout = dict(strategies.LAYOUT)
-        self.assertEqual(strategies.LAYOUT[0][0], "Activities")
-        for key, section in (("activities.star_park", "Stars"), ("activities.star_follow", "Stars"),
-                             ("activities.delve", "Contracts"), ("buy.contracts_on", "Contracts"),
-                             (strategies.CONTROL_PRESTIGE, "Prestige"), ("buy.upgrades", "Buying"),
-                             (strategies.CONTROL_SELL, "Buying")):
-            self.assertIn(key, layout["Activities"], key)
-            self.assertIn(key, layout[section], key)
-        # Home only, per the plan's table.
-        self.assertIn("activities.hold", layout["Activities"])
-        self.assertIn("activities.target_farm", layout["Activities"])   # and on the Targets tab
-        # Prestige section: the switch, then the limits of S2.
-        self.assertEqual(layout["Prestige"][:5], (
-            strategies.CONTROL_PRESTIGE, "prestige.at_level", "prestige.latest_level",
-            "prestige.after_minutes", "prestige.at_floor"))
-        # Drone swapping is on the Bombs & drones card only.
-        self.assertNotIn("drones.switching", {key for _s, rows in strategies.LAYOUT for key in rows})
+        self.assertEqual(strategies.LAYOUT[0][0], "activities.target_farm")
+        self.assertEqual(layout["buy.contracts_on"], ("buy.contracts",))
+        # Prestige: the switch, then the limits of S2.
+        self.assertEqual(layout[strategies.CONTROL_PRESTIGE][:4], (
+            "prestige.at_level", "prestige.latest_level", "prestige.after_minutes", "prestige.at_floor"))
+        # Every place of a quick setting but the general one has its row.
+        self.assertEqual(set(strategies.LAYOUT_PLACES.values()) | {"run"}, set(registry.QUICK_PLACES))
+        self.assertLessEqual(set(strategies.LAYOUT_PLACES), set(layout))
+        # Drone swapping is on the Bombs page only.
+        self.assertNotIn("drones.switching", set(SHOWN))
+
+    def test_every_choice_has_a_name(self):
+        for key, names in strategies.CHOICE_NAMES.items():
+            choices = {strategies.CONTROL_SELL: strategies.SELL_MODES,
+                       strategies.CONTROL_CHAIN: strategies.CHAIN_MODES}.get(key) or strategies.FIELD_BY_KEY[key].choices
+            self.assertEqual(set(names), set(choices), key)
 
     def test_chain_mode_reads_the_three_fields_as_the_chain_table_does(self):
         cases = ((("running", 0, False), "running"), (("running", 60, False), "running"),
@@ -142,11 +145,11 @@ class ControlsApiTest(unittest.TestCase):
 
     def test_the_payload_carries_the_layout_and_the_three_controls(self):
         data = self.payload()
-        self.assertEqual([entry["section"] for entry in data["layout"]],
-                         [name for name, _rows in strategies.LAYOUT])
+        self.assertEqual([(entry["key"], tuple(entry["settings"])) for entry in data["layout"]],
+                         list(strategies.LAYOUT))
         keys = {f["key"] for f in data["fields"]} | set(data["controls"])
         for entry in data["layout"]:
-            for key in entry["rows"]:
+            for key in (entry["key"], *entry["settings"]):
                 self.assertIn(key, keys, key)
         controls = data["controls"]
         self.assertEqual(set(controls), set(strategies.CONTROL_KEYS))
@@ -475,17 +478,14 @@ class FloorModeDissolvedTest(unittest.TestCase):
 
     def test_the_new_parameters_are_ordinary_fields_with_a_place(self):
         layout = dict(strategies.LAYOUT)
-        self.assertIn("activities.star_follow.after_climb", layout["Activities"])
-        self.assertIn("activities.star_follow.after_climb", layout["Stars"])
-        self.assertIn("activities.hold.floor", layout["Activities"])
-        self.assertLess(layout["Activities"].index("activities.hold"),
-                        layout["Activities"].index("activities.hold.floor"))
-        self.assertIn("buy.every_pass", layout["Buying"])
-        self.assertIn("stars.lowest_stone", layout["Stars"])
+        self.assertIn("activities.star_follow.after_climb", layout["activities.star_follow"])
+        self.assertIn("activities.hold.floor", layout["activities.hold"])
+        self.assertIn("buy.every_pass", layout["buy.upgrades"])
+        self.assertIn("stars.lowest_stone", layout["activities.star_follow"])
         self.assertEqual(strategies.FIELD_BY_KEY["activities.star_follow.after_climb"].label,
                          "Climb first, then stars")
         self.assertEqual(strategies.FIELD_BY_KEY["activities.star_follow.after_climb"].hint,
-                         "Ignore stars until the run has reached its climb floor.")
+                         "Ignore stars until the run has reached the floor under Climb to floor.")
         self.write({"active": "deep", "version": 9, "overrides": {}})
         payload = strategy.set_field("activities.hold.floor", 65, preset="deep")
         self.assertEqual(strategy.current().hold_floor, 65)
@@ -579,7 +579,7 @@ class ExpGainRushSwitchTest(unittest.TestCase):
 
     def test_there_is_no_field_and_no_toggle(self):
         self.assertNotIn("buy.exp_gain_rush", strategies.FIELD_BY_KEY)
-        self.assertNotIn("buy.exp_gain_rush", {key for _s, rows in strategies.LAYOUT for key in rows})
+        self.assertNotIn("buy.exp_gain_rush", set(SHOWN))
         self.assertNotIn("exp_gain_rush", strategy.POLICY_FIELDS)
         self.assertFalse(hasattr(strategy.current().buy, "exp_gain_rush"))
         r = self.client.post("/api/strategy/field",

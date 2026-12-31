@@ -1,14 +1,11 @@
 /* ============================================================
    dashboard-now-store.js — what the Now page shows, without markup
-   The store keeps the last answers of the other scripts and hands them on:
-     bot       /api/state, pushed every second (dashboard-core.js)
-     strategy  /api/strategy (dashboard-strategy.js)
-     combos    /api/combos   (dashboard-combos.js)
-   The functions below turn them into what is drawn; the targets have a store of
-   their own. dashboard-now-view.js draws it.
+   The store keeps the bot's state, pushed every second (dashboard-core.js), and
+   the XP. The functions below turn the data into what is drawn; targets, strategy
+   and combo rows have stores of their own. dashboard-now-view.js draws it.
    ============================================================ */
 function createNowStore(){
-  let state={view:'',bot:null,strategy:null,combos:null,xp:null};
+  let state={bot:null,xp:null};
   const listeners=new Set();
   return {
     get:()=>state,
@@ -42,19 +39,6 @@ function nowTargets(rows){
   const open=rows.filter(row=>row.status!=='done'&&row.status!=='off');
   const current=open.find(row=>row.status==='active')||null;
   return {current,next:open.filter(row=>row!==current).slice(0,3),open:open.length};
-}
-
-/* The combo row in use: its name, bomb and drones, or null before the first decision. A
-   forced bomb (prestige) has no row, a paused bot no bomb: then the reason stands alone. */
-function nowCombo(combos){
-  const now=combos&&combos.now, row=now&&(combos.rows||[]).find(item=>item.id===now.row);
-  if(!now||(!row&&!now.auto&&!now.why)) return null;
-  if(!row||!now.auto) return {label:row?row.label:'',icon:now.auto?comboBombIcon(now.auto,combos):'',text:now.why||comboBombName(now.auto,combos),backup:'',suits:[]};
-  const parts=[comboBombName(now.auto,combos),now.pulse?'pulse':'no pulse'];
-  if(now.pulse&&now.clicks>0) parts.push(comboPartText('extra',{clicks:now.clicks},combos));
-  return {label:row.label,icon:comboBombIcon(now.auto,combos),text:parts.join(' · '),
-    backup:now.backup?now.why||'the bomb of this row is not usable':'',
-    suits:combos.switching?(now.drones||[]).map(id=>({id,name:comboSuitName(id,combos),icon:((combos.suits||[]).find(suit=>suit.id===id)||{}).icon||''})):[]};
 }
 
 /* ---------- what it did ---------- */

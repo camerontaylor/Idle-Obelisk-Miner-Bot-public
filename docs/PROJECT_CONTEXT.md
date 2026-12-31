@@ -41,9 +41,9 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
 | `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); the phase 5 prestige shadow table `prestige.py` was deleted on 2026-12-30 (docs/SIMPLIFY_PLAN.md S2: the `prestige_check` step, `features/prestige_gate.py` and `features/prestige_hold.py` are the one prestige mechanism), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
-| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Run page (name, plain text, `QUICK_PLACE` = the activity they open under); `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
-| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Run page (name, plain text, `QUICK_PLACE` = the activity they open under); `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
 | `web/inspector_api.py` | Recognition inspector (experiment): template match report on the cached screenshot or an upload, no adb capture. |
 | `web/templates/`, `web/static/` | HTML/CSS and JavaScript dashboard without a frontend build step: a phone-first shell with seven views (see "Dashboard Layout and Live Settings"). The workflow editor comprises six scripts loaded together. Script and stylesheet URLs carry `?v=<newest mtime>` (`web.app._asset_version`) so an updated page never runs cached old scripts. |
@@ -489,7 +489,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   by an id in `history.state`). On wide screens what the bot did and
   the log stand beside Now, Run, Targets, Bombs and Workflows. Unread notices put a
   badge on More. Card collapse states use `obeliskbot_card_states_v2`.
-  **Run** has Activities and its sections and Run settings, **Bombs** the combo rows,
+  **Run** has the strategy, the activities and the live settings, **Bombs** the combo rows,
   **Report** the morning report and Statistics, **More** the links to Resources, Settings
   and the workflow editor, Notices, the status tiles, Game screen, Why?, Watchers
   diagnostics, Incident viewer, Recognition inspector, Restart bot and Save incident;
@@ -498,10 +498,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `data-tip` shows its `title` texts as a toast. The scripts share one global scope: a
   top-level name used twice stops the second file (`test_dashboard_shell.cjs` checks it).
 - **Now** (`dashboard-now-store.js`, `dashboard-now-view.js`, Preact): draws only what other
-  scripts already have. `renderBotState`, `stratRender` and `cboSetData` hand their data to
-  `nowStore.set`; targets come from `useTargets()`. It shows the floor and why, the
-  target being collected for, the strategy select (`stratSelect`, with its confirmation), the
-  combo row in use, the next targets and "What it did". That list has the latest hit per
+  scripts already have: `nowStore` keeps the bot's state (`renderBotState`) and the XP, the
+  rest comes from `targetsStore`, `runStore` and `combosStore`. It shows the floor and why, the
+  target being collected for, the strategy (`StrategySelect`), the combo row in use
+  (`ComboNowRow`, a tap opens its sheet), the next targets and "What it did". That list has the latest hit per
   workflow with today's count, from `watch_hits`: the bot stores no history of hits.
 - **Visual system** (`dashboard.css`, [DASHBOARD_REDESIGN.md](DASHBOARD_REDESIGN.md)):
   five text sizes, three radii, a 44 px tap target and one meaning per colour
@@ -543,7 +543,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `currency_panel.TAB_ROWS`, run it and `tools/cut_currency_names.py`
   (`tests/test_resources.py` checks that every row has its icon). The same tool cuts
   the bomb icons and the drone suit icons (`suit_<id>.png`, `SUIT_FRAMES`) of the
-  Bombs & drones card; `/api/combos` names a suit icon only when its file exists,
+  Bombs page; `/api/combos` names a suit icon only when its file exists,
   and Angler, Prism and Minotaur have none yet (never seen worn).
 - **Workflows list** (`dashboard-status.js`): workflows with triggers and Stars
   use one fixed on-then-off order computed at page load, when
@@ -570,47 +570,41 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   reading, dimmed with its age, once `game_data.balance` no longer trusts it
   (`last` and `age_s` of `targets.cost_status`, display only: decisions use
   `have` and `met`, which stay unknown); or only the name.
-- **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
-  `QUICK` settings with the value in use. Selects and switches apply on
-  change, steppers 0.7 s after the last tap, through
-  `POST /api/config/settings/patch`; a failed save restores the control. The
-  card refreshes every 30 s unless a number is being edited.
-- **Activities and sections** (`dashboard-strategy.js`, `GET /api/strategy`;
-  docs/SIMPLIFY_PLAN.md section 3, 2026-12-31): one stored value per switch,
-  drawn wherever a mount names it. A mount is an element with an id and
-  `data-strat-section="Stars"` (the rows of that section of
-  `config/strategies.LAYOUT`) or `data-strat-rows="key, key"`. Run has the
-  Activities card (preset selector and the main switches) and the sections
-  Stars, Contracts, Prestige, Buying, Chain and drones (closed, with a
-  summary in the header); the Targets view repeats Build targets. Every copy
-  of a row is re-drawn from the response of each save, so two copies cannot
-  disagree. Three rows are controls over stored fields
-  (`strategies.CONTROL_KEYS`, in the payload's `controls`): `prestige.on`
-  (`strategy.set_prestige`), `sell.mode` (off / surplus / targets over
-  `buy.sell_surplus` and the setting `SELL_MODE`) and `chain.mode` (running /
-  paused / running from a floor over the three `chain.*` fields,
-  `strategy.set_chain`); all post to `POST /api/strategy/field`. A workflow
-  row whose switch is an activity (`STRAT_WORKFLOW_ROWS`: Build Targets,
-  Deep Delve, Contracts, Auto-Prestige) shows On/Off and leads to the
-  control; it has no switch. The live settings of a section
-  (`registry.QUICK_PLACE`) are drawn in it by `dashboard-run.js`
-  (`data-run-place`). The Stars switch is saved in
-  `temp/workflow_auto.json` under `stars` (`stars.startup_enabled`).
-- **Strategy store actions** (phase 2 of the
-  redesign): the preset selector and the active preset's fields generated
-  from `config/strategies.FIELDS`. Each field changed from the preset shows a
-  `not preset` mark, its preset value and a reset; the header shows the
-  effective prestige rule, the floor mode and how many fields differ, with
-  Reset all for the active preset. A save posts
-  `POST /api/strategy/field` (`active` / `reset` for the others) and the
-  response re-renders the card; no restart. Switching to a preset that
-  prestiges while the current one does not asks "This strategy prestiges at
-  level N. Switch?", and the API refuses the same request without
-  `confirm: true` (`409 needs_confirm`). The Buying group separates the two
-  Buy All meanings: the stored field reads "Buy All passes (0 = no limit)"
-  and a read-only row "Buy All every pass (pets/happybot)" shows the flag the
-  pets and Happy-Bot floor modes derive. The strategy store is the source:
-  see "Strategy store and migration" below.
+- **Run page** (`dashboard-run-store.js`, `dashboard-run-view.js`; mounted on
+  `#run-page`; `GET /api/strategy`, `GET /api/config/live`): the strategy, then one row
+  per activity in the order of `config/strategies.LAYOUT`. A row has its switch or
+  choice; one with settings opens them with a separate button: its fields, and the
+  live settings whose place it holds (`strategies.LAYOUT_PLACES`,
+  `registry.QUICK_PLACE`). The rest is under "Other settings". Every control is there
+  once; only the Build targets switch is repeated in the header of Targets
+  (`StrategySwitch`). Names of choices come from `strategies.CHOICE_NAMES`.
+  A change is sent at once, a stepper 0.7 s after the last tap, typed text when the
+  field is left. Until the answer the control shows what was asked, then what is
+  stored. Changes go out one after the other, with one waiting per key (the latest).
+  The preset on screen is sent along; `409 needs_confirm` asks with the server's rule
+  and resends with `confirm` and `expect`; `stale` reads the strategy again.
+  Three rows are controls over stored fields (`strategies.CONTROL_KEYS`, in the
+  payload's `controls`): `prestige.on` (`strategy.set_prestige`), `sell.mode` (off /
+  surplus / targets over `buy.sell_surplus` and `SELL_MODE`) and `chain.mode`
+  (running / paused / from a floor over the three `chain.*` fields,
+  `strategy.set_chain`). What differs from the preset is listed under the strategy
+  with a reset each and one for all. A workflow row whose switch is an activity
+  (`RUN_WORKFLOWS`) shows On/Off and leads to the row (`runGoto`). The Stars switch is
+  saved in `temp/workflow_auto.json` under `stars` (`stars.startup_enabled`).
+- **Bombs page** (`dashboard-combos-rules.js`, `-store.js`, `-view.js`; mounted on
+  `#bombs-page`; `/api/combos`): the four combo rows to read, each opening a sheet with
+  a draft and one Save ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) section 5). The rules
+  are pure functions; the store keeps one draft per row with the preset it was made on.
+- **Shared by the Preact pages** (`dashboard-ui.js`): `Switch`, `Select`, `Stepper`,
+  `Line`, `GameIcon`, `Sheet`, `SheetFoot`, `useStore`, `mountSheets` (sheets open over
+  any page), `holdWhileTouched` (no new data under a finger) and `pollWhileSeen`. An
+  element that shows run or combo data names it in `data-needs`; it is refreshed while
+  it can be seen. For other pages: `StrategySelect`, `StrategySwitch`, `ComboNowRow`,
+  `ComboRow`, `useRun()`, `useCombos()`.
+- **Tag list** (`dashboard-tags.js`): chips in order, "Add" is a sheet where several
+  tags are picked and saved once. Names, icons, orders and the implied last tag come
+  from the payload (`registry.TAG_DETAILS`). The Settings tab uses the same component
+  through `tagListHtml`.
 - **Settings form** (`dashboard-settings.js`): sections with live fields first,
   registry sections in registry order, a `live` badge per field, hints as a
   second line (tap to expand), search. Save posts only the fields changed
@@ -624,9 +618,11 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   are not live: several are copied into
   `app_state` or read once when a worker starts.
 
-Tests: `tests/test_dashboard_shell.cjs` (template, places, hashes, back, Run settings),
-`tests/test_dashboard_now.cjs` (Now: targets, row in use, texts of hits),
-`tests/test_dashboard_visual.cjs` (tokens, icons, sheet),
+Tests: `tests/test_dashboard_shell.cjs` (template, places, hashes, back),
+`tests/test_dashboard_strategy.cjs` (Run page and its store), `tests/test_dashboard_combos.cjs`
+(Bombs page, rules and store), `tests/test_dashboard_tags.cjs` (tag list),
+`tests/test_dashboard_now.cjs` (Now: targets, texts of hits; the four share
+`tests/helpers/dashboard_page.cjs`), `tests/test_dashboard_visual.cjs` (tokens, icons, sheet),
 `tests/test_resources.py` and `tests/test_dashboard_resources.cjs` (Resources
 tab), `tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
 header line, shared hit fields, escaping, watcher diagnostics),
@@ -1231,11 +1227,9 @@ cannot combine two presets.
   (`StoreReadError`). A write on an unreadable store answers 500 with "The
   saved strategy file cannot be read, so nothing was changed." and logs the
   parser detail; a GET failure returns a JSON error the card shows while it
-  retries. The Bombs & drones card preserves focus and selection across
-  changed redraws, skips unchanged answers, keeps a typed saved-combo name
-  until saved or closed and gives every control 44 px touch height. It shows
-  `now` on the row in use, keeps unsaved drafts through refreshes and closed
-  rows, and offers Undo after a save or a reset (COMBO_ROWS_PLAN.md section 5).
+  retries. The Bombs page shows `now` on the row in use, keeps unsaved drafts
+  through refreshes and closed sheets, says when a row was changed elsewhere
+  meanwhile, and offers Undo after a save or a reset (COMBO_ROWS_PLAN.md section 5).
   Store version 7 drops the override keys the rows replaced
   (`strategies.RETIRED_FIELD_KEYS`: `drones.protocol`, the 4c suit rows,
   `activities.vein_spend`): they load quietly and the next start writes the
@@ -1451,7 +1445,7 @@ git history has them.
 
 `docs/COMBO_ROWS_PLAN.md` (all of it built except the skipped trial and PR 6)
 replaced the bomb rules, the suit protocols and the hold modes with one
-editable row per situation on the card "Bombs & drones" (Plan, Bombs): `star`,
+editable row per situation on the Bombs page: `star`,
 `target_ore`, `target_veins` and `other`. `features/policy/combos.py` is the
 pure model: a row has an auto-fire bomb, the Transmuter pulse (on or off),
 clicks and drones, each optionally changed from a floor (`steps`);

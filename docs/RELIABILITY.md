@@ -198,7 +198,7 @@ any value is invalid), writes it atomically and then sets the changed
 **live** settings (`config/registry.py` `LIVE_KEYS`) on the settings module.
 The response lists `live` (key, old, new) and `restart` (keys saved but not in
 use). Because only posted keys are touched, a form loaded earlier cannot write
-stale values over a change made elsewhere (a card under Plan, a second browser, a
+stale values over a change made elsewhere (the Run page, a second browser, a
 hand edit). `GET /api/config/pending` compares the file with the settings
 module and lists what a restart would change. The patch route is the only way
 to save: `POST /api/config/settings` (whole document) was removed on 2026-12-30
@@ -206,7 +206,7 @@ to save: `POST /api/config/settings` (whole document) was removed on 2026-12-30
 the entire file, so a partial body wiped every other saved setting
 (2026-12-10).
 
-The combo rows (the card "Bombs & drones" under Plan, `/api/combos`) are read from
+The combo rows (the Bombs page, `/api/combos`) are read from
 the strategy store on every check, so a saved row applies at the next check
 without a restart. There is no switch between them and older rules: the rows
 are the only bomb, pulse and suit decision (the switch `COMBO_ROWS_ACTUATE`

@@ -1605,7 +1605,9 @@ def payload(section=None):
                      "at_floor": record.prestige.at_floor},
         "fields": fields_out,
         "controls": _controls(record, flat, base),
-        "layout": [{"section": name_, "rows": list(rows)} for name_, rows in strategies.LAYOUT],
+        "layout": [{"key": key, "settings": list(settings), "place": strategies.LAYOUT_PLACES.get(key)}
+                   for key, settings in strategies.LAYOUT],
+        "choice_names": strategies.CHOICE_NAMES,
         "changed": any(f["changed"] for f in fields_out),
         "store_unavailable": unavailable,
     }

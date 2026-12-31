@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const read = path => readFileSync(join(__dirname, '../web/static', path), 'utf8');
 
 const context = vm.createContext({console, fmtAgo: s => Math.round(s / 3600) + ' h', confirm: () => true, showToast() {}});
-for (const file of ['vendor/htm-preact-3.1.1.umd.js', 'js/dashboard-format.js', 'js/dashboard-targets-store.js', 'js/dashboard-targets-view.js']) {
+for (const file of ['vendor/htm-preact-3.1.1.umd.js', 'js/dashboard-ui.js', 'js/dashboard-format.js', 'js/dashboard-targets-store.js', 'js/dashboard-targets-view.js']) {
   vm.runInContext(read(file), context);
 }
 /* A sheet's dialog needs a document; the tests look at what is in it. */

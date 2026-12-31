@@ -1,13 +1,12 @@
 /* ============================================================
-   dashboard-tags.js — ordered tag list (registry kind "tags")
-   Numbered chips in priority order, each with "earlier" and "remove", and a
-   grouped select that appends a tag. Used by the Settings tab and the Run
-   card "Run settings" (STAR_PRIORITY, docs/STAR_PRIORITY.md).
+   dashboard-tags.js — an ordered list of tags (registry kind "tags")
+   Numbered chips in priority order, each with "earlier" and "remove". "Add" opens
+   a sheet where several tags are picked in order and saved once. The names, the
+   icons, the orders and the tag that always comes last are in the field
+   (config/registry.py TAG_DETAILS; STAR_PRIORITY, docs/STAR_PRIORITY.md).
+   The Run page draws `TagList`; the Settings tab is made of text and uses
+   `tagListHtml`, which gives it a place that is filled with the same component.
    ============================================================ */
-const tagLists = {};      /* id -> {groups, value, label, tail, onChange} */
-
-/* What always follows the list without being in it, by setting key. */
-const TAG_TAILS = {STAR_PRIORITY: 'deepest'};
 
 /* The list after one action: 'add' appends, 'del' removes, 'up' moves one place earlier. */
 function tagListApply(value, act, tag){
@@ -18,66 +17,76 @@ function tagListApply(value, act, tag){
   else if(act === 'up' && at > 0){ list.splice(at, 1); list.splice(at - 1, 0, tag); }
   return list;
 }
-
-function tagListInner(id){
-  const state = tagLists[id];
-  if(!state) return '';
-  const chips = state.value.map((tag, i) => `<span class="tag">`
-    + `<button type="button" class="tag-btn" data-act="up" data-tag="${esc(tag)}" aria-label="Move ${esc(tag)} earlier"${i ? '' : ' disabled'} onclick="tagListAct(${jsArg(id)},'up',${jsArg(tag)})">${icon('chevron-left')}</button>`
-    + `<span class="tag-name"><span class="tag-n">${i + 1}</span>${esc(tag)}</span>`
-    + `<button type="button" class="tag-btn" data-act="del" data-tag="${esc(tag)}" aria-label="Remove ${esc(tag)}" onclick="tagListAct(${jsArg(id)},'del',${jsArg(tag)})">${icon('x')}</button></span>`).join('');
-  const tail = state.tail && !state.value.includes(state.tail)
-    ? `<span class="tag tag-tail" title="Always the last entry">${state.value.length ? 'then ' : ''}${esc(state.tail)}</span>` : '';
-  const groups = state.groups.map(group => `<optgroup label="${esc(group.label)}">`
-    + group.tags.map(tag => `<option value="${esc(tag)}"${state.value.includes(tag) ? ' disabled' : ''}>${esc(tag)}</option>`).join('')
-    + '</optgroup>').join('');
-  return chips + tail
-    + `<select class="tag-add" aria-label="Add to ${esc(state.label)}" onchange="tagListAct(${jsArg(id)},'add',this.value)"><option value="">Add&#x2026;</option>${groups}</select>`;
+const tagName = (field, tag) => (field.tag_names || {})[tag] || tag;
+/* An order ranks every floor, so little is left for the tags after it to decide. */
+function tagHint(field, value){
+  const order = value.find((tag, i) => (field.orders || []).includes(tag) && i < value.length - 1);
+  return order ? `${tagName(field, order)} nearly always decides. What follows only breaks ties.` : '';
+}
+/* A used button may have moved, or be gone or disabled: keep the focus on it, else on "Add". */
+function tagRefocus(button){
+  const add = button.closest('.tags').querySelector('.tag-add');
+  requestAnimationFrame(() => (button.isConnected && !button.disabled ? button : add).focus({preventScroll: true}));
 }
 
-/* The widget's HTML; `onChange(list)` is called after every edit made in it. */
+function TagChips({field, value, label, onChange, onAdd}){
+  const act = (what, tag) => event => { tagRefocus(event.currentTarget); onChange(tagListApply(value, what, tag)); };
+  const hint = tagHint(field, value);
+  return html`<div class="tags" role="group" aria-label=${label}>
+    ${value.map((tag, i) => html`<span class="tag" key=${tag}>
+      <span class="tag-n">${i + 1}</span><${GameIcon} name=${(field.tag_icons || {})[tag]} /><span class="tag-name">${tagName(field, tag)}</span>
+      <button type="button" class="icon-btn" aria-label=${`Move ${tagName(field, tag)} earlier`} disabled=${!i} onClick=${act('up', tag)}><${Icon} href="#i-chevron-left" /></button>
+      <button type="button" class="icon-btn" aria-label=${`Remove ${tagName(field, tag)}`} onClick=${act('del', tag)}><${Icon} href="#i-x" /></button></span>`)}
+    ${field.tail && !value.includes(field.tail) ? html`<span class="tag tag-tail" key=" tail">${value.length ? 'then ' : ''}${tagName(field, field.tail)}</span>` : null}
+    <button type="button" class="btn tag-add" key=" add" onClick=${onAdd}><${Icon} href="#i-plus" /> Add</button>
+    ${hint ? html`<p class="hint" key=" hint">${hint}</p>` : null}</div>`;
+}
+
+/* `picks`: the tags chosen so far, in order; their numbers go on from the list. */
+function TagPicker({field, value, picks, onPick}){
+  const free = (field.groups || []).map(group => ({...group, tags: group.tags.filter(tag => !value.includes(tag))})).filter(group => group.tags.length);
+  return html`<div class="sheet-body">${free.map(group => html`<div key=${group.label}><span class="t1 dim">${group.label}</span>
+    <div class="choice">${group.tags.map(tag => { const at = picks.indexOf(tag); return html`
+      <button key=${tag} type="button" aria-pressed=${String(at >= 0)} onClick=${() => onPick(at < 0 ? [...picks, tag] : picks.filter(pick => pick !== tag))}>
+        ${at < 0 ? null : html`<b class="tag-n">${value.length + at + 1}</b>`}<${GameIcon} name=${(field.tag_icons || {})[tag]} />${tagName(field, tag)}</button>`; })}</div></div>`)}
+    ${free.length ? null : html`<p class="hint">Everything is in the list already.</p>`}</div>`;
+}
+
+let tagListCount = 0;
+function TagList({field, value, label, onChange}){
+  const [picks, setPicks] = useState(null), [id] = useState(() => `tag-list-${++tagListCount}`);
+  const close = () => setPicks(null);
+  return html`<div id=${id}><${TagChips} field=${field} value=${value} label=${label} onChange=${onChange} onAdd=${() => setPicks([])} />
+    ${picks ? html`<${Sheet} title=${`Add to: ${label}`} opener=${`#${id} .tag-add`} onClose=${close}>
+      <${TagPicker} field=${field} value=${value} picks=${picks} onPick=${setPicks} />
+      <${SheetFoot} sheet=${{}} label=${picks.length > 1 ? `Add ${picks.length}` : 'Add'} disabled=${!picks.length}
+        action=${() => { close(); onChange(picks.reduce((list, tag) => tagListApply(list, 'add', tag), value)); }} /><//>` : null}</div>`;
+}
+
+/* ---------- for a page made of text (the Settings tab) ---------- */
+const tagLists = {};      /* id -> {field, value, label, onChange} */
+
+function tagListDraw(id){
+  const host = document.getElementById(id), {field, value, label} = tagLists[id];
+  if(host) render(html`<${TagList} field=${field} value=${value} label=${label} onChange=${next => tagListEdit(id, next)} />`, host);
+}
+/* `onChange(list)` is called after every edit made in the widget. */
 function tagListHtml(id, field, value, label, onChange){
-  tagLists[id] = {groups: field.groups || [], value: Array.isArray(value) ? value.slice() : [],
-                  label: label || field.key, tail: TAG_TAILS[field.key] || '', onChange};
-  return `<div class="tags" id="${esc(id)}" role="group" aria-label="${esc(label || field.key)}">${tagListInner(id)}</div>`;
+  tagLists[id] = {field, value: Array.isArray(value) ? value.slice() : [], label: label || field.key, onChange};
+  queueMicrotask(() => tagListDraw(id));          /* once the caller has put the text on the page */
+  return `<div class="tag-host" id="${esc(id)}"></div>`;
 }
-
-/* Redraw; `focus` = [act, tag] names the control that gets the focus back when it was
-   inside the widget (the redraw replaces every control, and a keyboard user would lose
-   their place): the tag's own button, or the "Add" select when that button is gone or disabled. */
-function tagListDraw(id, focus){
-  const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null;
-  if(!host) return;
-  const inside = !!(focus && host.contains && host.contains(document.activeElement));
-  host.innerHTML = tagListInner(id);
-  if(!inside || !host.querySelectorAll) return;
-  const button = Array.from(host.querySelectorAll('.tag-btn'))
-    .find(el => el.dataset.act === focus[0] && el.dataset.tag === focus[1] && !el.disabled);
-  const target = button || host.querySelector('.tag-add');
-  if(target && target.focus) target.focus();
-}
-
-/* Show `value` (after a save, a failed save, Discard or a refresh); no onChange.
-   The same list is not redrawn, so a keyboard user keeps the focus on the control
-   they used (the save round trip returns what the chips already show); a different
-   one redraws and gives the focus back to the control it was on. */
-function tagListSet(id, value){
-  if(!tagLists[id]) return;
-  const next = Array.isArray(value) ? value.slice() : [];
-  if(JSON.stringify(next) === JSON.stringify(tagLists[id].value)) return;
-  const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(id) : null;
-  const active = host && host.contains && host.contains(document.activeElement) ? document.activeElement : null;
-  const focus = active ? (active.dataset && active.dataset.act ? [active.dataset.act, active.dataset.tag] : ['add', '']) : null;
-  tagLists[id].value = next;
-  tagListDraw(id, focus);
-}
-
-function tagListAct(id, act, tag){
+function tagListEdit(id, next){
   const state = tagLists[id];
-  if(!state) return;
-  const next = tagListApply(state.value, act, tag);
-  const changed = JSON.stringify(next) !== JSON.stringify(state.value);
+  if(JSON.stringify(next) === JSON.stringify(state.value)) return;
   state.value = next;
-  tagListDraw(id, [act, tag]);        /* also puts the select back on "Add" */
-  if(changed && state.onChange) state.onChange(next.slice());
+  tagListDraw(id);
+  if(state.onChange) state.onChange(next.slice());
+}
+/* Show `value` (after a save, Discard or a refresh); no onChange. */
+function tagListSet(id, value){
+  const state = tagLists[id], next = Array.isArray(value) ? value.slice() : [];
+  if(!state || JSON.stringify(next) === JSON.stringify(state.value)) return;
+  state.value = next;
+  tagListDraw(id);
 }

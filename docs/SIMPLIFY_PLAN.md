@@ -105,7 +105,7 @@ switch.
 |---|---|---|---|---|
 | **Build targets** | Farm what the next target costs, then buy it. | `activities.target_farm` | Targets tab, top | workflow switch Build Targets; card field "Target farming" |
 | **Park on star buffs** | Stay on a star floor while a star buff runs. | `activities.star_park` | Stars section | card field "Star park"; `floor_mode` default |
-| **Follow star floors** | Between buffs, move to the best star floor of the chosen zone. | `activities.star_follow` | Stars section | card field "Star floors"; `floor_mode` default |
+| **Follow star floors** | Between buffs, move to the best star floor. | `activities.star_follow` | Stars section | card field "Star floors"; `floor_mode` default |
 | **Climb first, then stars** | Ignore stars until the run has reached its climb floor. | `activities.star_follow.after_climb` (new) | Stars section | `floor_mode` progression / pets / happybot branches |
 | **Contract farming** | Jump to contract floors and clear them. | `activities.delve` | Contracts section | workflow switch Deep Delve; card field "Deep Delve" |
 | **Contract buys** | Complete contracts and buy the plan's rows. | `buy.contracts_on` | Contracts section | workflow switch Contracts; card field "Contract buys" |
@@ -270,7 +270,9 @@ As built:
 
 ### S3. One switch per feature
 
-Status: built 2026-12-31 in three PRs: S3a (#311), S3b (#318) and S3c.
+Status: built 2026-12-31 in three PRs: S3a (#311), S3b (#318) and S3c. Since
+2027-01-01 (DASHBOARD_REDESIGN.md PR 5) the sections are gone: the Run page shows
+each control once, with the settings of an activity under its row.
 
 - Section 3's table, built: the Activities card, the sections, and the
   switches repeated on their pages through one shared control. **Built in

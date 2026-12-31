@@ -228,9 +228,9 @@ class SettingsPatchApiTest(unittest.TestCase):
         self.assertEqual([f["key"] for f in fields], list(registry.QUICK_KEYS))
         zone = fields[0]
         self.assertEqual((zone["key"], zone["label"], zone["section"], zone["value"]),
-                         ("STAR_PRIORITY", "Star priority", "stars", ["scorpio"]))
+                         ("STAR_PRIORITY", "Which star floor first", "stars", ["scorpio"]))
         self.assertEqual(zone["kind"], "tags")
-        self.assertEqual([g["label"] for g in zone["groups"]], ["Meta", "Vein zones", "Stars", "Worlds"])
+        self.assertEqual([g["label"] for g in zone["groups"]], ["By rule", "Vein zones", "Stars", "Worlds"])
         self.assertIn("cheapest", zone["groups"][0]["tags"])
         excess = next(f for f in fields if f["key"] == "stocks.excess")
         self.assertEqual((excess["kind"], excess["min"], excess["max"]), ("int", 1, 100000))

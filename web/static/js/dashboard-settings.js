@@ -307,7 +307,7 @@ function renderSettings(data){
   let folded=0;
   for(const[section,vals]of sections){
     if(!isSection(vals))continue;
-    /* The strategy store (nested rows and overrides) is edited on the cards under Plan; the
+    /* The strategy store (nested rows and overrides) is edited on the Run and Bombs pages; the
        settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
     if(section==='strategy')continue;
     const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
@@ -449,7 +449,7 @@ function sameSetting(a,b){
 }
 
 /* Only the fields changed since the form was loaded: a value changed elsewhere
-   in the meantime (another browser, Plan > Run settings) is never written back. */
+   in the meantime (another browser, the Run page) is never written back. */
 function settingsChanges(){
   const all=collectSettings(), changes={};
   for(const[s,vals]of Object.entries(all)){
@@ -539,7 +539,7 @@ function saveSettings(){
     showToast(parts.join('\n')||'Saved (no value changed)',false,{ms:restart.length?7000:4000});
     setSaveStatus(count+' change'+(count===1?'':'s')+' saved');
     loadPendingRestart();
-    if(live.length&&typeof loadRunSettings==='function')loadRunSettings();
+    if(live.length&&typeof runStore!=='undefined')runStore.load();
   }).catch(e=>showToast('Save error: '+e,true)).then(done);
 }
 
