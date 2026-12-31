@@ -188,7 +188,7 @@ sends. While a number is dragged the rows shift with a transform, because moving
 elements would end the pointer's hold; the order changes on the drop.
 
 **Result of the decision point: use it for Now, Run and Bombs.** It is not shorter:
-386 lines became 495, with the sheets, the search and the new drag. It is easier to
+386 lines became 499, with the sheets, the search and the new drag. It is easier to
 follow. Gone are the per-row markup cache, the hand-written matching of rows to
 elements, the check for a field being edited, the stepper timers and their flush, the
 list of values on their way and the 100 ms retry of a redraw. Left are the finger hold and
