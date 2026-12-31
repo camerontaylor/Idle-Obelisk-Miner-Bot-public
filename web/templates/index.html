@@ -61,96 +61,11 @@
     </div>
   </div>
 
-  <!-- BOMBS & DRONES: one combo per situation (dashboard-combos.js) -->
-  <div class="card" id="card-combos">
-    <div class="card-hdr" onclick="toggleCard('combos')">
-      <div class="card-title">Bombs &amp; drones <span class="why-sub">per situation</span></div>
-      <span class="card-toggle" id="tog-combos"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body" id="body-combos">
-      <div id="combo-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
-      <div id="combo-rows"></div>
-      <div id="combo-saved"></div>
-    </div>
-  </div>
+  <!-- BOMBS: one row per situation (dashboard-combos-view.js) -->
+  <div id="bombs-page" data-needs="run combos"></div>
 
-  <!-- ACTIVITIES: what the run does, one switch each (dashboard-strategy.js).
-       The same switches are repeated in the sections below and on the Targets
-       tab; every copy is the one stored value (docs/SIMPLIFY_PLAN.md section 3). -->
-  <div class="card" id="card-act">
-    <div class="card-hdr" onclick="toggleCard('act')">
-      <div class="card-title">Activities <span class="why-sub">what the run does</span></div>
-      <span class="card-toggle" id="tog-act"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body" id="body-act">
-      <div id="strat-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
-      <div id="strat-act" data-strat-section="Activities"></div>
-    </div>
-  </div>
-
-  <div class="card" id="card-stars">
-    <div class="card-hdr" onclick="toggleCard('stars')">
-      <div class="card-title">Stars <span class="why-sub" data-strat-summary="Stars"></span></div>
-      <span class="card-toggle" id="tog-stars"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body collapsed" id="body-stars">
-      <div id="strat-stars" data-strat-section="Stars"></div>
-      <div data-run-place="stars"></div>
-    </div>
-  </div>
-
-  <div class="card" id="card-contracts">
-    <div class="card-hdr" onclick="toggleCard('contracts')">
-      <div class="card-title">Contracts <span class="why-sub" data-strat-summary="Contracts"></span></div>
-      <span class="card-toggle" id="tog-contracts"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body collapsed" id="body-contracts">
-      <div id="strat-contracts" data-strat-section="Contracts"></div>
-    </div>
-  </div>
-
-  <div class="card" id="card-prestige">
-    <div class="card-hdr" onclick="toggleCard('prestige')">
-      <div class="card-title">Prestige <span class="why-sub" data-strat-summary="Prestige"></span></div>
-      <span class="card-toggle" id="tog-prestige"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body collapsed" id="body-prestige">
-      <div id="strat-prestige" data-strat-section="Prestige"></div>
-      <div data-run-place="prestige"></div>
-    </div>
-  </div>
-
-  <div class="card" id="card-buying">
-    <div class="card-hdr" onclick="toggleCard('buying')">
-      <div class="card-title">Buying <span class="why-sub" data-strat-summary="Buying"></span></div>
-      <span class="card-toggle" id="tog-buying"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body collapsed" id="body-buying">
-      <div id="strat-buying" data-strat-section="Buying"></div>
-      <div data-run-place="buying"></div>
-    </div>
-  </div>
-
-  <div class="card" id="card-chain">
-    <div class="card-hdr" onclick="toggleCard('chain')">
-      <div class="card-title">Chain and drones <span class="why-sub" data-strat-summary="Chain and drones"></span></div>
-      <span class="card-toggle" id="tog-chain"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body collapsed" id="body-chain">
-      <div id="strat-chain" data-strat-section="Chain and drones"></div>
-    </div>
-  </div>
-
-  <!-- RUN SETTINGS: the values that change between runs, applied live (dashboard-run.js) -->
-  <div class="card" id="card-run">
-    <div class="card-hdr" onclick="toggleCard('run')">
-      <div class="card-title">Run settings <span class="why-sub">applied at once, no restart</span></div>
-      <span class="card-toggle" id="tog-run"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body" id="body-run">
-      <div id="run-rows" data-run-place="run"><div class="scr-placeholder">Loading&#x2026;</div></div>
-    </div>
-  </div>
+  <!-- RUN: the strategy, the activities and their settings (dashboard-run-view.js) -->
+  <div id="run-page" data-needs="run"></div>
 
   <!-- LAST SCREENSHOT -->
   <div class="card" id="card-screenshot">
@@ -178,10 +93,9 @@
   <div class="card" id="card-targets">
     <div class="card-hdr static">
       <div class="card-title">Build targets <span class="why-sub">drag a number to reorder</span></div>
-      <button class="btn" id="tgt-add" type="button" onclick="targetsStore.openAdd()">Add</button>
+      <div class="card-hdr-controls"><button class="btn" id="tgt-add" type="button" onclick="targetsStore.openAdd()">Add</button><span id="tgt-switch" data-needs="run"></span></div>
     </div>
     <div class="card-body" id="body-targets">
-      <div id="strat-targets" data-strat-rows="activities.target_farm"></div>
       <div id="tgt-rows"></div>
     </div>
   </div>
@@ -197,7 +111,7 @@
       <button class="btn" id="arch-apply-now" type="button" onclick="archRunApply()" title="Run the Archaeology plan now: set the stats and buy what the plan can afford">Apply now</button>
     </div>
     <div class="card-body">
-      <div class="tgt-error" id="arch-error" role="alert" hidden></div>
+      <div class="notice bad" id="arch-error" role="alert" hidden></div>
       <div id="arch-plan-switches"></div>
       <div class="arch-plan-state" id="arch-plan-state"></div>
       <div id="arch-builds"><div class="scr-placeholder">Loading&#x2026;</div></div>
@@ -212,7 +126,7 @@
       <button class="btn" id="arch-read-now" type="button" onclick="archRead()" title="Queue the Archaeology read: stats, fragments, cards and the whole Upgrades list">Read now</button>
     </div>
     <div class="card-body">
-      <div class="tgt-error" id="arch-read-error" role="alert" hidden></div>
+      <div class="notice bad" id="arch-read-error" role="alert" hidden></div>
       <div class="status-grid" id="arch-stats"></div>
       <div class="res-grid" id="arch-fragments"></div>
       <details class="wf-demand" id="arch-rows-fold" hidden>
@@ -240,7 +154,7 @@
       <button class="btn primary" id="arch-search-btn" type="button" onclick="archSearch()">Calculate</button>
     </div>
     <div class="card-body">
-      <div class="tgt-error" id="arch-search-error" role="alert" hidden></div>
+      <div class="notice bad" id="arch-search-error" role="alert" hidden></div>
       <div class="arch-search-state" id="arch-search-state"></div>
       <label class="tgt-field">CPU jobs<input id="arch-search-jobs" type="number" inputmode="numeric" min="1" max="8" value="4"></label>
       <pre class="arch-log" id="arch-search-log" hidden></pre>
@@ -507,7 +421,6 @@
   </button>
 </div>
 
-<div id="tgt-sheets"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
 <!-- The state at page load: the dashboard is usable before the socket connects -->
@@ -520,14 +433,17 @@
 <script src="/static/js/dashboard-format.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-log.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-status.js?v={{ v }}"></script>
+<script src="/static/vendor/htm-preact-3.1.1.umd.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-ui.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-tags.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-settings.js?v={{ v }}"></script>
-<script src="/static/js/dashboard-run.js?v={{ v }}"></script>
-<script src="/static/js/dashboard-strategy.js?v={{ v }}"></script>
-<script src="/static/js/dashboard-combos.js?v={{ v }}"></script>
-<script src="/static/vendor/htm-preact-3.1.1.umd.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-targets-store.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-targets-view.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-run-store.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-run-view.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-combos-rules.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-combos-store.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-combos-view.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-if.js?v={{ v }}"></script>

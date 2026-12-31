@@ -1,0 +1,95 @@
+/* ============================================================
+   dashboard-ui.js — what the Preact pages share
+   html, the hooks, and small components for the classes of dashboard.css.
+   No data and no requests: a page's store has those.
+   ============================================================ */
+const {html,render,useState,useEffect,useLayoutEffect,useRef}=htmPreact;
+const UI_TAP_MS=300;                  /* a click comes this soon after the finger lifts */
+
+/* The icons of dashboard-icons.js: <${Icon} href="#i-plus" /> */
+const Icon=({href})=>html`<svg class="i" aria-hidden="true"><use href=${href} /></svg>`;
+const Chevron=()=>html`<span class="card-toggle"><${Icon} href="#i-chevron-down" /></span>`;
+/* Pixel art of the game, or nothing without a name. The name stands beside it, so it has no alt text. */
+const GameIcon=({name,size=20})=>name?html`<img class="px" src=${`/static/images/game/${encodeURIComponent(name)}.png`} width=${size} height=${size} alt="" />`:null;
+
+/* Redraw with every change of a store (`get`, `subscribe`). */
+function useStore(store){
+  const [state,setState]=useState(store.get());
+  useLayoutEffect(()=>store.subscribe(()=>setState(store.get())),[]);
+  return state;
+}
+
+function Line({title,hint,children}){
+  return html`<div class="row"><div class="row-main"><span class="row-name">${title}</span>${hint?html`<span class="row-sub">${hint}</span>`:null}</div>${children}</div>`;
+}
+const Switch=({label,on,onToggle,disabled})=>html`<button type="button" class="switch" role="switch" aria-checked=${String(!!on)}
+  aria-label=${label} disabled=${disabled} onClick=${()=>onToggle(!on)}></button>`;
+/* Text fields, not number fields: those report "2." as empty. */
+function Stepper({label,value,empty,onInput,onStep,...rest}){
+  return html`<span class="step">
+    <button type="button" aria-label=${`Decrease: ${label}`} onClick=${()=>onStep(-1)}><${Icon} href="#i-minus" /></button>
+    <input type="text" inputmode="numeric" autocomplete="off" value=${value} placeholder=${empty??''} aria-label=${label}
+      onInput=${event=>onInput(event.target.value)} ...${rest} />
+    <button type="button" aria-label=${`Increase: ${label}`} onClick=${()=>onStep(1)}><${Icon} href="#i-plus" /></button></span>`;
+}
+/* `names`: {value: what it is called}. */
+const Select=({label,value,choices,names={},onPick,...rest})=>html`<select class="field" aria-label=${label} value=${value}
+  onChange=${event=>onPick(event.target.value)} ...${rest}>${choices.map(choice=>html`
+    <option key=${choice} value=${choice} selected=${choice===value}>${names[choice]||choice}</option>`)}</select>`;
+
+/* A sheet that is open while it is drawn (dashboard-sheet.js). `opener` gets the
+   focus back: the browser only returns it to what had it, and Safari gives none to a tapped button. */
+function Sheet({title,opener,onClose,children}){
+  const dialog=useRef();
+  useLayoutEffect(()=>{
+    openSheet(dialog.current);
+    return ()=>{
+      closeSheet(dialog.current);
+      const back=document.querySelector(opener);
+      if(back) back.focus({preventScroll:true});
+    };
+  },[]);
+  /* "close" comes later: once this sheet is gone it must not close the next one. */
+  return html`<dialog class="sheet" ref=${dialog} aria-labelledby="sheet-title" onClose=${()=>{if(dialog.current) onClose();}}>
+    <h2 id="sheet-title">${title}</h2>${children}</dialog>`;
+}
+/* `sheet`: {error, saving, gone}. `onCancel` is for a sheet that keeps its draft when it is closed another way. */
+function SheetFoot({sheet,action,label,disabled,onCancel}){
+  return html`<div class="sheet-foot">
+    ${sheet.error?html`<p class="problem" role="alert">${sheet.error}</p>`:null}
+    <button type="button" class="btn quiet" data-sheet-close onClick=${onCancel}>${sheet.gone?'Close':'Cancel'}</button>
+    ${sheet.gone?null:html`<button type="button" class="btn primary" disabled=${sheet.saving||disabled} onClick=${action}>${sheet.saving?'Saving…':label}</button>`}</div>`;
+}
+
+/* Draw a component outside the views, so that its sheets open over any of them. */
+function mountSheets(id,component){
+  const host=document.createElement('div');
+  host.id=id;
+  document.body.appendChild(host);
+  render(html`<${component} />`,host);
+}
+/* Nothing of a page moves under a finger, nor between its lift and the click:
+   the store takes no new data between hold('finger') and release('finger'). */
+function holdWhileTouched(selector,store){
+  let lifted=0;
+  document.addEventListener('pointerdown',event=>{
+    if(!event.target.closest(selector)) return;
+    clearTimeout(lifted);
+    store.hold('finger');
+  });
+  for(const type of ['pointerup','pointercancel']) window.addEventListener(type,()=>{
+    clearTimeout(lifted);
+    lifted=setTimeout(()=>store.release('finger'),UI_TAP_MS);
+  });
+}
+/* Load now and every `ms` while an element of `selector` can be seen; `also()` counts as seen too. */
+function pollWhileSeen(selector,ms,load,also=()=>false){
+  const refresh=()=>{
+    if(document.hidden) return;
+    if(also()||[...document.querySelectorAll(selector)].some(el=>el.offsetParent!==null)) load();
+  };
+  onViewChange(()=>setTimeout(refresh));          /* once the view is shown */
+  document.addEventListener('visibilitychange',refresh);
+  refresh();
+  setInterval(refresh,ms);
+}

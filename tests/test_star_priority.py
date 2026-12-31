@@ -2,6 +2,7 @@
 (docs/STAR_PRIORITY.md, owner 2026-12-30). The rule is pure
 (features/star_priority.py); floors.pick_sign is covered in test_zodiac."""
 import unittest
+from pathlib import Path
 
 from config import registry, settings_migration, validation
 from features import star_priority as sp, zodiac
@@ -121,10 +122,22 @@ class TagCatalogueTest(unittest.TestCase):
         self.assertEqual(set(groups["Vein zones"]), set(zones.VEIN_ZONES))
         self.assertEqual(groups["Stars"], zodiac.SIGNS)
         self.assertEqual(groups["Worlds"], tuple(sp.WORLDS))
-        self.assertEqual(set(groups["Meta"]), set(sp.ORDERS) | {sp.TARGET_VEINS})
+        self.assertEqual(set(groups["By rule"]), set(sp.ORDERS) | {sp.TARGET_VEINS})
         self.assertEqual(sp.WORLDS, {"w1": (1, 42), "w2": (43, 72), "w3": (73, 102)})
         for gone in ("stone_lowest", "stone_2_7", "virtual+cloud", "valley+stone", "roman_or_w2w1", "auto"):
             self.assertNotIn(gone, registry.by_key("STAR_PRIORITY").tags)
+
+    def test_the_dashboard_gets_a_name_for_every_tag_and_an_icon_where_there_is_one(self):
+        field = registry.field(registry.by_key("STAR_PRIORITY"))
+        tags = registry.by_key("STAR_PRIORITY").tags
+        self.assertEqual(set(field["tag_names"]), set(tags))
+        self.assertEqual((field["tag_names"]["target_veins"], field["tag_names"]["jungle"]),
+                         ("Zone a target needs", "Jungle"))
+        icons = Path(__file__).resolve().parents[1] / "web/static/images/game"
+        for tag in (*zones.ZONE_ORDER, *zodiac.SIGNS):
+            name = f"{tag}_veins" if tag in zones.ZONE_ORDER else tag
+            self.assertEqual(field["tag_icons"].get(tag), name if (icons / f"{name}.png").exists() else None, tag)
+        self.assertEqual((set(field["orders"]), field["tail"]), (set(sp.ORDERS), "deepest"))
 
     def test_a_tags_setting_validates_a_list_of_distinct_known_tags(self):
         rule = validation.rule_for(registry.by_key("STAR_PRIORITY"))

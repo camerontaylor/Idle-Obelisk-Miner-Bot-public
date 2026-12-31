@@ -1,483 +1,475 @@
 // Run with: node --test tests/test_dashboard_strategy.cjs
-// The strategy on the dashboard (docs/SIMPLIFY_PLAN.md section 3): one stored
-// value per switch, drawn wherever a mount names it; the Prestige switch keeps
-// its confirm step; the stored Buy All limit and the derived "every pass" flag
-// (pets/happybot) read as two different things.
+// The Run page: the strategy, one row per activity with its settings, and the live
+// settings. The Prestige switch keeps its confirm step, a change is sent once, and
+// text that is being typed is never replaced.
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
-const {join} = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
-const read = path => readFileSync(join(__dirname, '..', path), 'utf8');
-const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const {page, flush, read, esc} = require('./helpers/dashboard_page.cjs');
 
-/* A page with the given mounts: {id: {stratSection}|{stratRows}}; summaries by section. */
-const MOUNT_SELECTOR = '[data-strat-section],[data-strat-rows]';
-function page(mounts = {'strat-rows': {stratSection: 'Buying'}}, summaries = []) {
-  const els = {'strat-top': {innerHTML: ''}};
-  for (const [id, dataset] of Object.entries(mounts)) els[id] = {id, dataset, innerHTML: ''};
-  const marks = summaries.map(section => ({dataset: {stratSummary: section}, textContent: ''}));
-  const document = {
-    getElementById: id => els[id] ?? null, activeElement: null,
-    querySelectorAll: selector => selector === MOUNT_SELECTOR
-      ? Object.keys(mounts).map(id => els[id])
-      : selector === '[data-strat-summary]' ? marks : [],
-  };
-  return {els, document, marks};
+const field = (key, label, value, extra) => ({key, label, kind: 'int', value, preset_value: value, changed: false,
+  min: 0, max: 1000, group: 'Buying', hint: 'what it does', editable: true, ...extra});
+const bool = (key, label, value, extra) => ({...field(key, label, value), kind: 'bool', min: undefined, max: undefined, ...extra});
+const control = (key, label, kind, value, extra) => ({key, label, hint: 'what it does', kind, control: true, value, preset_value: value, changed: false, ...extra});
+const payload = extra => ({
+  active: 'deep', prestige: {rule: 'never', at_level: 0, source: ''}, changed: false,
+  presets: [{name: 'deep', label: 'Deep run', note: 'No prestige.'}, {name: 'happybot', label: 'Happy-Bot', note: ''}],
+  fields: [bool('activities.target_farm', 'Build targets', true, {hint: 'Farm what the next target costs, then buy it.'}),
+    bool('activities.star_follow', 'Follow star floors', true), bool('activities.star_follow.after_climb', 'Climb first, then stars', false),
+    bool('buy.contracts_on', 'Contract buys', false),
+    field('buy.contracts', 'Contract plan', 'deep', {kind: 'choice', choices: ['prestige', 'deep', 'fight']}),
+    bool('activities.hold', 'Hold a floor', false), field('activities.hold.floor', 'Hold floor', 0),
+    bool('buy.upgrades', 'Buy upgrades', true), field('buy.buy_all_passes', 'Buy All passes (0 = no limit)', 0),
+    bool('buy.every_pass', 'Buy All every pass', true), field('prestige.at_level', 'At level', 0, {max: 999}), bool('drones.switching', 'Drone swapping', true)],
+  controls: {'prestige.on': control('prestige.on', 'Prestige', 'bool', false),
+    'sell.mode': control('sell.mode', 'Sell surplus ore', 'choice', 'off', {choices: ['off', 'surplus', 'targets']}),
+    'chain.mode': control('chain.mode', 'Chain', 'chain', 'running', {choices: ['running', 'paused', 'from_floor'], floor: 0, min: 1, max: 1000})},
+  layout: [{key: 'activities.target_farm', settings: [], place: null},
+    {key: 'activities.star_follow', settings: ['activities.star_follow.after_climb'], place: 'stars'},
+    {key: 'buy.contracts_on', settings: ['buy.contracts'], place: null},
+    {key: 'activities.hold', settings: ['activities.hold.floor'], place: null},
+    {key: 'prestige.on', settings: ['prestige.at_level'], place: 'prestige'},
+    {key: 'buy.upgrades', settings: ['buy.buy_all_passes', 'buy.every_pass'], place: 'buying'},
+    {key: 'sell.mode', settings: [], place: null}, {key: 'chain.mode', settings: [], place: null}],
+  choice_names: {'sell.mode': {off: 'Off', surplus: 'Sell all of it', targets: 'Keep bar targets'},
+    'chain.mode': {running: 'Always', paused: 'Never', from_floor: 'From a floor'}, 'buy.contracts': {deep: 'Deep runs'}},
+  ...extra});
+/* The payload with some fields or controls changed. */
+const having = (values, extra) => {
+  const data = payload(extra);
+  for (const item of [...data.fields, ...Object.values(data.controls)]) {
+    if (item.key in values) Object.assign(item, typeof values[item.key] === 'object' ? values[item.key] : {value: values[item.key]});
+  }
+  return data;
+};
+const LIVE = [
+  {key: 'STAR_PRIORITY', kind: 'tags', section: 'stars', label: 'Which star floor first', text: 't', place: 'stars', value: ['roman'],
+    tag_names: {roman: 'Roman', cheapest: 'Cheapest star'}, orders: ['cheapest'], tail: 'deepest', groups: []},
+  {key: 'STAR_CHASE_MAXED', kind: 'bool', section: 'stars', label: 'Also stars at their highest level', text: 'plain words', hint: 'developer words', place: 'stars', value: false},
+  {key: 'EXP_GAIN_TARGET', kind: 'int', section: 'buy', label: 'Exp Gain target', text: 't', place: 'buying', value: 0, min: 0, max: 100},
+  {key: 'STEP', kind: 'float', section: 'x', label: 'Step', text: 't', place: 'run', value: 1.5, min: 0, max: 9},
+  {key: 'MINE_HOLDS', kind: 'choice', section: 'mine_holds', label: 'Hold the mine', text: 't', place: 'run', value: 'off', choices: ['off', 'on']}];
+
+/* A page with the strategy and the live settings loaded. `replies` answers what comes after. */
+async function shown({data = payload(), live = LIVE, ...options} = {}) {
+  const h = page(options), timers = [], replies = h.replies.splice(0);
+  Object.assign(h.context, {setTimeout: (work, ms) => timers.push({work, ms}), clearTimeout: id => { if (id) timers[id - 1].work = () => {}; }});
+  h.tick = ms => timers.filter(timer => timer.ms === ms).forEach(timer => { const {work} = timer; timer.work = () => {}; work(); });
+  h.store = h.run('runStore');
+  h.run('combosStore').load = () => { h.combos = (h.combos || 0) + 1; };
+  h.replies.push({data}, {data: {fields: live}});
+  await h.store.load();
+  h.sent.length = 0;
+  h.replies.push(...replies);
+  /* What was sent as a change, without the refresh of the live settings after each one. */
+  h.posts = () => h.sent.filter(item => item.method === 'POST');
+  h.page = () => h.draw('html`<${RunPage} />`');
+  h.value = key => h.store.field(key).value;
+  h.errors = () => h.toasts.filter(([, bad]) => bad).map(([text]) => text);
+  return h;
 }
-const typing = {tagName: 'INPUT', closest: sel => (sel === MOUNT_SELECTOR ? {} : null)};
+const liveAnswer = {data: {fields: LIVE}};
+const saved = data => [{data: {ok: true, ...(data || payload())}}, liveAnswer];
+const needsConfirm = (preset, rule, at_level) => ({status: 409, data: {ok: false, needs_confirm: true, preset, rule, at_level, error: `${preset} would start prestiging`}});
 
-function renderParts(payload) {
-  const {els, document} = page();
-  const ctx = {document,
-               esc, jsArg: JSON.stringify, showToast() {}, fetch() {}, confirm: () => true};
-  ctx.icon = name => `<i-${name}></i-${name}>`;
-  vm.createContext(ctx);
-  vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
-  vm.runInContext(`stratRender(${JSON.stringify(payload)})`, ctx);
-  return {top: els['strat-top'].innerHTML, rows: els['strat-rows'].innerHTML};
-}
-
-function render(payload) {
-  return renderParts(payload).rows;
-}
-
-const field = (key, label, value) => ({key, label, kind: 'int', value, preset_value: value,
-                                      changed: false, min: 0, max: 1000, group: 'Buying',
-                                      hint: 'hint', editable: true});
-const payload = (extra) => ({
-  active: 'deep', presets: [], prestige: {rule: 'never', at_level: 0, source: ''},
-  fields: [field('buy.upgrades', 'Buy upgrades', 1),
-           field('buy.buy_all_passes', 'Buy All passes (0 = no limit)', 0),
-           field('buy.sell_surplus', 'Sell surplus ore', 0)],
-  controls: {},
-  layout: [{section: 'Buying', rows: ['buy.upgrades', 'buy.buy_all_passes', 'buy.sell_surplus']}],
-  changed: false, ...extra});
-
-test('Buy All every pass is a stored switch beside the stored limit, not a derived line', () => {
-  /* Until store version 9 "every pass" was derived from the pets and Happy-Bot
-     floor modes and shown read-only. It is the field buy.every_pass now. */
-  const every = {key: 'buy.every_pass', label: 'Buy All every pass', kind: 'bool', value: true,
-                 preset_value: true, changed: false, group: 'Buying', hint: 'Use Buy All on every pass.',
-                 editable: true};
-  const data = payload();
-  data.fields.splice(2, 0, every);
-  data.layout = [{section: 'Buying', rows: ['buy.upgrades', 'buy.buy_all_passes', 'buy.every_pass', 'buy.sell_surplus']}];
-  const rows = render(data);
-  assert.match(rows, /Buy All passes \(0 = no limit\)/);
-  assert.ok(rows.indexOf('Buy All passes (0 = no limit)') < rows.indexOf('data-strat-row="buy.every_pass"'));
-  assert.match(rows, /id="strat-strat-rows-buy\.every_pass" type="button" role="switch" aria-checked="true"/);
-  assert.doesNotMatch(rows, /derived from the floor mode|pets\/happybot|strat-value|buy-all-unlimited/);
+/* ---------- the page ---------- */
+test('one row per activity in the order of the server: its switch, and its settings only once it is opened', async () => {
+  const h = await shown();
+  let drawn = h.page();
+  const rows = drawn.all('run-activity');
+  assert.deepEqual(rows.map(row => row.props['data-run']), payload().layout.map(row => row.key));
+  assert.match(rows[0].text, /^Build targets Farm what the next target costs, then buy it\.$/);
+  assert.doesNotMatch(drawn.text, /Climb first|activities\./);                   // closed; no key is printed
+  const open = drawn.elements.find(e => e.props['aria-controls'] === 'run-settings-activities.star_follow');
+  assert.equal(open.props['aria-expanded'], 'false');
+  open.props.onClick();                                                          // opening is not switching
+  assert.equal(h.sent.length, 0);
+  drawn = h.page();
+  assert.match(drawn.all('run-settings')[0].text, /^Climb first, then stars .*Which star floor first .*Also stars at their highest level plain words$/);
+  assert.doesNotMatch(drawn.text, /developer words/);
+  assert.equal(drawn.labelled('Follow star floors').props['aria-checked'], 'true');
+  h.store.toggle('buy.upgrades');                                                // one is open at a time
+  drawn = h.page();
+  assert.match(drawn.all('run-settings')[0].text, /^Buy All passes \(0 = no limit\) .*Buy All every pass .*Exp Gain target/);
+  assert.equal(drawn.labelled('Buy All every pass').props['aria-checked'], 'true');      // a stored switch beside the stored limit
+  assert.equal(drawn.all('run-settings').length, 1);
+  assert.match(drawn.text, /Other settings Step t Hold the mine t$/);
+  assert.equal(drawn.labelled('Hold the mine').props.role, 'switch');
+  assert.doesNotMatch(drawn.text, /[Ff]loor mode|veinmorph/);
 });
 
-test('no row names a floor mode', () => {
-  const rows = render(payload({floor_mode: 'veinmorph', buy_all_unlimited: true}));   // an old payload's keys
-  assert.doesNotMatch(rows, /[Ff]loor mode|veinmorph/);
-  assert.doesNotMatch(renderParts(payload({floor_mode: 'veinmorph'})).top, /[Ff]loor mode|veinmorph/);
+test('every control of the page is there once', async () => {
+  const h = await shown(), names = [];
+  for (const {key} of payload().layout) {
+    h.store.open(key);
+    names.push(...h.page().elements.filter(e => ['switch', undefined].includes(e.props.role) && ['button', 'select', 'input'].includes(e.type)).map(e => e.props['aria-label']).filter(Boolean));
+  }
+  for (const label of ['Climb first, then stars', 'Contract plan', 'At level', 'Buy All every pass', 'Exp Gain target']) assert.equal(names.filter(name => name === label).length, 1, label);
 });
 
-function harness(confirmAnswer, mounts, first) {
-  const {els, document, marks} = page(mounts, ['Prestige', 'Stars', 'Contracts', 'Buying', 'Chain and drones']);
-  const calls = [], prompts = [], toasts = [];
-  const ctx = {
-    document,
-    esc, jsArg: JSON.stringify,
-    confirm: message => { prompts.push(message); return confirmAnswer; },
-    showToast: (message, isError) => toasts.push({message, isError}),
-    loadRunSettings: () => {},
-    fetch: (url, options) => {
-      calls.push({url, body: options && options.body ? JSON.parse(options.body) : undefined});
-      if (ctx.onFetch) ctx.onFetch(calls.length);
-      const reply = ctx.replies.shift();
-      return Promise.resolve({status: reply.status, json: async () => reply.data});
-    },
-    onFetch: null,
-    replies: [],
-  };
-  ctx.icon = name => `<i-${name}></i-${name}>`;
-  vm.createContext(ctx);
-  vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
-  vm.runInContext(`stratRender(${JSON.stringify(first || payload())})`, ctx);
-  return {ctx, calls, prompts, toasts, els, marks};
-}
-
-test('the card says when the bot runs on the fallback record', () => {
-  /* review follow-up 4, CR F8: same record, plus the note. */
-  assert.match(renderParts(payload({store_unavailable: true})).top, /strategy store unavailable/);
-  assert.match(renderParts(payload({store_unavailable: true})).top, /no prestige, no activities/);
-  assert.doesNotMatch(renderParts(payload()).top, /strategy store unavailable/);
+test('the page says when the bot runs on the fallback record', async () => {
+  assert.match((await shown({data: payload({store_unavailable: true})})).page().text, /saved strategy cannot be read.*no prestige, no activities/);
+  assert.doesNotMatch((await shown()).page().text, /cannot be read/);
 });
 
-const okReply = () => ({status: 200, data: {ok: true, ...payload()}});
-const needsConfirm = (preset, rule, at_level) => ({status: 409, data: {
-  ok: false, needs_confirm: true, preset, rule, at_level, error: `${preset} would start prestiging`}});
-
-test('a field save sends confirm only after the owner clicked OK', async () => {
-  const h = harness(true);
-  h.ctx.replies.push(needsConfirm('deep', 'xp', 0), okReply());
-  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
-  assert.equal(h.calls.length, 2);
-  assert.equal(h.calls[0].url, '/api/strategy/field');
-  assert.equal(h.calls[0].body.confirm, undefined);            // never before the OK
-  assert.equal(h.calls[0].body.preset, 'deep');               // the preset the card showed
-  assert.equal(h.calls[1].body.confirm, true);
-  assert.equal(h.prompts.length, 1);
-  assert.match(h.prompts[0], /prestiges by the XP bar/);       // the server's rule, not a base one
-});
-
-test('cancelling the prompt sends nothing more and keeps the store as it was', async () => {
-  const h = harness(false);
-  h.ctx.replies.push(needsConfirm('deep', 'xp', 0));
-  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
-  assert.equal(h.calls.length, 1);
-  assert.equal(h.calls[0].body.confirm, undefined);
-  assert.equal(h.toasts.filter(t => t.isError).length, 0);
-});
-
-test('a preset switch uses the server effective rule for the prompt', async () => {
-  const h = harness(true);
-  h.ctx.replies.push(needsConfirm('happybot', 'level', 135),
-                     {status: 200, data: {ok: true, ...payload({active: 'happybot'})}});
-  await vm.runInContext(`stratSelect('happybot')`, h.ctx);
-  assert.equal(h.calls[0].body.preset, 'happybot');
-  assert.equal(h.calls[0].body.confirm, undefined);
-  assert.equal(h.calls[1].body.confirm, true);
-  assert.match(h.prompts[0], /happybot prestiges at level 135/);
-});
-
-test('a reset goes through the same confirmation flow', async () => {
-  const h = harness(true);
-  h.ctx.replies.push(needsConfirm('pets', 'level', 160), okReply());
-  await vm.runInContext(`stratReset('buy.buy_all_passes')`, h.ctx);
-  assert.equal(h.calls[0].url, '/api/strategy/reset');
-  assert.equal(h.calls[0].body.confirm, undefined);
-  assert.equal(h.calls[1].body.confirm, true);
-});
-
-test('a stale edit is refused, asks for no confirmation and reloads the card', async () => {
-  const h = harness(true);
-  h.ctx.replies.push({status: 409, data: {ok: false, stale: true,
-                        error: "the active preset is 'farm', not 'deep'; reload the card"}},
-                     {status: 200, data: payload()});
-  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
-  assert.equal(h.calls[0].url, '/api/strategy/field');
-  assert.equal(h.prompts.length, 0);                          // nothing to confirm
-  assert.equal(h.calls[1].url, '/api/strategy');               // reloaded instead
-  assert.equal(h.toasts.filter(t => t.isError).length, 1);
-});
-
-test('a confirmation retry names the candidate the owner was shown', async () => {
-  const h = harness(true);
-  h.ctx.replies.push(needsConfirm('happybot', 'level', 135), okReply());
-  await vm.runInContext(`stratSelect('happybot')`, h.ctx);
-  assert.deepEqual(h.calls[1].body.expect,
-                   {preset: 'happybot', rule: 'level', at_level: 135});
-});
-
-test('a change that would now arm something else asks again and writes nothing', async () => {
-  const h = harness(true);
-  h.ctx.replies.push(needsConfirm('pets', 'level', 160),
-                     needsConfirm('pets', 'level', 172),   // the store moved meanwhile
-                     {status: 200, data: payload()});      // the reload
-  await vm.runInContext(`stratSelect('pets')`, h.ctx);
-  assert.equal(h.calls.length, 3);
-  assert.equal(h.calls[1].body.expect.at_level, 160);
-  assert.equal(h.calls[2].url, '/api/strategy');           // the card is re-read
-  const errors = h.toasts.filter(t => t.isError);
-  assert.equal(errors.length, 1);
-  assert.equal(errors[0].message, 'pets would start prestiging');   // the server's own text
-});
-
-test('a mutation response does not replace a control the owner is typing into', async () => {
-  const h = harness(true);
-  h.ctx.replies.push({status: 200, data: {ok: true, ...payload(farmLevel)}});
-  h.ctx.document.activeElement = typing;
-  const top = h.ctx.document.getElementById('strat-top');
-  const before = top.innerHTML;
-  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
-  assert.equal(top.innerHTML, before);              // accepted, not rendered yet
-  assert.equal(vm.runInContext('stratData.active', h.ctx), 'deep');
-  h.ctx.document.activeElement = null;
-  vm.runInContext('stratFlush()', h.ctx);           // editing ended
-  assert.notEqual(top.innerHTML, before);
-  assert.equal(vm.runInContext('stratData.active', h.ctx), 'farm');
-});
-
-test('a GET that began before a completed change is discarded', async () => {
-  const h = harness(true);
-  h.ctx.replies.push({status: 200, data: payload(farmLevel)});
-  const top = h.ctx.document.getElementById('strat-top');
-  const before = top.innerHTML;
-  vm.runInContext('loadStrategy()', h.ctx);
-  vm.runInContext('stratGen++', h.ctx);              // a change completed after it began
-  await flush();
-  assert.equal(top.innerHTML, before);
-  assert.equal(vm.runInContext('stratData.active', h.ctx), 'deep');
-});
-
-const flush = () => new Promise(resolve => setTimeout(resolve, 5));
-
-test('a confirm retry sends the preset the card showed at the first POST', async () => {
-  const h = harness(true);
-  h.ctx.replies.push(needsConfirm('deep', 'xp', 0), okReply());
-  /* The card re-renders to another preset while the first POST is in flight. */
-  h.ctx.onFetch = n => {
-    if (n === 1) vm.runInContext(`stratRender(${JSON.stringify(payload({active: 'farm'}))})`, h.ctx);
-  };
-  await vm.runInContext(`stratSet('buy.buy_all_passes','3')`, h.ctx);
-  assert.equal(h.calls.length, 2);
-  assert.equal(h.calls[0].body.preset, 'deep');
-  assert.equal(h.calls[1].body.preset, 'deep');     // not the new 'farm'
-  assert.equal(h.calls[1].body.key, 'buy.buy_all_passes');
-  assert.equal(h.calls[1].body.confirm, true);
-});
-
-const farmLevel = {active: 'farm',
-                   prestige: {rule: 'level', at_level: 160, source: 'PRESTIGE_TARGET_LEVEL'}};
-
-test('a GET response does not replace the card while the owner is editing', async () => {
-  const h = harness(true);
-  h.ctx.replies.push({status: 200, data: payload(farmLevel)});
-  /* The owner focuses a field while the GET is in flight. */
-  h.ctx.onFetch = () => {
-    h.ctx.document.activeElement = typing;
-  };
-  const top = h.ctx.document.getElementById('strat-top');
-  const before = top.innerHTML;
-  vm.runInContext('loadStrategy()', h.ctx);
-  await flush();
-  assert.equal(top.innerHTML, before);              // kept the input and values
-  assert.equal(vm.runInContext('stratData.active', h.ctx), 'deep');
-  /* Once the edit ended, the next GET applies. */
-  h.ctx.onFetch = null;
-  h.ctx.document.activeElement = null;
-  h.ctx.replies.push({status: 200, data: payload(farmLevel)});
-  vm.runInContext('loadStrategy()', h.ctx);
-  await flush();
-  assert.notEqual(top.innerHTML, before);
-  assert.equal(vm.runInContext('stratData.active', h.ctx), 'farm');
-});
-
-test('the summary names a prestige limit only when it is set and the rule prestiges', () => {
-  const top = extra => {
-    const h = harness(true);
-    vm.runInContext(`stratRender(${JSON.stringify(payload(extra))})`, h.ctx);
-    return h.ctx.document.getElementById('strat-top').innerHTML;
-  };
-  const level = {rule: 'level', at_level: 160, source: 'PRESTIGE_TARGET_LEVEL'};
-  assert.doesNotMatch(top({prestige: {...level, after_minutes: 0, at_floor: 0}}), /or after|or at floor/);
-  assert.doesNotMatch(top({prestige: level}), /or after|or at floor/);       // an older payload
-  assert.match(top({prestige: {...level, after_minutes: 240, at_floor: 96}}),
-               /prestiges at level 160, or after 240 min, or at floor 96/);
-  assert.match(top({prestige: {rule: 'xp', at_level: 0, source: '', at_floor: 96}}),
-               /prestiges by the XP bar, or at floor 96/);
-  const never = top({prestige: {rule: 'never', at_level: 0, source: '', after_minutes: 240, at_floor: 96}});
-  assert.match(never, /never prestiges/);
+test('the strategy says when it prestiges, and names a limit only when it is set', async () => {
+  const text = async prestige => (await shown({data: payload({prestige})})).page().text;
+  const level = {rule: 'level', at_level: 160};
+  assert.match(await text({...level, after_minutes: 0, at_floor: 0}), /Strategy Prestiges at level 160 /);
+  assert.doesNotMatch(await text(level), /or after|or at floor/);                // an older payload
+  assert.match(await text({...level, after_minutes: 240, at_floor: 96}), /Prestiges at level 160, or after 240 min, or at floor 96/);
+  assert.match(await text({rule: 'xp', at_level: 0, at_floor: 96}), /Prestiges by the XP bar, or at floor 96/);
+  const never = await text({rule: 'never', at_level: 0, after_minutes: 240, at_floor: 96});
+  assert.match(never, /Never prestiges/);
   assert.doesNotMatch(never, /or after|or at floor/);
 });
 
-/* ---------- one stored value per switch, shown in two places (plan section 3) ---------- */
-
-const bool = (key, label, value, hint) => ({key, label, kind: 'bool', value, preset_value: value,
-                                            changed: false, group: 'Activities', hint: hint || 'what it does', editable: true});
-const control = (key, kind, value, extra) => ({key, label: {'prestige.on': 'Prestige', 'sell.mode': 'Sell surplus ore',
-                                                           'chain.mode': 'Chain'}[key], hint: 'what it does',
-                                               kind, control: true, value, preset_value: value, changed: false, ...extra});
-const ACTIVITY_MOUNTS = {'strat-act': {stratSection: 'Activities'}, 'strat-prestige': {stratSection: 'Prestige'},
-                         'strat-chain': {stratSection: 'Chain and drones'}, 'strat-targets': {stratRows: 'activities.target_farm'}};
-const activities = (extra) => payload({
-  fields: [bool('activities.target_farm', 'Build targets', true, 'Farm what the next target costs, then buy it.'),
-           bool('activities.star_park', 'Park on star buffs', true),
-           bool('activities.star_follow', 'Follow star floors', false),
-           bool('activities.delve', 'Contract farming', true),
-           bool('buy.contracts_on', 'Contract buys', false),
-           {...field('buy.contracts', 'Contract plan', 'deep'), kind: 'choice', choices: ['prestige', 'deep', 'fight']},
-           bool('buy.upgrades', 'Buy upgrades', true),
-           {...field('prestige.at_level', 'At level', 0), max: 999}],
-  controls: {'prestige.on': control('prestige.on', 'bool', false),
-             'sell.mode': control('sell.mode', 'choice', 'off', {choices: ['off', 'surplus', 'targets']}),
-             'chain.mode': control('chain.mode', 'chain', 'running',
-                                   {choices: ['running', 'paused', 'from_floor'], floor: 0, min: 1, max: 1000})},
-  layout: [{section: 'Activities', rows: ['activities.target_farm', 'activities.star_park', 'prestige.on', 'sell.mode']},
-           {section: 'Prestige', rows: ['prestige.on', 'prestige.at_level']},
-           {section: 'Chain and drones', rows: ['chain.mode']}],
-  ...extra});
-const html = (h, id) => h.els[id].innerHTML;
-
-test('a switch is drawn in every mount that names it, with the name and description of the plan', () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  for (const id of ['strat-act', 'strat-targets']) {
-    assert.match(html(h, id), /data-strat-row="activities\.target_farm"/, id);
-    assert.match(html(h, id), /<span class="run-name">Build targets<\/span><span class="run-desc">Farm what the next target costs, then buy it\.<\/span>/, id);
-    assert.match(html(h, id), new RegExp(`id="strat-${id}-activities\\.target_farm" type="button" role="switch" aria-checked="true"`), id);
-  }
-  // The Targets mount names one row and shows only that one; a section shows its rows in order.
-  assert.doesNotMatch(html(h, 'strat-targets'), /star_park|prestige\.on/);
-  assert.ok(html(h, 'strat-act').indexOf('activities.target_farm') < html(h, 'strat-act').indexOf('activities.star_park'));
-  assert.match(html(h, 'strat-act'), /data-strat-row="prestige\.on"/);
-  assert.match(html(h, 'strat-prestige'), /data-strat-row="prestige\.on"/);
-  // No internal field key is printed as text.
-  assert.doesNotMatch(html(h, 'strat-act'), />activities\.target_farm</);
+test('a closed row says what its activity is set to while it is on', async () => {
+  const lines = async data => (await shown({data})).page().all('run-now').map(e => e.text);
+  assert.deepEqual(await lines(payload()), ['First: Roman']);
+  assert.deepEqual(await lines(having({'activities.star_follow': false, 'buy.contracts_on': true, 'activities.hold': true, 'activities.hold.floor': 71, 'prestige.on': true},
+    {prestige: {rule: 'level', at_level: 190, after_minutes: 240, at_floor: 0}})), ['Deep runs', 'Floor 71', 'At level 190, or after 240 min']);
 });
 
-test('a change made in one place redraws every copy from the one stored value', async () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  const off = activities();
-  off.fields[0] = {...off.fields[0], value: false, changed: true};
-  h.ctx.replies.push({status: 200, data: {ok: true, ...off}});
-  await vm.runInContext(`stratToggle('activities.target_farm')`, h.ctx);
-  assert.deepEqual(h.calls.map(c => [c.url, c.body.key, c.body.value]),
-                   [['/api/strategy/field', 'activities.target_farm', false]]);
-  for (const id of ['strat-act', 'strat-targets']) {
-    assert.match(html(h, id), new RegExp(`id="strat-${id}-activities\\.target_farm" type="button" role="switch" aria-checked="false"`), id);
-    assert.match(html(h, id), /not preset/, id);
-  }
+test('"At level" 0 reads "by XP" beside the number, and a level does not', async () => {
+  const chips = async value => { const h = await shown({data: having({'prestige.at_level': value})}); h.store.open('prestige.on'); return h.page().all('chip').map(e => e.text); };
+  assert.deepEqual(await chips(0), ['by XP']);
+  assert.deepEqual(await chips(190), []);
+});
+
+test('what differs from the strategy is listed with a reset each and one for all', async () => {
+  const h = await shown({data: having({'buy.contracts': {value: 'prestige', preset_value: 'deep', changed: true}, 'activities.hold': {value: true, preset_value: false, changed: true}}),
+    replies: [...saved(), ...saved()]});
+  const drawn = h.page();
+  assert.match(drawn.text, /2 changes to Deep run Contract plan prestige, strategy: Deep runs Reset Hold a floor on, strategy: off Reset Reset all/);
+  await drawn.button('Reset Contract plan').props.onClick();
+  assert.deepEqual(h.posts()[0], {url: '/api/strategy/reset', method: 'POST', body: {preset: 'deep', key: 'buy.contracts'}});
+  assert.match(h.toasts[0][0], /Contract plan: back to the preset \(Deep runs\)/);
+  assert.doesNotMatch(h.page().text, /changes? to/);
+  h.agree = false;
+  await h.store.resetAll();
+  assert.equal(h.posts().length, 1);
+  h.agree = true;
+  await h.store.resetAll();
+  assert.deepEqual(h.posts()[1].body, {preset: 'deep', all: true});
+});
+
+/* ---------- changing ---------- */
+test('a switch sends its field once and every place that shows it follows the one stored value', async () => {
+  const h = await shown({replies: saved(having({'activities.target_farm': {value: false, changed: true}}))});
+  const copy = () => h.draw('html`<${StrategySwitch} id="activities.target_farm" />`').elements[0].props['aria-checked'];
+  assert.equal(copy(), 'true');
+  await h.page().labelled('Build targets').props.onClick();
+  await flush();
+  assert.deepEqual(h.posts(), [{url: '/api/strategy/field', method: 'POST', body: {preset: 'deep', key: 'activities.target_farm', value: false}}]);
+  assert.equal(h.page().labelled('Build targets').props['aria-checked'], 'false');
+  assert.equal(copy(), 'false');
+  assert.deepEqual(h.toasts, [['Build targets: on → off', false]]);
+  assert.match(h.page().text, /Build targets saved/);
+  h.tick(1800);
+  assert.doesNotMatch(h.page().text, /Build targets saved/);
+  assert.equal(h.combos, 1);                                                     // the Bombs page is read again
+});
+
+test('Drone swapping writes drones.switching, asks when the server does, and stays on after Cancel', async () => {
+  const h = await shown({agree: false, replies: [needsConfirm('deep', 'level', 10), needsConfirm('deep', 'level', 10), ...saved(having({'drones.switching': false}))]});
+  const flip = async () => { await h.draw('html`<${StrategySwitch} id="drones.switching" />`').elements[0].props.onClick(); await flush(); };
+  await flip();
+  assert.deepEqual(h.posts().map(item => item.body), [{preset: 'deep', key: 'drones.switching', value: false}]);
+  assert.equal(h.value('drones.switching'), true);
+  assert.equal(h.store.shown('drones.switching'), true);
+  h.agree = true;
+  await flip();
+  assert.deepEqual(h.posts()[2].body, {preset: 'deep', key: 'drones.switching', value: false, confirm: true, expect: {preset: 'deep', rule: 'level', at_level: 10}});
+  assert.equal(h.value('drones.switching'), false);
+});
+
+test('a save sends confirm only after the owner agreed, with the rule of the server', async () => {
+  const h = await shown({replies: [needsConfirm('deep', 'xp', 0), ...saved()]});
+  await h.store.save('buy.buy_all_passes', 3);
+  const [first, second] = h.posts();
+  assert.equal(first.url, '/api/strategy/field');
+  assert.deepEqual(first.body, {preset: 'deep', key: 'buy.buy_all_passes', value: 3});       // never before the OK
+  assert.equal(second.body.confirm, true);
+  assert.equal(h.prompts.length, 1);
+  assert.match(h.prompts[0], /prestiges by the XP bar/);
 });
 
 test('switching Prestige on asks first; declining sends nothing more and leaves it off', async () => {
-  const h = harness(false, ACTIVITY_MOUNTS, activities());
-  h.ctx.replies.push(needsConfirm('deep', 'xp', 0));
-  await vm.runInContext(`stratToggle('prestige.on')`, h.ctx);
-  assert.equal(h.calls.length, 1);
-  assert.deepEqual([h.calls[0].body.key, h.calls[0].body.value, h.calls[0].body.confirm], ['prestige.on', true, undefined]);
+  const h = await shown({agree: false, replies: [needsConfirm('deep', 'xp', 0)]});
+  await h.page().labelled('Prestige').props.onClick();
+  await flush();
+  assert.deepEqual(h.posts().map(item => item.body), [{preset: 'deep', key: 'prestige.on', value: true}]);
   assert.match(h.prompts[0], /prestiges by the XP bar/);
-  assert.match(html(h, 'strat-act'), /id="strat-strat-act-prestige\.on" type="button" role="switch" aria-checked="false"/);
-  assert.equal(h.toasts.filter(t => t.isError).length, 0);
+  assert.equal(h.page().labelled('Prestige').props['aria-checked'], 'false');
+  assert.deepEqual(h.errors(), []);
 });
 
-test('a confirmed Prestige switch is bound to the candidate shown, and both copies turn on', async () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  const armed = activities({prestige: {rule: 'xp', at_level: 0, source: ''}});
-  armed.controls['prestige.on'] = {...armed.controls['prestige.on'], value: true, changed: true};
-  h.ctx.replies.push(needsConfirm('deep', 'xp', 0), {status: 200, data: {ok: true, ...armed}});
-  await vm.runInContext(`stratToggle('prestige.on')`, h.ctx);
-  assert.equal(h.calls[1].body.confirm, true);
-  assert.deepEqual(h.calls[1].body.expect, {preset: 'deep', rule: 'xp', at_level: 0});
-  for (const id of ['strat-act', 'strat-prestige']) {
-    assert.match(html(h, id), new RegExp(`id="strat-${id}-prestige\\.on" type="button" role="switch" aria-checked="true"`), id);
-  }
-  assert.equal(h.marks.find(m => m.dataset.stratSummary === 'Prestige').textContent, 'by XP');
+test('a confirmed Prestige switch is bound to exactly what was shown', async () => {
+  const h = await shown({replies: [needsConfirm('deep', 'xp', 0), ...saved(having({'prestige.on': {value: true, changed: true}}, {prestige: {rule: 'xp', at_level: 0}}))]});
+  await h.store.save('prestige.on', true);
+  assert.equal(h.posts()[1].body.confirm, true);
+  assert.deepEqual(h.posts()[1].body.expect, {preset: 'deep', rule: 'xp', at_level: 0});
+  assert.equal(h.page().labelled('Prestige').props['aria-checked'], 'true');
+  assert.ok(h.page().all('run-now').some(e => e.text === 'By the XP bar'));
 });
 
 test('switching Prestige off asks nothing', async () => {
-  const on = activities({prestige: {rule: 'level', at_level: 190, source: ''}});
-  on.controls['prestige.on'] = {...on.controls['prestige.on'], value: true};
-  const h = harness(true, ACTIVITY_MOUNTS, on);
-  h.ctx.replies.push({status: 200, data: {ok: true, ...activities()}});
-  await vm.runInContext(`stratToggle('prestige.on')`, h.ctx);
+  const h = await shown({data: having({'prestige.on': true}, {prestige: {rule: 'level', at_level: 190}}), replies: saved()});
+  await h.store.save('prestige.on', false);
   assert.equal(h.prompts.length, 0);
-  assert.deepEqual([h.calls[0].body.key, h.calls[0].body.value], ['prestige.on', false]);
+  assert.deepEqual(h.posts().map(item => [item.body.key, item.body.value]), [['prestige.on', false]]);
 });
 
-test('"At level" 0 reads "by XP" beside the number, and a level does not', () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  assert.match(html(h, 'strat-prestige'), /<span class="strat-tag">by XP<\/span><input id="strat-strat-prestige-prestige\.at_level"/);
-  const level = activities();
-  level.fields[7] = {...level.fields[7], value: 190};
-  vm.runInContext(`stratRender(${JSON.stringify(level)})`, h.ctx);
-  assert.doesNotMatch(html(h, 'strat-prestige'), /by XP/);
+test('a preset switch asks with the effective rule of the server and names the candidate', async () => {
+  const h = await shown({replies: [needsConfirm('happybot', 'level', 135), ...saved(payload({active: 'happybot'}))]});
+  const select = h.draw('html`<${StrategySelect} />`');
+  assert.deepEqual(select.elements.filter(e => e.type === 'option').map(e => e.text), ['Deep run', 'Happy-Bot']);
+  await h.store.select('happybot');
+  assert.equal(h.posts()[0].body.preset, 'happybot');
+  assert.equal(h.posts()[0].body.confirm, undefined);
+  assert.equal(h.posts()[1].body.confirm, true);
+  assert.deepEqual(h.posts()[1].body.expect, {preset: 'happybot', rule: 'level', at_level: 135});
+  assert.match(h.prompts[0], /happybot prestiges at level 135/);
+  assert.equal(h.draw('html`<${StrategySelect} />`').elements[0].props.value, 'happybot');
 });
 
-test('the Chain control is one choice, with the floor beside it only when it runs from a floor', async () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  assert.match(html(h, 'strat-chain'), /<option value="from_floor">running from floor<\/option>/);
-  assert.doesNotMatch(html(h, 'strat-chain'), /-floor"/);
-  const from = activities();
-  from.controls['chain.mode'] = {...from.controls['chain.mode'], value: 'from_floor', floor: 60};
-  h.ctx.replies.push({status: 200, data: {ok: true, ...from}});
-  await vm.runInContext(`stratChoose('chain.mode','from_floor')`, h.ctx);
-  // Choosing "from floor" sends a floor at once: the store never holds the mode without one.
-  assert.deepEqual([h.calls[0].body.key, h.calls[0].body.value, h.calls[0].body.floor], ['chain.mode', 'from_floor', 60]);
-  assert.match(html(h, 'strat-chain'), /id="strat-strat-chain-chain\.mode-floor" type="number"[^>]*value="60"/);
-  assert.equal(h.marks.find(m => m.dataset.stratSummary === 'Chain and drones').textContent, 'Chain from floor 60');
-  h.ctx.replies.push({status: 200, data: {ok: true, ...from}});
-  await vm.runInContext(`stratChainFloor('73')`, h.ctx);
-  assert.deepEqual([h.calls[1].body.value, h.calls[1].body.floor], ['from_floor', 73]);
-  await vm.runInContext(`stratChainFloor('0')`, h.ctx);            // out of range: refused here
-  assert.equal(h.calls.length, 2);
-  assert.equal(h.toasts.filter(t => t.isError).length, 1);
+test('a declined preset switch shows the old strategy again', async () => {
+  const h = await shown({agree: false, replies: [needsConfirm('happybot', 'level', 135)]});
+  await h.store.select('happybot');
+  assert.equal(h.draw('html`<${StrategySelect} />`').elements[0].props.value, 'deep');
 });
 
-test('the Sell control posts one of off, surplus or targets', async () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  assert.match(html(h, 'strat-act'), /<option value="off" selected>off<\/option><option value="surplus">surplus<\/option><option value="targets">targets<\/option>/);
-  h.ctx.replies.push({status: 200, data: {ok: true, ...activities()}});
-  await vm.runInContext(`stratChoose('sell.mode','targets')`, h.ctx);
-  assert.deepEqual([h.calls[0].body.key, h.calls[0].body.value, h.calls[0].body.floor], ['sell.mode', 'targets', undefined]);
+test('a reset goes through the same confirmation', async () => {
+  const h = await shown({replies: [needsConfirm('pets', 'level', 160), ...saved()]});
+  await h.store.reset('buy.buy_all_passes');
+  assert.deepEqual(h.posts().map(item => [item.url, item.body.confirm]), [['/api/strategy/reset', undefined], ['/api/strategy/reset', true]]);
 });
 
-test('section summaries say what each section does while it is closed', () => {
-  const h = harness(true, ACTIVITY_MOUNTS, activities());
-  const text = section => h.marks.find(m => m.dataset.stratSummary === section).textContent;
-  assert.equal(text('Prestige'), 'off');
-  assert.equal(text('Stars'), 'park on buffs');
-  assert.equal(text('Contracts'), 'farming');
-  assert.equal(text('Buying'), 'upgrades');
-  assert.equal(text('Chain and drones'), 'Chain running');
-  vm.runInContext(`stratRender(${JSON.stringify(activities({prestige: {rule: 'level', at_level: 190, source: '', after_minutes: 240, at_floor: 0}}))})`, h.ctx);
-  assert.equal(text('Prestige'), 'at level 190, or after 240 min');
+test('a stale change is refused, asks for no confirmation and reads the strategy again', async () => {
+  const h = await shown({replies: [{status: 409, data: {ok: false, stale: true, error: "the active preset is 'farm', not 'deep'"}}, {data: payload({active: 'farm'})}]});
+  h.store.hold('finger');                                                        // the finger that made the change
+  await h.store.save('buy.buy_all_passes', 3);
+  assert.equal(h.prompts.length, 0);
+  assert.deepEqual(h.sent.map(item => item.url), ['/api/strategy/field', '/api/strategy']);
+  assert.equal(h.store.get().strategy.active, 'farm');
+  assert.equal(h.errors().length, 1);
+  assert.equal(h.store.shown('buy.buy_all_passes'), 0);
 });
 
-test('the page gives every layout section a mount, repeats Build targets on the Targets tab and has no second card', () => {
-  const page = read('web/templates/index.html');
-  for (const section of ['Activities', 'Stars', 'Contracts', 'Prestige', 'Buying', 'Chain and drones']) {
-    assert.match(page, new RegExp(`id="strat-[a-z]+" data-strat-section="${section}"`), section);
+test('a change that would now arm something else writes nothing and says so', async () => {
+  const h = await shown({replies: [needsConfirm('pets', 'level', 160), needsConfirm('pets', 'level', 172), {data: payload()}]});
+  await h.store.select('pets');
+  assert.deepEqual(h.sent.map(item => item.url), ['/api/strategy/active', '/api/strategy/active', '/api/strategy']);
+  assert.equal(h.sent[1].body.expect.at_level, 160);
+  assert.deepEqual(h.errors(), ['pets would start prestiging']);                 // the text of the server
+});
+
+test('the confirmed request goes to the preset that was on screen, not to a newer one', async () => {
+  const h = await shown({replies: [() => { h.run("runStore.get().strategy.active='farm'"); return needsConfirm('deep', 'xp', 0); }, ...saved()]});
+  await h.store.save('buy.buy_all_passes', 3);
+  assert.deepEqual(h.posts().map(item => [item.body.preset, item.body.key]), [['deep', 'buy.buy_all_passes'], ['deep', 'buy.buy_all_passes']]);
+});
+
+test('typed text survives a saved change and a refresh; what was accepted shows around it', async () => {
+  const other = having({}, {active: 'farm', prestige: {rule: 'level', at_level: 160}});
+  const h = await shown({replies: [...saved(other), {data: other}, liveAnswer]});
+  h.store.open('prestige.on');
+  h.store.type('prestige.at_level', '16');
+  await h.store.save('activities.hold', true);
+  assert.equal(h.page().labelled('At level').props.value, '16');
+  assert.match(h.page().text, /Prestiges at level 160/);
+  await h.store.load();
+  assert.equal(h.page().labelled('At level').props.value, '16');
+});
+
+test('a refresh that began before a finished change is dropped, and none starts under a finger', async () => {
+  const h = await shown();
+  h.slow = true;
+  const refresh = h.store.load(), change = h.store.save('activities.hold', true);
+  await flush();
+  h.waiting[2]({data: {ok: true, ...having({'activities.hold': true})}});
+  await flush();
+  h.waiting[0]({data: payload()});
+  h.waiting[1](liveAnswer);
+  h.waiting[3](liveAnswer);
+  await Promise.all([refresh, change]);
+  assert.equal(h.value('activities.hold'), true);
+  h.sent.length = 0;
+  h.store.hold('finger');
+  await h.store.load();
+  assert.equal(h.sent.length, 0);
+});
+
+test('a refresh shows what was changed elsewhere, but not over a number that is being changed', async () => {
+  const other = LIVE.map(item => (item.key === 'EXP_GAIN_TARGET' ? {...item, value: 24} : item));
+  const h = await shown({replies: [{data: having({'activities.hold': true})}, {data: {fields: other}}]});
+  h.store.step('EXP_GAIN_TARGET', 1);
+  await h.store.load();
+  assert.equal(h.store.shown('activities.hold'), true);
+  assert.deepEqual([h.value('EXP_GAIN_TARGET'), h.store.shown('EXP_GAIN_TARGET')], [24, '1']);
+});
+
+test('a refused change goes back to the stored value and says why', async () => {
+  const h = await shown({replies: [{status: 400, data: {ok: false, error: 'nope'}}]});
+  await h.store.save('activities.hold', true);
+  assert.equal(h.store.shown('activities.hold'), false);
+  assert.deepEqual(h.errors(), ['Hold a floor not changed: nope']);
+  assert.match(h.page().text, /Hold a floor not saved/);
+});
+
+test('Chain is one choice, with the floor below it only when it runs from a floor', async () => {
+  const from = having({'chain.mode': {value: 'from_floor', floor: 60}});
+  const h = await shown({replies: [...saved(from), ...saved(from)]});
+  assert.equal(h.page().labelled('Chain from floor'), undefined);
+  assert.deepEqual(h.page().labelled('Chain').text, 'Always Never From a floor');
+  await h.store.save('chain.mode', 'from_floor');
+  /* The floor goes with it: the store never holds the mode without one. */
+  assert.deepEqual(h.posts()[0].body, {preset: 'deep', key: 'chain.mode', value: 'from_floor', floor: 60});
+  assert.equal(h.page().labelled('Chain from floor').props.value, '60');
+  h.store.type('chain.floor', '73');
+  await h.store.commit('chain.floor');
+  assert.deepEqual(h.posts()[1].body, {preset: 'deep', key: 'chain.mode', value: 'from_floor', floor: 73});
+  h.store.type('chain.floor', '0');
+  await h.store.commit('chain.floor');
+  assert.equal(h.posts().length, 2);
+  assert.deepEqual(h.errors(), ['Chain from floor: enter a whole number from 1 to 1000']);
+  assert.equal(h.page().labelled('Chain from floor').props.value, '60');
+});
+
+test('Sell sends one of off, surplus or targets', async () => {
+  const h = await shown({replies: saved(having({'sell.mode': 'targets'}))});
+  h.page().labelled('Sell surplus ore').props.onChange({target: {value: 'targets'}});
+  await flush();
+  assert.deepEqual(h.posts()[0].body, {preset: 'deep', key: 'sell.mode', value: 'targets'});
+  assert.deepEqual(h.toasts, [['Sell surplus ore: Off → Keep bar targets', false]]);
+});
+
+/* ---------- live settings ---------- */
+test('a live setting is patched in its section and applied at once', async () => {
+  const applied = [], h = await shown({replies: [{data: {ok: true}}], extra: {settingsApplied: patch => applied.push(structuredClone(patch))}});
+  await h.store.save('STAR_CHASE_MAXED', true);
+  assert.deepEqual(h.sent, [{url: '/api/config/settings/patch', method: 'POST', body: {stars: {STAR_CHASE_MAXED: true}}}]);
+  assert.equal(h.value('STAR_CHASE_MAXED'), true);
+  assert.deepEqual(applied, [{stars: {STAR_CHASE_MAXED: true}}]);                 // the Settings tab follows
+  assert.deepEqual(h.toasts, [['Also stars at their highest level: off → on (applied)', false]]);
+});
+
+test('steppers show each tap, stay in range and send the last number once', async () => {
+  const h = await shown({replies: [{data: {ok: true}}]});
+  for (let i = 0; i < 3; i++) h.store.step('EXP_GAIN_TARGET', 1);
+  h.store.step('EXP_GAIN_TARGET', -1);
+  h.store.open('buy.upgrades');
+  assert.equal(h.page().labelled('Exp Gain target').props.value, '2');
+  assert.equal(h.sent.length, 0);
+  h.tick(700);
+  await flush();
+  assert.deepEqual(h.sent.map(item => item.body), [{buy: {EXP_GAIN_TARGET: 2}}]);
+  for (let i = 0; i < 4; i++) h.store.step('EXP_GAIN_TARGET', -1);
+  assert.equal(h.store.shown('EXP_GAIN_TARGET'), '0');
+});
+
+test('a typed number is sent when the field is left; a wrong one is refused here', async () => {
+  const h = await shown({replies: [{data: {ok: true}}]});
+  h.store.type('STEP', '2,5');
+  await h.store.commit('STEP');
+  assert.deepEqual(h.sent[0].body, {x: {STEP: 2.5}});
+  for (const [key, text] of [['STEP', 'x'], ['STEP', '10'], ['EXP_GAIN_TARGET', '1.5'], ['EXP_GAIN_TARGET', '']]) {
+    h.store.type(key, text);
+    await h.store.commit(key);
   }
-  for (const section of ['Stars', 'Contracts', 'Prestige', 'Buying', 'Chain and drones']) {
-    assert.match(page, new RegExp(`data-strat-summary="${section}"`), section);
-  }
-  const targets = page.slice(page.indexOf('<section class="view view-targets"'), page.indexOf('<section class="view view-arch"'));
-  assert.match(targets, /id="strat-targets" data-strat-rows="activities\.target_farm"/);
-  assert.ok(targets.indexOf('strat-targets') < targets.indexOf('id="tgt-rows"'));
-  assert.doesNotMatch(page, /id="card-strat"|id="strat-rows"/);
-  // Mount ids are unique: a row drawn twice gets two element ids from them.
-  const ids = [...page.matchAll(/id="(strat-[a-z]+)" data-strat-/g)].map(m => m[1]);
-  assert.equal(new Set(ids).size, ids.length);
-  // The live settings of a section sit in that section.
-  for (const place of ['stars', 'prestige', 'buying', 'run']) assert.match(page, new RegExp(`data-run-place="${place}"`), place);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.errors().length, 4);
+  assert.deepEqual([h.store.shown('STEP'), h.store.shown('EXP_GAIN_TARGET')], [2.5, 0]);
+  await h.store.commit('STEP');                                                  // left without a change
+  assert.equal(h.sent.length, 1);
 });
 
-test('a workflow row whose switch is an activity shows the state and leads to the one control', () => {
-  const ctx = {document: {getElementById: () => null}, esc, jsArg: JSON.stringify, localStorage: {getItem: () => null, setItem() {}}};
-  ctx.icon = name => `<i-${name}></i-${name}>`;
-  vm.createContext(ctx);
-  vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
-  const status = read('web/static/js/dashboard-status.js');
-  const start = status.indexOf('function _switchHtml'), end = status.indexOf('function _featureRowHtml');
-  vm.runInContext('function _wfStatus(){return ""}function _wfTriggerText(){return "every 1 min"}function _wfHasTimer(){return false}'
+test('a list is sent whole, shown at once, and put back when it is refused', async () => {
+  const h = await shown({replies: [{data: {ok: true}}, {data: {ok: false, error: 'nope'}}]});
+  await h.store.save('STAR_PRIORITY', ['roman', 'cheapest']);
+  assert.deepEqual(h.sent[0].body, {stars: {STAR_PRIORITY: ['roman', 'cheapest']}});
+  assert.deepEqual(h.toasts, [['Which star floor first: Roman → Roman, Cheapest star (applied)', false]]);
+  await h.store.save('STAR_PRIORITY', ['roman', 'cheapest']);                    // the same list
+  assert.equal(h.sent.length, 1);
+  await h.store.save('STAR_PRIORITY', []);
+  assert.deepEqual(h.errors(), ['Which star floor first not changed: nope']);
+  assert.deepEqual(h.json("runStore.shown('STAR_PRIORITY')"), ['roman', 'cheapest']);
+  assert.equal(h.run("runText({key:'x'},[])"), '(none)');
+});
+
+test('an edit made while a save is on its way is sent after it, the latest only, and stays on screen', async () => {
+  const h = await shown();
+  h.slow = true;
+  const list = () => h.json("runStore.shown('STAR_PRIORITY')"), sent = () => h.sent.map(item => item.body.stars.STAR_PRIORITY);
+  h.store.save('STAR_PRIORITY', ['w1', 'w2']);
+  h.store.save('STAR_PRIORITY', ['w1', 'w2', 'orion']);                          // waits
+  h.store.save('STAR_PRIORITY', ['w1', 'orion']);                                // replaces the waiting one
+  await flush();
+  assert.deepEqual(sent(), [['w1', 'w2']]);
+  h.waiting.shift()({data: {ok: true}});
+  await flush();
+  assert.deepEqual(sent(), [['w1', 'w2'], ['w1', 'orion']]);
+  assert.deepEqual(list(), ['w1', 'orion']);                                     // not put back to the first save
+  h.waiting.shift()({data: {ok: true}});
+  await flush();
+  assert.deepEqual(h.json("runStore.field('STAR_PRIORITY').value"), ['w1', 'orion']);
+  /* Undoing an edit while it is being saved ends on the old list, not on the saved one. */
+  h.store.save('STAR_PRIORITY', ['w1']);
+  h.store.save('STAR_PRIORITY', ['w1', 'orion']);
+  await flush();
+  h.waiting.shift()({data: {ok: true}});
+  await flush();
+  assert.deepEqual(sent().slice(2), [['w1'], ['w1', 'orion']]);
+});
+
+/* ---------- other pages ---------- */
+test('the page has a place for Run, and the Targets page has the Build targets switch in its header', () => {
+  const html = read('../templates/index.html');
+  assert.match(html, /id="run-page" data-needs="run"/);
+  const targets = html.slice(html.indexOf('<section class="view view-targets"'), html.indexOf('<section class="view view-arch"'));
+  assert.match(targets, /id="tgt-switch" data-needs="run"/);
+  assert.ok(targets.indexOf('tgt-switch') < targets.indexOf('id="tgt-rows"'));
+  assert.equal(targets.match(/Build targets/g).length, 1);
+  assert.match(read('js/dashboard-run-view.js'), /<\$\{StrategySwitch\} id="activities\.target_farm" \/>/);
+});
+
+const workflowRow = () => {
+  const h = page({extra: {jsArg: JSON.stringify, icon: name => `<i-${name}></i-${name}>`}});
+  const status = read('js/dashboard-status.js');
+  h.run('function _wfStatus(){return ""}function _wfTriggerText(){return "every 1 min"}function _wfHasTimer(){return false}'
     + 'function _wfLastText(){return "no hit yet"}function _wfTitle(){return ""}function fmtSec(v){return v}'
-    + status.slice(start, end), ctx);
-  const row = (slug, enabled) => vm.runInContext(`_workflowRowHtml(${JSON.stringify({slug, name: slug, enabled})},{now:0,toggle:true,run:true})`, ctx);
+    + status.slice(status.indexOf('function _switchHtml'), status.indexOf('function _featureRowHtml')));
+  return (slug, enabled) => h.run(`_workflowRowHtml(${JSON.stringify({slug, name: slug, enabled})},{now:0,toggle:true,run:true})`);
+};
+test('a workflow whose switch is an activity shows the state and leads to the one control', () => {
+  const row = workflowRow();
   for (const slug of ['target_upgrade', 'contracts_delve', 'contracts_buy', 'auto_prestige']) {
     const on = row(slug, true), off = row(slug, false);
-    assert.doesNotMatch(on, /role="switch"/, slug);                    // no second switch
-    assert.match(on, new RegExp(`<button class="wf-policy on" type="button" onclick="stratGoto\\("${slug}"\\)"`), slug);
+    assert.doesNotMatch(on, /role="switch"/, slug);                              // no second switch
+    assert.match(on, new RegExp(`<button class="wf-policy on" type="button" onclick="runGoto\\("${slug}"\\)"`), slug);
     assert.match(off, /<button class="wf-policy" type="button"/, slug);
-    assert.match(on, /wf-run/, slug);                                  // the row's own run stays
+    assert.match(on, /wf-run/, slug);                                            // the row's own run stays
   }
-  assert.match(row('auto_prestige', true), /Prestige is switched on Home, under Prestige/);
-  assert.match(row('target_upgrade', true), /Build targets is switched on the Targets tab/);
-  // Any other workflow keeps its Auto switch.
-  assert.match(row('lootbug', true), /role="switch"[^>]*data-command="wf_auto:lootbug"/);
+  assert.match(row('auto_prestige', true), /Prestige is switched on the Run page/);
+  assert.match(row('target_upgrade', true), /Build targets is switched on the Run page/);
+  assert.match(row('lootbug', true), /role="switch"[^>]*data-command="wf_auto:lootbug"/);       // any other keeps its Auto switch
 });
 
-/* ---------- S3c: the small switches ---------- */
-
 test('the Exp Gain rush row has no switch: it leads to the Exp Gain target', () => {
-  const ctx = {document: {getElementById: () => null}, esc, jsArg: JSON.stringify};
-  ctx.icon = name => `<i-${name}></i-${name}>`;
-  vm.createContext(ctx);
-  vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
-  const status = read('web/static/js/dashboard-status.js');
-  const start = status.indexOf('function _switchHtml'), end = status.indexOf('function _featureRowHtml');
-  vm.runInContext('function _wfStatus(){return ""}function _wfTriggerText(){return "every 2 min"}function _wfHasTimer(){return false}'
-    + 'function _wfLastText(){return ""}function _wfTitle(){return ""}function fmtSec(v){return v}'
-    + status.slice(start, end), ctx);
-  const row = enabled => vm.runInContext(`_workflowRowHtml(${JSON.stringify({slug: 'exp_gain_rush', name: 'Exp Gain rush', enabled})},{now:0,toggle:true,run:true})`, ctx);
-  assert.doesNotMatch(row(true), /role="switch"/);
-  assert.match(row(true), /class="wf-policy on"[^>]*onclick="stratGoto\("exp_gain_rush"\)"/);
-  assert.match(row(false), /Exp Gain rush is switched by the Exp Gain target on Home, under Buying/);
-  assert.doesNotMatch(read('config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
+  const row = workflowRow();
+  assert.doesNotMatch(row('exp_gain_rush', true), /role="switch"/);
+  assert.match(row('exp_gain_rush', true), /class="wf-policy on"[^>]*onclick="runGoto\("exp_gain_rush"\)"/);
+  assert.match(row('exp_gain_rush', false), /Exp Gain rush is switched by the Exp Gain target under Buy upgrades on the Run page/);
+  assert.doesNotMatch(read('../../config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
+});
+
+test('going to a switch shows the Run page with its row open', () => {
+  const seen = [], h = page({extra: {showView: view => seen.push(view), requestAnimationFrame: work => work(),
+    document: {querySelector: selector => { seen.push(selector); return {scrollIntoView() { seen.push('scrolled'); }}; }}}});
+  h.run("runGoto('exp_gain_rush');runGoto('lootbug')");
+  assert.deepEqual(seen, [h.run('RUN_VIEW'), '[data-run="buy.upgrades"]', 'scrolled']);
+  assert.equal(h.run('runStore.get().open'), 'buy.upgrades');
 });
 
 test('the Arch tab has the plan switches, and a tap sends the explicit value', async () => {
@@ -489,7 +481,7 @@ test('the Arch tab has the plan switches, and a tap sends the explicit value', a
                  return Promise.resolve({json: async () => ({ok: true, plan: {enabled: false, dry_run: true}, builds: {}, build_names: []})}); }};
   ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
-  vm.runInContext(read('web/static/js/dashboard-arch.js'), ctx);
+  vm.runInContext(read('js/dashboard-arch.js'), ctx);
   vm.runInContext(`renderArchBuilds(${JSON.stringify({plan: {enabled: true, dry_run: false}, builds: {}, build_names: []})})`, ctx);
   const html = els['arch-plan-switches'].innerHTML;
   assert.match(html, /<span class="run-name">Archaeology plan<\/span><span class="run-desc">Set the stat split and buy the upgrade rows the plan names\.<\/span>/);
@@ -500,16 +492,17 @@ test('the Arch tab has the plan switches, and a tap sends the explicit value', a
   assert.deepEqual(calls, [{url: '/api/arch/plan', method: 'PATCH', body: {enabled: false}}]);
   assert.match(els['arch-plan-switches'].innerHTML, /id="arch-plan-enabled"[^>]*aria-checked="false"/);
   assert.match(els['arch-plan-switches'].innerHTML, /id="arch-plan-dry_run"[^>]*aria-checked="true"/);
-  assert.match(read('web/templates/index.html'), /id="arch-plan-switches"/);
+  assert.match(read('../templates/index.html'), /id="arch-plan-switches"/);
 });
 
 test('every button that runs a workflow now uses the workflow row\'s own run', () => {
   /* S3c: no second "run now" command beside wf_run:<slug>. The detect_*_now
      commands the bot still accepts have no button. */
-  const sources = ['web/templates/index.html', 'web/static/js/dashboard-arch.js', 'web/static/js/dashboard-resources.js',
-                   'web/static/js/dashboard-status.js', 'web/static/js/dashboard-core.js', 'web/static/js/dashboard-targets-store.js',
-                   'web/static/js/dashboard-targets-view.js',
-                   'web/static/js/dashboard-strategy.js', 'web/static/js/dashboard-run.js'].map(read).join('\n');
+  const sources = ['../templates/index.html', 'js/dashboard-arch.js', 'js/dashboard-resources.js',
+                   'js/dashboard-status.js', 'js/dashboard-core.js', 'js/dashboard-targets-store.js',
+                   'js/dashboard-targets-view.js',
+                   'js/dashboard-run-store.js', 'js/dashboard-run-view.js',
+                   'js/dashboard-combos-store.js', 'js/dashboard-combos-view.js'].map(read).join('\n');
   assert.doesNotMatch(sources, /cmd\(\s*['"`][a-z_]+_now['"`]/);
   const runs = [...sources.matchAll(/cmd\(\s*(?:jsArg\()?['"`](wf_run:[a-z_]*)/g)].map(m => m[1]);
   assert.ok(runs.includes('wf_run:arch_apply') && runs.includes('wf_run:arch_read') && runs.includes('wf_run:currency_panel'));

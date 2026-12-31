@@ -658,8 +658,9 @@ function _workflowRowHtml(wf, opts){
   const controls=[];
   /* A workflow whose switch is an activity has no second switch here: the row
      shows the state and leads to the one control (docs/SIMPLIFY_PLAN.md section 3). */
-  const activity=opts.toggle&&typeof STRAT_WORKFLOW_ROWS!=='undefined'&&STRAT_WORKFLOW_ROWS[wf.slug];
-  if(activity) controls.push(`<button class="wf-policy${on?' on':''}" type="button" onclick="stratGoto(${jsArg(wf.slug)})" title="${esc(activity.name)} is switched ${esc(activity.where)}" aria-label="${esc(activity.name)}: ${on?'on':'off'}. Change it ${esc(activity.where)}">${on?'On':'Off'}${icon('chevron-right')}</button>`);
+  const activity=opts.toggle&&typeof RUN_WORKFLOWS!=='undefined'&&RUN_WORKFLOWS[wf.slug];
+  const where=activity?`${activity.by?`by ${activity.by}`:''}on the Run page`:'';
+  if(activity) controls.push(`<button class="wf-policy${on?' on':''}" type="button" onclick="runGoto(${jsArg(wf.slug)})" title="${esc(activity.name)} is switched ${where}" aria-label="${esc(activity.name)}: ${on?'on':'off'}. Change it ${where}">${on?'On':'Off'}${icon('chevron-right')}</button>`);
   else if(opts.toggle) controls.push(_switchHtml(on,'wf_auto:'+wf.slug,'Auto for '+(wf.name||wf.slug),
     'Auto for '+(wf.name||wf.slug)+': '+(on?'on (tap to switch off)':'off (tap to switch on)')));
   if(opts.run) controls.push(`<button class="btn wf-run" type="button" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Run once" aria-label="Run ${name} once">${icon('play')}</button>`);
