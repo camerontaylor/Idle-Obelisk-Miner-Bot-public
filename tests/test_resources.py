@@ -23,7 +23,7 @@ class ResourcesTests(unittest.TestCase):
         for target, name, value in (
                 (s, "TEMP_DIR", Path(temp.name)), (state, "currency_panel", None),
                 (state, "currency_panel_seen_ts", {}), (state, "currency_panel_tab_ts", {}),
-                (state, "currency_panel_value_ts", {}),
+                (state, "currency_panel_value_ts", {}), (state, "currency_panel_spent_ts", {}),
                 (state, "currency_panel_last_error", ""), (state, "current_level", None),
                 (state, "current_level_ts", 0.0), (game_data, "_hud", {})):
             patcher = mock.patch.object(target, name, value, create=True)
@@ -94,6 +94,9 @@ class ResourcesTests(unittest.TestCase):
         self.assertEqual((chests["age_s"], chests["live_age_s"], chests["note"]), (None, 3.0, None))
         self.assertEqual(chests["rows"][0]["value"], 7.0)
         self.assertIsNone(self.build()[1]["stars"]["live_age_s"])
+        run_tracker.prestiged_at.return_value = self.now             # a total of the old run, no scan
+        chests = self.build()[1]["chests"]
+        self.assertEqual((chests["live_age_s"], chests["note"]), (None, "read before the last prestige"))
 
     def test_newest_reading_wins(self):
         metrics.record("gems", 100, ts=self.now - 500, log=False)

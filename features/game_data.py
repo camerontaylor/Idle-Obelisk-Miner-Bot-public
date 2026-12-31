@@ -239,13 +239,18 @@ def invalidate(tabs=None):
         state.currency_panel_tab_ts = stamps
         state.currency_panel_value_ts = {key: ts for key, ts in state.currency_panel_value_ts.items()
                                          if tabs is not None and key[0] not in tabs}
+        # A frame captured before the purchase may still be on its way to note_totals.
+        from features.currency_panel import READABLE
+        now = time.time()
+        state.currency_panel_spent_ts = {**state.currency_panel_spent_ts,
+                                         **{tab: now for tab in (READABLE if tabs is None else tabs)}}
 
 
 def note_totals(readings, ts):
     """Record single balances read off the mine: `readings` is {(tab, slug,
     field): value}, `ts` when the frame's capture began. Only a value that
     differs is written; an equal one only becomes fresh again. A reading older
-    than the tab's last scan is ignored. Returns the keys that changed."""
+    than the tab's last scan or purchase is ignored. Returns the keys that changed."""
     changed = []
     with state.currency_panel_lock:
         seen = getattr(state, "currency_panel_seen_ts", None) or {}
@@ -253,7 +258,7 @@ def note_totals(readings, ts):
         panel = getattr(state, "currency_panel", None) or {}
         for key, value in readings.items():
             tab, slug, field = key
-            if ts <= max(seen.get(tab, 0.0), stamps.get(key, 0.0)):
+            if ts <= max(seen.get(tab, 0.0), stamps.get(key, 0.0), state.currency_panel_spent_ts.get(tab, 0.0)):
                 continue
             stamps[key] = float(ts)
             row = (panel.get(tab) or {}).get(slug)
@@ -279,24 +284,35 @@ def value_ts(tab, slug, field="value"):
 
 
 def live_ts(tab):
-    """The newest read off the mine of any balance of `tab`, 0.0 without one."""
-    return max((ts for key, ts in state.currency_panel_value_ts.items() if key[0] == tab), default=0.0)
+    """The newest read off the mine of any balance of `tab` in this run, 0.0
+    without one."""
+    return max((ts for key, ts in state.currency_panel_value_ts.items()
+                if key[0] == tab and after_prestige(ts)), default=0.0)
+
+
+def shows_old_run(tab):
+    """True when a balance kept for `tab` was read before the last prestige
+    (display: web/resources.py)."""
+    seen = (getattr(state, "currency_panel_seen_ts", None) or {}).get(tab)
+    stamps = [ts for key, ts in state.currency_panel_value_ts.items() if key[0] == tab]
+    return any(not after_prestige(ts) for ts in stamps + ([seen] if seen else []))
 
 
 def panel_value(tab, slug, field="value", max_age_s=None, now=None):
     """One balance of the Currencies panel: `field` "value" (chests, stars) or
     "ore"/"bars" (the ore tabs); None when unread, unparsed or (with
     max_age_s) stale."""
-    ts = value_ts(tab, slug, field)
+    with state.currency_panel_lock:              # the value and its timestamp from one write
+        ts, scanned = value_ts(tab, slug, field), tab_ts(tab)
+        row = ((getattr(state, "currency_panel", None) or {}).get(tab) or {}).get(slug)
     if ts <= 0:
         return None
     if max_age_s is not None and (time.time() if now is None else now) - ts > float(max_age_s):
         return None
-    if ts == tab_ts(tab) and getattr(state, "currency_panel_last_error", ""):
+    if ts == scanned and getattr(state, "currency_panel_last_error", ""):
         # The last scan failed: its rows, and an earlier read, are not trusted.
         # A value the mine showed since does not depend on that scan.
         return None
-    row = ((getattr(state, "currency_panel", None) or {}).get(tab) or {}).get(slug)
     value = row.get(field) if isinstance(row, dict) else (row if field == "value" else None)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None

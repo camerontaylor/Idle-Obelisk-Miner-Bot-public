@@ -119,7 +119,7 @@ def build_resources(now=None):
         group = {"id": tab, "title": TITLES[tab], "rows": _panel_rows(tab, panel.get(tab) or {}),
                  "read_ts": ts, "age_s": _age(ts, now),
                  "live_age_s": _age(game_data.live_ts(tab), now), "note": None}
-        if ts and group["rows"] and not game_data.after_prestige(ts):
+        if group["rows"] and game_data.shows_old_run(tab):
             group["note"] = "read before the last prestige"
         if tab == "stars":
             for row in group["rows"]:

@@ -37,6 +37,7 @@ class LiveCase(unittest.TestCase):
                 (state, "currency_panel", None), (state, "currency_panel_ts", 0.0),
                 (state, "currency_panel_tabs", []), (state, "currency_panel_tab_ts", {}),
                 (state, "currency_panel_value_ts", {}), (state, "currency_panel_seen_ts", {}),
+                (state, "currency_panel_spent_ts", {}),
                 (state, "currency_panel_last_error", ""), (state, "detect_level_enabled", True),
                 (state, "current_level", None), (state, "current_level_ts", 0.0),
                 (game_data, "_hud", {}), (game_data, "_hud_agreed", TwoReads()),
@@ -59,6 +60,15 @@ class IconKeyTests(unittest.TestCase):
         self.assertEqual([n for n, key in keys.items() if key is None], [])
         self.assertEqual(len(set(keys.values())), len(names))        # no two icons share a balance
         self.assertEqual(set(rp.ICON_SLUGS) - names, set())
+
+    def test_every_resource_the_panel_can_show_has_an_icon(self):
+        have = {rp.balance_key(name) for name in rp.load_icons().names}
+        want = {(tab, slug, field) for tab in currency_panel.ORE_TABS
+                for slug, _name in currency_panel.TAB_ROWS[tab] for field in ("ore", "bars")}
+        want |= {("chests", slug, "value") for slug, _name in currency_panel.TAB_ROWS["chests"]
+                 if slug.endswith("_veins")}
+        want |= {("stars", slug, "value") for slug, _name in currency_panel.TAB_ROWS["stars"]}
+        self.assertEqual(want - have, set())
 
     def test_keys(self):
         for icon, key in (("bar_blue", ("ores_w1", "mithril", "bars")), ("ore_steamstone", STEAM),
@@ -126,10 +136,16 @@ class FreshnessTests(LiveCase):
 
     def test_a_purchase_forgets_live_values_until_the_next_read(self):
         game_data.note_totals({VEIN: 7.0, STEAM: 3.0}, 1000.0)
-        game_data.invalidate(["chests"])
+        with mock.patch.object(game_data.time, "time", return_value=1002.0):
+            game_data.invalidate(["chests"])
         self.assertIsNone(game_data.panel_value("chests", "industrial_veins"))
         self.assertEqual(game_data.panel_value("ores_w3", "steamstone", "ore"), 3.0)
-        game_data.invalidate()
+        self.assertEqual(game_data.note_totals({VEIN: 7.0}, 1001.9), [])     # captured before the purchase
+        self.assertIsNone(game_data.panel_value("chests", "industrial_veins"))
+        with mock.patch.object(game_data.time, "time", return_value=1003.0):
+            game_data.invalidate()
+        self.assertIsNone(game_data.panel_value("ores_w3", "steamstone", "ore"))
+        self.assertEqual(game_data.note_totals({STEAM: 3.0}, 1002.5), [])
         self.assertIsNone(game_data.panel_value("ores_w3", "steamstone", "ore"))
         game_data.note_totals({VEIN: 2.0}, 1005.0)
         self.assertEqual(game_data.panel_value("chests", "industrial_veins"), 2.0)

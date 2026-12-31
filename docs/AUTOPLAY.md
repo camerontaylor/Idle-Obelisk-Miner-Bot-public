@@ -297,7 +297,7 @@ panel"): `read_panel(img)` finds the boxes by their fill in the right margin,
 reads the text with binary glyph templates (`images/digits/panel/`, `g_*`
 green, `w_*` white, harvested from labelled real frames; letter units k/m/b
 of the old notation too), and matches the icon against
-`images/resource_panel/<kind>_<name>[_<n>].png` (174 labelled icons for 151
+`images/resource_panel/<kind>_<name>[_<n>].png` (185 labelled icons for 159
 resources since 2026-12-31: ores and bars of all three worlds as far as they
 have been mined, the veins from Stone to Industrial, Super Stars and the
 zodiac stars; an unknown icon gets a colour signature `u...`
