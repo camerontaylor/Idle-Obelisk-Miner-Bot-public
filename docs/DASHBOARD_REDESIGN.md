@@ -1,6 +1,7 @@
 # Dashboard redesign
 
-Status: design and plan final, 2026-12-31. PR 1 is built; the rest is not. The clickable mockup is
+Status: design and plan final, 2026-12-31. PR 1 and PR 2 are built; the rest is not.
+The clickable mockup is
 [mockups/dashboard-redesign.html](mockups/dashboard-redesign.html): open it in a
 browser from this checkout. It uses the icons in `web/static/images/game/`, holds
 sample data and sends no request.
@@ -101,7 +102,7 @@ The value, the API and `tagListApply` stay as they are. Refinements:
 | Radius | 8, 14, full |
 | Tap target | 44 px |
 | Colour | green on or met, blue can be pressed, amber pause or waiting, red destructive |
-| Icons | Lucide for actions (ISC, only those used, as inline SVG); game pixel art for things |
+| Icons | Lucide for actions (ISC, some MIT; only those used, as inline SVG); game pixel art for things |
 
 ## Libraries
 
@@ -149,7 +150,7 @@ One PR per step, in this order. Each works alone and can be deployed alone.
 Done when every live target that is on shows an amount for each resource the bot
 has read since it started (the balances are not kept across a restart; gold and gems are).
 
-### PR 2: visual system
+### PR 2: visual system (built 2026-12-31)
 
 - Tokens in `dashboard.css`; font sizes and radii mapped to them; colour meanings
   applied; shared switch, button, row and sheet; Lucide icons.
@@ -157,6 +158,15 @@ has read since it started (the balances are not kept across a restart; gold and 
 
 Done when the stylesheet has only the token sizes and each view was compared
 before and after at 390 and 1440 px.
+
+As built: the tokens and shared classes are listed at the top of `dashboard.css`;
+`dashboard-icons.js` has the icons (`icon('name')`), `dashboard-sheet.js` the sheet
+(`openSheet`, `closeSheet`); `tests/test_dashboard_visual.cjs` holds the rules.
+Differences from the text above: 11 of the 17 Lucide icons come from Feather and are MIT, so
+the file carries both licences; `--s3` is a little lighter than in the mockup so
+that a grey button shows on a row. The steppers of `dashboard-targets.js` keep
+their text signs until PR 3 rewrites them. A toast is drawn under an open modal
+sheet (the browser's top layer): a sheet shows its own save error.
 
 ### PR 3: Targets in Preact
 

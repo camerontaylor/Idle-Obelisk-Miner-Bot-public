@@ -89,7 +89,7 @@ function renderArchBuilds(data){
         <div class="arch-build-split">${esc(text||'not worked out yet')}</div>
         <div class="arch-build-sub">${esc(ARCH_BUILD_WHY[name]||'')}${sub.length?' — '+sub.join(', '):''}</div>
       </div>
-      <button class="btn${isLive?'':' primary'}" type="button"${split?'':' disabled'}
+      <button class="btn${isLive?' quiet':''}" type="button"${split?'':' disabled'}
         onclick="archSetBuild(${jsArg(name)})"
         title="${!split?'No split for this build yet'
                 :isLive?'Already the plan\u2019s split: run it again, in case the stats were changed by hand'
@@ -227,7 +227,7 @@ function renderArchXhairs(){
       </div>
       ${item.auto&&wf?_switchHtml(!!wf.enabled,'wf_auto:'+item.slug,'Auto for '+item.name+' crosshairs',
         'Start by itself while the Digsite is open: '+(wf.enabled?'on (tap to switch off)':'off (tap to switch on)')):''}
-      <button class="btn warn" type="button" onclick="cmd(${jsArg('wf_run:'+item.slug)})"
+      <button class="btn" type="button" onclick="cmd(${jsArg('wf_run:'+item.slug)})"
         title="Run ${esc(item.name)} crosshairs once">Run</button>
     </div>`;
   }).join('');
@@ -266,7 +266,7 @@ function renderArchSearch(search){
        nobody can stop is a search that owns the CPU until it decides not to. */
     btn.textContent=state==='running'?'Stop':'Calculate';
     btn.classList.toggle('primary',state!=='running');
-    btn.classList.toggle('warn',state==='running');
+    btn.classList.toggle('quiet',state==='running');
     btn.onclick=state==='running'?archSearchStop:archSearch;
   }
   if(log){

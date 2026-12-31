@@ -187,7 +187,7 @@ const SECTION_NOTES={
   'tapping':'<b>Humanized Taps</b>: varies the default press duration, keeping most values near the base. Default: 40 ms with +/-30% (28-52 ms); over adb every press is raised to 100 ms, over gRPC to at least 20 ms. Explicit workflow hold durations stay exact when at or above that minimum (shorter ones are raised to it); existing feature-specific position jitter takes precedence over the global default. The switch controls duration variation only. Save and restart the bot to apply. This does not guarantee undetectable automation.',
   'screenshot_capture':'All features capture full-device PNGs using separate Android files per slot and attempt. Only validated complete images replace the local cache. Failed fresh captures return no image, never an old fallback. Logs include request/capture IDs, slot, device, attempt, phase and elapsed time. Settings require a process restart.',
   'screenshot_viewer':'Shows the newest valid PNG from <code>./temp/</code> without taking a new screenshot. Plain slot filenames only, e.g. <code>star_stream_scr.png, wf_scr.png</code>. The viewer can display an older last successful image during capture failures.',
-  'adb':'<span style="color:var(--yellow)">\u26A0 DEVICE</span> is the <b>main device</b>. If unreachable, the bot tries <b>ADB_SCAN_PORTS</b> as fallbacks.',
+  'adb':'<span style="color:var(--warn)">\u26A0 DEVICE</span> is the <b>main device</b>. If unreachable, the bot tries <b>ADB_SCAN_PORTS</b> as fallbacks.',
   'startup_defaults':'Controls which features are <b>ON</b> or <b>OFF</b> when the bot starts, and which UI panels are visible. Requires <b>restart</b> to take effect.',
   'scroll':'The game requires a <b>drag</b> gesture (finger stays down). Higher <b>duration</b> = more drag-like. Too short = flick, ignored by the game. <b>SCROLL_DEFAULT_AREA</b> is used when a feature calls <code>scroll()</code> without an explicit area.',
   'running_detection':'Detects if the game is foregrounded by matching <code>game_running.png</code> in ROI. Cached screenshots younger than <b>CACHE_AGE</b>s are reused — no extra ADB pull.',
@@ -220,9 +220,10 @@ function schemaField(section,key){
 }
 
 /* A row: key (tooltip = hint), optional "live" badge, the hint as a second line
-   (two lines, tap to read all of it: touch screens have no tooltips), control, unit. */
+   (two lines, tap to read all of it: touch screens have no tooltips), control, unit.
+   A long key breaks after an underscore. */
 function cfgLabel(keyHtml,tooltip,hintHtml,live){
-  return `<div class="cfg-label" onclick="toggleCfgHint(this)"><span class="cfg-key" title="${tooltip}">${keyHtml}</span>`
+  return `<div class="cfg-label" onclick="toggleCfgHint(this)"><span class="cfg-key" title="${tooltip}">${keyHtml.replace(/_/g,'_<wbr>')}</span>`
     +(live?'<span class="cfg-badge live" title="Applies as soon as it is saved">live</span>':'')
     +(hintHtml?`<span class="cfg-hint">${hintHtml}</span>`:'')+'</div>';
 }

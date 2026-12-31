@@ -41,7 +41,7 @@ test('template: balanced markup, seven views with tabs, both pause buttons and e
   assert.ok(!home.includes('id="card-features"'));                // features moved to the Workflows list
   const workflows = html.slice(html.indexOf('<section class="view view-workflows"'), html.indexOf('<section class="view view-log"'));
   assert.match(workflows, /id="wf-rows"[\s\S]*<details class="wf-demand" id="wf-demand"/);
-  assert.match(workflows, /<summary><span id="wf-demand-count">On demand<\/span><span class="card-toggle" id="tog-wf-demand">\+<\/span><\/summary>/);
+  assert.match(workflows, /<summary><span id="wf-demand-count">On demand<\/span><span class="card-toggle" id="tog-wf-demand"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"\/><\/svg><\/span><\/summary>/);
   assert.ok(!workflows.includes('id="card-watch"'));
   assert.match(more, /id="card-watchers"[\s\S]*id="watcher-rows"/);
 });
@@ -63,7 +63,7 @@ test('stylesheet: phone dock with safe-area inset, wide layout shows Home, Workf
   assert.match(css, /\.pause-btn\{[^}]*min-height:5\dpx/);
   assert.match(css, /@media\(min-width:1100px\)\{[\s\S]*\.dock\{display:none\}[\s\S]*\.pause-top\{[^}]*display:flex/);
   assert.match(css, /body\[data-view="home"\] \.view-workflows,body\[data-view="home"\] \.view-log/);
-  assert.match(css, /\.cfg-val:not\(\.bool\)\{font-size:16px\}/);              // no focus zoom on iOS
+  assert.match(css, /\.cfg-val:not\(\.bool\)\{font-size:var\(--t3\)\}/);         // no focus zoom on iOS
   assert.match(css, /\.wf-demand summary\{[^}]*justify-content:space-between/);
   assert.match(css, /\.wf-demand summary::-webkit-details-marker\{display:none\}/);
   assert.match(css, /\.top-chips\{[^}]*flex-wrap:wrap[^}]*max-width:100%/);
@@ -74,7 +74,7 @@ test('stylesheet: phone dock with safe-area inset, wide layout shows Home, Workf
 function coreHarness(hash) {
   const tabs = ['home','targets','workflows','log','resources','settings','more'].map(view => ({dataset:{view}, attrs:{}, setAttribute(k, v){this.attrs[k]=v;}}));
   const store = {}, listeners = {}, panel = {scrollTop:0, scrollHeight:500};
-  const context = vm.createContext({
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,
     io(){return {on(){}, connect(){}, emit(){}};},
     location:{hash:hash||''}, history:{replaceState(a, b, url){context.location.hash=url;}},
     localStorage:{getItem:k=>store[k]??null, setItem(k, v){store[k]=v;}},
@@ -129,7 +129,7 @@ function runHarness(reply) {
     return {id, value:'', hidden:true, dataset:{}, innerHTML:'', attrs:{},
       setAttribute(k, v){this.attrs[k]=v;}, classList:{toggle(n, on){on?classes.add(n):classes.delete(n);}, contains:n=>classes.has(n)}};
   }
-  const context = vm.createContext({esc, jsArg:v=>esc(JSON.stringify(String(v))),
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, jsArg:v=>esc(JSON.stringify(String(v))),
     showToast:(msg, isErr)=>toasts.push([msg, !!isErr]),
     setTimeout(fn, ms){timers.push({fn, ms});return timers.length;}, clearTimeout(id){if(timers[id-1])timers[id-1].fn=()=>{};},
     fetch(url, options){
@@ -229,7 +229,7 @@ test('a refresh updates values changed elsewhere without re-rendering, and never
 
 function whyHarness() {
   const panel = {innerHTML:'', textContent:''};
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{getElementById: id => (id === 'why-panel' ? panel : null), addEventListener(){}},
   });
   vm.runInContext(read('web/static/js/dashboard-why.js'), context);

@@ -66,6 +66,7 @@ function context(extra = {}) {
     fetch: () => Promise.reject(new Error('unexpected fetch')),
     ...extra,
   };
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
   ctx.els = els;
@@ -293,6 +294,7 @@ function actionHarness(replies, options = {}) {
       return Promise.resolve({status: reply.status, json: () => Promise.resolve(reply.data)});
     },
   };
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
   ctx.els = els;
@@ -430,6 +432,7 @@ function pendingHarness() {
       return new Promise(resolve => pending.push(resolve));
     },
   };
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
   ctx.els = els;
@@ -613,6 +616,7 @@ test('a changed refresh keeps focus and selection and an unchanged one draws not
     fetch: () => Promise.resolve({status: 200,
       json: () => Promise.resolve(clone(replies.shift()))}),
   };
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
   vm.runInContext(`comboData=${JSON.stringify(payload())}; cboOpen.add('other'); cboMore.add('other');
@@ -934,7 +938,7 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   assert.ok(html.indexOf('id="card-status"') < html.indexOf('id="card-combos"'));
   assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-act"'));
   assert.match(css, /\.cbo-tile,\.cbo-chip\{[^}]*min-height:44px/);
-  assert.match(css, /#card-combos \.switch\{[^}]*height:44px/);
+  assert.match(css, /\n\.switch\{[^}]*height:var\(--tap\)/);
   assert.match(css, /#card-combos \.btn\{min-height:44px\}/);
   assert.match(css, /\.cbo-head\{[^}]*min-height:58px/);
   assert.match(css, /\.cbo-add\{[^}]*min-height:44px/);

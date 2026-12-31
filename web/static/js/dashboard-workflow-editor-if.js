@@ -27,36 +27,19 @@ function toggleIfCollapse(slug, path, btn, ev){
   if(set.has(key)){
     set.delete(key);
     block.classList.remove('wfe-collapsed');
-    btn.textContent = '\u25BE';
     btn.title = 'Collapse block';
+    btn.setAttribute('aria-expanded','true');
   } else {
     set.add(key);
     block.classList.add('wfe-collapsed');
-    btn.textContent = '\u25B8';
     btn.title = 'Expand block';
+    btn.setAttribute('aria-expanded','false');
   }
   _saveIfCollapsed();
 }
 
-function _ensureIfStyles(){
-  if(document.getElementById('wfe-if-collapse-styles')) return;
-  const s = document.createElement('style');
-  s.id = 'wfe-if-collapse-styles';
-  s.textContent = `
-    .wfe-if-block.wfe-collapsed > .wfe-if-body { display:none; }
-    .wfe-if-collapse-btn {
-      cursor:pointer; background:none; border:1px solid transparent;
-      color:var(--text-dim,#888); font-size:.7rem; padding:0 4px;
-      margin-right:4px; border-radius:3px; line-height:1;
-    }
-    .wfe-if-collapse-btn:hover { color:var(--accent,#4a9); border-color:var(--border,#333); }
-  `;
-  document.head.appendChild(s);
-}
-
 /* ---- Render ---- */
 function renderIfStep(step, path, slug){
-  _ensureIfStyles();
   const isDis = !!step._disabled;
   const depth = _pathDepth(path);
   const branches = Array.isArray(step.branches) ? step.branches : [];
@@ -67,16 +50,16 @@ function renderIfStep(step, path, slug){
   let h = `<div class="wfe-step wfe-if-block${isDis?' disabled':''}${collapsed?' wfe-collapsed':''}" draggable="true" data-path="${esc(path)}" data-slug="${esc(slug)}" ondragstart="onStepDragStart(event)" ondragend="onStepDragEnd(event)" ondragover="onStepDragOver(event)" ondrop="onStepDrop(event)" ondragleave="onStepDragLeave(event)">`;
   /* Header */
   h += `<div class="wfe-step-hdr">`;
-  h += `<span class="wfe-step-drag" title="Drag to reorder">\u2630</span>`;
-  h += `<button class="wfe-if-collapse-btn" onclick="toggleIfCollapse(${jsArg(slug)},${jsArg(path)},this,event)" title="${collapsed?'Expand':'Collapse'} block">${collapsed?'\u25B8':'\u25BE'}</button>`;
+  h += `<span class="wfe-step-drag" title="Drag to reorder">${icon('grip-vertical')}</span>`;
+  h += `<button class="wfe-step-btn wfe-if-collapse-btn" onclick="toggleIfCollapse(${jsArg(slug)},${jsArg(path)},this,event)" title="${collapsed?'Expand':'Collapse'} block" aria-label="Steps of this block" aria-expanded="${!collapsed}">${icon('chevron-down')}</button>`;
   h += `<span class="wfe-step-num">${_pathDisplayNum(path)}</span>`;
-  h += `<span class="wfe-step-type wfe-if-label">\u2756 If / ElseIf / Else</span>`;
+  h += `<span class="wfe-step-type">If / ElseIf / Else</span>`;
   h += `<div class="wfe-step-controls">`;
-  h += `<button class="wfe-step-btn toggle-dis" onclick="toggleStepDisabled(${jsArg(slug)},${jsArg(path)})" title="${isDis?'Enable':'Disable'} block">${isDis?'\u25C9':'\u25CE'}</button>`;
-  h += `<button class="wfe-step-btn move" onclick="moveStep(${jsArg(slug)},${jsArg(path)},-1)" title="Move up">\u25B2</button>`;
-  h += `<button class="wfe-step-btn move" onclick="moveStep(${jsArg(slug)},${jsArg(path)},1)" title="Move down">\u25BC</button>`;
-  h += `<button class="wfe-step-btn copy" onclick="copyStep(${jsArg(slug)},${jsArg(path)})" title="Duplicate block">\u29C9</button>`;
-  h += `<button class="wfe-step-btn del" onclick="delStep(${jsArg(slug)},${jsArg(path)})" title="Delete">\u2715</button>`;
+  h += `<button class="wfe-step-btn toggle-dis" onclick="toggleStepDisabled(${jsArg(slug)},${jsArg(path)})" title="${isDis?'Enable':'Disable'} block" aria-label="${isDis?'Enable':'Disable'} block" aria-pressed="${!isDis}">${icon('power')}</button>`;
+  h += `<button class="wfe-step-btn move" onclick="moveStep(${jsArg(slug)},${jsArg(path)},-1)" title="Move up" aria-label="Move up">${icon('arrow-up')}</button>`;
+  h += `<button class="wfe-step-btn move" onclick="moveStep(${jsArg(slug)},${jsArg(path)},1)" title="Move down" aria-label="Move down">${icon('arrow-down')}</button>`;
+  h += `<button class="wfe-step-btn copy" onclick="copyStep(${jsArg(slug)},${jsArg(path)})" title="Duplicate block" aria-label="Duplicate block">${icon('copy')}</button>`;
+  h += `<button class="wfe-step-btn del" onclick="delStep(${jsArg(slug)},${jsArg(path)})" title="Delete" aria-label="Delete">${icon('trash-2')}</button>`;
   h += `</div></div>`;
 
   /* Note field (always visible, also when collapsed) */
@@ -92,9 +75,9 @@ function renderIfStep(step, path, slug){
   h += `<option value="false" ${onMissing==='false'?'selected':''}>condition = false (continue)</option>`;
   h += `<option value="fail_wf" ${onMissing==='fail_wf'?'selected':''}>fail workflow (abort)</option>`;
   h += `</select>`;
-  h += `<button class="btn wfe-mini" onclick="addElseIf(${jsArg(slug)},${jsArg(path)})" title="Add an ElseIf branch">+ ElseIf</button>`;
+  h += `<button class="btn wfe-mini" onclick="addElseIf(${jsArg(slug)},${jsArg(path)})" title="Add an ElseIf branch">${icon('plus')}ElseIf</button>`;
   if(elseSteps===null){
-    h += `<button class="btn wfe-mini" onclick="addElseBranch(${jsArg(slug)},${jsArg(path)})" title="Add Else branch">+ Else</button>`;
+    h += `<button class="btn wfe-mini" onclick="addElseBranch(${jsArg(slug)},${jsArg(path)})" title="Add Else branch">${icon('plus')}Else</button>`;
   }
   h += `</div>`;
 
@@ -108,9 +91,9 @@ function renderIfStep(step, path, slug){
     h += `<div class="wfe-if-branch">`;
     h += `<div class="wfe-if-branch-hdr"><span class="wfe-if-branch-label">${label}</span>`;
     if(bi > 0){
-      h += `<button class="wfe-step-btn del" style="margin-left:auto" onclick="delBranch(${jsArg(slug)},${jsArg(path)},${bi})" title="Remove this ElseIf">\u2715</button>`;
+      h += `<button class="wfe-step-btn del wfe-end" onclick="delBranch(${jsArg(slug)},${jsArg(path)},${bi})" title="Remove this ElseIf" aria-label="Remove this ElseIf">${icon('trash-2')}</button>`;
     } else {
-      h += `<div style="flex:1"></div>`;
+      h += `<div class="wfe-grow"></div>`;
     }
     h += `</div>`;
     h += renderConditionEditor(cond, `${brPath}.condition`);
@@ -128,7 +111,7 @@ function renderIfStep(step, path, slug){
     const elsePath = `${path}.else_steps`;
     h += `<div class="wfe-if-branch wfe-if-else">`;
     h += `<div class="wfe-if-branch-hdr"><span class="wfe-if-branch-label">ELSE</span>`;
-    h += `<button class="wfe-step-btn del" style="margin-left:auto" onclick="delElseBranch(${jsArg(slug)},${jsArg(path)})" title="Remove Else">\u2715</button>`;
+    h += `<button class="wfe-step-btn del wfe-end" onclick="delElseBranch(${jsArg(slug)},${jsArg(path)})" title="Remove Else" aria-label="Remove Else">${icon('trash-2')}</button>`;
     h += `</div>`;
     h += `<div class="wfe-branch-steps wfe-steps-list" data-container-path="${esc(elsePath)}" data-slug="${esc(slug)}" ondragover="onContainerDragOver(event)" ondrop="onContainerDrop(event)" ondragleave="onContainerDragLeave(event)">`;
     (elseSteps||[]).forEach((s, si)=>{
@@ -140,7 +123,7 @@ function renderIfStep(step, path, slug){
   }
 
   /* Sleep after block */
-  h += `<div class="wfe-fields" style="margin-top:6px">`;
+  h += `<div class="wfe-fields">`;
   h += renderField({k:'sleep_after', label:'Sleep After (s)', type:'num', step:0.05}, step.sleep_after, slug, `${path}.sleep_after`, false, false, path);
   h += _renderCommonFields(step, slug, path);
   h += `</div>`;
@@ -177,8 +160,8 @@ function renderConditionEditor(cond, condPath){
     const rows = Math.min(14, Math.max(3, json.split('\n').length));
     const what = kind === 'not' ? 'one condition object' : 'a list of condition objects';
     if(kind !== 'not') h += `<div class="wfe-cond-warn">Checked in order, stops early: list stateful kinds (delve_active) first.</div>`;
-    h += `<div class="wfe-cond-row" style="align-items:flex-start"><label title="${esc(what)}, e.g. {&quot;kind&quot;:&quot;floor_gte&quot;,&quot;value&quot;:30}; combinators nest. Children are checked in order and stop early (ALL at the first false, ANY at the first true): list stateful kinds such as delve_on FIRST or they skip updates">${kind==='not'?'Condition':'Conditions'} (JSON)</label>`;
-    h += `<textarea data-cond-json="${key}" rows="${rows}" spellcheck="false" style="flex:1;font-family:monospace;font-size:.6rem">${esc(json)}</textarea></div>`;
+    h += `<div class="wfe-cond-row wfe-cond-json"><label title="${esc(what)}, e.g. {&quot;kind&quot;:&quot;floor_gte&quot;,&quot;value&quot;:30}; combinators nest. Children are checked in order and stop early (ALL at the first false, ANY at the first true): list stateful kinds such as delve_on FIRST or they skip updates">${kind==='not'?'Condition':'Conditions'} (JSON)</label>`;
+    h += `<textarea data-cond-json="${key}" rows="${rows}" spellcheck="false">${esc(json)}</textarea></div>`;
   } else if(kind === 'template_visible' || kind === 'template_not_visible'){
     h += `<div class="wfe-cond-row"><label>Template</label>`;
     h += _renderTplPicker(cond.template, `data-cond-field="template"`);
@@ -199,7 +182,7 @@ function renderConditionEditor(cond, condPath){
   } else if(kind === 'level_eq' || kind === 'level_gte' || kind === 'level_lte'){
     h += `<div class="wfe-cond-row"><label>Value</label><input type="number" data-cond-field="value" data-ftype="num" data-wfe-default="" step="1" value="${cond.value!=null?esc(cond.value):''}"></div>`;
     if(!lvlEnabled){
-      h += `<div class="wfe-cond-warn">\u26A0 Detect Level is disabled — this condition will always be false at runtime.</div>`;
+      h += `<div class="wfe-cond-warn">Detect Level is disabled — this condition will always be false at runtime.</div>`;
     }
   }
 
