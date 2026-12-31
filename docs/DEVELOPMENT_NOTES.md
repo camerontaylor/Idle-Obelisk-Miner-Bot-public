@@ -196,6 +196,11 @@ them. What was learned about the tiles:
   (some of those are new ones). Crosshairs on screen per frame: 0.76, against
   1.68 with the basic mode at 14:15 (3.3 taps a second).
 - Its reaction, frame drawn to tap: median 11 ms, p95 28 (18:18 run).
+- **The "Banked Seconds:" label is the end marker** (measured 2026-12-31, 1,653
+  saved Digsite frames): 0.996 or more on 1,647; on the other 6 a reward toast
+  slid over it, each time for a single frame (< 0.9 s). So "gone" means 3 s
+  without it on frames that prove the Digsite. That it goes away at zero is the
+  owner's statement and one live score (0.135); no frame of an empty bank is saved.
 - One finger taps 20 times a second at most. Not checked: whether the faster
   spending needs more, and whether the game takes two fingers at once.
 - The basic mode shares what does not need the frame stream since the same day:

@@ -244,6 +244,30 @@ def shows_stage_label(img) -> bool:
     return float(cv2.matchTemplate(panel, _stage_label, cv2.TM_CCOEFF_NORMED).max()) >= STAGE_LABEL_MIN
 
 
+# The "Banked Seconds:" label is drawn only while the bank is above zero: no
+# proof of the tab (see `_numbers`), but its absence on a proven frame is how
+# the instant mode knows it is done. Measured 2026-12-31 on 1,653 saved Digsite
+# frames with a bank: 0.996 or more on 1,647, 0.81 and lower on the 6 where a
+# reward toast slid over it.
+BANKED_LABEL_TPL = "workflows/archaeology/banked_seconds_tpl.png"
+BANKED_LABEL_MIN = 0.75
+BANKED_LABEL_ROI = (430, 540, 800, 610)
+_banked_label = None
+
+
+def shows_banked_label(img) -> bool:
+    """Are there banked seconds left? Only for a frame that proves the Digsite."""
+    global _banked_label
+    if _banked_label is None:
+        from config import settings as s
+        _banked_label = cv2.imread(str(s.IMG_DIR / BANKED_LABEL_TPL), cv2.IMREAD_GRAYSCALE)
+        if _banked_label is None:
+            raise SessionError(f"template {BANKED_LABEL_TPL} is missing")
+    x1, y1, x2, y2 = BANKED_LABEL_ROI
+    panel = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    return float(cv2.matchTemplate(panel, _banked_label, cv2.TM_CCOEFF_NORMED).max()) >= BANKED_LABEL_MIN
+
+
 def find_fast(img):
     """`find_all` in ~1 ms, or None when the frame does not prove the Digsite."""
     if img is None or img.ndim != 3 or not shows_stage_label(img):
@@ -258,6 +282,18 @@ def find_fast(img):
 # numbers are pulled out of the line rather than parsed whole.
 BANKED_ROI = (690, 560, 800, 590)
 SPEED_ROI = (284, 560, 390, 590)
+
+
+def read_banked(img):
+    """The banked seconds as a number, or None when they do not read cleanly.
+    Only for a frame that proves the Digsite. Large banks are drawn rounded
+    ("495e3")."""
+    from core import mono_text
+    try:
+        text = (mono_text.read_line(img, BANKED_ROI, "large")[0] or "").strip()
+    except Exception:
+        return None
+    return float(text) if re.fullmatch(r"\d+(\.\d+)?(e\d+)?", text) else None
 
 
 def read_state(img) -> dict:
@@ -403,7 +439,8 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
     this frame", which is all it ever meant. Returns a record.
 
     `watch(out, why_stop)` replaces the frame loop below and returns the
-    reason it ended (features/arch_crosshairs_fast.py). `hit_tap` taps the
+    reason it ended (features/arch_crosshairs_fast.py). It may set
+    `out["clock"]` to restart the time limit from there. `hit_tap` taps the
     crosshairs (default `tap`, which also navigates).
 
     `navigate=False` is the start on a Digsite somebody else opened: it never
@@ -418,9 +455,11 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
     out = {"minutes": minutes, "taps": 0, "gold": 0, "seen": 0, "retapped": 0, "frames": 0,
            "unproven": 0, "ended": None, "ended_on": None, "seconds": 0.0,
            "resumable": False}
-    start = now()
-    deadline = start + minutes * 60.0
+    start = out["clock"] = now()
     tapped, last_ts, unproven = {}, 0.0, 0
+
+    def deadline():
+        return out["clock"] + minutes * 60.0
 
     def stop(reason):
         out["ended"] = reason
@@ -430,7 +469,7 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
         """The reason to end the session now, or None. Checked before the
         frame wait, after it, and before every tap: a frame that arrived
         while the owner paused must not authorise taps."""
-        if now() >= deadline:
+        if now() >= deadline():
             return "the time was up"
         if cancelled():
             return "cancelled"
@@ -464,7 +503,7 @@ def session(screen, tap, sleep, log, minutes=DEFAULT_MINUTES, cancelled=None,
                     stop(reason)
                     break
                 # Never wait past the deadline for a frame.
-                img, ts = next_frame(last_ts, min(FRAME_WAIT_S, max(0.0, deadline - now())))
+                img, ts = next_frame(last_ts, min(FRAME_WAIT_S, max(0.0, deadline() - now())))
                 # A pause, a cancel or a due prestige that arrives DURING the
                 # wait (up to FRAME_WAIT_S) has to beat a missing frame: "no
                 # fresh frame" is RESUMABLE, so stopping on it would hand a
