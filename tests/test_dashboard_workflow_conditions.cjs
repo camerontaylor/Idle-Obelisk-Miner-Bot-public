@@ -11,7 +11,7 @@ const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e)=>({amp:'&',lt:'<'
 
 function editor(bodies, withMutations){
   const toasts = [], posts = [];
-  const context = vm.createContext({esc, jsArg: v=>JSON.stringify(v),
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, jsArg: v=>JSON.stringify(v),
     localStorage:{getItem(){return null;}, setItem(){}},
     document:{querySelectorAll(){return bodies;}, getElementById(){return null;},
               createElement(){return {};}, head:{appendChild(){}}},
@@ -247,7 +247,7 @@ test('trigger editor renders watcher and timer rows and collects every trigger f
   assert.match(html, /data-wf-trigger="every_s"/);
   assert.match(html, /data-wf-trigger="watcher"/);
   assert.match(html, /<option value="exp_buff" selected>exp_buff<\/option>/);
-  assert.match(html, /disabled title="One timer per workflow"[^>]*>\+ Timer trigger/);
+  assert.match(html, /disabled title="One timer per workflow"[^>]*>(?:<[^>]*>)*Timer trigger/);
   const collected = JSON.parse(ed.run('JSON.stringify(collectWorkflows().wf.triggers)'));
   assert.deepEqual(collected, [
     {every_s: 60},
@@ -284,7 +284,7 @@ test('an empty every_s still identifies a timer row', () => {
   assert.match(html, /<option value="timer" selected>Timer<\/option>/);
   assert.match(html, /data-wf-trigger="every_s"/);
   assert.match(html, /data-wf-trigger="variance_pct"/);
-  assert.match(html, /disabled title="One timer per workflow"[^>]*>\+ Timer trigger/);
+  assert.match(html, /disabled title="One timer per workflow"[^>]*>(?:<[^>]*>)*Timer trigger/);
   ed.run("addTrigger('wf','timer')");
   assert.match(ed.toasts.at(-1)[0], /Only one timer/);
   assert.equal(ed.run('wfeData.wf.triggers.length'), 1);

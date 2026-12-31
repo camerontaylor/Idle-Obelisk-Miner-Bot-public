@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0c0e12">
+<meta name="theme-color" content="#0b0d12">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,7 +12,6 @@
 <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">&#x26CF;</text></svg>'>
 <script src="/static/vendor/socket.io-4.7.5.min.js?v={{ v }}"></script>
 <link rel="stylesheet" href="/static/css/dashboard.css?v={{ v }}">
-<link rel="stylesheet" href="/static/css/dashboard-targets.css?v={{ v }}">
 </head>
 <body data-view="home">
 
@@ -66,7 +65,7 @@
   <div class="card" id="card-combos">
     <div class="card-hdr" onclick="toggleCard('combos')">
       <div class="card-title">Bombs &amp; drones <span class="why-sub">per situation</span></div>
-      <span class="card-toggle" id="tog-combos">&#x2212;</span>
+      <span class="card-toggle" id="tog-combos"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body" id="body-combos">
       <div id="combo-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
@@ -81,7 +80,7 @@
   <div class="card" id="card-act">
     <div class="card-hdr" onclick="toggleCard('act')">
       <div class="card-title">Activities <span class="why-sub">what the run does</span></div>
-      <span class="card-toggle" id="tog-act">&#x2212;</span>
+      <span class="card-toggle" id="tog-act"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body" id="body-act">
       <div id="strat-top"><div class="scr-placeholder">Loading&#x2026;</div></div>
@@ -92,7 +91,7 @@
   <div class="card" id="card-stars">
     <div class="card-hdr" onclick="toggleCard('stars')">
       <div class="card-title">Stars <span class="why-sub" data-strat-summary="Stars"></span></div>
-      <span class="card-toggle" id="tog-stars">+</span>
+      <span class="card-toggle" id="tog-stars"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-stars">
       <div id="strat-stars" data-strat-section="Stars"></div>
@@ -103,7 +102,7 @@
   <div class="card" id="card-contracts">
     <div class="card-hdr" onclick="toggleCard('contracts')">
       <div class="card-title">Contracts <span class="why-sub" data-strat-summary="Contracts"></span></div>
-      <span class="card-toggle" id="tog-contracts">+</span>
+      <span class="card-toggle" id="tog-contracts"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-contracts">
       <div id="strat-contracts" data-strat-section="Contracts"></div>
@@ -113,7 +112,7 @@
   <div class="card" id="card-prestige">
     <div class="card-hdr" onclick="toggleCard('prestige')">
       <div class="card-title">Prestige <span class="why-sub" data-strat-summary="Prestige"></span></div>
-      <span class="card-toggle" id="tog-prestige">+</span>
+      <span class="card-toggle" id="tog-prestige"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-prestige">
       <div id="strat-prestige" data-strat-section="Prestige"></div>
@@ -124,7 +123,7 @@
   <div class="card" id="card-buying">
     <div class="card-hdr" onclick="toggleCard('buying')">
       <div class="card-title">Buying <span class="why-sub" data-strat-summary="Buying"></span></div>
-      <span class="card-toggle" id="tog-buying">+</span>
+      <span class="card-toggle" id="tog-buying"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-buying">
       <div id="strat-buying" data-strat-section="Buying"></div>
@@ -135,7 +134,7 @@
   <div class="card" id="card-chain">
     <div class="card-hdr" onclick="toggleCard('chain')">
       <div class="card-title">Chain and drones <span class="why-sub" data-strat-summary="Chain and drones"></span></div>
-      <span class="card-toggle" id="tog-chain">+</span>
+      <span class="card-toggle" id="tog-chain"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-chain">
       <div id="strat-chain" data-strat-section="Chain and drones"></div>
@@ -146,7 +145,7 @@
   <div class="card" id="card-run">
     <div class="card-hdr" onclick="toggleCard('run')">
       <div class="card-title">Run settings <span class="why-sub">applied at once, no restart</span></div>
-      <span class="card-toggle" id="tog-run">&#x2212;</span>
+      <span class="card-toggle" id="tog-run"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body" id="body-run">
       <div id="run-rows" data-run-place="run"><div class="scr-placeholder">Loading&#x2026;</div></div>
@@ -157,7 +156,7 @@
   <div class="card" id="card-screenshot">
     <div class="card-hdr" onclick="toggleCard('screenshot')">
       <div class="card-title">Game screen</div>
-      <span class="card-toggle" id="tog-screenshot">+</span>
+      <span class="card-toggle" id="tog-screenshot"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-screenshot">
       <div class="scr-toggle">
@@ -217,7 +216,7 @@
       <div class="status-grid" id="arch-stats"></div>
       <div class="res-grid" id="arch-fragments"></div>
       <details class="wf-demand" id="arch-rows-fold" hidden>
-        <summary><span id="arch-rows-count">Upgrade rows</span><span class="card-toggle">+</span></summary>
+        <summary><span id="arch-rows-count">Upgrade rows</span><span class="card-toggle"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
         <div id="arch-rows"></div>
       </details>
     </div>
@@ -258,12 +257,12 @@
   <div class="card" id="card-wf">
     <div class="card-hdr static">
       <div class="card-title">Workflows</div>
-      <button class="btn primary" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
+      <button class="btn" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
     </div>
     <div class="card-body" id="body-wf">
       <div id="wf-rows"></div>
       <details class="wf-demand" id="wf-demand" hidden>
-        <summary><span id="wf-demand-count">On demand</span><span class="card-toggle" id="tog-wf-demand">+</span></summary>
+        <summary><span id="wf-demand-count">On demand</span><span class="card-toggle" id="tog-wf-demand"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
         <div class="wf-demand-rows" id="wf-demand-rows"></div>
       </details>
     </div>
@@ -313,12 +312,12 @@
       <div id="cfg-container"></div>
       <div class="save-bar" id="cfg-save-bar">
         <button class="btn primary" id="cfg-save" type="button" onclick="saveSettings()">Save settings</button>
-        <button class="btn" id="cfg-discard" type="button" onclick="discardSettings()" hidden>Discard</button>
+        <button class="btn quiet" id="cfg-discard" type="button" onclick="discardSettings()" hidden>Discard</button>
         <span id="cfg-save-status" role="status"></span>
       </div>
       <div id="cfg-restart-note" class="restart-note" role="status" hidden>
         <span id="cfg-restart-text"></span>
-        <button class="btn warn" type="button" onclick="restartBot()">Restart bot</button>
+        <button class="btn primary" type="button" onclick="restartBot()">Restart bot</button>
       </div>
     </div>
 
@@ -326,7 +325,7 @@
       <div id="wfe-container"><div class="scr-placeholder">Loading workflows&#x2026;</div></div>
       <div class="save-bar">
         <button class="btn primary" type="button" onclick="saveWorkflows()">Save workflows</button>
-        <button class="btn" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
+        <button class="btn quiet" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
       </div>
       <div class="card-note">
         Saves to <code>user_workflows.json</code>. Use Reload to apply after the running workflow finishes.
@@ -346,7 +345,7 @@
 <div class="card" id="card-notices">
   <div class="card-hdr" onclick="toggleCard('notices')">
     <div class="card-title">Notices <span id="notices-count" class="notice-count">0</span></div>
-    <span class="card-toggle" id="tog-notices">&#x2212;</span>
+    <span class="card-toggle" id="tog-notices"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
   </div>
   <div class="card-body" id="body-notices">
     <div class="notice-toolbar"><span id="notices-status" role="status">Waiting for status</span><button class="btn" id="notices-test" type="button">Test detection</button></div>
@@ -365,14 +364,14 @@
   <div class="card-hdr">
     <button class="card-title card-hdr-toggle" type="button" onclick="toggleCard('gem-stats')" title="Show/hide Statistics">
       <span>Statistics</span>
-      <span class="card-toggle" id="tog-gem-stats" aria-hidden="true">&#x2212;</span>
+      <span class="card-toggle" id="tog-gem-stats" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </button>
     <div class="card-hdr-controls">
       <div class="gs-vis-toggles" id="gs-vis-toggles">
         <button class="gs-vis-btn on" id="gs-vis-gem" type="button" onclick="toggleGsVisibility('gem')" title="Show/hide Gem section">Gem</button>
         <button class="gs-vis-btn on" id="gs-vis-actions" type="button" onclick="toggleGsVisibility('actions')" title="Show/hide action buttons"><span class="gs-vis-full">Actions</span><span class="gs-vis-short">Act.</span></button>
       </div>
-      <span class="gs-info-btn" id="gs-info-btn" onclick="showGemStatsHelp(event)" title="Click to view statistics guide">&#x2139;&#xFE0F;</span>
+      <button class="gs-info-btn" id="gs-info-btn" type="button" onclick="showGemStatsHelp(event)" title="Click to view statistics guide" aria-label="Statistics guide"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button>
     </div>
   </div>
   <div class="card-body" id="body-gem-stats">
@@ -380,10 +379,10 @@
     <div id="gs-inactive" class="gs-inactive" role="status" hidden>Freebies inactive</div>
     <div id="gs-legacy" class="gs-legacy" hidden>Historical All-Time uptime is unavailable. Gem totals are preserved; reset statistics to start complete uptime tracking.</div>
     <div id="gs-content" class="gs-container">
-      <div class="scr-placeholder" style="font-size:.6rem;padding:12px">Waiting for data&#x2026;</div>
+      <div class="scr-placeholder">Waiting for data&#x2026;</div>
     </div>
     <div class="gs-action-row">
-      <button id="gs-add" class="btn gs-add-btn" onclick="manualAddGem('gem')" title="Add one Freebie-Gem claim to statistics (no cooldown)">+ add freebie-gem &#x1F48E;</button>
+      <button id="gs-add" class="btn quiet" onclick="manualAddGem('gem')" title="Add one Freebie-Gem claim to statistics (no cooldown)">+ add freebie-gem &#x1F48E;</button>
       <button class="btn danger" onclick="resetGemStats()">Reset all Statistics</button>
     </div>
   </div>
@@ -393,7 +392,7 @@
   <div class="card" id="card-report">
     <div class="card-hdr" onclick="toggleCard('report')">
       <div class="card-title">Morning report <span class="why-sub">read-only summary</span></div>
-      <span class="card-toggle" id="tog-report">+</span>
+      <span class="card-toggle" id="tog-report"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-report">
       <div class="report-bar">
@@ -411,7 +410,7 @@
   <div class="card" id="card-why">
     <div class="card-hdr" onclick="toggleCard('why')">
       <div class="card-title">Why? <span class="why-sub">the last decision</span></div>
-      <span class="card-toggle" id="tog-why">+</span>
+      <span class="card-toggle" id="tog-why"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-why">
       <div id="why-panel" class="why-panel">no decision yet</div>
@@ -422,7 +421,7 @@
   <div class="card" id="card-watchers">
     <div class="card-hdr" onclick="toggleCard('watchers')">
       <div class="card-title">Watchers <span class="why-sub">frame loop checks</span></div>
-      <span class="card-toggle" id="tog-watchers">+</span>
+      <span class="card-toggle" id="tog-watchers"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-watchers">
       <div id="watcher-rows"><div class="scr-placeholder">Waiting for the frame loop&#x2026;</div></div>
@@ -434,7 +433,7 @@
 <div class="card" id="card-incidents">
   <div class="card-hdr" onclick="toggleCard('incidents')">
     <div class="card-title">Incident viewer</div>
-    <span class="card-toggle" id="tog-incidents">+</span>
+    <span class="card-toggle" id="tog-incidents"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
   </div>
   <div class="card-body collapsed" id="body-incidents">
     <div class="inc-toolbar">
@@ -463,7 +462,7 @@
 <div class="card" id="card-inspector">
   <div class="card-hdr" onclick="toggleCard('inspector')">
     <div class="card-title">Recognition Inspector</div>
-    <span class="card-toggle" id="tog-inspector">+</span>
+    <span class="card-toggle" id="tog-inspector"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
   </div>
   <div class="card-body collapsed" id="body-inspector">
     <div style="display:grid;gap:6px">
@@ -490,8 +489,8 @@
     <div class="card-hdr static"><div class="card-title">Bot process</div></div>
     <div class="card-body">
       <div class="btn-row">
-        <button class="btn warn" id="btn-restart" type="button" onclick="restartBot()" title="Restart the bot process (applies saved settings)">Restart bot</button>
-        <button class="btn" id="btn-incident" type="button" onclick="saveIncident()" title="Save an incident bundle (last frames, inputs, log, state) to temp/incidents/">Save incident</button>
+        <button class="btn danger" id="btn-restart" type="button" onclick="restartBot()" title="Restart the bot process (applies saved settings)">Restart bot</button>
+        <button class="btn quiet" id="btn-incident" type="button" onclick="saveIncident()" title="Save an incident bundle (last frames, inputs, log, state) to temp/incidents/">Save incident</button>
       </div>
       <div class="card-note">A restart applies saved settings that are not live. The game keeps running.</div>
     </div>
@@ -515,6 +514,8 @@
 <script type="application/json" id="initial-state">{{ initial_state|tojson }}</script>
 
 <!-- Dashboard modules -->
+<script src="/static/js/dashboard-icons.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-sheet.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-format.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-log.js?v={{ v }}"></script>

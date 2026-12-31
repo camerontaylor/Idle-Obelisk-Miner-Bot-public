@@ -102,6 +102,23 @@ test('a failed Save keeps the sheet and its draft, shows why, and the next Save 
   assert.equal(h.sent.length, 3);
 });
 
+test('when only the counted level fails, the next Save sends that alone', async () => {
+  const h = await open([row('a')], (method, _url, body) => {
+    if (method === 'PUT') return {ok: false, error: 'refused'};
+    h.rows = [row('a', body)];
+    return {ok: true, targets: h.rows};
+  });
+  h.store.openTarget('a');
+  h.store.edit('level', '7');
+  h.store.edit('current_level', '4');
+  h.store.hold('finger');                                         // the tap on Save
+  await h.store.save();
+  assert.equal(h.sheet().error, 'refused');
+  h.store.release('finger');
+  await h.store.save();
+  assert.deepEqual(h.sent.map(s => s[0]), ['PATCH', 'PUT', 'PUT']);
+});
+
 test('while a Save runs, edits and a second Save are refused; one closed meanwhile reports as a message', async () => {
   let answer;
   const h = await open([row('a'), row('b')], () => new Promise(resolve => { answer = resolve; }));

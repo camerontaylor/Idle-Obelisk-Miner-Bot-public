@@ -46,7 +46,8 @@ let _filterSyncLock=false;
   const applyBtn=document.createElement('button');
   applyBtn.className='log-filter-apply';
   applyBtn.title='Apply filter';
-  applyBtn.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+  applyBtn.setAttribute('aria-label','Apply filter');
+  applyBtn.innerHTML=icon('check');
   applyBtn.addEventListener('click',e=>{e.stopPropagation();submitLogFilter();});
   inpWrap.appendChild(applyBtn);
 
@@ -57,7 +58,8 @@ let _filterSyncLock=false;
   btn.className='log-filter-btn';
   btn.id='log-filter-btn';
   btn.title='Filter log';
-  btn.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>';
+  btn.setAttribute('aria-label','Filter log');
+  btn.innerHTML=icon('funnel');
   btn.addEventListener('click',e=>{e.stopPropagation();toggleLogFilter();});
   wrap.appendChild(btn);
 
@@ -138,7 +140,7 @@ function renderFilterTags(){
     const x=document.createElement('span');
     x.className='log-filter-tag-x';
     x.title='Remove filter';
-    x.innerHTML='&times;';
+    x.innerHTML=icon('x');
     x.addEventListener('click',e=>{e.stopPropagation();removeLogFilter(f.text);});
     tag.appendChild(x);
     c.appendChild(tag);

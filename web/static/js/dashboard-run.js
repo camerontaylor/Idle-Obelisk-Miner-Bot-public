@@ -35,9 +35,9 @@ function runControl(field){
     return tagListHtml(id,field,field.value,field.label,list=>runSet(field.key,list));
   }
   const limits=(field.min!=null?` min="${esc(field.min)}"`:'')+(field.max!=null?` max="${esc(field.max)}"`:'');
-  return `<button class="run-step" type="button" aria-label="Decrease ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},-1)">&#x2212;</button>`
+  return `<button class="run-step" type="button" aria-label="Decrease ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},-1)">${icon('minus')}</button>`
     +`<input id="${id}" type="number" inputmode="${field.kind==='int'?'numeric':'decimal'}" step="${field.kind==='int'?1:'any'}"${limits} value="${esc(field.value)}" aria-label="${esc(field.label)}" onchange="runSet(${jsArg(field.key)},this.value)">`
-    +`<button class="run-step" type="button" aria-label="Increase ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},1)">+</button>`;
+    +`<button class="run-step" type="button" aria-label="Increase ${esc(field.label)}" onclick="runStep(${jsArg(field.key)},1)">${icon('plus')}</button>`;
 }
 
 /* A row shows its name and unit; the setting's key is not printed (tap the

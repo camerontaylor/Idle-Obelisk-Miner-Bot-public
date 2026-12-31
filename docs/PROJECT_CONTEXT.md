@@ -492,6 +492,17 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   viewer, Recognition inspector, Restart bot, Save incident). Touch screens
   have no hover: tapping an element marked
   `data-tip` shows its `title` texts as a toast.
+- **Visual system** (`dashboard.css`, [DASHBOARD_REDESIGN.md](DASHBOARD_REDESIGN.md)):
+  five text sizes, three radii, a 44 px tap target and one meaning per colour
+  (green on, running or met; blue can be pressed; amber paused, waiting or
+  unsaved; red destructive or failed), all as CSS variables. The comment at the top of the stylesheet lists the
+  tokens and the shared classes (switch, button, stepper, field, row, card, chip,
+  bar, sheet). The monospace font is only in the raw logs. Icons of actions are
+  Lucide (`dashboard-icons.js`, `icon('name')`), things of the game keep their
+  pixel art. `dashboard-sheet.js` opens a native `<dialog class="sheet">` and
+  closes it on a press beside it. `tests/test_dashboard_visual.cjs` fails on a
+  font size or radius outside the tokens, an undefined variable, an unused or
+  missing icon and an icon-only button without a label.
 - **Pause** (`dashboard-status.js` `runState`, `pauseView`, `updateRunState`,
   `pauseTap`): one button docked at the bottom on phones (`#btn-pause`) and one
   in the top bar on wide screens (`#btn-pause-top`). States: running (Pause),
@@ -601,6 +612,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `app_state` or read once when a worker starts.
 
 Tests: `tests/test_dashboard_shell.cjs` (template, views, Run settings),
+`tests/test_dashboard_visual.cjs` (tokens, icons, sheet),
 `tests/test_resources.py` and `tests/test_dashboard_resources.cjs` (Resources
 tab), `tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
 Home line, shared hit fields, escaping, watcher diagnostics),

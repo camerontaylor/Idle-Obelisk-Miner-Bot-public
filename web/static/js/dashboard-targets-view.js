@@ -13,6 +13,9 @@ const targetsStore=createTargetsStore({ask:text=>confirm(text),say:(text,bad)=>s
 /* "farming floor 70 for ['Volcano veins']" -> "farming floor 70 for Volcano veins" */
 const tgtStatus=row=>row.status_text?row.status_text.replace(/\[?'([^']*)'\]?/g,'$1'):TGT_STATUS[row.status];
 
+/* The icons of dashboard-icons.js: <${Icon} href="#i-plus" /> */
+const Icon=({href})=>html`<svg class="i" aria-hidden="true"><use href=${href} /></svg>`;
+
 function useTargets(){
   const [state,setState]=useState(targetsStore.get());
   useLayoutEffect(()=>targetsStore.subscribe(()=>setState(targetsStore.get())),[]);
@@ -48,8 +51,8 @@ function CostBars({costs}){
     return html`<div key=${cost.resource} class=${'tgt-cost'+(cost.met?' met':'')}>
       <${CostIcon} cost=${cost} /><span>${cost.resource}</span>
       <span>${cost.have==null&&cost.last==null?'?':html`<${CostHave} cost=${cost} />`} / ${fmtGame(cost.need)}</span>
-      <div class="tgt-bar"><i style=${{width:`${Math.round(part*100)}%`}}></i></div></div>`;
-  })}${rest.length?html`<div class="tgt-rest">${rest.map(cost=>html`<span key=${cost.resource}>
+      <span class="bar"><i style=${{width:`${Math.round(part*100)}%`}}></i></span></div>`;
+  })}${rest.length?html`<div class="tgt-amounts">${rest.map(cost=>html`<span key=${cost.resource}>
       <${CostIcon} cost=${cost} />${cost.resource} <${CostHave} cost=${cost} /></span>`)}</div>
     <p class="tgt-hint">The cost of the next level is read when this target comes up.</p>`:null}`;
 }
@@ -67,15 +70,15 @@ function tgtChips(row){
 /* One target. `onOpen` makes it a button; `place` is its number; `grip` holds
    the drag handlers of the Targets page. Read-only without them. */
 function TargetRow({row,place,onOpen,grip,shift}){
-  const body=html`<span class="tgt-main">
-      <span class="tgt-name">${row.label}</span>
-      <span class="tgt-status">${[tgtStatus(row),...tgtChips(row)].join(' · ')}</span>
+  const body=html`<span class="row-main">
+      <span class="row-name">${row.label}</span>
+      <span class="row-sub tgt-status">${[tgtStatus(row),...tgtChips(row)].join(' · ')}</span>
       ${row.status==='done'?null:html`<${CostAmounts} costs=${row.costs} />`}
-    </span>${row.ore==null?html`<span class="tgt-level">${row.current_level??'?'} / ${row.level_this_prestige||row.level}</span>`:null}`;
+    </span>${row.ore==null?html`<span class="row-end num">${row.current_level??'?'} / ${row.level_this_prestige||row.level}</span>`:null}`;
   const number=place==null?null:grip
     ?html`<button type="button" class="tgt-grip" ...${grip} aria-label=${`${row.label}, position ${place}. Drag, or use the arrow keys, to move it.`}>${place}</button>`
     :html`<span class="tgt-grip">${place}</span>`;
-  return html`<div class=${'tgt-row'+(shift?.held?' held':'')} data-status=${row.status}
+  return html`<div class=${'row tgt-row'+(shift?.held?' held':'')} data-status=${row.status}
       style=${{transform:shift?.y?`translateY(${shift.y}px)`:''}}>${number}
     ${onOpen?html`<button type="button" class="tgt-open" data-target=${row.upgrade} onClick=${()=>onOpen(row.upgrade)}>${body}</button>`
       :html`<div class="tgt-open">${body}</div>`}</div>`;
@@ -132,8 +135,9 @@ function TargetList({rows}){
       onClick:()=>{if(!moved.current) targetsStore.openTarget(row.upgrade);}}} />`)}</div>`;
 }
 
+const Chevron=()=>html`<span class="card-toggle"><${Icon} href="#i-chevron-down" /></span>`;
 function Fold({title,rows}){
-  return rows.length?html`<details class="tgt-fold"><summary><span>${title}</span><span>${rows.length}</span></summary>
+  return rows.length?html`<details class="wf-demand"><summary><span>${title} (${rows.length})</span><${Chevron} /></summary>
     ${rows.map(row=>html`<${TargetRow} key=${row.upgrade} row=${row} onOpen=${targetsStore.openTarget} />`)}</details>`:null;
 }
 
@@ -147,83 +151,83 @@ function TargetsPage(){
 }
 
 /* ---------- sheets ---------- */
-/* A native dialog. Escape and a tap beside it close it; `opener` gets the focus back. */
-function Sheet({title,opener,children}){
-  const dialog=useRef(), pressed=useRef(false);
-  const beside=event=>{
-    const box=dialog.current.getBoundingClientRect();
-    return event.target===dialog.current&&(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom);
-  };
+/* A sheet that is open while it is drawn (dashboard-sheet.js). `opener` gets the
+   focus back: the browser only returns it to what had it, and Safari gives none to a tapped button. */
+function Sheet({title,opener,onClose,children}){
+  const dialog=useRef();
   useLayoutEffect(()=>{
-    dialog.current.showModal();
+    openSheet(dialog.current);
     return ()=>{
-      dialog.current?.close();
+      closeSheet(dialog.current);
       const back=document.querySelector(opener);
       if(back) back.focus({preventScroll:true});
     };
   },[]);
-  return html`<dialog class="tgt-sheet" ref=${dialog} aria-labelledby="tgt-sheet-title" onClose=${()=>{if(dialog.current) targetsStore.close();}}
-      onPointerDown=${event=>{pressed.current=beside(event);}} onClick=${event=>{if(pressed.current&&beside(event)) targetsStore.close();}}>
+  /* "close" comes later: once this sheet is gone it must not close the next one. */
+  return html`<dialog class="sheet" ref=${dialog} aria-labelledby="tgt-sheet-title" onClose=${()=>{if(dialog.current) onClose();}}>
     <h2 id="tgt-sheet-title">${title}</h2>${children}</dialog>`;
 }
 
 function SheetFoot({sheet,action,label,disabled}){
-  return html`<div class="tgt-foot">
+  return html`<div class="sheet-foot">
     ${sheet.error?html`<p class="tgt-problem" role="alert">${sheet.error}</p>`:null}
-    <button type="button" class="btn" onClick=${targetsStore.close}>${sheet.gone?'Close':'Cancel'}</button>
+    <button type="button" class="btn quiet" data-sheet-close>${sheet.gone?'Close':'Cancel'}</button>
     ${sheet.gone?null:html`<button type="button" class="btn primary" disabled=${sheet.saving||disabled} onClick=${action}>${sheet.saving?'Saving…':label}</button>`}</div>`;
 }
 
 function Line({title,hint,children}){
-  return html`<div class="tgt-line"><div><b>${title}</b>${hint?html`<span>${hint}</span>`:null}</div>${children}</div>`;
+  return html`<div class="row"><div class="row-main"><span class="row-name">${title}</span>${hint?html`<span class="row-sub">${hint}</span>`:null}</div>${children}</div>`;
 }
 function Switch({title,hint,field,on}){
-  return html`<${Line} title=${title} hint=${hint}><button type="button" class=${`switch ${on?'on':'off'}`} role="switch" aria-checked=${String(!!on)}
+  return html`<${Line} title=${title} hint=${hint}><button type="button" class="switch" role="switch" aria-checked=${String(!!on)}
     aria-label=${title} onClick=${()=>targetsStore.edit(field,!on)}></button><//>`;
 }
 /* `value` is what the field shows without a draft, `empty` what an empty field means. */
-function TextInput({field,sheet,value,empty,title,wide}){
-  const shown=sheet.draft[field]??value;
-  return html`<input class=${wide?'tgt-wide':''} type="text" inputmode=${wide?'text':'numeric'} autocomplete="off" value=${shown} placeholder=${empty??''}
-    aria-label=${title} onInput=${event=>targetsStore.edit(field,event.target.value)} />`;
+function DraftInput({field,sheet,value,empty,title,...rest}){
+  return html`<input type="text" autocomplete="off" value=${sheet.draft[field]??value} placeholder=${empty??''}
+    aria-label=${title} onInput=${event=>targetsStore.edit(field,event.target.value)} ...${rest} />`;
+}
+function TextLine(props){
+  return html`<div class="row"><div class="row-main"><span class="row-name">${props.title}</span>
+    ${props.hint?html`<span class="row-sub">${props.hint}</span>`:null}<${DraftInput} ...${props} class="field tgt-wide" /></div></div>`;
 }
 function Stepper(props){
   const {field,sheet,value,empty,title,hint}=props, by=step=>()=>targetsStore.step(field,step,sheet.draft[field]??value,empty);
-  return html`<${Line} title=${title} hint=${hint}><span class="tgt-step">
-    <button type="button" aria-label=${`Decrease: ${title}`} onClick=${by(-1)}>−</button>
-    <${TextInput} ...${props} />
-    <button type="button" aria-label=${`Increase: ${title}`} onClick=${by(1)}>+</button></span><//>`;
+  return html`<${Line} title=${title} hint=${hint}><span class="step">
+    <button type="button" aria-label=${`Decrease: ${title}`} onClick=${by(-1)}><${Icon} href="#i-minus" /></button>
+    <${DraftInput} ...${props} inputmode="numeric" />
+    <button type="button" aria-label=${`Increase: ${title}`} onClick=${by(1)}><${Icon} href="#i-plus" /></button></span><//>`;
 }
 
 function TargetSheet({sheet}){
   const {row,draft}=sheet, challenge=row.ore!=null, now=field=>draft[field]??row[field], mode=now('mode');
   const number=(field,title,hint,empty)=>html`<${Stepper} field=${field} sheet=${sheet} value=${tgtShown(row,field)} title=${title} hint=${hint}
     empty=${empty??row.defaults[field]??'auto'} />`;
-  return html`<${Sheet} title=${row.label} opener=${`[data-target="${row.upgrade}"]`}>
-    <div class="tgt-status" data-status=${row.status}>${tgtStatus(row)}</div>
+  return html`<${Sheet} title=${row.label} opener=${`[data-target="${row.upgrade}"]`} onClose=${targetsStore.close}>
+    <div class="row-sub tgt-status" data-status=${row.status}>${tgtStatus(row)}</div>
     ${sheet.gone?html`<p class="tgt-problem" role="alert">This target is no longer in the list. Someone else removed it.</p>`:null}
-    <fieldset disabled=${sheet.saving||sheet.gone}>
+    <fieldset class="sheet-body" disabled=${sheet.saving||sheet.gone}>
       ${row.status==='done'?null:html`<div><${CostBars} costs=${row.costs} /></div>`}
       ${challenge?null:number('level','Stop at level',`Now ${row.current_level??'?'}, highest ${row.cap}`)}
-      ${challenge?null:html`<div><b>What to do</b><div class="tgt-choice" role="radiogroup" aria-label="What to do">${TGT_MODES.map(([key,label])=>html`
+      ${challenge?null:html`<div><span class="row-name">What to do</span><div class="choice" role="radiogroup" aria-label="What to do">${TGT_MODES.map(([key,label])=>html`
         <button key=${key} type="button" role="radio" aria-checked=${String(mode===key)} onClick=${()=>targetsStore.edit('mode',key)}>${label}</button>`)}</div>
         <p class="tgt-hint">${TGT_MODES.find(([key])=>key===mode)[2]}</p></div>`}
       <${Switch} title="On" hint="Off: the target stays in the list and does nothing." field="enabled" on=${now('enabled')} />
       ${row.per_prestige?html`<${Switch} title="Every prestige" hint="Off: this run only, then the target switches itself off." field="every_prestige" on=${now('every_prestige')} />
         ${number('level_this_prestige','Level for this run only','Replaces the level until the next prestige. Empty: the usual level.',row.level)}`:null}
-      <div class="tgt-actions">
+      <div class="btn-row">
         <button type="button" class="btn" onClick=${targetsStore.moveToTop}>Move to top</button>
         ${row.status==='done'?null:html`<button type="button" class="btn" onClick=${targetsStore.markDone}>Mark as done</button>`}
       </div>
-      <details class="tgt-more"><summary>More options</summary>
+      <details class="wf-demand"><summary><span>More options</span><${Chevron} /></summary>
         ${number('current_level','Current level','What the bot counts. Correct it when it is wrong.'+(challenge?' 0 starts the challenge again.':''),'?')}
         ${challenge?null:number('take_turns','Take turns','Buy this many levels, then neighbours that also take turns go first. Empty: all levels in one go.','all')}
         ${number('bombs_to_start','Bombs to start',challenge?'Plenty charges to have before it starts.':'Plenty and Transmuter charges to have before farming starts.')}
         ${challenge?null:html`${number('start_at_floor','Start at floor','Only start once this floor was reached in this run.')}
           ${number('farm_floor','Farm on floor','Empty: the best floor for the missing bar.')}
           <${Switch} title="Skip while the farm floor is locked" hint="Off: keeps climbing and holds the prestige. On: the next target goes first." field="skip_if_floor_locked" on=${now('skip_if_floor_locked')} />
-          <${Line} title="When done, change settings" hint=${'{"section": {"KEY": value}}, live settings only.'}><${TextInput} wide field="when_done" sheet=${sheet} value=${tgtShown(row,'when_done')} title="Settings to change when done" /><//>`}
-        <${Line} title="Note"><${TextInput} wide field="note" sheet=${sheet} value=${tgtShown(row,'note')} title="Note" /><//>
+          <${TextLine} field="when_done" sheet=${sheet} value=${tgtShown(row,'when_done')} title="When done, change settings" hint=${'{"section": {"KEY": value}}, live settings only.'} />`}
+        <${TextLine} field="note" sheet=${sheet} value=${tgtShown(row,'note')} title="Note" />
         <button type="button" class="btn danger" onClick=${targetsStore.remove}>Remove from the list</button>
       </details>
     </fieldset>
@@ -236,18 +240,18 @@ function AddSheet({sheet,rows,catalog}){
     const text=`${entry.label} ${entry.costs.join(' ')}`.toLowerCase();
     return !listed.has(entry.upgrade)&&words.every(word=>text.includes(word));
   });
-  const group=(title,entries)=>entries.length?html`<div><b>${title}</b>${entries.map(entry=>html`
-    <button key=${entry.upgrade} type="button" class="tgt-pick" onClick=${()=>targetsStore.change({pick:entry,draft:{}})}>
-      <span class="tgt-name">${entry.label}</span><span class="tgt-status">${entry.costs.join(', ')||'any ore'}</span></button>`)}</div>`:null;
+  const group=(title,entries)=>entries.length?html`<div><span class="t1 dim">${title}</span>${entries.map(entry=>html`
+    <button key=${entry.upgrade} type="button" class="row" onClick=${()=>targetsStore.change({pick:entry,draft:{}})}>
+      <span class="row-main"><span class="row-name">${entry.label}</span><span class="row-sub">${entry.costs.join(', ')||'any ore'}</span></span></button>`)}</div>`:null;
   const levels=item&&!item.needs_ore&&item.cap>1;
-  return html`<${Sheet} title=${item?item.label:'Add a target'} opener="#tgt-add">
-    <fieldset disabled=${sheet.saving}>${item?html`
-      ${item.needs_ore?html`<${Line} title="Ore"><${TextInput} wide field="ore" sheet=${sheet} value="" empty="Macawrock" title="Ore" /><//>`:null}
+  return html`<${Sheet} title=${item?item.label:'Add a target'} opener="#tgt-add" onClose=${targetsStore.close}>
+    <fieldset class="sheet-body" disabled=${sheet.saving}>${item?html`
+      ${item.needs_ore?html`<${TextLine} field="ore" sheet=${sheet} value="" empty="Macawrock" title="Ore" />`:null}
       ${levels?html`<${Stepper} field="level" sheet=${sheet} value=${String(item.cap)} empty=${item.cap} title="Stop at level" hint=${`Highest ${item.cap}`} />`:null}
       ${levels&&!item.level_from_game?html`<${Stepper} field="current_level" sheet=${sheet} value="" empty="?" title="Current level" hint="Empty: as counted so far." />`:null}
       <${Switch} title="Put it first" hint="Off: it goes last." field="first" on=${sheet.draft.first} />
       <button type="button" class="btn" onClick=${()=>targetsStore.change({pick:null,error:''})}>Choose another</button>`
-    :html`<input class="tgt-wide" type="search" placeholder="Name or resource" aria-label="Search upgrades" value=${sheet.query}
+    :html`<input class="field" type="search" placeholder="Name or resource" aria-label="Search upgrades" value=${sheet.query}
         onInput=${event=>targetsStore.change({query:event.target.value})} />
       ${group('Lost on prestige',free.filter(entry=>entry.per_prestige))}${group('Permanent',free.filter(entry=>!entry.per_prestige))}
       ${free.length?null:html`<p class="tgt-hint">Nothing found that is not in the list already.</p>`}`}</fieldset>

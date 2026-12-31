@@ -14,7 +14,7 @@ test('Lootbug bounded Buy, close popup and Founders claims render and save', () 
     ['founders','FOUNDERS_MAX_CLAIMS_PER_CYCLE','2'],
   ].map(([section,key,value])=>({dataset:{section,key},value}));
   let saved;
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
     fetch(url,options){saved=JSON.parse(options.body);return Promise.resolve({json:()=>({ok:true})});},
     showToast(){},
@@ -40,7 +40,7 @@ test('Freebies controls explain the watcher and safety timer and save numbers', 
     ['FREEBIES_GAUGE_TRIGGER','0.8'], ['FREEBIES_DIAMONDS_PER_CLAIM','12'],
   ].map(([key,value])=>({dataset:{section:'freebies',key},value}));
   let saved;
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
     fetch(url,options){saved=JSON.parse(options.body);return Promise.resolve({json:()=>({ok:true})});},
     showToast(){},
@@ -64,7 +64,7 @@ test('Notices watcher and action controls render with descriptions and save as n
     ['MAX_PER_CYCLE','7'], ['POST_CLICK_DELAY_S','0.5'],
   ].map(([key,value])=>({dataset:{section:'notices',key:'NOTICES_'+key},value}));
   let saved;
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
     fetch(url,options){saved=JSON.parse(options.body);return Promise.resolve({json:()=>({ok:true})});},
     showToast(){},
@@ -88,7 +88,7 @@ test('humanized tap controls render and save typed settings', () => {
     ['TAP_HOLD_VARIANCE_PCT','25,5'], ['TAP_JITTER_PX','6'],
   ].map(([key,value])=>({dataset:{section:'tapping',key},value}));
   let saved;
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
     fetch(url,options){saved=JSON.parse(options.body);return Promise.resolve({json:()=>({ok:true})});},
     showToast(){},
@@ -114,7 +114,7 @@ test('settings preserve strings and arrays, accept decimal commas and do not tru
     ['freebies', 'FREEBIES_SCROLL_ATTEMPTS', '3oops'],
   ].map(([section, key, value, ftype]) => ({dataset:{section,key,ftype},value}));
   let saved;
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{querySelectorAll(){return inputs;}},
     fetch(url, options){saved=JSON.parse(options.body);return Promise.resolve({json:()=>({ok:true})});},
     showToast(){},
@@ -139,7 +139,7 @@ test('workflow editor saves blank areas as empty arrays and preserves valid coor
   const body = {dataset:{wfkey:'wf'},querySelectorAll(selector){
     return selector.startsWith('input[data-path]') ? [area] : [];
   }};
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     localStorage:{getItem(){return null;}},
     document:{querySelectorAll(){return [body];}},
   });
@@ -162,7 +162,7 @@ test('settings form posts only changed fields to the patch route and reports liv
     ['adb','ADB_SCAN_PORTS','5555, 5557','array'], ['adb','DEVICE','emulator-5554'],
   ].map(([section,key,value,ftype])=>({dataset:{section,key,ftype},value}));
   const posts=[], toasts=[];
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{getElementById(){return container;},querySelectorAll(){return inputs;}},
     fetch(url,options){
       if(options&&options.method==='POST'){posts.push({url,body:JSON.parse(options.body)});
@@ -192,7 +192,7 @@ test('settings form posts only changed fields to the patch route and reports liv
 
 test('live registry fields carry a live badge; sections with live fields come first in registry order', () => {
   const container = {innerHTML:''};
-  const context = vm.createContext({esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
   context.schema={floors:{label:'Floor priority',note:'',fields:[
@@ -204,14 +204,14 @@ test('live registry fields carry a live badge; sections with live fields come fi
   const html=container.innerHTML;
   assert.ok(html.indexOf('Floor priority')<html.indexOf('>adb<'));
   assert.ok(html.indexOf('cfg-floors-FLOOR_PRIORITY')<html.indexOf('cfg-floors-BUY_ALL_PASSES'));
-  assert.match(html,/FLOOR_PRIORITY<\/span><span class="cfg-badge live"/);
-  assert.doesNotMatch(html,/STAR_CATCHER_ENABLED<\/span><span class="cfg-badge live"/);
+  assert.match(html,/FLOOR_<wbr>PRIORITY<\/span><span class="cfg-badge live"/);
+  assert.doesNotMatch(html,/STAR_<wbr>CATCHER_<wbr>ENABLED<\/span><span class="cfg-badge live"/);
   assert.match(html,/id="cfg-floors-BUY_ALL_PASSES"/);
 });
 
 test('the strategy store (nested objects) is not drawn as settings fields', () => {
   const container={innerHTML:''};
-  const context = vm.createContext({esc,document:{getElementById:id=>id==='cfg-container'?container:null}});
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,document:{getElementById:id=>id==='cfg-container'?container:null}});
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
   vm.runInContext(`renderSettings({adb:{DEVICE:'x'},strategy:{active:'deep',version:4,
@@ -223,7 +223,7 @@ test('the strategy store (nested objects) is not drawn as settings fields', () =
 
 const SETTINGS_JS=join(__dirname,'../web/static/js/dashboard-settings.js');
 function settingsContext(container){
-  const context = vm.createContext({esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
   vm.runInContext(readFileSync(SETTINGS_JS,'utf8').replace(/\nloadSettings\(\);\s*$/, ''),context);
   context.schema={
     account:{label:'Account',tier:'Account',note:'',fields:[{key:'veins_unlocked_to',kind:'int',hint:'',restart_required:false}]},
@@ -305,7 +305,7 @@ test('settings fold stays open across a re-render once the owner opened it', () 
 });
 
 test('workflow editor offers the build targets step and no longer the old target steps', () => {
-  const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, localStorage:{getItem(){return null;}},
     document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});
   vm.runInContext(readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-core.js'), 'utf8'), context);
   assert.ok(vm.runInContext("STEP_FIELDS.build_targets", context));
@@ -313,7 +313,7 @@ test('workflow editor offers the build targets step and no longer the old target
 });
 
 test('yield_urgent hint says queued feature and manual runs restart from step 1', () => {
-  const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, localStorage:{getItem(){return null;}},
     document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});
   const source = readFileSync(join(__dirname, '../web/static/js/dashboard-workflow-editor-core.js'), 'utf8');
   vm.runInContext(source, context);
@@ -323,7 +323,7 @@ test('yield_urgent hint says queued feature and manual runs restart from step 1'
 });
 
 test('a bool field shows its declared default when the key is absent (arch_read cards)', () => {
-  const context = vm.createContext({esc, localStorage:{getItem(){return null;}},
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, localStorage:{getItem(){return null;}},
     document:{getElementById(){return {innerHTML:''};},querySelectorAll(){return [];}}});
   for (const file of ['dashboard-workflow-editor-core.js', 'dashboard-workflow-editor-render.js']) {
     vm.runInContext(readFileSync(join(__dirname, '../web/static/js', file), 'utf8'), context);
@@ -514,7 +514,7 @@ test('all shipped workflows render in the editor and save back unchanged, trigge
     createElement(){ return {id: '', textContent: '', appendChild(){}}; },
   };
   const store = {};
-  const context = vm.createContext({esc, jsArg:v=>JSON.stringify(v), document,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, jsArg:v=>JSON.stringify(v), document,
     localStorage:{getItem:k=>store[k]??null, setItem(k,v){store[k]=String(v);}},
     showToast(){}, fetch(){ throw new Error('unexpected fetch'); },
     setTimeout(){ return 1; }, clearTimeout(){},
@@ -567,7 +567,7 @@ for step_type, fn_name in executors.items():
                 found.setdefault(key.value, set()).add(v)
     out[step_type] = {k: next(iter(v)) for k, v in found.items() if len(v) == 1}
 print(json.dumps(out))`));
-  const context = vm.createContext({esc,
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,
     document:{addEventListener(){},querySelectorAll(){return [];}},
     localStorage:{getItem(){return null;}}});
   for (const file of ['dashboard-workflow-editor-core.js', 'dashboard-workflow-editor-render.js']) {
@@ -601,7 +601,7 @@ print(json.dumps(out))`));
 function workflowEditorHarness(){
   const elements = new Map(), listeners = new Map();
   let bodies = [];
-  const context = vm.createContext({esc, jsArg: v=>JSON.stringify(v),
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, jsArg: v=>JSON.stringify(v),
     localStorage:{getItem(){return null;}, setItem(){}},
     document:{
       addEventListener(name, fn){ (listeners.get(name) || listeners.set(name, []).get(name)).push(fn); },
@@ -830,7 +830,7 @@ test('edited settings are marked as not saved until they are saved or discarded'
   const els={'cfg-save':{},'cfg-discard':{},'cfg-save-status':{},'cfg-lootbug_rewards-STAR_SPAWN':star,
     'cfg-lootbug_rewards-ORE_INCOME':ore,'cfg-lootbug_rewards-FLAG':flag};
   const body={classList:classes(),dataset:{}}, on={}, winOn={};
-  const context = vm.createContext({esc,showToast(){},
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,showToast(){},
     window:{addEventListener(type,fn){winOn[type]=fn;}},
     document:{body,getElementById:id=>els[id]||null,addEventListener(type,fn){on[type]=fn;},
       querySelectorAll:q=>q.endsWith('.cfg-section')?[section]:q.endsWith('.cfg-advanced')?[fold]:[star,ore,flag]},

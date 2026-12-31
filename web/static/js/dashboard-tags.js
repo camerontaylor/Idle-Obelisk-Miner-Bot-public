@@ -23,9 +23,9 @@ function tagListInner(id){
   const state = tagLists[id];
   if(!state) return '';
   const chips = state.value.map((tag, i) => `<span class="tag">`
-    + `<button type="button" class="tag-btn" data-act="up" data-tag="${esc(tag)}" aria-label="Move ${esc(tag)} earlier"${i ? '' : ' disabled'} onclick="tagListAct(${jsArg(id)},'up',${jsArg(tag)})">&#x2039;</button>`
+    + `<button type="button" class="tag-btn" data-act="up" data-tag="${esc(tag)}" aria-label="Move ${esc(tag)} earlier"${i ? '' : ' disabled'} onclick="tagListAct(${jsArg(id)},'up',${jsArg(tag)})">${icon('chevron-left')}</button>`
     + `<span class="tag-name"><span class="tag-n">${i + 1}</span>${esc(tag)}</span>`
-    + `<button type="button" class="tag-btn" data-act="del" data-tag="${esc(tag)}" aria-label="Remove ${esc(tag)}" onclick="tagListAct(${jsArg(id)},'del',${jsArg(tag)})">&#xD7;</button></span>`).join('');
+    + `<button type="button" class="tag-btn" data-act="del" data-tag="${esc(tag)}" aria-label="Remove ${esc(tag)}" onclick="tagListAct(${jsArg(id)},'del',${jsArg(tag)})">${icon('x')}</button></span>`).join('');
   const tail = state.tail && !state.value.includes(state.tail)
     ? `<span class="tag tag-tail" title="Always the last entry">${state.value.length ? 'then ' : ''}${esc(state.tail)}</span>` : '';
   const groups = state.groups.map(group => `<optgroup label="${esc(group.label)}">`

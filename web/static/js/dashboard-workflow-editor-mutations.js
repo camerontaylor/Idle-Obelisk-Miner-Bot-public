@@ -117,7 +117,7 @@ function copyWorkflow(slug){
       <span class="wfe-copy-label">Copy as:</span>
       <input id="wfe-copy-input-${esc(slug)}" class="wfe-copy-input" value="${esc(defaultName)}" onkeydown="if(event.key==='Enter')confirmCopyWorkflow(${jsArg(slug)});if(event.key==='Escape')cancelCopyWorkflow(${jsArg(slug)})">
       <button class="btn primary wfe-mini" onclick="confirmCopyWorkflow(${jsArg(slug)})">Create</button>
-      <button class="btn wfe-mini" onclick="cancelCopyWorkflow(${jsArg(slug)})">Cancel</button>
+      <button class="btn quiet wfe-mini" onclick="cancelCopyWorkflow(${jsArg(slug)})">Cancel</button>
       <div class="wfe-copy-err" id="wfe-copy-err-${esc(slug)}"></div>
     </div>`;
   const input = document.getElementById('wfe-copy-input-'+slug);
@@ -255,8 +255,8 @@ function showWorkflowsHelp(e){
   ov.className = 'gs-help-overlay';
   ov.onclick = function(ev){ if(ev.target === ov) ov.remove(); };
   ov.innerHTML = '<div class="gs-help-box">'
-    + '<span class="gs-h-close" onclick="this.closest(\'.gs-help-overlay\').remove()">&times;</span>'
-    + '<h3>\u26D3\uFE0F Workflows &mdash; Overview</h3>'
+    + '<button type="button" class="gs-h-close" aria-label="Close" onclick="this.closest(\'.gs-help-overlay\').remove()">' + icon('x') + '</button>'
+    + '<h3>Workflows &mdash; Overview</h3>'
 
     + '<h4>What is a workflow?</h4>'
     + '<p>A <b>workflow</b> is a named sequence of <b>steps</b> executed by the bot. '
@@ -278,7 +278,7 @@ function showWorkflowsHelp(e){
     + '<b>Call Workflow</b> when the caller needs the result or the menu it opened.</p>'
     + '<p><b>Count</b> (tap/swipe): repeat the action N times with a configurable interval '
     + '&mdash; useful for dumb-repeat loops that don\'t need their own step each time.</p>'
-    + '<p><b>Comment</b> (\u{1F4DD} field on every step): free text, purely for you to keep the '
+    + '<p><b>Comment</b> (' + icon('message-square') + ' field on every step): free text, purely for you to keep the '
     + 'overview. Ignored by the executor.</p>'
 
     + '<h4>If / ElseIf / Else blocks</h4>'
@@ -286,7 +286,7 @@ function showWorkflowsHelp(e){
     + '(the first is <i>IF</i>, further ones are <i>ELSEIF</i>) and an optional <b>ELSE</b>. '
     + 'The first branch whose condition evaluates to <i>true</i> runs; if none matches and an '
     + 'ELSE exists, its steps run instead.</p>'
-    + '<p>Click the \u25BE next to the block title to <b>collapse</b> long If-blocks &mdash; '
+    + '<p>Click the arrow next to the block title to <b>collapse</b> long If-blocks &mdash; '
     + 'the state is remembered per block via localStorage.</p>'
     + '<p><b>Supported conditions</b>:</p>'
     + '<p style="margin-left:10px">'
@@ -312,11 +312,11 @@ function showWorkflowsHelp(e){
     + 'instead of a fixed sleep.</p>'
 
     + '<h4>Editor controls</h4>'
-    + '<p>Each step has buttons for <b>disable</b> (\u25CE), <b>move</b> (\u25B2\u25BC), '
-    + '<b>duplicate</b> (\u29C9), and <b>delete</b> (\u2715). You can also <b>drag &amp; drop</b> '
+    + '<p>Each step has buttons for <b>disable</b> (' + icon('power') + '), <b>move</b> (' + icon('arrow-up') + icon('arrow-down') + '), '
+    + '<b>duplicate</b> (' + icon('copy') + '), and <b>delete</b> (' + icon('trash-2') + '). You can also <b>drag &amp; drop</b> '
     + 'steps to reorder them &mdash; drop <i>onto</i> another step to place above/below, or '
     + 'drop onto an IF/ELSE branch body (highlighted blue) to move the step inside.</p>'
-    + '<p>The <b>\u29C9</b> button in a workflow header <b>copies the whole workflow</b>. '
+    + '<p>The ' + icon('copy') + ' button in a workflow header <b>copies the whole workflow</b>. '
     + 'An inline rename field appears; press <i>Enter</i> to confirm.</p>'
 
     + '<p class="gs-h-dim" style="margin-top:10px">Changes are saved via <b>Save Workflows</b>, '

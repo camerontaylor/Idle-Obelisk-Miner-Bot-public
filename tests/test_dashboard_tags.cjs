@@ -18,7 +18,7 @@ function page(extra) {
   const nodes = {};
   const node = id => nodes[id] || (nodes[id] = {id, innerHTML: '', value: '', dataset: {}, hidden: false,
     classList: {toggle(){}}, setAttribute(){}});
-  const context = vm.createContext({esc, jsArg, console, setTimeout: () => 0, clearTimeout(){}, setInterval(){},
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc, jsArg, console, setTimeout: () => 0, clearTimeout(){}, setInterval(){},
     document: {activeElement: null, hidden: false, getElementById: node, querySelectorAll: () => [],
       addEventListener(){}, body: {classList: {toggle(){}}}}, ...extra});
   vm.runInContext(read('dashboard-tags.js'), context);

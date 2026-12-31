@@ -19,7 +19,7 @@ function harness(){
     classList:{add(n){classes.add(n);},toggle(n,on){on===undefined?(classes.has(n)?classes.delete(n):classes.add(n)):(on?classes.add(n):classes.delete(n));},contains(n){return classes.has(n);}},setAttribute(k,v){this[k]=v;},
     querySelector(s){return this.nodes?.[s]||null;},
     set innerHTML(v){this.writes++;this.lastHtml=v;this.nodes={'.scan-time':element(),'.scan-fill':element()};}};}
-  const context=vm.createContext({fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
     document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   return {elements,context,status:data=>context.updateStatus(data),
@@ -127,7 +127,7 @@ function pauseHarness(){
   function element(){const classes=new Set(),parts={'.pause-label':{textContent:''},'.pause-sub':{textContent:''}};
     return {textContent:'',dataset:{},setAttribute(k,v){this[k]=v;},querySelector:s=>parts[s]||null,
       classList:{toggle(n,on){on?classes.add(n):classes.delete(n);},contains:n=>classes.has(n)}};}
-  const context=vm.createContext({offline:false,socket:{connected:true},botState:{},cmd:c=>sent.push(c),showToast:(m,e)=>toasts.push([m,!!e]),
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,offline:false,socket:{connected:true},botState:{},cmd:c=>sent.push(c),showToast:(m,e)=>toasts.push([m,!!e]),
     document:{title:'IOM:Bot - WebUI',body:{dataset:{}},getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   const btn=id=>elements.get(id||'btn-pause');
@@ -222,7 +222,7 @@ test('emulator tile shows usage, restarting and off, with limits and last result
 
 function workflowHarness(){
   const elements=new Map();
-  const context=vm.createContext({fmtSec,
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,
     esc,jsArg:v=>esc(JSON.stringify(String(v))),
     document:{getElementById(id){if(!elements.has(id))elements.set(id,{style:{},innerHTML:''});return elements.get(id);}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
@@ -302,7 +302,7 @@ test('status markup replacement restores focus to the control with the same comm
     contains(el){return el===old||controls.includes(el);},
     querySelectorAll(){return controls;},
   };
-  const context=vm.createContext({fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
     document:{get activeElement(){return active;},getElementById(){return null;}}});
   vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
   context.setStatusMarkup(root,'<button data-command="wf_auto:freebies">Freebies</button>');
@@ -394,7 +394,7 @@ function workflowPointerHarness(){
       setAttribute(){},
       classList:{add(){},remove(){},toggle(){},contains(){return false;}}};
   }
-  const context=vm.createContext({fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
     Date:{now:()=>now},
     setTimeout(fn,ms){const id=nextTimer++;timers.set(id,{fn,at:now+Math.max(0,Number(ms)||0)});return id;},
     clearTimeout(id){timers.delete(id);},

@@ -21,7 +21,7 @@ function dashboard() {
     connect() { this.connectCalls++; calls.push('connect'); if (this.onConnect) this.onConnect(); },
   };
   let options;
-  const context = vm.createContext({
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,
     io(config) { options = config; return socket; },
     document: {
       addEventListener(event, handler) { listeners[event] = handler; },
@@ -335,7 +335,7 @@ test('the state in the page is rendered before the socket connects', () => {
 function cardHarness(saved) {
   const elements = new Map(), listeners = {}, store = {};
   if (saved) store.obeliskbot_card_states_v2 = JSON.stringify(saved);
-  const context = vm.createContext({
+  const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,
     io() { return {on() {}, connect() {}, emit() {}}; },
     document: {
       addEventListener(event, handler) { listeners[event] = handler; },
@@ -345,7 +345,7 @@ function cardHarness(saved) {
           const handlers = {};
           elements.set(id, {
             id, open: false, hidden: id === 'wf-demand',
-            textContent: id === 'tog-wf-demand' ? '+' : '',
+            textContent: '',
             style: {}, dataset: {},
             addEventListener(event, handler) { handlers[event] = handler; },
             dispatch(event) { if (handlers[event]) handlers[event](); },
@@ -364,33 +364,27 @@ function cardHarness(saved) {
   });
   vm.runInContext(source, context);
   context.document.getElementById('wf-demand');
-  context.document.getElementById('tog-wf-demand');
   return {context, elements, listeners, store};
 }
 
-test('On demand uses the shared + / - marker and remembers its fold across reloads', () => {
+test('On demand remembers its fold across reloads', () => {
   let h = cardHarness({run: true});
   h.listeners.DOMContentLoaded();
-  let demand = h.elements.get('wf-demand'), tog = h.elements.get('tog-wf-demand');
+  let demand = h.elements.get('wf-demand');
   assert.equal(demand.open, false);                                   // closed by default
-  assert.equal(tog.textContent, '+');
   demand.open = true;
   demand.dispatch('toggle');
-  assert.equal(tog.textContent, '\u2212');
   assert.deepEqual(JSON.parse(h.store.obeliskbot_card_states_v2), {run: true, 'wf-demand': false});
   h = cardHarness(JSON.parse(h.store.obeliskbot_card_states_v2));
   h.listeners.DOMContentLoaded();
-  demand = h.elements.get('wf-demand'); tog = h.elements.get('tog-wf-demand');
+  demand = h.elements.get('wf-demand');
   assert.equal(demand.open, true);
-  assert.equal(tog.textContent, '\u2212');
   demand.open = false;
   demand.dispatch('toggle');
-  assert.equal(tog.textContent, '+');
   assert.deepEqual(JSON.parse(h.store.obeliskbot_card_states_v2), {run: true, 'wf-demand': true});
   h = cardHarness(JSON.parse(h.store.obeliskbot_card_states_v2));
   h.listeners.DOMContentLoaded();
   assert.equal(h.elements.get('wf-demand').open, false);
-  assert.equal(h.elements.get('tog-wf-demand').textContent, '+');
 });
 
 test('card headers are keyboard focusable and toggle with Enter or Space', () => {
@@ -418,7 +412,7 @@ test('card headers are keyboard focusable and toggle with Enter or Space', () =>
       return [];
     },
   };
-  const context=vm.createContext({io(){return {on(){},connect(){},emit(){}};},document,
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,io(){return {on(){},connect(){},emit(){}};},document,
     localStorage:{getItem(){return null;},setItem(){}},setTimeout(){return 1;},clearTimeout(){}});
   vm.runInContext(source,context);
   const hdr=makeHeader('toggleCard("more")');
@@ -466,7 +460,7 @@ test('a native title button toggles without a duplicate key handler', () => {
       return [];
     },
   };
-  const context=vm.createContext({io(){return {on(){},connect(){},emit(){}};},document,
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,io(){return {on(){},connect(){},emit(){}};},document,
     localStorage:{getItem(){return null;},setItem(){}},setTimeout(){return 1;},clearTimeout(){}});
   vm.runInContext(source,context);
   const title=makeHeader('toggleCard("gem-stats")');
@@ -500,7 +494,7 @@ test('the Statistics title is the toggle and its buttons sit beside it', () => {
 function commandHarness(){
   let now=1000000, nextTimer=1, answer=true;
   const timers=new Map(), listeners=new Map(), commands=[], confirms=[], disabledWrites=[];
-  const context=vm.createContext({
+  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,
     io(){return {connected:true,on(){},connect(){},emit(name,payload){if(name==='command')commands.push(payload.cmd);}};},
     document:{
       addEventListener(name,fn){(listeners.get(name)||listeners.set(name,[]).get(name)).push(fn);},
