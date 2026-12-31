@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function context() {
   const container = {innerHTML:''};
-  const ctx = vm.createContext({container, localStorage:{getItem:()=>null},
+  const ctx = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,container, localStorage:{getItem:()=>null},
     document:{getElementById:()=>container, querySelectorAll:()=>[]}});
   const core = readFileSync(join(__dirname,'../web/static/js/dashboard-core.js'),'utf8');
   vm.runInContext(core.split('\n').filter(line=>/^function (esc|jsArg)\(/.test(line)).join('\n'),ctx);

@@ -122,8 +122,8 @@ function updateStatus(d) {
   const alEl = document.getElementById('s-action-lock');
   if(alEl){
     setStatusMarkup(alEl, al.locked
-      ? `<span style="color:var(--yellow)">action: busy</span>`
-      : `<span style="color:var(--text-dim)">action: idle</span>`);
+      ? `<span style="color:var(--warn)">action: busy</span>`
+      : `<span style="color:var(--dim)">action: idle</span>`);
   }
 
   /* Level tile: a watcher (every 5 s), so no countdown; show the reading and age */
@@ -134,19 +134,19 @@ function updateStatus(d) {
     let sub = '', detail = '';
     lvlVal.className = 'stat-value';
     if(!dl.enabled){
-      setStatusMarkup(lvlVal, `<span style="color:var(--text-dim)">disabled</span>`);
+      setStatusMarkup(lvlVal, `<span style="color:var(--dim)">disabled</span>`);
       detail = 'Level scanning disabled';
     } else if(!dl.armed){
-      setStatusMarkup(lvlVal, `<span style="color:var(--red)">&#x2014;</span>`);
+      setStatusMarkup(lvlVal, `<span style="color:var(--bad)">&#x2014;</span>`);
       sub = 'Setup';
       detail = 'Place digit_*_tpl.png into images/level/';
     } else if(dl.current==null){
-      setStatusMarkup(lvlVal, `<span style="color:var(--text-dim)">&#x2014;</span>`);
+      setStatusMarkup(lvlVal, `<span style="color:var(--dim)">&#x2014;</span>`);
       sub = dl.last_error || 'Level not detected yet';
       detail = sub;
     } else {
       const age = (typeof dl.last_age === 'number') ? dl.last_age : null;
-      const color = (age!=null && age > 120) ? 'var(--yellow)' : 'var(--green)';
+      const color = (age!=null && age > 120) ? 'var(--warn)' : 'var(--on)';
       setStatusMarkup(lvlVal, `<span style="color:${color}">${dl.current}</span>`);
       sub = age!=null ? 'last detection '+fmtSec(age)+' ago' : '';
       detail = [age!=null ? 'Last detection: '+fmtSec(age)+' ago' : '', dl.last_error]
@@ -183,14 +183,14 @@ function updateStatus(d) {
     const profiles = `${df.profiles||0} floor profile(s)`+(exact?`; panel checks ${ck.agree||0}/${exact} right`:'');
     const recheck = df.recheck_warning ? 'Warning: '+df.recheck_warning : '';
     if(!df.enabled){
-      setStatusMarkup(flVal, `<span style="color:var(--text-dim)">disabled</span>`);
+      setStatusMarkup(flVal, `<span style="color:var(--dim)">disabled</span>`);
       updateScanCountdown('s-floor-next',df);
     } else if(df.current==null){
-      setStatusMarkup(flVal, `<span style="color:var(--text-dim)">&#x2014;</span>`);
+      setStatusMarkup(flVal, `<span style="color:var(--dim)">&#x2014;</span>`);
       const detail = [df.last_error, recheck].filter(Boolean).join('; ') || ('Floor not known yet; '+profiles);
       updateScanCountdown('s-floor-next',df,{detail});
     } else {
-      const color = df.stale ? 'var(--yellow)' : 'var(--green)';
+      const color = df.stale ? 'var(--warn)' : 'var(--on)';
       setStatusMarkup(flVal, `<span style="color:${color}">${df.current}${df.stale?'?':''}</span>`);
       updateScanCountdown('s-floor-next',df,{detail:(df.stale?'Stale: the mine no longer matches this floor. ':'')+how+'; '+profiles+(df.last_match?'; '+df.last_match:'')+(recheck?'; '+recheck:'')});
     }
@@ -204,10 +204,10 @@ function updateStatus(d) {
   if(emuVal && document.getElementById('s-emulator-next')){
     const usage = `${Number(emu.uptime_h)||0} h · ${Number(emu.private_gb)||0} GB`;
     setStatusMarkup(emuVal, emu.restarting
-      ? `<span style="color:var(--yellow)">Restarting\u2026</span>`
+      ? `<span style="color:var(--warn)">Restarting\u2026</span>`
       : emu.enabled
-        ? `<span style="color:var(--green)">${usage}</span> <span style="font-size:.7em;color:var(--text-dim)">(${Number(emu.restarts)||0}x)</span>`
-        : `<span style="color:var(--text-dim)">Off</span>`);
+        ? `<span style="color:var(--on)">${usage}</span> <span class="t1 dim">(${Number(emu.restarts)||0}x)</span>`
+        : `<span style="color:var(--dim)">Off</span>`);
     const tile = document.getElementById('s-emulator');
     if(tile) tile.title = `Restart at ${Number(emu.limit_h)||0} h or ${Number(emu.limit_gb)||0} GB private memory`
       + (emu.status ? '\nLast check: '+emu.status : '')
@@ -659,10 +659,10 @@ function _workflowRowHtml(wf, opts){
   /* A workflow whose switch is an activity has no second switch here: the row
      shows the state and leads to the one control (docs/SIMPLIFY_PLAN.md section 3). */
   const activity=opts.toggle&&typeof STRAT_WORKFLOW_ROWS!=='undefined'&&STRAT_WORKFLOW_ROWS[wf.slug];
-  if(activity) controls.push(`<button class="wf-policy${on?' on':''}" type="button" onclick="stratGoto(${jsArg(wf.slug)})" title="${esc(activity.name)} is switched ${esc(activity.where)}" aria-label="${esc(activity.name)}: ${on?'on':'off'}. Change it ${esc(activity.where)}">${on?'On':'Off'} &#x203A;</button>`);
+  if(activity) controls.push(`<button class="wf-policy${on?' on':''}" type="button" onclick="stratGoto(${jsArg(wf.slug)})" title="${esc(activity.name)} is switched ${esc(activity.where)}" aria-label="${esc(activity.name)}: ${on?'on':'off'}. Change it ${esc(activity.where)}">${on?'On':'Off'}${icon('chevron-right')}</button>`);
   else if(opts.toggle) controls.push(_switchHtml(on,'wf_auto:'+wf.slug,'Auto for '+(wf.name||wf.slug),
     'Auto for '+(wf.name||wf.slug)+': '+(on?'on (tap to switch off)':'off (tap to switch on)')));
-  if(opts.run) controls.push(`<button class="btn warn wf-run" type="button" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Run once" aria-label="Run ${name} once">&#x25B6;&#xFE0E;</button>`);
+  if(opts.run) controls.push(`<button class="btn wf-run" type="button" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Run once" aria-label="Run ${name} once">${icon('play')}</button>`);
   return `<div class="${classes.join(' ')}">
     <div class="wf-info"${title?` data-tip title="${esc(title)}"`:''}>
       <div class="wf-name">${name}${status?` <span class="wf-state ${status}">${status}</span>`:''}</div>

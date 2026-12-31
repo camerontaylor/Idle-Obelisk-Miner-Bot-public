@@ -487,10 +487,10 @@ function cboPulseControl(rowId, stepKey, pulse, focusKey){
 function cboClicksControl(rowId, stepKey, extra, focusKey){
   const value = extra && Number.isInteger(extra.clicks) ? extra.clicks : 0;
   return `<span class="cbo-stepper">
-    <button class="run-step" type="button" ${cboAttrs('clicks-minus', rowId, stepKey, focusKey + '-minus')} aria-label="Fewer clicks">&#x2212;</button>
+    <button class="run-step" type="button" ${cboAttrs('clicks-minus', rowId, stepKey, focusKey + '-minus')} aria-label="Fewer clicks">${icon('minus')}</button>
     <input type="number" inputmode="numeric" min="0" max="${cboClicksMax()}" step="1" value="${esc(value)}"
       ${cboAttrs('clicks-input', rowId, stepKey, focusKey)} aria-label="Clicks">
-    <button class="run-step" type="button" ${cboAttrs('clicks-plus', rowId, stepKey, focusKey + '-plus')} aria-label="More clicks">+</button>
+    <button class="run-step" type="button" ${cboAttrs('clicks-plus', rowId, stepKey, focusKey + '-plus')} aria-label="More clicks">${icon('plus')}</button>
   </span>`;
 }
 function cboDronesControl(rowId, stepKey, drones, focusKey){
@@ -532,7 +532,7 @@ function cboPartHtml(rowId, draft, part){
           ${cboAttrs('floor', rowId, key, 'floor-' + rowId + '-' + key)} aria-label="${esc(label)}: from floor"></label>
       <div class="cbo-floor-ctl">${cboPartControl(part, rowId, key, step[part])}</div>
       <button class="cbo-x" type="button" ${cboAttrs('remove-step', rowId, key, 'remove-' + rowId + '-' + key)} data-part="${part}"
-        aria-label="Remove this ${esc(label)} change">&#x2715;</button>
+        aria-label="Remove this ${esc(label)} change">${icon('x')}</button>
     </div>`;
   }).join('');
   const back = part === 'extra'
@@ -599,10 +599,10 @@ function cboDefaultsHtml(){
     <div class="cbo-part-label">Clicks <span class="cbo-hint">${esc(who)}</span></div>
     <div class="cbo-def-line">
       <span class="cbo-stepper">
-        <button class="run-step" type="button" data-act="def-clicks-minus" data-focus="def-clicks-minus" aria-label="Fewer clicks"${dis}>&#x2212;</button>
+        <button class="run-step" type="button" data-act="def-clicks-minus" data-focus="def-clicks-minus" aria-label="Fewer clicks"${dis}>${icon('minus')}</button>
         <input type="number" inputmode="numeric" min="0" max="${cboClicksMax()}" step="1" value="${esc(d.clicks)}"
           data-act="def-clicks-input" data-focus="def-clicks" aria-label="Clicks for every row"${dis}>
-        <button class="run-step" type="button" data-act="def-clicks-plus" data-focus="def-clicks-plus" aria-label="More clicks"${dis}>+</button>
+        <button class="run-step" type="button" data-act="def-clicks-plus" data-focus="def-clicks-plus" aria-label="More clicks"${dis}>${icon('plus')}</button>
       </span>
       <label class="cbo-floor"><span>from floor</span>
         <input type="number" inputmode="numeric" min="1" max="999" step="1" value="${esc(d.clicks_from)}"
@@ -620,7 +620,7 @@ function cboDefaultsHtml(){
 function cboDefActionsHtml(){
   const dis = cboDefBusy ? ' disabled' : '';
   return (cboDefError ? `<div class="cbo-error" role="alert">${esc(cboDefError)}</div>` : '')
-    + (cboDefDirty() ? `<button class="btn" type="button" data-act="def-cancel" data-focus="def-cancel">Discard</button>
+    + (cboDefDirty() ? `<button class="btn quiet" type="button" data-act="def-cancel" data-focus="def-cancel">Discard</button>
       <button class="btn primary" type="button" data-act="def-save" data-focus="def-save"${dis}>Save</button>` : '');
 }
 function cboWarningsHtml(rowId, draft){
@@ -644,20 +644,20 @@ function cboUndoFor(at){
 function cboUndoHtml(at){
   const undo = cboUndoFor(at);
   return undo ? `<div class="cbo-undo" role="status"><span>${esc(undo.text)}</span>
-    <button class="btn" type="button" data-act="undo" data-focus="undo-${esc(at)}">Undo</button></div>` : '';
+    <button class="btn quiet" type="button" data-act="undo" data-focus="undo-${esc(at)}">Undo</button></div>` : '';
 }
 /* Below the settings and always in view: Save and Discard, then Undo. */
 function cboActionsHtml(rowId){
   const dirty = comboDirty(rowId), error = cboErrors[rowId] || '';
   if (!dirty && !error) return cboUndoHtml(rowId);
   return `${error ? `<div class="cbo-error" role="alert">${esc(error)}</div>` : ''}
-    <button class="btn" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}">Discard</button>
+    <button class="btn quiet" type="button" data-act="cancel" data-row="${esc(rowId)}" data-focus="cancel-${esc(rowId)}">Discard</button>
     <button class="btn primary" type="button" data-act="save" data-row="${esc(rowId)}" data-focus="save-${esc(rowId)}">Save</button>`;
 }
 function cboFold(key, label, html){
   const open = cboMore.has(key);
   return `<div class="cbo-fold"><button class="cbo-fold-btn" type="button" data-act="more" data-row="${esc(key)}" data-focus="more-${esc(key)}"
-    aria-expanded="${open}"><span>${esc(label)}</span><span aria-hidden="true">${open ? '\u2212' : '+'}</span></button>
+    aria-expanded="${open}"><span>${esc(label)}</span><span class="cbo-chev">${icon('chevron-down')}</span></button>
     ${open ? html : ''}</div>`;
 }
 function cboBodyHtml(row, draft){
@@ -701,7 +701,7 @@ function cboRowHtml(row){
         ${now && now.text ? `<span class="cbo-now">${esc(now.text)}</span>` : ''}
         ${now && now.backup ? `<span class="cbo-backup">Backup bomb: ${esc(now.backup)}</span>` : ''}
       </span>
-      <span class="cbo-chev" aria-hidden="true">${open ? '\u2212' : '+'}</span>
+      <span class="cbo-chev">${icon('chevron-down')}</span>
     </button>
     ${open ? cboBodyHtml(row, comboDraft(id))
       : cboErrors[id] ? `<div class="cbo-error" role="alert">${esc(cboErrors[id])}</div>` : ''}

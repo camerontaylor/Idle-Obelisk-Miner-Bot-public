@@ -203,19 +203,11 @@ function loadCardStates() {
       for (const [id, collapsed] of Object.entries(cardStates)) {
         if (id === 'wf-demand') {
           const details = document.getElementById('wf-demand');
-          const tog = document.getElementById('tog-wf-demand');
-          if (details && tog) {
-            details.open = !collapsed;
-            tog.textContent = collapsed ? '+' : '−';
-          }
+          if (details) details.open = !collapsed;
           continue;
         }
         const body = document.getElementById('body-'+id);
-        const tog = document.getElementById('tog-'+id);
-        if (body && tog) {
-          body.classList.toggle('collapsed', collapsed);
-          tog.textContent = collapsed ? '+' : '−';
-        }
+        if (body) body.classList.toggle('collapsed', collapsed);
       }
     }
   } catch(e) { /* localStorage not available or corrupted – ignore */ }
@@ -227,10 +219,8 @@ function saveCardStates() {
 
 function toggleCard(id) {
   const body = document.getElementById('body-'+id);
-  const tog = document.getElementById('tog-'+id);
   const collapsed = !body.classList.contains('collapsed');
   body.classList.toggle('collapsed', collapsed);
-  tog.textContent = collapsed ? '+' : '−';
   cardStates[id] = collapsed;
   saveCardStates();
   _syncCardExpanded(id);
@@ -351,8 +341,6 @@ document.addEventListener('DOMContentLoaded', function(){
       const collapsed = !demand.open;
       cardStates['wf-demand'] = collapsed;
       saveCardStates();
-      const tog = document.getElementById('tog-wf-demand');
-      if (tog) tog.textContent = collapsed ? '+' : '−';
     });
   }
   /* Apply initial visibility for gs-info-btn and vis toggles */

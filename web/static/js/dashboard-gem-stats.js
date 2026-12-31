@@ -181,7 +181,7 @@ function showGemStatsHelp(e) {
   ov.className = 'gs-help-overlay';
   ov.onclick = function(ev) { if (ev.target === ov) ov.remove(); };
   ov.innerHTML = '<div class="gs-help-box">'
-    + '<span class="gs-h-close" onclick="this.closest(\'.gs-help-overlay\').remove()">&times;</span>'
+    + '<button type="button" class="gs-h-close" aria-label="Close" onclick="this.closest(\'.gs-help-overlay\').remove()">' + icon('x') + '</button>'
     + '<h3>\uD83D\uDCC8 Freebie-Gems Statistics Guide</h3>'
 
     + '<h4>\uD83D\uDD39 Columns</h4>'

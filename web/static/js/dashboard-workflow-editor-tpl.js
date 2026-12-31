@@ -22,39 +22,11 @@ function _tplSaveOpenFolders(set){
   try { localStorage.setItem(_TPL_OPEN_KEY, JSON.stringify(Array.from(set))); } catch(e) {}
 }
 
-function _ensureTplStyles(){
-  if(document.getElementById('wfe-tpl-picker-styles')) return;
-  const s = document.createElement('style');
-  s.id = 'wfe-tpl-picker-styles';
-  s.textContent = `
-    .wfe-tpl-picker{position:relative;display:block;flex:1;min-width:0}
-    .wfe-tpl-btn{width:100%;text-align:left;font-size:.62rem;padding:3px 6px;background:var(--bg-2,#1a1a1a);color:var(--text,#ddd);border:1px solid var(--border,#333);border-radius:3px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:inherit}
-    .wfe-tpl-btn:hover{border-color:var(--accent,#4a9)}
-    .wfe-tpl-btn.placeholder{color:var(--text-dim,#888)}
-    .wfe-tpl-btn:after{content:' \\25BE';float:right;color:var(--text-dim,#888)}
-    .wfe-tpl-popup{position:absolute;z-index:99999;background:var(--bg-1,#111);border:1px solid var(--border,#444);border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.6);width:380px;max-height:440px;display:flex;flex-direction:column;font-size:.65rem}
-    .wfe-tpl-search{margin:6px 6px 4px;padding:4px 6px;font-size:.65rem;background:var(--bg-2,#1a1a1a);color:var(--text,#ddd);border:1px solid var(--border,#333);border-radius:3px;outline:none}
-    .wfe-tpl-search:focus{border-color:var(--accent,#4a9)}
-    .wfe-tpl-tree{overflow-y:auto;flex:1;padding:0 4px 6px}
-    .wfe-tpl-folder{cursor:pointer;padding:2px 4px;user-select:none;color:#6cf;font-weight:600}
-    .wfe-tpl-folder:hover{background:rgba(255,255,255,.05)}
-    .wfe-tpl-folder .wfe-tpl-caret{display:inline-block;width:12px;color:var(--text-dim,#888)}
-    .wfe-tpl-folder-body{border-left:1px dashed var(--border,#333);margin-left:9px;padding-left:4px}
-    .wfe-tpl-item{cursor:pointer;padding:2px 4px 2px 18px;color:var(--text,#ddd);user-select:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:baseline;gap:8px}
-    .wfe-tpl-item:hover{background:rgba(100,170,255,.12)}
-    .wfe-tpl-item.selected{background:rgba(100,170,255,.25);font-weight:600}
-    .wfe-tpl-item .wfe-tpl-path{color:var(--text-dim,#888);font-size:.56rem;margin-left:auto;overflow:hidden;text-overflow:ellipsis}
-    .wfe-tpl-empty{padding:10px;color:var(--text-dim,#888);font-style:italic;text-align:center}
-  `;
-  document.head.appendChild(s);
-}
-
 function _renderTplPicker(val, attrs){
-  _ensureTplStyles();
   const disp = val ? _tplBasename(val) : '\u2014 select template \u2014';
   const cls = val ? '' : 'placeholder';
   return `<span class="wfe-tpl-picker">`
-    + `<button type="button" class="wfe-tpl-btn ${cls}" onclick="_tplOpenPicker(event,this)" title="${esc(val||'')}">${esc(disp)}</button>`
+    + `<button type="button" class="wfe-tpl-btn ${cls}" onclick="_tplOpenPicker(event,this)" title="${esc(val||'')}"><span>${esc(disp)}</span>${icon('chevron-down')}</button>`
     + `<input type="hidden" ${attrs} value="${esc(val||'')}">`
     + `</span>`;
 }
@@ -64,7 +36,6 @@ function _tplOpenPicker(ev, btn){
   ev.preventDefault();
   if(_tplPickerBtn === btn){ _tplClosePicker(); return; }
   _tplClosePicker();
-  _ensureTplStyles();
   _tplPickerBtn = btn;
   const hidden = btn.parentElement.querySelector('input[type="hidden"]');
   const cur = hidden ? hidden.value : '';
@@ -74,13 +45,11 @@ function _tplOpenPicker(ev, btn){
   document.body.appendChild(popup);
   _tplPickerPopup = popup;
   const rect = btn.getBoundingClientRect();
-  popup.style.left = (rect.left + window.scrollX) + 'px';
+  /* Inside the screen from the start: focusing the search box would scroll a phone sideways. */
+  popup.style.left = Math.max(4, Math.min(rect.left, document.documentElement.clientWidth - popup.offsetWidth - 4)) + window.scrollX + 'px';
   popup.style.top = (rect.bottom + window.scrollY + 2) + 'px';
   requestAnimationFrame(()=>{
     const pr = popup.getBoundingClientRect();
-    if(pr.right > window.innerWidth - 4){
-      popup.style.left = Math.max(4, window.innerWidth - pr.width - 8) + 'px';
-    }
     if(pr.bottom > window.innerHeight - 4){
       const newTop = rect.top + window.scrollY - pr.height - 2;
       if(newTop > window.scrollY + 4) popup.style.top = newTop + 'px';
@@ -102,7 +71,7 @@ function _tplOpenPicker(ev, btn){
 }
 
 function _tplOutsideClick(ev){
-  if(_tplPickerPopup && !_tplPickerPopup.contains(ev.target) && ev.target !== _tplPickerBtn){
+  if(_tplPickerPopup && !_tplPickerPopup.contains(ev.target) && !_tplPickerBtn.contains(ev.target)){
     _tplClosePicker();
   }
 }
@@ -168,7 +137,7 @@ function _tplRenderNode(node, prefix, selectedVal, openSet){
     const fp = prefix ? (prefix + '/' + fn) : fn;
     const open = openSet.has(fp);
     h += `<div class="wfe-tpl-folder" data-path="${esc(fp)}" onclick="_tplToggleFolder(event)">`
-       + `<span class="wfe-tpl-caret">${open?'\u25BE':'\u25B8'}</span> ${esc(fn)}</div>`;
+       + `<span class="wfe-tpl-caret${open?' open':''}">${icon('chevron-right')}</span>${esc(fn)}</div>`;
     h += `<div class="wfe-tpl-folder-body" style="${open?'':'display:none'}">`;
     h += _tplRenderNode(node.folders[fn], fp, selectedVal, openSet);
     h += `</div>`;
@@ -190,7 +159,7 @@ function _tplToggleFolder(ev){
   const newOpen = !isOpen;
   if(body) body.style.display = newOpen ? '' : 'none';
   const caret = folder.querySelector('.wfe-tpl-caret');
-  if(caret) caret.textContent = newOpen ? '\u25BE' : '\u25B8';
+  if(caret) caret.classList.toggle('open', newOpen);
   const fp = folder.dataset.path;
   if(fp){
     const openSet = _tplLoadOpenFolders();

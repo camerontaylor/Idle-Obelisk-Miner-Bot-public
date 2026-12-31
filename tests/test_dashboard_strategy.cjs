@@ -31,6 +31,7 @@ function renderParts(payload) {
   const {els, document} = page();
   const ctx = {document,
                esc, jsArg: JSON.stringify, showToast() {}, fetch() {}, confirm: () => true};
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
   vm.runInContext(`stratRender(${JSON.stringify(payload)})`, ctx);
@@ -93,6 +94,7 @@ function harness(confirmAnswer, mounts, first) {
     onFetch: null,
     replies: [],
   };
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
   vm.runInContext(`stratRender(${JSON.stringify(first || payload())})`, ctx);
@@ -437,6 +439,7 @@ test('the page gives every layout section a mount, repeats Build targets on the 
 
 test('a workflow row whose switch is an activity shows the state and leads to the one control', () => {
   const ctx = {document: {getElementById: () => null}, esc, jsArg: JSON.stringify, localStorage: {getItem: () => null, setItem() {}}};
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
   const status = read('web/static/js/dashboard-status.js');
@@ -462,6 +465,7 @@ test('a workflow row whose switch is an activity shows the state and leads to th
 
 test('the Exp Gain rush row has no switch: it leads to the Exp Gain target', () => {
   const ctx = {document: {getElementById: () => null}, esc, jsArg: JSON.stringify};
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(read('web/static/js/dashboard-strategy.js'), ctx);
   const status = read('web/static/js/dashboard-status.js');
@@ -483,6 +487,7 @@ test('the Arch tab has the plan switches, and a tap sends the explicit value', a
                showToast: (message, isError) => toasts.push({message, isError}), cmd: () => true,
                fetch: (url, options) => { calls.push({url, method: options.method, body: JSON.parse(options.body)});
                  return Promise.resolve({json: async () => ({ok: true, plan: {enabled: false, dry_run: true}, builds: {}, build_names: []})}); }};
+  ctx.icon = name => `<i-${name}></i-${name}>`;
   vm.createContext(ctx);
   vm.runInContext(read('web/static/js/dashboard-arch.js'), ctx);
   vm.runInContext(`renderArchBuilds(${JSON.stringify({plan: {enabled: true, dry_run: false}, builds: {}, build_names: []})})`, ctx);
