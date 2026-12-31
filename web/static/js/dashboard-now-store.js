@@ -31,7 +31,8 @@ function nowFloor(bot,combos){
   const floor=(bot&&bot.detect_floor)||{}, known=floor.enabled&&floor.current!=null;
   return {
     title:known?`Floor ${floor.current}${floor.stale?'?':''}`:'Floor not known yet',
-    why:known&&combos&&combos.now?NOW_ROW_WHY[combos.now.row]||'':'',
+    /* The decision is read on its own, so it can be about the floor before this one. */
+    why:known&&combos&&combos.now&&combos.now.floor===floor.current?NOW_ROW_WHY[combos.now.row]||'':'',
     age:known&&typeof floor.last_age==='number'?floor.last_age:null,
   };
 }
@@ -43,10 +44,12 @@ function nowTargets(rows){
   return {current,next:open.filter(row=>row!==current).slice(0,3),open:open.length};
 }
 
-/* The combo row in use: its name, bomb and drones, or null before the first decision. */
+/* The combo row in use: its name, bomb and drones, or null before the first decision. A
+   forced bomb (prestige) has no row, a paused bot no bomb: then the reason stands alone. */
 function nowCombo(combos){
   const now=combos&&combos.now, row=now&&(combos.rows||[]).find(item=>item.id===now.row);
-  if(!row||!now.auto) return null;
+  if(!now||(!row&&!now.auto&&!now.why)) return null;
+  if(!row||!now.auto) return {label:row?row.label:'',icon:now.auto?comboBombIcon(now.auto,combos):'',text:now.why||comboBombName(now.auto,combos),backup:'',suits:[]};
   const parts=[comboBombName(now.auto,combos),now.pulse?'pulse':'no pulse'];
   if(now.pulse&&now.clicks>0) parts.push(comboPartText('extra',{clicks:now.clicks},combos));
   return {label:row.label,icon:comboBombIcon(now.auto,combos),text:parts.join(' · '),

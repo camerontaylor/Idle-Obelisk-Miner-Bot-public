@@ -117,6 +117,7 @@ function runSet(key,raw){
   if(runSame(value,field.value)) return;
   const previous=field.value;
   runSaving[key]=true;
+  runSaves++;
   runMark(key,'saving');
   fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({[field.section]:{[key]:value}})})
@@ -159,10 +160,12 @@ function runStep(key,delta){
 
 /* Refresh from the bot: first load renders, later loads only update values (another
    browser or a hand edit may have changed them), never while the card is being edited. */
+let runSaves=0;                    /* a read asked before a save may still hold the old value */
 function loadRunSettings(){
   if(runBusy()) return;
+  const saves=runSaves;
   fetch('/api/config/live',{cache:'no-store'}).then(r=>r.json()).then(data=>{
-    if(!data||!Array.isArray(data.fields)||runBusy()) return;
+    if(!data||!Array.isArray(data.fields)||runBusy()||saves!==runSaves) return;
     const same=runFields.length===data.fields.length&&data.fields.every((f,i)=>runFields[i].key===f.key);
     if(!same){renderRunSettings(data.fields);return;}
     for(const fresh of data.fields){

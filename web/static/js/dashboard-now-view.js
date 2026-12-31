@@ -32,7 +32,7 @@ function NowHero({bot,combos,xp,current,loaded}){
       </button><${CostBars} costs=${current.costs} />`
       :loaded?html`<p class="now-why">No target is being worked on.</p>`:null}
     <div class="now-foot">
-      <span>${xp&&xp.fraction!=null&&bot?.detect_level?.current!=null?`${Math.floor(xp.fraction*100)}% through level ${bot.detect_level.current}`:''}</span>
+      <span>${xp&&xp.fraction!=null&&xp.level!=null?`${Math.floor(xp.fraction*100)}% through level ${xp.level}`:''}</span>
       <span>${floor.age==null?'':`Floor read ${fmtAgo(floor.age)} ago`}</span></div>
   </div>`;
 }
@@ -51,7 +51,7 @@ function NowCombo({combos}){
   const combo=nowCombo(combos);
   return html`<${NowCard} title="Bombs and drones" href="#bombs" link="All rows">
     ${combo?html`<div class="now-combo"><${GameIcon} name=${combo.icon} size=${34} />
-        <div class="row-main"><span class="row-name">${combo.label} <span class="chip on">In use</span></span><span class="row-sub">${combo.text}</span></div>
+        <div class="row-main">${combo.label?html`<span class="row-name">${combo.label} <span class="chip on">In use</span></span>`:null}<span class="row-sub">${combo.text}</span></div>
         <span class="now-suits">${combo.suits.map(suit=>suit.icon?html`<img key=${suit.id} class="now-px" src=${`/static/images/game/${encodeURIComponent(suit.icon)}.png`} height="22" alt=${suit.name} title=${suit.name} />`
           :html`<span key=${suit.id} class="chip">${suit.name}</span>`)}</span></div>
       ${combo.backup?html`<p class="now-warn">Backup bomb: ${combo.backup}</p>`:null}`
