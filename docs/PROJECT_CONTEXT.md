@@ -153,8 +153,11 @@ conditions read these values.
   (`emu_grpc.ScreenshotStream`, open only while a slice runs) and taps on the
   frame that shows a crosshair. Every tap has its own proven frame. It needs
   `INPUT_METHOD` grpc, and it never presses the play or rabbit button. It
-  holds the action lock until it is done (15 min at most): other workflows
-  wait, a prestige too. Leaving the Digsite for 1 s ends it for good (the off
+  holds the action lock until it is done: other workflows wait, a prestige
+  too. It finishes by itself, back on the mine, when the "Banked Seconds:"
+  label was there and has been gone for 3 s (owner 2026-12-31). The 15 minutes
+  count from the last drop of the banked number, so they only end a run in
+  which nothing is being spent. Leaving the Digsite for 1 s ends it for good (the off
   switch), as do a pause and a cancel.
   **On while the Digsite shows** (owner 2026-12-29): with the workflow's Auto
   switch on (off by default; also on the Arch tab), the `digsite_open` watcher

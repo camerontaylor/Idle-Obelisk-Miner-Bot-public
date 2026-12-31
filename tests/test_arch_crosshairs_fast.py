@@ -236,6 +236,76 @@ class WatchTests(unittest.TestCase):
         self.assertGreaterEqual(out["taps"], 4)
 
 
+def no_bank(img):
+    """The frame with the "Banked Seconds:" panel gone."""
+    out = img.copy()
+    x1, y1, x2, y2 = xh.BANKED_LABEL_ROI
+    out[y1:y2, x1:x2] = (60, 70, 85)
+    return out
+
+
+class BankTests(unittest.TestCase):
+    """Owner 2026-12-31: finish when "Banked Seconds" is no longer shown."""
+
+    def test_the_label_shows_on_every_saved_frame_with_a_bank(self):
+        seen = 0
+        for path in sorted(DATA.glob("digsite_*.png")):
+            img = cv2.imread(str(path))
+            with self.subTest(path.name):
+                self.assertTrue(xh.shows_banked_label(img))
+                self.assertFalse(xh.shows_banked_label(no_bank(img)))
+                self.assertIsNotNone(xh.find_fast(no_bank(img)))     # still the Digsite
+                seen += 1
+        self.assertGreaterEqual(seen, 5)
+        self.assertEqual(xh.read_banked(frame("digsite_spending_10red.png")), 42788.0)
+        self.assertIsNone(xh.read_banked(no_bank(FOUR)))
+
+    def test_it_ends_when_the_bank_is_spent(self):
+        game = Game((1.0, FOUR), (60.0, no_bank(CLEAR)))
+        self.assertEqual(game.run(), fast.SPENT)
+        self.assertAlmostEqual(game.t - game.t0, 1.0 + fast.BANK_GONE_S, delta=0.1)
+        self.assertNotIn(fast.SPENT, xh.STAYS)                       # it goes back to the mine
+        self.assertNotIn(fast.SPENT, xh.RESUMABLE)
+
+    def test_crosshairs_are_tapped_until_it_ends(self):
+        game = Game((0.5, CLEAR), (60.0, no_bank(only((0, 1)))))
+        self.assertEqual(game.run(), fast.SPENT)
+        self.assertGreater(game.taps[-1][0], 2.0)
+
+    def test_toasts_over_the_label_do_not_end_it(self):
+        gone = no_bank(CLEAR)
+        game = Game(*[(0.9, gone), (0.1, CLEAR)] * 5)
+        self.assertEqual(game.run(), "the time was up")
+
+    def test_a_digsite_that_never_showed_a_bank_runs_on(self):
+        self.assertEqual(Game((5.0, no_bank(CLEAR))).run(), "the time was up")
+
+    def test_frames_that_do_not_prove_the_digsite_do_not_count_as_empty(self):
+        game = Game((0.5, CLEAR), (0.9, OTHER), (0.5, CLEAR))
+        self.assertEqual(game.run(), "the time was up")
+
+    def run_session(self, game, values):
+        with mock.patch.object(xh, "_open_digsite", lambda *a, **k: FOUR), \
+                mock.patch.object(fast, "_active_device", lambda: game.active), \
+                mock.patch.object(xh, "read_banked", side_effect=values), \
+                mock.patch("features.ui_nav.back_to_mine", lambda *a, **k: "mine"):
+            return xh.session(None, None, None, game.logs.append, minutes=0.1, now=lambda: game.t,
+                              watch=lambda out, why: fast.watch(out, why, game.tap, game.logs.append,
+                                                                open_stream=game.stream, now=lambda: game.t))
+
+    def test_the_time_limit_restarts_while_the_bank_drops(self):
+        falling = Game((12.0, CLEAR), (5.0, no_bank(CLEAR)))         # 6 s limit
+        out = self.run_session(falling, iter(range(9000, 0, -300)))
+        self.assertEqual((out["ended"], out["ended_on"]), (fast.SPENT, "mine"))
+        self.assertGreater(out["seconds"], 12)
+        idle = Game((12.0, CLEAR))
+        out = self.run_session(idle, iter([9000.0] * 99))
+        self.assertEqual(out["ended"], "the time was up")
+        self.assertLess(out["seconds"], 7)
+        unread = Game((12.0, CLEAR))
+        self.assertLess(self.run_session(unread, iter([None] * 99))["seconds"], 7)
+
+
 class OnTheDigsiteTests(unittest.TestCase):
     """Owner 2026-12-29: the mode is on while the Digsite shows. A session
     started by the `digsite_open` watcher opens and closes nothing."""

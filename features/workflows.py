@@ -1251,7 +1251,8 @@ def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
     However if the screen navigates away, it can fully abort." So one session
     holds the action lock to its end, a waiting workflow (a prestige too) waits,
     and nothing resumes it. Leaving the Digsite by hand is the off switch;
-    a pause and a cancel end it as well.
+    a pause and a cancel end it as well. Owner 2026-12-31: it finishes by
+    itself when the "Banked Seconds:" label is gone.
 
     Owner 2026-12-29: with Auto on, the `digsite_open` watcher starts it while
     the Digsite shows. Such a run does not open the page and, when the screen

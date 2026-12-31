@@ -25,7 +25,7 @@ const ARCH_BUILD_WHY={
   depth:'most likely to pass the highest stage reached'};
 const ARCH_XHAIRS=[
   {slug:'arch_crosshairs_fast',name:'Fast',auto:true,
-   why:'taps between two frames of the shared loop; with Auto on it runs while you have the Digsite open'},
+   why:'taps between two frames of the shared loop and finishes when the banked seconds are spent; with Auto on it runs while you have the Digsite open'},
   {slug:'arch_crosshairs',name:'Slice',
    why:'holds the action lock for its whole slice'}];
 let _archTimer=null, _archBusy=false, _archRead=null, _archReadAt=0;

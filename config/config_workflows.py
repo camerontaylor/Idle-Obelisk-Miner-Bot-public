@@ -850,7 +850,7 @@ WORKFLOWS = {
     # the `digsite_open` watcher (the Digsite showing, the action lock free)
     # starts it within a second, ahead of the queue. Run still opens the page.
     'arch_crosshairs_fast': {
-        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. It holds the action lock until its time is up, and every other workflow waits, a prestige too. TO STOP IT, leave the Digsite: a second later it ends for good. A pause, a cancel or a failed tap also ends it. WITH AUTO ON it starts by itself whenever you open the Digsite by hand and stops when you leave it, without opening or closing any page; after its time is up it goes back to the mine',
+        'description': 'The crosshair mode at full speed, for spending banked seconds: it subscribes to the emulator\'s frames over gRPC and taps a crosshair a few ms after the frame that shows it. Needs INPUT_METHOD grpc. It does NOT press the play or rabbit button: start the spending yourself on the Digsite. IT FINISHES BY ITSELF when the banked seconds are spent (the "Banked Seconds" message has been gone for 3 s) and goes back to the mine, so it can be left running. It holds the action lock until then, and every other workflow waits, a prestige too. The time limit counts from the last drop of the bank: it only ends a run where nothing is being spent. TO STOP IT, leave the Digsite: a second later it ends for good. A pause, a cancel or a failed tap also ends it. WITH AUTO ON it starts by itself whenever you open the Digsite by hand and stops when you leave it, without opening or closing any page; when the bank is spent or its time is up it goes back to the mine',
         'enabled_default': False,
         'triggers': [{'watcher': 'digsite_open', 'cooldown_s': 5.0, 'priority': 'urgent',
                       'expires_s': 10}],
@@ -861,7 +861,7 @@ WORKFLOWS = {
         'order': 99,
         'steps': [
             {'type': 'arch_crosshairs_fast', 'minutes': 15,
-             'note': 'parks on the Digsite for up to 15 min; nothing else runs meanwhile'},
+             'note': 'until the banked seconds are spent, or 15 min without the bank dropping; nothing else runs meanwhile'},
         ],
     },
     'currency_panel': {

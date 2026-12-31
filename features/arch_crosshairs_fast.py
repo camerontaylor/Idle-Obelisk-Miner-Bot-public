@@ -18,6 +18,13 @@ reasons and the way back to the mine are the session's. Differences:
   its crosshair stays, the tap is repeated at growing intervals (`xh.due`,
   shared with the basic mode).
 
+Owner 2026-12-31: "have that automatically finish when the 'Banked seconds'
+message is no longer present. (So it can be left running until done.)" The mode
+ends when the label was there and has been gone for BANK_GONE_S, and goes back
+to the mine. The time limit counts from the last drop of the bank, so a large
+one is spent to its end, while a Digsite where nobody started the spending still
+gives the bot back. A session that never saw the label is not ended by this.
+
 What remains is not ours to remove: the emulator delivers a frame ~4 ms after
 it was drawn, and the game reads touches once per frame. One finger can tap
 once per `xh.HOLD_MS` + `xh.GAP_MS`, which only matters with several crosshairs at once.
@@ -31,7 +38,12 @@ POLL_S = 0.25                  # how often a stop is noticed without a frame
 # Off the Digsite this long: somebody left. In 2,207 recorded frames the label
 # dropped out 7 times while the tab was open, each time for one frame (< 0.9 s).
 LEFT_S = 1.0
-DEFAULT_MINUTES = 15.0         # 54,000 banked seconds at 60 a second
+DEFAULT_MINUTES = 15.0         # without the bank dropping
+# The label gone this long, on frames that prove the Digsite: the bank is empty.
+# Reward toasts slide over it; in the 2026-12-27 recording each for one frame (< 0.9 s).
+BANK_GONE_S = 3.0
+BANK_READ_S = 5.0              # how often the number is read (3.5 ms) for the time limit
+SPENT = "the banked seconds are spent"
 
 
 def unavailable():
@@ -75,6 +87,9 @@ def watch(out, why_stop, tap, log, open_stream=_open_stream, now=time.time):
     tapped = {}                # (col, row) -> (time of the last tap, taps so far)
     reaction = []              # frame drawn -> tap call, s
     stale = 0
+    banked = False             # the label was seen: its end is the end
+    gone_since = None          # first frame of the current stretch without it
+    bank, bank_read_at = None, 0.0
     try:
         with open_stream() as stream:
             number, last_frame, proven_at = 0, now(), now()
@@ -100,6 +115,20 @@ def watch(out, why_stop, tap, log, open_stream=_open_stream, now=time.time):
                         return xh.LEFT
                     continue
                 proven_at = last_frame
+                if xh.shows_banked_label(img):
+                    banked, gone_since = True, None
+                    if last_frame - bank_read_at >= BANK_READ_S:
+                        bank_read_at = last_frame
+                        value = xh.read_banked(img)
+                        if value is not None:
+                            if bank is not None and value < bank:
+                                out["clock"] = last_frame      # it is being spent
+                            bank = value
+                elif banked:
+                    if gone_since is None:
+                        gone_since = last_frame
+                    elif last_frame - gone_since >= BANK_GONE_S:
+                        return SPENT
                 ready = xh.due(hits, tapped, ts)
                 if not ready:
                     continue
