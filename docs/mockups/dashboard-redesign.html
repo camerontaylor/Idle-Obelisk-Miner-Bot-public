@@ -243,7 +243,7 @@ document.addEventListener('click', e => {
   if(b.dataset.tag){ const [a, x] = b.dataset.tag.split(':'), i = S.tags.indexOf(x); S.tags.splice(i, 1); if(a === 'up') S.tags.splice(i - 1, 0, x); return draw(); }
   if(b.dataset.tagpick){ const x = b.dataset.tagpick; S.draft = S.draft.includes(x) ? S.draft.filter(y => y !== x) : [...S.draft, x]; return tagNumbers(); }
   if('save' in b.dataset){ if(S.draft) S.tags = S.draft; $('sheet').close(); return draw(); }
-  if('pick' in b.dataset){ if(b.dataset.pick !== 'many') b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', false)); return b.setAttribute('aria-pressed', b.dataset.pick !== 'many' || b.getAttribute('aria-pressed') !== 'true'); }
+  if('pick' in b.dataset){ if(b.dataset.pick === 'many' && b.getAttribute('aria-pressed') !== 'true' && b.parentElement.querySelectorAll('[aria-pressed="true"]').length >= 3) return toast('Three drones at most. Take one off first.'); if(b.dataset.pick !== 'many') b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', false)); return b.setAttribute('aria-pressed', b.dataset.pick !== 'many' || b.getAttribute('aria-pressed') !== 'true'); }
   if('close' in b.dataset) return $('sheet').close();
   if(b.dataset.sheet){ const [k, i] = b.dataset.sheet.split(':'); $('sheet').innerHTML = SHEETS[k](+i) + '<div class="foot"><button class="btn quiet" data-close>Cancel</button><button class="btn" data-save>Save</button></div>'; S.draft = k === 'tags' ? S.tags.slice() : null; if(S.draft) tagNumbers(); return $('sheet').showModal(); }
   if(b.dataset.toast) return toast(b.dataset.toast);
@@ -252,9 +252,10 @@ document.addEventListener('click', e => {
   if(b.dataset.view) S.view = b.dataset.view;
   if(b.dataset.seg || b.dataset.view){ draw(); scrollTo(0, 0); }
 });
-$('sheet').addEventListener('click', e => { if(e.target === $('sheet')) $('sheet').close(); });
+$('sheet').addEventListener('click', e => { const r = $('sheet').getBoundingClientRect(); if(e.target === $('sheet') && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $('sheet').close(); });
 const [v, sub] = location.hash.slice(1).split('/');
-if(VIEWS[v]){ S.view = v; if(sub) S[v === 'plan' ? 'plan' : 'act'] = sub; }
+const SUBS = {plan:['run','targets','bombs','arch'], activity:['workflows','log','report']};
+if(Object.hasOwn(VIEWS, v)){ S.view = v; if((SUBS[v] || []).includes(sub)) S[v === 'plan' ? 'plan' : 'act'] = sub; }
 draw();
 </script>
 <style>@media(min-width:1100px){.phone-only{display:none}}</style>
