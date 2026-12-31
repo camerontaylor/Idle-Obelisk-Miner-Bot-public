@@ -843,7 +843,10 @@ unknown screen ends the read and closes the menus):
 
 1. mine -> main menu (450,1508) -> Archaeology tile (167,700); the page opens
    on its Upgrades tab (if the list does not show, it taps the Upgrades tab
-   label, never Digsite, Idols or the locked tab);
+   label, never Digsite, Idols or the locked tab). If the stats popup is
+   already open (the game keeps it open between visits, and nothing else on
+   the page works under it), it is read at once and closed with its icon
+   (2026-12-30);
 2. stats popup: the coloured-blocks icon at (147,155) (owner 2026-12-20), read
    all 25 values, then the same icon again to close it;
 3. drags the Upgrades list to the top ("Stat Points: N" at y 235), reads the
@@ -874,6 +877,14 @@ a file without that field has positional, unreliable names), `fragments`
 `complete`.
 Anything that did not read is listed in `failed` and left out (never zero);
 `complete` is true only when nothing failed.
+Cards are the exception since 2026-12-30 (owner: "the read of basic stats
+should still update even when reading cards errors. Use last good for cards"):
+what did not read on the Cards page is listed in `card_failed`, `cards` then
+holds the previous read's cards with this read's named cards on top, and
+`cards_read_at` names the read the rest came from. Such a read is still
+`complete`. A card the game has newly added is in no earlier read, so it is
+missing from `cards` until its template is cut (`tools/cut_arch_cards.py`), and
+the optimizer understates the build meanwhile; `card_failed` is the sign.
 
 **Hidden rows.** Maxed rows are not drawn (row 9 Flat Damage +1 since
 2026-12-13). On 2026-12-20 only rows 3, 4, 5, 20, 21, 22 and 23 were on screen;

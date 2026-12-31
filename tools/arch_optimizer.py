@@ -117,7 +117,8 @@ CARDS = {'dirt1': 3, 'dirt2': 3, 'dirt3': 3,
          'epic3': 2,               # first seen 2026-12-28 (level 65, stage 53), gold
          'leg1': 3, 'leg2': 1,
          'leg3': 2,                # first seen 2026-12-29 (level 67, stage 57), gold
-         'myth1': 2, 'myth2': 1}
+         'myth1': 2, 'myth2': 1,
+         'myth3': 1}               # first seen 2026-12-29 17:28 (level 67, stage 60), silver
 # Skill-tree "Block Bonker" nodes, hand-set (the game screens the bot reads do
 # not show them). Engine externals 12/13/14: damage and max stamina +1% per
 # level per highest stage, Speed Mod Gain +15 flat per level. Level 1 in each
@@ -178,7 +179,14 @@ def profile_from_game(path, use_cards=False):
         raise ValueError("this read file predates cards named by art (no cards_named_by_art marker); "
                          "its card names are positional. Run the Archaeology read again before --game-cards")
     if cards and use_cards:
-        prof['CARDS'] = cards
+        # A read whose card failures are in `failed` had no earlier read to
+        # stand on, so its cards are short: the hand-set levels fill in for
+        # what it could not name. Otherwise the read is the whole set and
+        # replaces them (apply_profile).
+        short = [f for f in data.get('failed') or [] if f.startswith(('card ', 'cards:'))]
+        prof['CARDS'] = {**CARDS, **cards} if short else cards
+        if short:
+            notes.append("the read's cards are incomplete: hand-set levels kept for the cards it did not name")
     elif cards:
         if named_by_art:
             notes.append("the read's card levels are ignored; CARDS stays hand-set. --game-cards uses them")
@@ -197,6 +205,8 @@ def profile_from_game(path, use_cards=False):
         notes.append(f"rows matched by a loose pattern (check): {data['tentative_rows']}")
     for f in data.get('failed') or []:
         notes.append(f"not read: {f}")
+    for f in data.get('card_failed') or []:
+        notes.append(f"card not read, levels of {data.get('cards_read_at', '?')} kept: {f}")
     notes.append(f"AXOLOTL stays hand-set ({AXOLOTL}); the game screens do not show the skin rank")
     return prof, data.get('popup') or {}, notes
 
@@ -204,7 +214,14 @@ def profile_from_game(path, use_cards=False):
 def apply_profile(prof):
     g = globals()
     for key, value in (prof or {}).items():
-        if isinstance(g.get(key), dict):
+        if key == 'CARDS':
+            # A read names every card the account owns, so its cards replace
+            # the hand-set ones: a card absent from the read is not owned
+            # there (review, PR #294: a read from before Mythic III would
+            # otherwise be simulated with the default myth3).
+            g[key].clear()
+            g[key].update(value)
+        elif isinstance(g.get(key), dict):
             g[key].update(value)       # entries the read missed keep their hand-set value
         else:
             g[key] = value

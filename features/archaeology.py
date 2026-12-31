@@ -31,6 +31,7 @@ Text: core/mono_text.py (the game's monospaced pixel font; glyphs cut by
 tools/cut_arch_glyphs.py). A value that does not read is recorded as failed,
 never as zero. Callers hold the action lock (this navigates).
 """
+import json
 import re
 import shutil
 import time
@@ -57,6 +58,8 @@ UPGRADES_TAB_TPL = TPL + "upgrades_tab_tpl.png"
 UPGRADES_TAB_ROI = (280, 1415, 470, 1475)
 STATS_BUTTON_TPL = TPL + "stats_button_tpl.png"       # the coloured-blocks icon (closed state)
 STATS_BUTTON_ROI = (95, 110, 200, 205)
+STATS_BUTTON_XY = (147, 157)            # the same icon while the popup is open: it is drawn
+                                        # differently then (template 0.51), so it is tapped by position
 POPUP_TPL = TPL + "popup_tpl.png"                     # "Archaeology Level" (first popup row)
 POPUP_ROI = (80, 212, 330, 262)
 CARD_ODDS_TPL = TPL + "card_odds_tpl.png"             # identifies the Cards page (never tapped)
@@ -111,6 +114,10 @@ CARD_MIN_SCORE = 0.79                    # held out: right min 0.827, wrong max 
 CARD_MIN_LEAD = 0.10                     # held out: smallest right-over-second margin 0.119
 CARD_FRAME_VAL = 120                     # tile test: left frame strip mean V (real 153.8-232.3, empty 4.5-85.8)
 CARD_ROW_CUT_OFF = "cards: Archaeology row cut off"
+SECTION_BAR_X = (228, 258)               # right end of a section title bar, past the longest title
+SECTION_BAR_BGR = (81, 80, 105)          # its fill ("Archaeology" and "Fish", 2026-12-30)
+SECTION_BAR_TOL = 12
+SECTION_BAR_MIN_H = 20                   # the fill is 35 rows high
 CARD_END_UNSEEN = "cards: end of the Archaeology section not seen"
 CARD_END_STILL_DRAGS = 2                 # drags in a row that move nothing: the list end, not one dropped drag
 
@@ -125,9 +132,16 @@ OUT_DIR = BASE_DIR / "temp" / "archaeology"
 # account's highest stage has unlocked it counts as `cap` (owner 2026-12-20
 # brief: row 9 hides at 25; the others are assumed to behave the same).
 ROWS = (
-    {"row": 3, "kind": "gem", "text": "MaxStamina+2,StaminaModChance+0.05%"},
-    {"row": 4, "kind": "gem", "text": "ArchaeologyExpGain+5%,ExpModChance+0.05%"},
-    {"row": 5, "kind": "gem", "text": "FragmentGain+2%,LootModChance+0.05%"},
+    # The gem rows hide once maxed too (2026-12-30: row 3 left the list after
+    # 47/50 and row 5 after 15/25, and the stats popup moved by exactly the
+    # missing levels: Loot Mod Chance 12.50% -> 13%). `gem_cap` is the engine's
+    # INTERNAL_UPGRADE_CAPS, and not `cap`, because the level box of a gem row
+    # shows the smaller of that and Archaeology level + 4 (1/48 at level 44):
+    # see _cap. Row 4 has not been seen to hide yet.
+    {"row": 3, "kind": "gem", "text": "MaxStamina+2,StaminaModChance+0.05%", "gem_cap": 50, "hidden_max": True},
+    {"row": 4, "kind": "gem", "text": "ArchaeologyExpGain+5%,ExpModChance+0.05%", "gem_cap": 25,
+     "hidden_max": True},
+    {"row": 5, "kind": "gem", "text": "FragmentGain+2%,LootModChance+0.05%", "gem_cap": 25, "hidden_max": True},
     {"row": 20, "kind": "fragment", "text": "FlatDamage+2,SuperCritChance+0.35%", "cap": 25,
      "hidden_max": True, "stage": 9},
     # Rows 21-23 hide once maxed, like the older ones (row 23 maxed and gone
@@ -624,6 +638,29 @@ def _cards_present(img, y, first_col=0):
                if _card_present(img, CARD_X0 + round(c * CARD_DX_NUM / CARD_DX_DEN), y))
 
 
+def next_section_top(img, below):
+    """Top of the first section title bar under row `below`, or None.
+
+    The Cards page lists its sections one under the other, and "Fish" comes
+    after Archaeology. Cards are found by their frame alone, so once the 18th
+    card had filled the second row (2026-12-29 17:28) the Fish cards were
+    taken for a third Archaeology row behind an empty cell and every read
+    failed with "card 19: looks empty, but 2 card(s) follow it". A title
+    bar is a block of one flat colour from the left edge; its right end,
+    beyond the title text, is all fill."""
+    x1, x2 = SECTION_BAR_X
+    strip = img[max(0, below):VIEW_BOTTOM, x1:x2].astype(int)
+    if strip.size == 0:
+        return None
+    flat = (abs(strip - SECTION_BAR_BGR).max(axis=2) <= SECTION_BAR_TOL).all(axis=1)
+    run = 0
+    for i, hit in enumerate(flat):
+        run = run + 1 if hit else 0
+        if run >= SECTION_BAR_MIN_H:
+            return max(0, below) + i - run + 1
+    return None
+
+
 def read_cards(img, need_end=False):
     """({card: level}, [failed]) from a Cards page frame showing the whole
     Archaeology section, or (None, [reason]).
@@ -673,7 +710,9 @@ def read_cards(img, need_end=False):
     section whose next row is not in view, whether its last row is full or
     not, returns (None, [CARD_END_UNSEEN]) instead of an answer that could be
     short, so the caller scrolls on. Without it that answer is given: only for
-    a frame known to show the end of the list, or a labelled one.
+    a frame known to show the end of the list, or a labelled one. The title of
+    the next section (next_section_top) ends the section as well: rows at or
+    under it belong to that section, and with it in view the end is seen.
 
     The sprite is drawn the same at every level, checked on com1, epic1, dirt3
     and leg1 (gold and rainbow) and epic2 (silver and gold). Not seen: one card
@@ -685,6 +724,12 @@ def read_cards(img, need_end=False):
     top = m["y"] + CARD_DY
     if top + CARD_H > VIEW_BOTTOM:
         return None, [CARD_ROW_CUT_OFF]
+    # the next section's title, when in view: no Archaeology row reaches it,
+    # and seeing it is seeing the end of the section
+    end = next_section_top(img, top)
+
+    def in_section(row_y):
+        return end is None or row_y + CARD_H <= end
     templates = _card_templates()
     ordered = sorted(templates.items())
     cells = []
@@ -697,7 +742,9 @@ def read_cards(img, need_end=False):
             if not _card_present(img, x, y):
                 full = False
                 later = _cards_present(img, y, col + 1)
-                if y + CARD_ROW_DY + CARD_H <= VIEW_BOTTOM:
+                if not in_section(y + CARD_ROW_DY):
+                    pass
+                elif y + CARD_ROW_DY + CARD_H <= VIEW_BOTTOM:
                     later += _cards_present(img, y + CARD_ROW_DY)
                 elif need_end:
                     return None, [CARD_END_UNSEEN]
@@ -732,6 +779,8 @@ def read_cards(img, need_end=False):
         if not full:
             break
         next_y = y + CARD_ROW_DY
+        if not in_section(next_y):
+            break
         if next_y + CARD_H > VIEW_BOTTOM:
             if need_end:
                 return None, [CARD_END_UNSEEN]
@@ -753,10 +802,19 @@ def read_cards(img, need_end=False):
     return out, failed
 
 
-def engine_upgrades(rows, highest_stage):
+def _cap(spec, arch_level):
+    """The level at which a row is maxed and hidden, None when not known."""
+    if "gem_cap" in spec:
+        return None if arch_level is None else min(spec["gem_cap"], int(arch_level) + 4)
+    return spec.get("cap")
+
+
+def engine_upgrades(rows, highest_stage, arch_level=None):
     """({engine row: level}, [rows assumed maxed], [failed]) from the merged
     row readings. A hidden_max row that was not seen counts as its cap once
-    the highest stage has unlocked it; other rows not seen are failures.
+    the highest stage has unlocked it; other rows not seen are failures. A gem
+    row's cap depends on the Archaeology level (_cap), so without the level
+    from the stats popup an unseen gem row stays a failure.
     While a row on screen was not identified (its text did not match), any
     unseen row could be that one, so nothing is inferred from absence: the
     unseen hidden_max rows are failures too (review, PR #123)."""
@@ -765,15 +823,18 @@ def engine_upgrades(rows, highest_stage):
     out, assumed, failed = {}, [], []
     for spec in ROWS:
         row = spec["row"]
+        hidden = spec.get("hidden_max") and _cap(spec, arch_level) is not None
         if row in seen and seen[row].get("level") is not None:
             out[row] = seen[row]["level"]
+        elif not hidden:
+            failed.append(f"upgrade row {row} not read")
         elif spec.get("hidden_max") and row not in seen and highest_stage is not None \
                 and highest_stage >= spec.get("stage", 0) and unknown:
             failed.append(f"upgrade row {row} not seen; not assumed maxed while {unknown} row(s) on "
                           "screen are unidentified")
         elif spec.get("hidden_max") and row not in seen and highest_stage is not None \
                 and highest_stage >= spec.get("stage", 0):
-            out[row] = spec["cap"]
+            out[row] = _cap(spec, arch_level)
             assumed.append(row)
         elif spec.get("hidden_max") and highest_stage is not None and highest_stage < spec.get("stage", 0):
             out[row] = 0
@@ -836,6 +897,8 @@ def _upgrades_visible(img):
 
 
 def _read_popup(screen, tap, sleep, data, log, cancelled):
+    if data.get("popup"):
+        return                                  # found open on arrival and read then
     img = screen()
     if not _on_arch(img) or popup_open(img):
         raise ReadError("not on the Archaeology page before the stats popup")
@@ -851,6 +914,22 @@ def _read_popup(screen, tap, sleep, data, log, cancelled):
         if not _on_arch(img) or popup_open(img):
             raise ReadError("unexpected screen after the stats popup button")
         return
+    _take_popup(screen, tap, sleep, data, log, cancelled, (bx, by))
+
+
+def close_popup(screen, tap, sleep, log, cancelled=None):
+    """Close a stats popup that was open on arrival (arch_apply: the stat
+    panels and the buy boxes are not to be trusted under it)."""
+    log("[ARCH] the stats popup was already open: closed")
+    tap(*STATS_BUTTON_XY)
+    _img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and not popup_open(i), 2.0, cancelled=cancelled)
+    if not ok:
+        raise ReadError("the stats popup was open and did not close with a tap on its button")
+
+
+def _take_popup(screen, tap, sleep, data, log, cancelled, button):
+    """Read the open stats popup and close it with its own icon at `button`."""
+    bx, by = button
     sleep(0.3)                                  # let the popup finish drawing
     img = screen()
     if not popup_open(img):
@@ -1009,7 +1088,7 @@ def _read_cards(screen, tap, swipe, sleep, data, log, cancelled):
         if still < CARD_END_STILL_DRAGS:
             failed = failed + [CARD_END_UNSEEN]
     data["cards"] = cards
-    data["failed"] += failed
+    data["card_failed"] += failed
     log(f"[ARCH] cards: {cards} after {scrolls} scroll(s)")
 
 
@@ -1025,6 +1104,7 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
     data = {"version": 1, "read_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when)), "ts": when,
             "cards_named_by_art": True, "complete": False, "failed": [], "popup": {}, "popup_text": {}, "split": None,
             "stat_points_unspent": None, "rows": [], "locked_stages": [], "fragments": {}, "cards": None,
+            "card_failed": [], "cards_read_at": None,
             "frames_dir": None, "_frames": [], "_unknown_glyph": False}
     result = {"ok": False, "path": None, "data": data, "error": None, "ended_on": None}
     page = ui_nav.where(screen())
@@ -1035,6 +1115,15 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
             return result
     try:
         img = _open_from_menu(screen, tap, sleep, ARCH_TILE_TPL, _on_arch, "Archaeology", cancelled)
+        if popup_open(img):
+            # The game keeps the stats popup open between visits, and while it
+            # is open the page shows no tab body and the Upgrades tab does not
+            # answer. Found so on 2026-12-30 14:58 (opened by hand, presumably):
+            # every read from then on ended with "left the Archaeology Upgrades
+            # list while scrolling up" before it had read anything. The popup
+            # is what the read came for, so take it now and close it.
+            log("[ARCH] the stats popup was already open: read first, then closed")
+            _take_popup(screen, tap, sleep, data, log, cancelled, STATS_BUTTON_XY)
         img, ok = _poll(screen, sleep, lambda i: _on_arch(i) and _upgrades_visible(i), 1.5, cancelled=cancelled)
         if not ok:
             tab = _find(img, UPGRADES_TAB_TPL, UPGRADES_TAB_ROI)
@@ -1063,11 +1152,22 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
                 raise ReadError("Archaeology Upgrades list did not show, even at the top")
         _read_popup(screen, tap, sleep, data, log, cancelled)
         _read_list(screen, swipe, sleep, data, log, cancelled)
-        if cards:
-            _read_cards(screen, tap, swipe, sleep, data, log, cancelled)
     except Exception as exc:
         result["error"] = str(exc) if isinstance(exc, ReadError) else f"{type(exc).__name__}: {exc}"
         data["failed"].append(f"aborted: {result['error']}")
+    try:
+        # The cards are a second page reached from the mine, so they are read
+        # whatever became of the stats, and a card that does not read never
+        # costs the stats (owner 2026-12-30): see _settle_cards.
+        if cards:
+            if cancelled and cancelled():
+                raise ReadError("cancelled")    # recorded: cards not read are never "freshly read"
+            if result["error"] and ui_nav.back_to_mine(screen, tap, sleep, log) != "mine":
+                raise ReadError("not back on the mine before the Cards page")
+            _read_cards(screen, tap, swipe, sleep, data, log, cancelled)
+    except Exception as exc:
+        data["card_failed"].append("aborted: " + (str(exc) if isinstance(exc, ReadError)
+                                                  else f"{type(exc).__name__}: {exc}"))
     finally:
         try:
             page = ui_nav.where(screen())
@@ -1078,6 +1178,16 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
         result["ended_on"] = page
         if page != "mine":
             log(f"[ARCH] did not get back to the mine (ended on {page})")
+    # Stats first: earlier cards stand in only for a read that has stats. A
+    # read with none is not worth keeping for its cards (review, PR #294: with
+    # both pages failed, carried-over cards made an empty read look usable and
+    # it replaced a good latest.json).
+    has_stats = bool(data["popup"] or data["rows"] or data["split"])
+    if cards and has_stats:
+        _settle_cards(data, _last_read(out_dir), log)
+    else:
+        data["failed"] += data["card_failed"]
+        data["card_failed"] = []
     finish(data)
     frames, dropped_unknown = data.pop("_frames", []), data.pop("_unknown_glyph", False)
     if dropped_unknown or needs_frames(data):
@@ -1086,12 +1196,69 @@ def read_all(screen, tap, swipe, sleep, log, cancelled=None, now=None, out_dir=N
             log(f"[ARCH] frames of this read saved for the glyph set: {data['frames_dir']}")
         except Exception as exc:        # a diagnostic must never cost the read
             log(f"[ARCH] could not save the frames: {type(exc).__name__}: {exc}")
-    if data["popup"] or data["rows"] or data["split"] or data["cards"]:
+    if has_stats or data["cards"]:
         result["path"] = str(save(data, now=when, out_dir=out_dir))
-        result["ok"] = True
-    elif result["error"] is None:
+    # ok means the stats were read. Cards alone are kept in their timestamped
+    # file, but the read failed and latest.json stays (see _usable).
+    result["ok"] = has_stats
+    if not has_stats and result["error"] is None:
         result["error"] = "nothing read"
     return result
+
+
+def _last_read(out_dir=None):
+    path = (Path(out_dir) if out_dir else OUT_DIR) / "latest.json"
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _cards_are_whole(read) -> bool:
+    """May this earlier read's cards stand in for a missed one? Only a clean
+    card read, or one completed from a clean one, has `cards_read_at`. Reads
+    from before that key (2026-12-30) say it in `failed`."""
+    if not read or not read.get("cards") or not read.get("cards_named_by_art"):
+        return False
+    if "cards_read_at" in read:
+        return bool(read["cards_read_at"])
+    return not any(str(f).startswith(("card ", "cards:", "aborted")) for f in read.get("failed") or [])
+
+
+def _settle_cards(data, previous, log=lambda m: None):
+    """Decide which card levels this read stands on (owner 2026-12-30: "the
+    read of basic stats should still update even when reading cards errors.
+    Use last good for cards").
+
+    A clean card read stands as it is and stamps `cards_read_at`. Otherwise
+    the cards of the last read are kept, each replaced by this read's level
+    where this read named the card - a name is only given with a clear lead
+    and never twice, so those are safe - and `cards_read_at` stays at the time
+    of the read the rest came from. What did not read is listed in
+    `card_failed`, which the dashboard shows, and no longer in `failed`: the
+    stats are complete without it and the optimizer runs on them.
+
+    What this costs: a card the game adds is in no earlier read, so it is left
+    out until its template is cut, and a search in that time understates the
+    build (the 16th card halved the depth tail on 2026-12-28). `card_failed`
+    is the only sign of that. With no earlier cards at all the failures go to
+    `failed` as before: there is nothing to stand on. An earlier read whose
+    own cards were incomplete counts as none."""
+    failed = data.get("card_failed") or []
+    if not failed:
+        data["cards_read_at"] = data.get("read_at")
+        return
+    if not _cards_are_whole(previous):
+        data["failed"] += failed
+        data["card_failed"] = []
+        return
+    kept = dict(previous["cards"])
+    kept.update(data.get("cards") or {})
+    data["cards"] = kept
+    data["cards_read_at"] = previous.get("cards_read_at") or previous.get("read_at")
+    log(f"[ARCH] cards: {len(failed)} thing(s) not read, levels of {data['cards_read_at']} kept for the rest")
 
 
 def finish(data):
@@ -1106,7 +1273,7 @@ def finish(data):
         data["failed"].append(r.get("failed")
                               or f"unidentified row {r['kind']} {r['text']!r} {r['box']!r}")
     if data.get("rows"):
-        engine, assumed, failed = engine_upgrades(data["rows"], data["highest_stage"])
+        engine, assumed, failed = engine_upgrades(data["rows"], data["highest_stage"], data["arch_level"])
         data["engine_upgrades"] = {str(k): v for k, v in sorted(engine.items())}
         data["assumed_max"] = assumed
         data["failed"] += failed
@@ -1128,7 +1295,7 @@ def needs_frames(data):
     """True when something did not read: a failure, or an unknown glyph ("?")
     in any text kept, even in a row that was still identified (read_all also
     counts texts _merge dropped: unreadable locked rows, repeated rows)."""
-    if data.get("failed"):
+    if data.get("failed") or data.get("card_failed"):
         return True
     texts = list((data.get("popup_text") or {}).values())
     for r in data.get("rows") or []:
@@ -1169,9 +1336,11 @@ def save_frames(frames, data, now=None, out_dir=None) -> Path:
 
 
 def _usable(data) -> bool:
-    """True when a read carries anything at all. An aborted read carries
-    nothing: no rows, no popup, no cards, no balances."""
-    return any((data or {}).get(key) for key in ("rows", "popup", "cards", "fragments", "split"))
+    """True when a read carries stats. An aborted read carries none: no rows,
+    no popup, no balances. Cards alone do not count since the Cards page is
+    read after a stats abort too (2026-12-30): a read of only cards must not
+    replace the stats of the last good one."""
+    return any((data or {}).get(key) for key in ("rows", "popup", "fragments", "split"))
 
 
 def save(data, now=None, out_dir=None) -> Path:

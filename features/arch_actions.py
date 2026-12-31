@@ -654,6 +654,9 @@ def apply_plan(screen, tap, swipe, sleep, log, plan=None, cancelled=None, now=No
     try:
         img = arch._open_from_menu(screen, tap, sleep, arch.ARCH_TILE_TPL, arch._on_arch,
                                    "Archaeology", cancelled)
+        if arch.popup_open(img):
+            # left open by hand, it kept the tab body empty (2026-12-30)
+            arch.close_popup(screen, tap, sleep, log, cancelled)
         img, ok = arch._poll(screen, sleep, lambda i: arch._on_arch(i) and arch._upgrades_visible(i),
                              1.5, cancelled=cancelled)
         if not ok:
