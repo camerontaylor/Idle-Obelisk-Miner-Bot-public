@@ -116,6 +116,10 @@ class ResourcesTests(unittest.TestCase):
         self.assertEqual((bombs["exp"]["value"], bombs["plenty"]["value"]), (14519, 1200))
         self.assertAlmostEqual(bombs["plenty"]["age_s"], 40, delta=1)
 
+    def test_the_icon_of_a_target_cost(self):
+        self.assertEqual([resources.icon_of(name) for name in ("gems", "gold", "Blood-Onyx", "Jungle veins", "MVPD-1988", None)],
+                         ["gems", "gold", "blood_onyx_bar", "jungle_veins", None, None])
+
     def test_every_named_resource_has_its_icon(self):
         icons = {"gold", "gems", "xp"} | {"bomb_" + slug for slug, _name in resources.BOMBS}
         for tab, rows in currency_panel.TAB_ROWS.items():

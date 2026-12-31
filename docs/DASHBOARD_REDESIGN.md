@@ -1,6 +1,6 @@
 # Dashboard redesign
 
-Status: design and plan final, 2026-12-31. PR 1 is built; the rest is not. The clickable mockup is
+Status: design and plan final, 2026-12-31. PRs 1 and 3 are built; the rest is not. The clickable mockup is
 [mockups/dashboard-redesign.html](mockups/dashboard-redesign.html): open it in a
 browser from this checkout. It uses the icons in `web/static/images/game/`, holds
 sample data and sends no request.
@@ -158,7 +158,7 @@ has read since it started (the balances are not kept across a restart; gold and 
 Done when the stylesheet has only the token sizes and each view was compared
 before and after at 390 and 1440 px.
 
-### PR 3: Targets in Preact
+### PR 3: Targets in Preact (built 2027-01-01)
 
 - Vendor `standalone.umd.js` with its licence.
 - Split `dashboard-targets.js` into `dashboard-targets-store.js` and
@@ -173,6 +173,20 @@ before and after at 390 and 1440 px.
 Done when it passes with real pointer events in the preview: drag, type during a
 poll, one tap on Save. **Decision point:** if it reads better than what it replaced,
 Now, Run and Bombs are also written in Preact. Otherwise they stay plain.
+
+**As built.** The stepper delay is gone: steppers exist only in the sheet, where Save
+sends. While a number is dragged the rows shift with a transform, because moving their
+elements would end the pointer's hold; the order changes on the drop.
+
+**Result of the decision point: use it for Now, Run and Bombs.** It is not shorter:
+386 lines became 495, with the sheets, the search and the new drag. It is easier to
+follow. Gone are the per-row markup cache, the hand-written matching of rows to
+elements, the check for a field being edited, the stepper timers and their flush, the
+list of values on their way and the 100 ms retry of a redraw. Left are the finger hold and
+the request order, both in the store and tested without a browser. The gain comes from
+drafts and changing lists, so Bombs profits most, Run less, and Now mainly because it
+shares the target components. Views that only show text (Log, Report, Resources) gain
+nothing and should stay as they are.
 
 ### PR 4: navigation and Now
 

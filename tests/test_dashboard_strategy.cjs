@@ -502,7 +502,8 @@ test('every button that runs a workflow now uses the workflow row\'s own run', (
   /* S3c: no second "run now" command beside wf_run:<slug>. The detect_*_now
      commands the bot still accepts have no button. */
   const sources = ['web/templates/index.html', 'web/static/js/dashboard-arch.js', 'web/static/js/dashboard-resources.js',
-                   'web/static/js/dashboard-status.js', 'web/static/js/dashboard-core.js', 'web/static/js/dashboard-targets.js',
+                   'web/static/js/dashboard-status.js', 'web/static/js/dashboard-core.js', 'web/static/js/dashboard-targets-store.js',
+                   'web/static/js/dashboard-targets-view.js',
                    'web/static/js/dashboard-strategy.js', 'web/static/js/dashboard-run.js'].map(read).join('\n');
   assert.doesNotMatch(sources, /cmd\(\s*['"`][a-z_]+_now['"`]/);
   const runs = [...sources.matchAll(/cmd\(\s*(?:jsArg\()?['"`](wf_run:[a-z_]*)/g)].map(m => m[1]);

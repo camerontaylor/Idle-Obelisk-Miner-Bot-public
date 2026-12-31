@@ -560,7 +560,7 @@ class QueueTest(_Files):
         with mock.patch.object(game_data, "balance", side_effect=lambda r, **k: have.get(r)):
             self.assertEqual(targets.purchase_held(target_queue.find("platinize_statues")), "")
             store.update("world_3_monument", {"mode": "collect_and_buy"})
-            self.assertIn("held for world_3_monument (gems", targets.purchase_held(target_queue.find("platinize_statues")))
+            self.assertIn("held for World 3 Monument (gems", targets.purchase_held(target_queue.find("platinize_statues")))
             store.update("world_3_monument", {"mode": "collect_only"})
             have["Valley veins"] = 1e6                          # but its veins are kept for it
             self.assertIn("Valley veins", targets.purchase_held(target_queue.find("platinize_statues")))

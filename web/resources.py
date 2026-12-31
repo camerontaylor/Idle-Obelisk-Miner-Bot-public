@@ -102,6 +102,20 @@ def _panel_rows(tab, data):
     return rows
 
 
+def icon_of(name):
+    """The icon (web/static/images/game/) of a target's cost, or None. A cost in
+    ore is paid in bars."""
+    from features import game_data
+    key = str(name or "").strip().lower()
+    if key in ("gold", "gems"):
+        return key
+    source = game_data.resource_source(name)
+    if source is None:
+        return None
+    _tab, slug, field = source
+    return f"{slug}_bar" if field == "bars" else slug
+
+
 def build_resources(now=None):
     from features import game_data, zodiac
     from features.currency_panel import READABLE

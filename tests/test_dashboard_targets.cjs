@@ -1,172 +1,290 @@
 // Run with: node --test tests/test_dashboard_targets.cjs
-// The Targets view: what a change sends, the order it saves, and that rows stay put while in use.
+// The store of the Targets page: what a change sends, the order it saves, drafts, and when rows may change.
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
-const source = readFileSync(join(__dirname, '../web/static/js/dashboard-targets.js'), 'utf8');
-const format = readFileSync(join(__dirname, '../web/static/js/dashboard-format.js'), 'utf8');
-const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const source = readFileSync(join(__dirname, '../web/static/js/dashboard-targets-store.js'), 'utf8');
+const tick = () => new Promise(resolve => setTimeout(resolve));
+const plain = value => JSON.parse(JSON.stringify(value));
 
-const row = (upgrade, over) => ({upgrade, label: upgrade, enabled: true, level: 5, mode: 'collect_and_buy',
+const row = (upgrade, over) => ({upgrade, label: upgrade.toUpperCase(), enabled: true, level: 5, mode: 'collect_and_buy',
   every_prestige: true, level_this_prestige: null, take_turns: null, bombs_to_start: 1700, start_at_floor: null,
   farm_floor: null, skip_if_floor_locked: false, when_done: {}, ore: null, note: '', per_prestige: true, cap: 13,
   current_level: 2, status: 'queued', status_text: '', costs: [], wanted_level: 13, ...over,
-  defaults: {level: 13, mode: 'collect_and_buy', bombs_to_start: 1700, level_this_prestige: null, take_turns: null}});
+  defaults: {level: 13, mode: 'collect_and_buy', bombs_to_start: 1700, level_this_prestige: null, take_turns: null,
+    start_at_floor: null, farm_floor: null, when_done: {}, note: '', enabled: true, every_prestige: true, skip_if_floor_locked: false}});
 
-function view(rows, fetchReply) {
-  const sent = [], toasts = [];
-  const context = vm.createContext({esc, fmtAgo: s => Math.round(s/3600)+' h', setTimeout, clearTimeout, console, confirm: () => true,
-    showToast: (text, bad) => toasts.push([text, !!bad]),
-    document: {activeElement: null, getElementById: () => null, querySelectorAll: () => []},
-    fetch: (url, options) => { sent.push([options.method, url, JSON.parse(options.body)]);
-      return fetchReply ? fetchReply() : Promise.resolve({json: () => ({ok: true, targets: rows})}); }});
-  vm.runInContext(format, context);
+/* `reply(method, url, body)` returns the answer's data, or a promise of it; without one every change works. */
+async function open(rows, reply) {
+  const h = {rows, reply, sent: [], said: [], asked: [], answer: true, draws: 0};
+  const context = vm.createContext({console, fetch: async (url, options) => {
+    if (!options.method) return {json: async () => (h.poll ? h.poll() : {ok: true, targets: h.rows, catalog: h.catalog || []})};
+    const body = JSON.parse(options.body);
+    h.sent.push([options.method, url, body]);
+    const data = h.reply ? await h.reply(options.method, url, body) : {ok: true, targets: h.rows};
+    return {json: async () => data};
+  }});
   vm.runInContext(source, context);
-  const drawn = context.drawn = [];
-  vm.runInContext("tgtRender=()=>{drawn.push('render');};tgtShow=data=>{drawn.push(data.mark||'show');};", context);
-  context.rows = rows;
-  vm.runInContext('tgtRows=rows', context);
-  return {sent, toasts, drawn, context, run: code => vm.runInContext(code, context)};
+  context.hooks = {ask: text => { h.asked.push(text); return h.answer; }, say: (text, bad) => h.said.push([text, !!bad])};
+  h.store = vm.runInContext('createTargetsStore(hooks)', context);
+  h.store.subscribe(() => h.draws++);
+  h.names = () => h.store.get().rows.map(r => r.upgrade);
+  h.sheet = () => h.store.get().sheet;
+  await h.store.load();
+  return h;
 }
 
-test('a change sends only its field; an unchanged or default value sends nothing', async () => {
-  const v = view([row('a')]);
-  await v.run("tgtSave('a','level',7)");
-  await v.run("tgtSave('a','level',5)");
-  await v.run("tgtSave('a','bombs_to_start',null)");
-  await v.run("tgtSave('a','level',null)");
-  await v.run("tgtSave('a','current_level',4)");
-  assert.deepEqual(v.sent, [['PATCH','/api/targets/a',{level:7}], ['PATCH','/api/targets/a',{level:null}],
-                            ['PUT','/api/targets/a/progress',{level:4}]]);
-});
-
-test('typed values are checked before they are sent', async () => {
-  const v = view([row('a')]);
-  const input = (field, kind, value) => {
-    v.context.input = {value, dataset: {upgrade: 'a', field, kind}};
-    return v.run('tgtInput(input)');
+test('Save sends one PATCH with only the fields that differ; null for a default; the counted level goes on its own', async () => {
+  const h = await open([row('a')]);
+  const save = async draft => {
+    h.store.openTarget('a');
+    for (const [field, value] of Object.entries(draft)) h.store.edit(field, value);
+    await h.store.save();
+    assert.equal(h.sheet(), null);
   };
-  await input('level', 'int', '2.5');
-  await input('when_done', 'json', '{oops');
-  assert.equal(v.sent.length, 0);
-  assert.equal(v.toasts.filter(t => t[1]).length, 2);
-  await input('farm_floor', 'int', ' 70 ');
-  await input('when_done', 'json', '{"stars":{"STAR_PRIORITY":["deepest"]}}');
-  assert.deepEqual(v.sent.map(s => s[2]), [{farm_floor: 70}, {when_done: {stars: {STAR_PRIORITY: ['deepest']}}}]);
+  await save({level: '7'});
+  await save({level: '5'});                                       // the saved value
+  await save({bombs_to_start: ''});                               // already the default
+  await save({level: ''});
+  await save({current_level: '4'});
+  await save({current_level: ''});                                // it has no default
+  await save({level: '9', mode: 'buy_only', enabled: false, note: ' x ', farm_floor: ''});
+  assert.deepEqual(h.sent, [['PATCH', '/api/targets/a', {level: 7}], ['PATCH', '/api/targets/a', {level: null}],
+    ['PUT', '/api/targets/a/progress', {level: 4}],
+    ['PATCH', '/api/targets/a', {level: 9, mode: 'buy_only', enabled: false, note: 'x'}]]);
 });
 
-test('reordering the open targets leaves the done ones in their places', async () => {
-  const v = view([row('a'), row('done1', {status: 'done'}), row('b'), row('c'), row('done2', {status: 'done'})]);
-  await v.run("tgtMove('c',-99)");
-  await v.run("tgtMove('c',-1)");                                 // already first: nothing to save
-  assert.deepEqual(v.sent, [['POST','/api/targets/order',{order: ['c','done1','a','b','done2']}]]);
+test('typed values are checked before they are sent, and the sheet says what is wrong', async () => {
+  const h = await open([row('a')]);
+  h.store.openTarget('a');
+  for (const [field, value, message] of [['level', '2.5', /whole number/], ['when_done', '{oops', /expected/], ['when_done', '[1]', /expected/]]) {
+    h.store.edit(field, value);
+    await h.store.save();
+    assert.match(h.sheet().error, message);
+    assert.equal(h.sheet().draft[field], value);
+    h.store.edit(field, '');
+    assert.equal(h.sheet().error, '');
+  }
+  assert.equal(h.sent.length, 0);
+  h.store.change({draft: {}});
+  h.store.edit('farm_floor', ' 70 ');
+  h.store.edit('when_done', '{"stars":{"STAR_PRIORITY":["deepest"]}}');
+  await h.store.save();
+  assert.deepEqual(h.sent.map(s => s[2]), [{farm_floor: 70, when_done: {stars: {STAR_PRIORITY: ['deepest']}}}]);
 });
 
-test('no redraw while a finger is down, a field is edited or a save runs; a failed save ends the wait', async () => {
-  const v = view([row('a')], () => Promise.reject(new TypeError('offline')));
-  assert.equal(v.run('tgtBusy()'), false);
-  assert.equal(v.run('tgtPointerDown=true;tgtBusy()'), true);
-  v.run('tgtPointerDown=false');
-  v.context.document.activeElement = {tagName: 'INPUT', closest: () => ({})};
-  assert.equal(v.run('tgtBusy()'), true);
-  v.context.document.activeElement = null;
-  const saving = v.run("tgtSave('a','level',7)");
-  assert.equal(v.run('tgtBusy()'), true);
+test('a draft survives polls; untouched fields follow the bot', async () => {
+  const h = await open([row('a')]);
+  h.store.openTarget('a');
+  h.store.edit('level', '7');
+  h.rows = [row('a', {level: 6, current_level: 3})];
+  await h.store.load();
+  assert.equal(h.sheet().draft.level, '7');
+  assert.equal(h.sheet().row.current_level, 3);
+  await h.store.save();
+  assert.deepEqual(h.sent, [['PATCH', '/api/targets/a', {level: 7}]]);
+});
+
+test('a failed Save keeps the sheet and its draft, shows why, and the next Save works', async () => {
+  const h = await open([row('a')], async () => { throw new TypeError('offline'); });
+  h.store.openTarget('a');
+  h.store.edit('level', '7');
+  await h.store.save();
+  assert.deepEqual([h.sheet().error, h.sheet().saving, h.sheet().draft.level], ['offline', false, '7']);
+  h.reply = () => ({ok: false, error: 'refused'});
+  await h.store.save();
+  assert.equal(h.sheet().error, 'refused');
+  h.reply = null;
+  await h.store.save();
+  assert.equal(h.sheet(), null);
+  assert.equal(h.sent.length, 3);
+});
+
+test('while a Save runs, edits and a second Save are refused; one closed meanwhile reports as a message', async () => {
+  let answer;
+  const h = await open([row('a'), row('b')], () => new Promise(resolve => { answer = resolve; }));
+  h.store.openTarget('a');
+  h.store.edit('level', '7');
+  const saving = h.store.save();
+  h.store.edit('level', '8');
+  h.store.save();
+  await tick();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sheet().draft.level, '7');
+  h.store.close();
+  h.store.openTarget('b');
+  answer({ok: false, error: 'refused'});
   await saving;
-  assert.equal(v.run('tgtBusy()'), false);
-  assert.deepEqual(v.toasts, [['Not changed: offline', true]]);
+  assert.deepEqual([h.sheet().upgrade, h.sheet().error], ['b', '']);        // the other sheet is left alone
+  assert.deepEqual(h.said, [['Not changed: refused', true]]);
 });
 
-test('an answer that comes while the rows are in use is drawn once they are free', async () => {
-  const input = {tagName: 'INPUT', closest: () => ({})};
-  const holds = [v => { v.run('tgtPointerDown=true'); return () => v.run('tgtPointerDown=false'); },
-                 v => { v.context.document.activeElement = input; return () => { v.context.document.activeElement = null; }; }];
-  for (const hold of holds) for (const ok of [true, false]) {
+test('a target another client removed while its sheet is open: the sheet stays, says so and sends nothing', async () => {
+  const h = await open([row('a'), row('b')]);
+  h.store.openTarget('a');
+  h.store.edit('level', '7');
+  h.rows = [row('b')];
+  await h.store.load();
+  assert.deepEqual([h.sheet().gone, h.sheet().row.label, h.sheet().draft.level], [true, 'A', '7']);
+  await h.store.save();
+  assert.equal(h.sent.length, 0);
+  h.rows = [row('a'), row('b')];                                  // put back
+  await h.store.load();
+  assert.equal(h.sheet().gone, false);
+});
+
+test('moving a target leaves the done and the off ones in their places', async () => {
+  const h = await open([row('a'), row('done1', {status: 'done'}), row('b'), row('off1', {status: 'off'}), row('c'), row('done2', {status: 'done'})]);
+  const moved = h.store.moveTo('c', 0);
+  assert.deepEqual(h.names(), ['c', 'done1', 'a', 'off1', 'b', 'done2']);        // shown at once
+  h.rows = plain(h.store.get().rows);
+  await moved;
+  await h.store.moveBy('c', -1);                                  // already first: nothing to save
+  await h.store.moveBy('off1', 1);                                // not in the order
+  assert.deepEqual(h.sent, [['POST', '/api/targets/order', {order: ['c', 'done1', 'a', 'off1', 'b', 'done2']}]]);
+});
+
+test('Move to top goes past the off targets and saves the draft first', async () => {
+  const h = await open([row('off1', {status: 'off'}), row('done1', {status: 'done'}), row('a'), row('b')]);
+  h.store.openTarget('b');
+  h.store.edit('level', '7');
+  h.store.edit('current_level', '3');
+  await h.store.moveToTop();
+  assert.deepEqual(h.sent, [['PATCH', '/api/targets/b', {level: 7}], ['PUT', '/api/targets/b/progress', {level: 3}],
+    ['POST', '/api/targets/order', {order: ['b', 'done1', 'off1', 'a']}]]);
+  assert.equal(h.sheet(), null);
+});
+
+test('an order that is not saved goes back and says so', async () => {
+  const h = await open([row('a'), row('b')], () => ({ok: false, error: 'refused'}));
+  const moving = h.store.moveTo('b', 0);
+  assert.deepEqual(h.names(), ['b', 'a']);
+  await moving;
+  assert.deepEqual(h.names(), ['a', 'b']);
+  assert.deepEqual(h.said, [['Order not saved: refused', true]]);
+});
+
+test('a move back during a save is sent too, after the first', async () => {
+  const answers = [], h = await open([row('a'), row('b')], () => new Promise(resolve => answers.push(resolve)));
+  const moves = [h.store.moveBy('b', -1), h.store.moveBy('b', -1), h.store.moveBy('b', 1)];
+  await tick();
+  assert.deepEqual(h.sent.map(s => s[2].order), [['b', 'a']]);
+  answers[0]({ok: true, targets: [row('b'), row('a')]});
+  await tick();
+  assert.deepEqual(h.sent.map(s => s[2].order), [['b', 'a'], ['a', 'b']]);
+  assert.deepEqual(h.names(), ['a', 'b']);                        // the first answer does not flash
+  answers[1]({ok: true, targets: [row('a'), row('b')]});
+  await Promise.all(moves);
+  assert.deepEqual(h.names(), ['a', 'b']);
+});
+
+test('an answer that comes while a finger is down is shown once it lifts, also after a failure', async () => {
+  for (const ok of [true, false]) {
     let answer;
-    const v = view([row('a')], () => new Promise(resolve => { answer = resolve; }));
-    const free = hold(v), saving = v.run("tgtSave('a','level',7)");
-    await new Promise(resolve => setTimeout(resolve));
-    answer({json: () => ok ? {ok, mark: 'latest', targets: []} : {ok, error: 'refused'}});
-    await saving;
-    await new Promise(resolve => setTimeout(resolve, 150));
-    assert.deepEqual([...v.drawn], []);
-    free();
-    await new Promise(resolve => setTimeout(resolve, 150));
-    assert.deepEqual([...v.drawn], [ok ? 'latest' : 'render']);
+    const h = await open([row('a'), row('b')], () => new Promise(resolve => { answer = resolve; }));
+    const moving = h.store.moveTo('b', 0);
+    await tick();
+    h.store.hold('finger');
+    h.store.hold('drag');
+    const shown = h.store.get().rows;
+    answer(ok ? {ok, targets: [row('new')]} : {ok, error: 'refused'});
+    await moving;
+    await h.store.load();                                         // no poll either
+    assert.equal(h.store.get().rows, shown);
+    h.store.release('drag');
+    assert.equal(h.store.get().rows, shown);
+    h.store.release('finger');
+    assert.deepEqual(h.names(), ok ? ['new'] : ['a', 'b']);
   }
 });
 
-test('costs show what is known: both amounts, the balance alone, an old reading, or the name', () => {
-  const v = view([]), text = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  const cost = (resource, over) => ({resource, have: null, need: null, met: null, last: null, age_s: null, ...over});
-  const draw = (...costs) => { v.context.r = row('a', {costs}); return v.run('tgtCosts(r)'); };
-  assert.equal(text(draw(cost('Tin', {have: 5e12, need: 1e13, met: false}))), 'Tin 5.00e12 / 10.0e12');
-  assert.equal(text(draw(cost('Tin', {have: 5e12}), cost('Ransomite'))), 'Tin 5.00e12 Ransomite');
-  assert.ok(!draw(cost('Tin', {have: 5e12})).includes('tgt-bar'));                 // no cost, nothing to fill
-  const old = draw(cost('Lapis', {last: 3.6e16, age_s: 7200}), cost('Quartz', {need: 1e13, last: 3.6e16, age_s: 7200}));
-  assert.equal(text(old), 'Quartz 36.0e15, 2 h ago / 10.0e12 Lapis 36.0e15, 2 h ago');
-  assert.equal((old.match(/tgt-old/g) || []).length, 2);
-  assert.ok(old.includes('width:0%') && !old.includes('met'));                     // an old reading never counts as met
-  assert.equal(text(draw(cost('Tin', {need: 1e13}))), 'Tin ? / 10.0e12');
+test('a poll asked before a change does not bring the old list back', async () => {
+  const h = await open([row('a')]);
+  let polled;
+  h.poll = () => new Promise(resolve => { polled = resolve; });
+  const polling = h.store.load();
+  await tick();
+  h.rows = [row('a', {level: 7})];
+  h.store.openTarget('a');
+  h.store.edit('level', '7');
+  await h.store.save();
+  polled({ok: true, targets: [row('a')], catalog: []});
+  await polling;
+  assert.equal(h.store.get().rows[0].level, 7);
+});
+
+test('an unreadable list keeps the last rows and shows the error', async () => {
+  const h = await open([row('a')]);
+  h.poll = () => ({ok: false, targets: [], error: 'line 3'});
+  await h.store.load();
+  assert.deepEqual([h.names(), h.store.get().error], [['a'], 'line 3']);
+});
+
+test('steppers start at the shown or the empty value and stop at the lowest', async () => {
+  const h = await open([row('a')]);
+  h.store.openTarget('a');
+  const step = (...args) => { h.store.step(...args); return h.sheet().draft[args[0]]; };
+  assert.equal(step('level', 1, '5', 13), '6');
+  assert.equal(step('level', -1, '1', 13), '1');
+  assert.equal(step('level_this_prestige', 1, '', 5), '6');
+  assert.equal(step('farm_floor', 1, '', 'auto'), '1');
+  assert.equal(step('current_level', -1, '0', '?'), '0');
+});
+
+test('Mark as done asks, sends a goal still in the draft first, and not the counted level', async () => {
+  const h = await open([row('a', {wanted_level: 28})]);
+  h.store.openTarget('a');
+  h.answer = false;
+  await h.store.markDone();
+  assert.equal(h.sent.length, 0);
+  h.answer = true;
+  await h.store.markDone();
+  assert.deepEqual(h.sent, [['PUT', '/api/targets/a/progress', {done: true}]]);
+  h.store.openTarget('a');
+  h.store.edit('level', '11');
+  h.store.edit('current_level', '3');
+  await h.store.markDone();
+  assert.deepEqual(h.sent.slice(1), [['PATCH', '/api/targets/a', {level: 11}], ['PUT', '/api/targets/a/progress', {done: true}]]);
+  h.reply = () => ({ok: false, error: 'refused'});
+  h.store.openTarget('a');
+  h.store.edit('level', '12');
+  await h.store.markDone();
+  assert.equal(h.sent.length, 4);                                 // the goal was refused: not marked as done
+  assert.equal(h.sheet().error, 'refused');
+});
+
+test('Remove asks first', async () => {
+  const h = await open([row('a')]);
+  h.store.openTarget('a');
+  h.answer = false;
+  await h.store.remove();
+  assert.equal(h.sent.length, 0);
+  h.answer = true;
+  h.rows = [];
+  await h.store.remove();
+  assert.deepEqual([h.sent, h.sheet(), h.names()], [[['DELETE', '/api/targets/a', {}]], null, []]);
 });
 
 test('adding a target sends a current level only when one was typed', async () => {
-  for (const [typed, level] of [['', undefined], ['0', 0], ['4', 4]]) {
-    const v = view([]);
-    const fields = {'tgt-add-upgrade': 'a', 'tgt-add-level': '9', 'tgt-add-current': typed, 'tgt-add-where': 'end'};
-    v.context.document.getElementById = id => ({value: fields[id]});
-    v.run("tgtCatalog=[{upgrade:'a',label:'A',cap:9,needs_ore:false,level_from_game:false}]");
-    await v.run('addTarget()');
-    assert.equal(v.sent.length, 1);                             // one request: never listed at a wrong level
-    assert.equal(v.sent[0][2].current_level, level);
-  }
-});
-
-test('an edit back to the shown value during a save is sent too, after the first', async () => {
-  const answers = [], v = view([row('a')], () => new Promise(resolve => answers.push(resolve)));
-  const tick = () => new Promise(resolve => setTimeout(resolve)), ok = {json: () => ({ok: true, targets: []})};
-  const saves = [v.run("tgtSave('a','level',7)"), v.run("tgtSave('a','level',7)"), v.run("tgtSave('a','level',5)")];
-  await tick();
-  assert.deepEqual(v.sent.map(s => s[2]), [{level: 7}]);
-  answers[0](ok);
-  await tick();
-  assert.deepEqual(v.sent.map(s => s[2]), [{level: 7}, {level: 5}]);
-  answers[1](ok);
-  await Promise.all(saves);
-  assert.equal(v.run('tgtSent.size'), 0);
-});
-
-test('mark as done sends the whole target; a done row is not offered it', async () => {
-  const v = view([row('a', {wanted_level: 28})]);
-  v.context.r = v.context.rows[0];
-  assert.ok(v.run('tgtOptions(r)').includes('Mark as done'));
-  await v.run("tgtClick({target: {closest: () => ({dataset: {act: 'done', upgrade: 'a'}})}})");
-  assert.deepEqual(v.sent, [['PUT', '/api/targets/a/progress', {done: true}]]);
-  v.run("tgtRows[0].level=9");                                  // a goal still held by a stepper
-  v.context.input = {value: '11', dataset: {upgrade: 'a', field: 'level'}, parentElement: null};
-  v.run("tgtTimers['a/level']={input,timer:setTimeout(()=>{},9e4)}");
-  await v.run("tgtClick({target: {closest: () => ({dataset: {act: 'done', upgrade: 'a'}})}})");
-  await new Promise(resolve => setTimeout(resolve, 20));        // the two writes go one after the other
-  assert.deepEqual(v.sent.slice(1), [['PATCH', '/api/targets/a', {level: 11}],   // the goal first
-                                     ['PUT', '/api/targets/a/progress', {done: true}]]);
-  assert.equal(v.run('Object.keys(tgtTimers).length'), 0);
-  v.context.r = row('a', {status: 'done'});
-  assert.ok(!v.run('tgtOptions(r)').includes('Mark as done'));
-});
-
-test('a row shows its level, chips and escaped text; per-prestige options only where they apply', () => {
-  const v = view([]);
-  v.context.r = row('a', {label: '<b>', status_text: "farming floor 70 for ['Volcano veins']", take_turns: 5,
-    costs: [{resource: 'Tin', have: 5e12, need: 1e13, met: false}]});
-  const html = v.run('tgtRowHtml(r,1)');
-  assert.ok(html.includes('&lt;b&gt;') && !html.includes('<b><b>'));
-  assert.ok(html.includes('farming floor 70 for Volcano veins'));
-  assert.ok(html.includes('5 at a time') && html.includes('every prestige') && html.includes('5.00e12 / 10.0e12'));
-  assert.ok(v.run('tgtOptions(r)').includes('Level for this run only'));
-  v.context.r = row('p', {per_prestige: false});
-  assert.ok(!v.run('tgtOptions(r)').includes('Level for this run only'));
-  v.context.r = row('c', {ore: 'Tin', per_prestige: false});
-  assert.ok(!v.run('tgtOptions(r)').includes('Collect only'));
+  const item = {upgrade: 'a', label: 'A', cap: 9, needs_ore: false, level_from_game: false, costs: []};
+  const h = await open([]);
+  const add = async (pick, draft) => {
+    h.sent.length = 0;
+    h.store.openAdd();
+    h.store.change({pick});
+    for (const [field, value] of Object.entries(draft)) h.store.edit(field, value);
+    await h.store.add();
+    assert.equal(h.sent.length, 1);                               // one request: never listed at a wrong level
+    return h.sent[0][2];
+  };
+  assert.deepEqual(await add(item, {}), {upgrade: 'a', level: 9});
+  assert.deepEqual(await add(item, {current_level: '0', first: true}), {upgrade: 'a', level: 9, current_level: 0, position: 0});
+  assert.deepEqual(await add(item, {current_level: '4', level: '6'}), {upgrade: 'a', level: 6, current_level: 4});
+  assert.deepEqual(await add({...item, cap: 1}, {}), {upgrade: 'a'});
+  assert.deepEqual(await add({...item, needs_ore: true}, {ore: 'Tin'}), {upgrade: 'a', ore: 'Tin'});
+  h.reply = () => ({ok: false, error: 'no such ore'});
+  await add({...item, needs_ore: true}, {ore: 'Tun'});
+  assert.deepEqual([h.sheet().error, h.sheet().draft.ore], ['no such ore', 'Tun']);
 });

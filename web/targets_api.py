@@ -27,7 +27,11 @@ targets_bp = Blueprint("targets_api", __name__)
 
 def _payload():
     from features import target_queue
-    return {"ok": True, "targets": target_queue.describe(), "error": store.error()}
+    from web.resources import icon_of
+    rows = target_queue.describe()
+    for row in rows:
+        row["costs"] = [{**cost, "icon": icon_of(cost["resource"])} for cost in row["costs"]]
+    return {"ok": True, "targets": rows, "error": store.error()}
 
 
 def _check_level(level):

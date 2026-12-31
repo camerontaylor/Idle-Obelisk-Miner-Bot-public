@@ -29,8 +29,10 @@ test('template: balanced markup, seven views with tabs, both pause buttons and e
   assert.ok(scripts.length >= 19);                                              // every module, each with the asset version
   for (const src of scripts) assert.ok(existsSync(join(__dirname, '../web/static', src)), src);
   assert.doesNotMatch(html, /(src|href)="https?:/);                             // loads without internet access
-  assert.equal(createHash('sha384').update(readFileSync(join(__dirname, '../web/static/vendor/socket.io-4.7.5.min.js'))).digest('base64'),
-    '2huaZvOR9iDzHqslqwpR87isEmrfxqyWOF7hr7BY6KG0+hVKLoEXMPUJw3ynWuhO');       // the published file, unchanged
+  for (const [file, hash] of [['socket.io-4.7.5.min.js', '2huaZvOR9iDzHqslqwpR87isEmrfxqyWOF7hr7BY6KG0+hVKLoEXMPUJw3ynWuhO'],
+    ['htm-preact-3.1.1.umd.js', 'w94Y7k7ToXbmIx5Vi/LxHtprASwddoLhbR/0ZhekgNn8pP9VNRRHzmp2tqrALfKY']]) {    // the published files, unchanged
+    assert.equal(createHash('sha384').update(readFileSync(join(__dirname, '../web/static/vendor', file))).digest('base64'), hash, file);
+  }
   assert.match(html, /href="\/static\/css\/dashboard\.css\?v=\{\{ v \}\}"/);
   // The seldom-used Why? card sits under More, collapsed, after the notices and statistics.
   const more = html.slice(html.indexOf('data-view="more"'));

@@ -434,6 +434,8 @@ def _describe_one(target, active, cfgs, armed):
         idle_why = targets.idle_reason(cfg)
         status = "collected" if targets.is_collected(name) else "waiting"
         text = result if result and "queued behind" not in result else idle_why
+        if text.startswith("done ("):          # `take_turns`: this turn's levels, not the last one
+            text = "bought its levels for this turn"
     return {
         **filled, "label": upgrade.label + (f" ({filled['ore']})" if filled["ore"] else ""),
         "per_prestige": upgrade.resets, "cap": upgrade.cap, "defaults": store.with_defaults({

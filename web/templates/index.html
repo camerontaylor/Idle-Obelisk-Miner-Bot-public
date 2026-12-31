@@ -12,6 +12,7 @@
 <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">&#x26CF;</text></svg>'>
 <script src="/static/vendor/socket.io-4.7.5.min.js?v={{ v }}"></script>
 <link rel="stylesheet" href="/static/css/dashboard.css?v={{ v }}">
+<link rel="stylesheet" href="/static/css/dashboard-targets.css?v={{ v }}">
 </head>
 <body data-view="home">
 
@@ -178,25 +179,11 @@
   <div class="card" id="card-targets">
     <div class="card-hdr static">
       <div class="card-title">Build targets <span class="why-sub">drag a number to reorder</span></div>
+      <button class="btn" id="tgt-add" type="button" onclick="targetsStore.openAdd()">Add</button>
     </div>
     <div class="card-body" id="body-targets">
       <div id="strat-targets" data-strat-rows="activities.target_farm"></div>
-      <div class="tgt-error" id="tgt-error" role="alert" hidden></div>
       <div id="tgt-rows"></div>
-      <div class="scr-placeholder" id="tgt-empty" hidden>Nothing left to do. Add a target or raise a level under Done.</div>
-      <details class="wf-demand" id="tgt-done" hidden>
-        <summary><span id="tgt-done-count">Done</span><span class="card-toggle">+</span></summary>
-        <div id="tgt-done-rows"></div>
-      </details>
-      <details class="wf-demand" id="tgt-add">
-        <summary><span>Add a target</span><span class="card-toggle">+</span></summary>
-        <label class="tgt-field">Upgrade<select id="tgt-add-upgrade"></select></label>
-        <label class="tgt-field" id="tgt-add-level-row">Target level<input id="tgt-add-level" type="number" inputmode="numeric" min="1"></label>
-        <label class="tgt-field" id="tgt-add-current-row">Current level<input id="tgt-add-current" type="number" inputmode="numeric" min="0" placeholder="as counted"></label>
-        <label class="tgt-field" id="tgt-add-ore-row" hidden>Ore<input id="tgt-add-ore" type="text" placeholder="Macawrock"></label>
-        <label class="tgt-field">Priority<select id="tgt-add-where"><option value="end">Last</option><option value="top">First</option></select></label>
-        <div class="btn-row"><button class="btn primary" type="button" onclick="addTarget()">Add</button></div>
-      </details>
     </div>
   </div>
 </section>
@@ -521,6 +508,7 @@
   </button>
 </div>
 
+<div id="tgt-sheets"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
 <!-- The state at page load: the dashboard is usable before the socket connects -->
@@ -536,7 +524,9 @@
 <script src="/static/js/dashboard-run.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-strategy.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-combos.js?v={{ v }}"></script>
-<script src="/static/js/dashboard-targets.js?v={{ v }}"></script>
+<script src="/static/vendor/htm-preact-3.1.1.umd.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-targets-store.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-targets-view.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-if.js?v={{ v }}"></script>

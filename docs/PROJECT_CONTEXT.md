@@ -530,10 +530,18 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   stuck pointers. Switches (class `switch`; `_switchHtml` sets on/off and
   `aria-checked`) ignore taps for 1.5 s after a command is sent, not after a
   cancelled confirmation.
-- **Targets** (`dashboard-targets.js`, `/api/targets`): its own view; the build
-  targets in priority order with level, mode and options
-  ([BUILD_TARGETS.md](BUILD_TARGETS.md)). Rows are not drawn again while a
-  finger is down, a field is edited or a save runs. A cost shows the balance and
+- **Targets** (`dashboard-targets-store.js`, `dashboard-targets-view.js`,
+  `/api/targets`): the build targets in priority order
+  ([BUILD_TARGETS.md](BUILD_TARGETS.md)); Off and Done fold into a line each. Drawn
+  with Preact and htm from `web/static/vendor/` (one file, no build step). The
+  store holds every rule and no markup: requests go out in order, the list takes
+  an answer only when the last one is back and no finger is on it, and a poll asked
+  before a change is dropped. A row opens a sheet with a draft of its own: polls do
+  not touch it, Save sends what differs in one PATCH (the counted level goes to
+  `/progress`), and a problem keeps the sheet open. Other pages can draw `TargetRow`,
+  `CostBars` and `CostAmounts` with `useTargets()`; `targetsStore.openTarget(id)` opens
+  the sheet over any page (the list is polled on the Targets view and while a sheet
+  is open, so another page must call `targetsStore.load()`). A cost shows the balance and
   the amount needed with a bar; the balance alone until the cost was read; the last
   reading, dimmed with its age, once `game_data.balance` no longer trusts it
   (`last` and `age_s` of `targets.cost_status`, display only: decisions use
