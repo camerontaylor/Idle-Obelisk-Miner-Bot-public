@@ -935,8 +935,7 @@ test('the template and stylesheet place the card and keep phone touch targets', 
   const css = readFileSync(join(__dirname, '../web/static/css/dashboard.css'), 'utf8');
   assert.match(html, /id="card-combos"[\s\S]*Bombs &amp; drones/);
   assert.match(html, /<script src="\/static\/js\/dashboard-combos\.js\?v=\{\{ v \}\}"><\/script>/);
-  assert.ok(html.indexOf('id="card-status"') < html.indexOf('id="card-combos"'));
-  assert.ok(html.indexOf('id="card-combos"') < html.indexOf('id="card-act"'));
+  assert.match(html, /<section class="view view-bombs" data-view="bombs">\s*(?:<!--[^>]*-->\s*)?<div class="card" id="card-combos">/);
   assert.match(css, /\.cbo-tile,\.cbo-chip\{[^}]*min-height:44px/);
   assert.match(css, /\n\.switch\{[^}]*height:var\(--tap\)/);
   assert.match(css, /#card-combos \.btn\{min-height:44px\}/);

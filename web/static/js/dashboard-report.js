@@ -1,6 +1,6 @@
 /* ============================================================
    Morning report card (features/report.py): GET /api/report?hours=N.
-   Loaded when the card is opened or Refresh is pressed; read-only.
+   Loaded when its view or the card is opened, or Refresh is pressed; read-only.
    ============================================================ */
 function _repPairs(rows) {
   return (rows || []).map(r => `${esc(r[0])} <b>${esc(r[1])}</b>`).join(', ') || 'none';
@@ -53,6 +53,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = document.getElementById('body-report');
     if (body && !body.classList.contains('collapsed')) refreshReport();
   }, 0));
+  const open = () => {
+    const body = document.getElementById('body-report');
+    if (currentView() === 'report' && body && !body.classList.contains('collapsed')) refreshReport();
+  };
+  onViewChange(open);
+  open();
   const btn = document.getElementById('report-refresh');
   if (btn) btn.addEventListener('click', refreshReport);
   const sel = document.getElementById('report-hours');

@@ -1,5 +1,5 @@
 /* ============================================================
-   dashboard-run.js — the live settings on Home
+   dashboard-run.js — the live settings in Plan, Run
    The values that change between runs (config/registry.py QUICK). Each has a
    place: the section that holds its feature's switches (Stars, Prestige,
    Buying) or the "Run settings" card. A host is an element with
@@ -176,6 +176,6 @@ if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('DOMContentLoaded',()=>{
     loadRunSettings();
     setInterval(()=>{if(!document.hidden) loadRunSettings();},RUN_REFRESH_MS);
-    if(typeof onViewChange==='function') onViewChange(view=>{if(view==='home') loadRunSettings();});
+    if(typeof onViewChange==='function') onViewChange(view=>{if(view==='run') loadRunSettings();});
   });
 }

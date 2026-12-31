@@ -570,7 +570,9 @@ if(typeof window!=='undefined'&&window.addEventListener){
 if(typeof onViewChange==='function'){
   /* Opening Settings with an untouched form reloads it, so it never shows stale values. */
   onViewChange(view=>{
-    if(view!=='settings')return;
+    if(view!=='settings'&&view!=='editor')return;
+    switchTab(view==='editor'?'workflows':'settings',document.querySelector(`.tab-btn[data-tab="${view==='editor'?'workflows':'settings'}"]`));
+    if(view==='editor')return;
     let dirty=false;
     try{dirty=Object.keys(settingsChanges()).length>0;}catch(e){}
     if(dirty)loadPendingRestart();else loadSettings();

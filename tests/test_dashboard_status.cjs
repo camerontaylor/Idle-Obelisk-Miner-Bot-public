@@ -140,8 +140,7 @@ test('run state and pause button: running, pausing while an action runs, paused,
   const h=pauseHarness(),base={started:true,game_running:true,workflows:[{slug:'craft',name:'Craft All',running:true}]};
   h.state({...base,automation_paused:false,action_lock:{locked:true}});
   assert.equal(h.btn().dataset.state,'running');assert.equal(h.label(),'Pause');
-  assert.equal(h.label('btn-pause-top'),'Pause');                     // the top-bar button mirrors the dock
-  assert.equal(h.elements.get('hero-title').textContent,'Running');
+  assert.equal(h.elements.get('run-state-text').textContent,'Running');
   assert.match(h.elements.get('home-runtime').textContent,/^Now: Craft All · /);
   assert.match(h.context.document.title,/WebUI \u{1F7E2}/u);
   h.state({...base,automation_paused:true,action_lock:{locked:true}});
@@ -149,11 +148,13 @@ test('run state and pause button: running, pausing while an action runs, paused,
   assert.match(h.elements.get('home-runtime').textContent,/^Now: Paused \(finishing Craft All\) · runs continue after resume · /);
   h.state({...base,workflows:[],automation_paused:true,action_lock:{locked:false}});
   assert.equal(h.btn().dataset.state,'paused');assert.equal(h.label(),'Resume');
+  h.state({...base,workflows:[],automation_paused:true,action_lock:{locked:false},pause:{auto_resume_in_s:740}});
+  assert.match(h.elements.get('home-runtime').textContent,/^Now: Paused \u00B7 resumes by itself in 12 min/);
   assert.equal(h.context.document.body.dataset.run,'paused');
   assert.equal(h.elements.get('run-state').dataset.state,'paused');
   assert.match(h.context.document.title,/WebUI \u{1F7E1}/u);
   h.state({...base,workflows:[],game_running:false,automation_paused:false,action_lock:{locked:false}});
-  assert.equal(h.elements.get('hero-title').textContent,'Game not running');
+  assert.equal(h.elements.get('run-state-text').textContent,'Game not running');
   assert.equal(h.btn().dataset.state,'running');                       // pausing stays possible
   h.context.offline=true;
   h.state({...base,automation_paused:false});

@@ -274,7 +274,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
     /* Nothing moves under a finger, nor between its lift and the click. */
     let lifted=0;
     document.addEventListener('pointerdown',event=>{
-      if(!event.target.closest('#tgt-rows,#tgt-sheets')) return;
+      if(!event.target.closest('#tgt-rows,#tgt-sheets,#now-page')) return;
       clearTimeout(lifted);
       targetsStore.hold('finger');
     });
@@ -282,7 +282,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
       clearTimeout(lifted);
       lifted=setTimeout(()=>targetsStore.release('finger'),TGT_TAP_MS);
     });
-    const refresh=()=>{if(!document.hidden&&(currentView()==='targets'||targetsStore.get().sheet)) targetsStore.load();};
+    const refresh=()=>{if(!document.hidden&&(['targets','now'].includes(currentView())||targetsStore.get().sheet)) targetsStore.load();};
     onViewChange(refresh);
     refresh();
     setInterval(refresh,TGT_REFRESH_MS);

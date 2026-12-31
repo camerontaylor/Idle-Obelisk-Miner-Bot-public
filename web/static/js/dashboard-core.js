@@ -160,34 +160,74 @@ function cmd(c,toggle){
 }
 
 /* ============ VIEWS ============
-   One view at a time on phones (tabs in the top bar); from 1100 px the
-   stylesheet shows Home, Workflows and Log together. The choice is kept in
-   localStorage and in the URL hash, so a home-screen bookmark opens on it. */
-const VIEWS=['home','targets','arch','workflows','log','resources','settings','more'];
+   Four places (Now, Plan, Activity, More) hold the views; one view at a time, in
+   body[data-view] and the URL hash, so a bookmark, a deep link and the back button
+   work. From 1100 px the stylesheet shows what the bot did beside some of them.
+   The navigation is plain links; showView() is for scripts. */
+const PLACES={
+  now:['now'],
+  plan:['run','targets','bombs','arch'],
+  activity:['workflows','log','report'],
+  more:['more','resources','settings','editor'],
+};
 const VIEW_STORAGE_KEY='obeliskbot_view';
+const placeView={};                /* the view last open in each place, for its link */
+const viewScroll={};               /* how far down each view was left, for the back button */
 const viewListeners=[];
 function onViewChange(fn){viewListeners.push(fn);}
-function currentView(){return (document.body&&document.body.dataset.view)||'home';}
-function showView(view,options){
-  if(!VIEWS.includes(view)) view='home';
-  const changed=currentView()!==view;
+function currentView(){return (document.body&&document.body.dataset.view)||'now';}
+function placeOf(view){return Object.keys(PLACES).find(place=>PLACES[place].includes(view));}
+/* A hash or a stored name as a view: 'home' is the old name of Now, and a place
+   opens the view last used in it. '' when it is neither. */
+function viewNamed(name){
+  if(name==='home') return 'now';
+  if(placeOf(name)) return name;
+  return PLACES[name]?(placeView[name]||PLACES[name][0]):'';
+}
+function showView(name,options){
+  const view=viewNamed(name)||'now', place=placeOf(view), before=currentView(), changed=before!==view;
+  const fromHistory=!!(options&&options.fromHistory);
+  if(changed) viewScroll[before]=window.scrollY||0;
+  placeView[place]=view;
   document.body.dataset.view=view;
-  document.querySelectorAll('#tabs .tab').forEach(tab=>tab.setAttribute('aria-selected',tab.dataset.view===view?'true':'false'));
+  document.body.dataset.place=place;
+  document.querySelectorAll('#nav .go').forEach(link=>{
+    const mine=link.dataset.place===place;
+    if(mine) link.setAttribute('href','#'+(place==='more'?'more':view));
+    mark(link,mine);
+  });
+  document.querySelectorAll('.seg a').forEach(link=>mark(link,link.dataset.view===view));
   try{localStorage.setItem(VIEW_STORAGE_KEY,view);}catch(e){}
-  if(!(options&&options.keepHash)){
-    try{history.replaceState(null,'','#'+view);}catch(e){}
+  if(location.hash!=='#'+view){
+    /* An alias in the address bar is corrected in place; a jump from a script is a step back can undo. */
+    try{history[changed&&!fromHistory?'pushState':'replaceState'](null,'','#'+view);}catch(e){}
   }
-  if(changed) window.scrollTo(0,0);
-  if(view==='log'){const panel=document.getElementById('log-panel');if(panel) panel.scrollTop=panel.scrollHeight;}
+  if(changed) window.scrollTo(0,fromHistory?viewScroll[view]||0:0);
+  const panel=document.getElementById('log-panel');
+  if(panel&&changed) panel.scrollTop=panel.scrollHeight;
   viewListeners.forEach(fn=>{try{fn(view);}catch(e){}});
 }
+function mark(link,on){if(on) link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
 function initViews(){
-  let view=(location.hash||'').slice(1);
-  if(!VIEWS.includes(view)){
-    try{view=localStorage.getItem(VIEW_STORAGE_KEY);}catch(e){view=null;}
+  if('scrollRestoration' in history) history.scrollRestoration='manual';
+  let view=viewNamed((location.hash||'').slice(1));
+  if(!view){
+    try{view=localStorage.getItem(VIEW_STORAGE_KEY);}catch(e){}
   }
-  showView(view||'home',{keepHash:true});
-  window.addEventListener('hashchange',()=>showView((location.hash||'').slice(1),{keepHash:true}));
+  showView(view,{fromHistory:true});
+  /* A tapped link starts at the top; back and forward return to where the view was left. */
+  let tapped=false;
+  document.addEventListener('click',event=>{
+    const link=event.target.closest&&event.target.closest('a[href^="#"]');
+    if(!link) return;
+    if(link.getAttribute('href')===location.hash) window.scrollTo({top:0,behavior:'smooth'});
+    else tapped=true;
+  });
+  window.addEventListener('hashchange',()=>{
+    if(tapped) delete viewScroll[viewNamed(location.hash.slice(1))];
+    tapped=false;
+    showView(location.hash.slice(1),{fromHistory:true});
+  });
 }
 
 /* ============ COLLAPSE CARDS ============ */
@@ -372,6 +412,7 @@ function renderBotState(data){
   if (!data.started) return;
   updateStatus(data);
   updateWorkflows(data);
+  if(typeof nowStore!=='undefined') nowStore.set({bot:data});
   if(typeof updateWatcherList==='function') updateWatcherList(data);
   if(typeof updateGemStatsCard==='function') updateGemStatsCard(data);
   /* Hide/show cards based on startup_defaults visibility flags */
@@ -379,12 +420,14 @@ function renderBotState(data){
   if(gsCard) gsCard.style.display = data.gem_statistics_enabled === false ? 'none' : '';
   var scrCard = document.getElementById('card-screenshot');
   if(scrCard) scrCard.style.display = data.screenshot_visible === false ? 'none' : '';
-  /* Unread notices on the More tab */
+  /* Unread notices on More */
   var badge = document.getElementById('tab-notices'), count = document.getElementById('notices-count');
   if(badge && count){
     var unread = parseInt(count.textContent, 10) || 0;
     badge.textContent = unread > 99 ? '99+' : String(unread);
     badge.hidden = unread === 0;
+    var link = badge.closest && badge.closest('a');
+    if(link) link.setAttribute('aria-label', unread ? 'More, '+unread+' unread notice'+(unread===1?'':'s') : 'More');
   }
 }
 
@@ -441,7 +484,7 @@ function saveIncident(){
   }).catch(e=>showToast('Incident error: '+e,true));
 }
 
-/* Toasts stack above the pause dock; a tap dismisses one. options: {kind:'info', ms} */
+/* Toasts stack above the bottom bar; a tap dismisses one. options: {kind:'info', ms} */
 function showToast(msg,isErr,options){
   const host=document.getElementById('toasts')||document.body;
   const el=document.createElement('div');
