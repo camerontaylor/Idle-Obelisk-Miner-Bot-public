@@ -17,7 +17,7 @@ const row = (upgrade, over) => ({upgrade, label: upgrade, enabled: true, level: 
 
 function view(rows, fetchReply) {
   const sent = [], toasts = [];
-  const context = vm.createContext({esc, setTimeout, clearTimeout, console, confirm: () => true,
+  const context = vm.createContext({esc, fmtAgo: s => Math.round(s/3600)+' h', setTimeout, clearTimeout, console, confirm: () => true,
     showToast: (text, bad) => toasts.push([text, !!bad]),
     document: {activeElement: null, getElementById: () => null, querySelectorAll: () => []},
     fetch: (url, options) => { sent.push([options.method, url, JSON.parse(options.body)]);
@@ -96,6 +96,20 @@ test('an answer that comes while the rows are in use is drawn once they are free
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.deepEqual([...v.drawn], [ok ? 'latest' : 'render']);
   }
+});
+
+test('costs show what is known: both amounts, the balance alone, an old reading, or the name', () => {
+  const v = view([]), text = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const cost = (resource, over) => ({resource, have: null, need: null, met: null, last: null, age_s: null, ...over});
+  const draw = (...costs) => { v.context.r = row('a', {costs}); return v.run('tgtCosts(r)'); };
+  assert.equal(text(draw(cost('Tin', {have: 5e12, need: 1e13, met: false}))), 'Tin 5.00e12 / 10.0e12');
+  assert.equal(text(draw(cost('Tin', {have: 5e12}), cost('Ransomite'))), 'Tin 5.00e12 Ransomite');
+  assert.ok(!draw(cost('Tin', {have: 5e12})).includes('tgt-bar'));                 // no cost, nothing to fill
+  const old = draw(cost('Lapis', {last: 3.6e16, age_s: 7200}), cost('Quartz', {need: 1e13, last: 3.6e16, age_s: 7200}));
+  assert.equal(text(old), 'Quartz 36.0e15, 2 h ago / 10.0e12 Lapis 36.0e15, 2 h ago');
+  assert.equal((old.match(/tgt-old/g) || []).length, 2);
+  assert.ok(old.includes('width:0%') && !old.includes('met'));                     // an old reading never counts as met
+  assert.equal(text(draw(cost('Tin', {need: 1e13}))), 'Tin ? / 10.0e12');
 });
 
 test('adding a target sends a current level only when one was typed', async () => {

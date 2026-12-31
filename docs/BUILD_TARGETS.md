@@ -127,7 +127,9 @@ curl -s -X PUT    $B/unlock_warfront_veins/progress -H "$J" -d '{"needs": [250.5
 
 In the answer, `status` is `active`, `waiting`, `queued`, `collected`, `done`
 or `off`, and `costs` holds `have` / `need` of the next level (`null` = not
-read yet). The game draws a long amount into the percentage after it
+read yet). When `have` is `null` because a purchase, a prestige or a failed
+scan made the reading unreliable, `last` and `age_s` give that reading and its age in
+seconds; they are for display, no decision uses them. The game draws a long amount into the percentage after it
 ("5.500e15" and "(0.89%)" share a digit), and the page read then leaves that cost
 empty: give it with `needs`, in the order of the row's costs. A given amount fills
 only what the read leaves empty and goes with the purchase; `null` leaves one

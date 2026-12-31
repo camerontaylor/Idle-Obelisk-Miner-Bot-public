@@ -66,8 +66,8 @@ def _account(now):
     xp = run_tracker.latest_xp()
     row = {"slug": "xp", "name": "XP", "icon": "xp", "value": None, "age_s": None}
     if xp:
-        ts, _level, have, need = xp
-        row.update(value=have, need=need, age_s=_age(ts, now),
+        ts, level, have, need = xp
+        row.update(value=have, need=need, level=level, age_s=_age(ts, now),
                    fraction=run_tracker.level_fraction(have, need))
     rows.append(row)
     return rows

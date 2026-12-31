@@ -2,6 +2,7 @@
 // The dashboard shell: views, the docked pause button, Home "Run settings".
 const assert = require('node:assert/strict');
 const {readFileSync, existsSync} = require('node:fs');
+const {createHash} = require('node:crypto');
 const {join} = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
@@ -27,6 +28,9 @@ test('template: balanced markup, seven views with tabs, both pause buttons and e
   const scripts = [...html.matchAll(/<script src="\/static\/([^"?]+)\?v=\{\{ v \}\}"/g)].map(m => m[1]);
   assert.ok(scripts.length >= 19);                                              // every module, each with the asset version
   for (const src of scripts) assert.ok(existsSync(join(__dirname, '../web/static', src)), src);
+  assert.doesNotMatch(html, /(src|href)="https?:/);                             // loads without internet access
+  assert.equal(createHash('sha384').update(readFileSync(join(__dirname, '../web/static/vendor/socket.io-4.7.5.min.js'))).digest('base64'),
+    '2huaZvOR9iDzHqslqwpR87isEmrfxqyWOF7hr7BY6KG0+hVKLoEXMPUJw3ynWuhO');       // the published file, unchanged
   assert.match(html, /href="\/static\/css\/dashboard\.css\?v=\{\{ v \}\}"/);
   // The seldom-used Why? card sits under More, collapsed, after the notices and statistics.
   const more = html.slice(html.indexOf('data-view="more"'));

@@ -111,6 +111,7 @@ class ResourcesTests(unittest.TestCase):
         self.assertEqual((account["gems"]["value"], account["gold"]["value"]), (250.0, 7e15))
         self.assertEqual((account["level"]["value"], account["level"]["age_s"]), (224, 600))
         self.assertEqual((account["xp"]["value"], account["xp"]["need"]), (1.2e20, 1.36e20))
+        self.assertEqual(account["xp"]["level"], 224)
         bombs = {row["slug"]: row for row in groups["bombs"]["rows"]}
         self.assertEqual((bombs["exp"]["value"], bombs["plenty"]["value"]), (14519, 1200))
         self.assertAlmostEqual(bombs["plenty"]["age_s"], 40, delta=1)

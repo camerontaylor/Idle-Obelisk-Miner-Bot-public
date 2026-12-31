@@ -1,6 +1,8 @@
 """Balances read off the mine once a second (owner 2026-12-31): the totals of
 the resource panel (features/resource_panel.py note_totals) and gold, gems, XP
 and level from the HUD (features/game_data.py hud_detect, detect_level)."""
+import re
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,7 +13,7 @@ import numpy as np
 import config.app_state as state
 import config.settings as s
 from core.two_reads import TwoReads
-from features import currency_panel, detect_level, game_data, resource_panel as rp, run_tracker, star_levels
+from features import currency_panel, detect_level, game_data, resource_panel as rp, run_tracker, star_levels, targets
 from tests.frame_helpers import isolate_temp, make_frame
 
 DATA = Path(__file__).resolve().parents[1] / "tests" / "data"
@@ -51,6 +53,64 @@ class LiveCase(unittest.TestCase):
         with mock.patch.object(currency_panel.time, "time", return_value=now):
             currency_panel._publish({"ok": ok, "dataset": dataset, "tabs": list(dataset), "requested": list(dataset),
                                      "error": None if ok else "did not close"}, 0.0, lambda m: None)
+
+
+class LastReadingTests(LiveCase):
+    """`last` and `age_s` of a target's cost: what the dashboard shows when no
+    decision may use the balance any more."""
+
+    CFG = {"name": "x", "page": "construct_research", "costs": ["Steamstone", "gems", "Ransomite"], "buy": True}
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(game_data, "prestiged_at", return_value=0.0)
+        self.prestige = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(targets, "stored_needs", return_value=[1.0, 1.0, 1.0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.now = time.time()
+        self.scan({"ores_w3": {"steamstone": {"ore": 1.0, "bars": 5e12}}}, self.now - 100)
+        game_data._hud["gems"] = (813.0, self.now - 50)
+
+    def test_a_trusted_balance_has_no_last(self):
+        steam, gems, never = targets.cost_status(self.CFG)
+        self.assertEqual(steam, {"resource": "Steamstone", "have": 5e12, "need": 1.0, "met": True,
+                                 "last": None, "age_s": None})
+        self.assertEqual((gems["have"], gems["last"]), (813.0, None))
+        self.assertEqual((never["have"], never["last"], never["age_s"]), (None, None, None))
+
+    def check_shown_but_unknown(self):
+        """Everything a decision reads stays unknown, although the amount would be enough."""
+        steam, gems, _never = targets.cost_status(self.CFG)
+        self.assertEqual((steam["have"], steam["met"], steam["last"]), (None, None, 5e12))
+        self.assertAlmostEqual(steam["age_s"], 100, delta=5)
+        self.assertIsNone(game_data.balance("Steamstone"))
+        self.assertIsNone(targets.data_progress(self.CFG, 1e9)[0][0])
+        return gems
+
+    def test_after_a_purchase_the_old_balance_decides_nothing(self):
+        game_data.invalidate(["ores_w3"])
+        self.check_shown_but_unknown()
+
+    def test_after_a_failed_scan_the_old_balance_decides_nothing(self):
+        state.currency_panel_last_error = "did not close"
+        self.check_shown_but_unknown()
+
+    def test_after_a_prestige_the_old_balance_decides_nothing(self):
+        self.prestige.return_value = self.now - 10
+        gems = self.check_shown_but_unknown()
+        self.assertEqual((gems["have"], gems["met"], gems["last"]), (None, None, 813.0))
+
+    def test_only_the_dashboard_reads_the_last_reading(self):
+        root = Path(__file__).resolve().parents[1]
+        users = {path.relative_to(root).as_posix() for folder in ("features", "core", "web")
+                 for path in (root / folder).rglob("*.py")
+                 if re.search(r"\blast_reading\(|\bcost_status\(", path.read_text(encoding="utf-8"))}
+        self.assertEqual(users, {"features/game_data.py", "features/targets.py", "features/target_queue.py"})
+        text = (root / "features/targets.py").read_text(encoding="utf-8")
+        self.assertEqual(text.count("last_reading("), 1)          # in cost_status
+        self.assertEqual(text.count("cost_status("), 1)           # its definition: describe() is the only caller
 
 
 class IconKeyTests(unittest.TestCase):

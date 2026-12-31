@@ -413,7 +413,9 @@ conditions read these values.
   `target_upgrade` armed / moved / bought) or a top-level `if` matched a
   branch (not inside a called helper); a Stars tap counts as a
   hit; logged as `[WATCH] <slug>: hit (...)` and kept in
-  `temp/watch_hits.json` across restarts.
+  `temp/watch_hits.json` across restarts. The list never shows the condition of
+  a matched `if`: it names the run's first other hit, or says "ran"
+  (`workflows._shown_hit`); the log line keeps every reason.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
   step comments, disabled steps and hierarchical template selection. Save
   preserves every shipped definition unchanged through validation: untouched
@@ -531,7 +533,11 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
 - **Targets** (`dashboard-targets.js`, `/api/targets`): its own view; the build
   targets in priority order with level, mode and options
   ([BUILD_TARGETS.md](BUILD_TARGETS.md)). Rows are not drawn again while a
-  finger is down, a field is edited or a save runs.
+  finger is down, a field is edited or a save runs. A cost shows the balance and
+  the amount needed with a bar; the balance alone until the cost was read; the last
+  reading, dimmed with its age, once `game_data.balance` no longer trusts it
+  (`last` and `age_s` of `targets.cost_status`, display only: decisions use
+  `have` and `met`, which stay unknown); or only the name.
 - **Run settings** (`dashboard-run.js`, `GET /api/config/live`): the registry
   `QUICK` settings with the value in use. Selects and switches apply on
   change, steppers 0.7 s after the last tap, through
@@ -641,9 +647,9 @@ disabled states, compact times and tooltip details without game access.
   `pystray`, `pillow`, `pywin32`. NumPy is used directly but is not listed
   separately; OpenCV supplies it as a dependency.
 - ADB runs through `subprocess`. The WebUI uses native JavaScript and a Socket.IO
-  4.7.5 client loaded from cdnjs over HTTPS with SHA-384 Subresource Integrity
-  and anonymous CORS. When updating the client, update the integrity hash to
-  match the exact CDN file. Dashboard loading still requires CDN access.
+  4.7.5 client from `web/static/vendor/` (unchanged from cdnjs, with its
+  licence beside it), so the dashboard loads without internet access. When
+  updating the client, update the SHA-384 in `tests/test_dashboard_shell.cjs`.
 - Development: `python main.py [port]`; default port 6001. Tray operation:
   `pythonw tray_runner.py`, also through `StartWebUI.bat` or `.vbs`.
   The server binds to `0.0.0.0` by default and is reachable on the LAN.
