@@ -1,10 +1,11 @@
 # features/detect_level.py - the level fact and the prestige-level watcher
 """
 The `level` watcher reads the HUD level from each Frame the frame loop
-publishes (features/watch_list.py), once every 5 s. It is the only reader
-of the level digits: every good reading goes to `state.current_level` and
-`run_tracker.note_level` once. `_record_xp` keeps its once-per-60-s HUD
-sample for the XP stall rule.
+publishes (features/watch_list.py), once a second (owner 2026-12-31). It is
+the only reader of the level digits: every good reading goes to
+`state.current_level`, and one every NOTE_LEVEL_EVERY_S to
+`run_tracker.note_level`. `_record_xp` keeps its once-per-60-s HUD
+sample for the XP stall rule and temp/metrics.csv.
 
 The digits are images/level/digit_*_tpl.png, loaded at startup; a match
 per template above DETECT_LEVEL_THRESHOLD survives NMS by horizontal
@@ -14,8 +15,8 @@ A failed read keeps the last good level; after 120 s without a good one it
 becomes None. A prestige (`run_tracker.mark_prestige`) or a confirmed level
 drop clears it at once. Every reader asks `current_level(now)` for the
 freshness rule, so menus, a failed capture or a stopped game need no
-special case. The `prestige_level` watcher runs after `level` on
-the same 5 s cadence, never parses digits, and compares the run tracker
+special case. The `prestige_level` watcher runs after `level`, every
+5 s, never parses digits, and compares the run tracker
 snapshot with the strategy's floor-mode prestige level. It returns nothing
 unless the prestige interlock allows a prestige.
 
@@ -106,13 +107,6 @@ def _record_xp(level, img):
     from core.digit_reader import read_gold, read_xp
     from features import floors, metrics
     xp = read_xp(img) if img is not None and getattr(img, "ndim", 0) in (2, 3) else None
-    try:
-        # Owner 2026-12-19: gold and gems with each level scan, shared through
-        # features/game_data.py (targets judge gold and gem costs from them).
-        from features import game_data
-        game_data.read_hud(img)
-    except Exception:
-        pass
     bomb = floors.S._applied or "unknown"
     from features import floor_view
     star = 1 if floor_view.star_active() else 0
@@ -215,6 +209,12 @@ def parse_level(img):
     return value, ""
 
 
+# The run tracker counts readings, not seconds: three low ones in a row are a
+# prestige. At one a second a sprite over the digits for two seconds would be
+# one, so it keeps the spacing it was built on.
+NOTE_LEVEL_EVERY_S = 5.0
+_last_note_ts = None
+
 PRESTIGE_LEVEL_MIN_RUN_S = 600.0   # the prestige_check step's min_run_s
 
 
@@ -242,10 +242,12 @@ def _record_xp_sometimes(level, img, now):
 def level_detect(frame):
     """Watcher check: read the HUD level from one Frame and record it.
 
-    Every 5 s this only parses digits, updates state.current_level (and its
-    timestamp) and feeds run_tracker.note_level once. A failed read keeps the
+    Every second this parses the digits and updates state.current_level (and
+    its timestamp); every NOTE_LEVEL_EVERY_S it also feeds
+    run_tracker.note_level once. A failed read keeps the
     last good level until 120 s have passed without a good one. _record_xp
     still runs once per 60 s. Returns None: this watcher records a fact."""
+    global _last_note_ts
     if not getattr(state, "detect_level_enabled", True):
         state.current_level = None
         return None
@@ -266,6 +268,9 @@ def level_detect(frame):
     state.current_level = int(level)
     state.current_level_ts = now
     state.detect_level_last_error = ""
+    if _last_note_ts is not None and 0 <= now - _last_note_ts < NOTE_LEVEL_EVERY_S:
+        return None
+    _last_note_ts = now
     try:
         run_tracker.note_level(level, now)
     except Exception as e:

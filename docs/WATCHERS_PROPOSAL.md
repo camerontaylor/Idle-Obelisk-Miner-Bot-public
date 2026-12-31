@@ -119,7 +119,8 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `floor_banner` | every frame | 0 | records, returns a hit |
 | `sign_rotation` | every frame | 0 | `floor_manager` |
 | `floor_look` | 10 s | 1, looks every 10 s | records |
-| `level` | 60 s, and 5 s in the prestige watcher | 5 | records |
+| `level` | 60 s, and 5 s in the prestige watcher | 1 (5 until 2026-12-31) | records |
+| `hud_balances` (added 2026-12-31) | - | 1 | records gold, gems and XP |
 | `prestige_level` | 5 s | 5 | `auto_prestige` |
 | `star_buff_start`, `star_buff_end` | every frame | 0 | `floor_manager` |
 | `exp_buff` | every frame | 0 | none since 2026-12-30: it never hits; it keeps the buff state fresh for the prestige hold |

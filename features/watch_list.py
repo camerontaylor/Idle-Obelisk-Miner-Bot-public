@@ -24,8 +24,8 @@ _LIST = None
 def _build():
     from core import game_state
     from features import (arch_crosshairs_fast, buff_zone, catcher, challenges, detect_floor, detect_level,
-                          drone_pause, floors, founders, freebies, hud_record, lootbug, notices,
-                          resource_panel, stars)
+                          drone_pause, floors, founders, freebies, game_data, hud_record, lootbug,
+                          notices, resource_panel, stars)
     from features import floor_buffs
     W = host.Watcher
     return [
@@ -39,8 +39,10 @@ def _build():
           says="star sign rotated"),
         W("floor_look", detect_floor.floor_look, every_s=1,
           says="checks the mine picture for the floor"),
-        W("level", detect_level.level_detect, every_s=5,
+        W("level", detect_level.level_detect, every_s=1,
           says="records the HUD level and feeds the run tracker"),
+        W("hud_balances", game_data.hud_detect, every_s=1,
+          says="records gold, gems and XP"),
         W("prestige_level", detect_level.prestige_level_detect, every_s=5,
           says="level reached the prestige target"),
         W("star_buff_start", buff_zone.star_buff_start_detect, every_s=0,
@@ -56,7 +58,7 @@ def _build():
         W("starburst_buff", buff_zone.starburst_detect, every_s=0,
           says="Starburst buff changed"),
         W("resource_panel", resource_panel.log_detect, every_s=0,
-          says="resource gains on the panel"),
+          says="records the resource totals on the panel"),
         W("buff_zone_capture", buff_zone.capture_detect, every_s=1,
           says="buff column captured for learning"),
         W("drone_pause", drone_pause.detect, every_s=2,

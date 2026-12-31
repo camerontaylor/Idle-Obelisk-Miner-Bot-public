@@ -142,8 +142,8 @@ _BUFF_ZONE_NOTE = ('<b>Buff zone</b> (owner 2026-12-10, features/buff_zone.py): 
                    'until it exists). Saved changes apply at once.')
 
 _RESOURCE_PANEL_NOTE = ('<b>Resource panel</b> (features/resource_panel.py): reads the collected-resources panel '
-                        '(top right of the mine: gain, stock and icon per row) on the star stream frames and appends '
-                        'the rows to <code>temp/resource_panel.csv</code> (floor, auto-fire bomb and transmute-hold '
+                        '(top right of the mine: gain, stock and icon per row) on the frame loop, records the stocks '
+                        'as balances (Resources tab, targets, star levels) and appends the rows to <code>temp/resource_panel.csv</code> (floor, auto-fire bomb and transmute-hold '
                         'strategy per line, rotated at 5 MB). Read only, no taps. Compare strategies with '
                         '<code>tools/resource_rates.py --by strategy</code>. Saved changes apply at once.')
 
@@ -488,11 +488,11 @@ SETTINGS = (
             choices=("off", "observe", "act")),
     # Resource income measurement (features/resource_panel.py, tools/resource_rates.py).
     Setting("RESOURCE_PANEL_LOG", "resource_panel", "on", "choice",
-            hint='on (default): read the collected-resources panel on the star stream frames and log every '
-                 'readable row to temp/resource_panel.csv (about 2-4 ms per read); off: nothing',
+            hint='on (default): log every readable row of the collected-resources panel to '
+                 'temp/resource_panel.csv; off: no log. The totals update the recorded balances either way',
             choices=("off", "on")),
     Setting("RESOURCE_PANEL_INTERVAL_S", "resource_panel", 1.0, "float",
-            hint='seconds between two panel reads (the star stream frames come every ~0.43 s)',
+            hint='seconds between two panel reads, for the balances and the log (frames come every ~0.43 s)',
             unit="s", min=0.5, max=60.0),
     # Do the Transmuter pulses land? (features/transmute_stats.py, docs/TRANSMUTE_STATS.md)
     Setting("TRANSMUTE_STATS", "resource_panel", "off", "choice",

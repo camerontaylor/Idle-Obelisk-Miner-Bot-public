@@ -53,6 +53,7 @@ _run = {
 _readings = []               # last raw readings (level) for the median filter
 _reading_ts = []             # their timestamps (a level-up dates from its first reading)
 _xp = []                     # recent (ts, level, xp, xp_needed, bomb) HUD readings (in memory)
+_live_xp = None              # the newest (ts, level, xp, xp_needed), once a second; not part of the rate
 XP_GROWTH = 1.2              # xp_needed per level: x1.200 at every level 34-173 (HUD, 2026-12-07)
 XP_RATE_WINDOW_S = 300.0     # the XP rate uses readings this recent ...
 XP_RATE_MIN_SPAN_S = 50.0    # ... spanning at least this long, all under the same auto-fire bomb
@@ -308,6 +309,15 @@ def note_xp(level, xp, need, bomb, ts=None):
         del _xp[:-12]
 
 
+def note_live_xp(level, xp, need, ts):
+    """The HUD XP as of now (features/game_data.py hud_detect, once a second),
+    for `latest_xp` only. The XP rate keeps its once-a-minute readings: it
+    needs its twelve to span minutes."""
+    global _live_xp
+    with _LOCK:
+        _live_xp = (float(ts), int(level), float(xp), float(need))
+
+
 def _gain(a, b):
     """XP earned from reading a to reading b. The HUD XP is cumulative within
     the run ("13.0e12 / 14.6e12" at level 136, 2026-12-08 13:05), so this is
@@ -321,10 +331,10 @@ def _gain(a, b):
 def latest_xp():
     """The latest HUD XP reading (ts, level, xp, xp_needed) or None."""
     with _LOCK:
-        if not _xp:
-            return None
-        ts, level, xp, need, _bomb = _xp[-1]
-        return ts, level, xp, need
+        newest = _xp[-1][:4] if _xp else None
+        if _live_xp and (newest is None or _live_xp[0] >= newest[0]):
+            newest = _live_xp
+        return newest
 
 
 def level_fraction(xp, need):
@@ -451,9 +461,10 @@ def prestige_due(min_level=50, ratio=0.08, min_run_s=600.0, min_stall_s=120.0,
 
 
 def reset_for_tests():
-    global _loaded
+    global _loaded, _live_xp
     with _LOCK:
         _loaded = True
+        _live_xp = None
         _readings.clear()
         _reading_ts.clear()
         _xp.clear()
