@@ -3483,7 +3483,7 @@ def _run_step_list(slug: str, wf: dict, steps: list, depth: int, last_ok_ref: li
                     label = "if" if bi == 0 else f"elseif#{bi}"
                     _log_step(f"[WF:{slug}] if-step: branch '{label}' matched [{_describe_condition(cond or {})}]", wf)
                     if depth == 0 and not _call_stack:
-                        _note_hit(f"if {_describe_condition(cond or {})}")
+                        _note_hit(f"{_BRANCH_HIT}{_describe_condition(cond or {})}")
                     matched = br
                     break
             if matched is not None:
@@ -4048,6 +4048,15 @@ def _reset_defer():
 # The dashboard workflow list shows the last hit and the hits of today;
 # they are kept in temp/watch_hits.json across bot restarts.
 
+_BRANCH_HIT = "if "      # how the hit of a matched if-step starts; the condition follows
+
+
+def _shown_hit(reasons) -> str:
+    """The hit the dashboard names. A matched if-step only says which condition
+    held, and that stays in the log: the first other hit is shown, else "ran"."""
+    return next((reason for reason in reasons if not reason.startswith(_BRANCH_HIT)), "ran")
+
+
 def _note_hit(reason: str):
     _run_hits.append(str(reason))
 
@@ -4109,7 +4118,7 @@ def _record_hits(slug: str, wf: dict, rt: dict, reasons=None):
     hits = list(_run_hits if reasons is None else reasons)
     if not hits or not isinstance(wf, dict):
         return None
-    _entry_hit(rt, hits[0], 1)
+    _entry_hit(rt, _shown_hit(hits), 1)
     _log(f"[WATCH] {slug}: hit ({'; '.join(hits)}); {rt['hits_today']} today", wf)
     return _hits_snapshot_locked()
 
@@ -4206,6 +4215,8 @@ def _load_hits():
             rt = state.workflows.get(name)
             if rt is not None:
                 rt.update({key: saved[key] for key in _HIT_KEYS if key in saved})
+                if saved.get("last_hit"):          # saved before 2026-12-31: may name a condition
+                    rt["last_hit"] = _shown_hit([str(saved["last_hit"])])
 
 
 def _apply_defer(rt):

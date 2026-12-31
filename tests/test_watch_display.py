@@ -32,7 +32,8 @@ class WatchDisplayTests(unittest.TestCase):
     def test_a_matched_top_level_if_is_a_hit_for_every_workflow(self):
         rt = self.run_due("watched", {"steps": [TAP, IF_OK]})
         self.assertEqual(rt["hits_today"], 1)
-        self.assertTrue(rt["last_hit"].startswith("if last_step_ok"))
+        self.assertEqual(rt["last_hit"], "ran")            # the condition is for the log only
+        self.assertTrue(any("hit (if last_step_ok)" in m for m in self.logs), self.logs)
         self.assertGreater(rt["last_hit_ts"], 0)
         rt = self.run_due("watched", self.w.cfg_wf.WORKFLOWS["watched"])
         self.assertEqual(rt["hits_today"], 2)
@@ -117,6 +118,21 @@ class WatchDisplayTests(unittest.TestCase):
             restored = self.w.state.workflows["watched"]
             for key in ("last_hit_ts", "last_hit", "hits_day", "hits_today"):
                 self.assertEqual(restored[key], saved[key], key)
+
+    def test_the_shown_hit_never_names_a_condition(self):
+        condition = "if template_visible('pins/craft_pin_tpl' thr=0.9)"
+        self.assertEqual(self.w._shown_hit([condition, "bought Gild Statues 9"]), "bought Gild Statues 9")
+        # The close-menu check still reads the condition from the run's own notes.
+        self.w._run_hits[:] = ["if template_visible('menu/close_menu_tpl' thr=0.9)"]
+        self.addCleanup(self.w._run_hits.clear)
+        self.assertTrue(self.w._only_close_menu_hit())
+        with tempfile.TemporaryDirectory() as tmp:         # saved by a bot from before 2026-12-31
+            self.w.s.TEMP_DIR = Path(tmp)
+            (Path(tmp) / "watch_hits.json").write_text(json.dumps(
+                {"watched": {"last_hit_ts": 5.0, "last_hit": condition, "hits_day": "x", "hits_today": 3}}))
+            self.w.state.workflows = {"watched": self.w._new_runtime_entry({})}
+            self.w._load_hits()
+            self.assertEqual(self.w.state.workflows["watched"]["last_hit"], "ran")
 
     def test_feature_hits_share_the_record_and_throttle_star_saves(self):
         with tempfile.TemporaryDirectory() as tmp:

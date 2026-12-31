@@ -291,7 +291,7 @@ class QueueTest(_Files):
         # both show on the Statues tab under the same template
         self.listed({"upgrade": "platinize_statues", "mode": "buy_only"}, {"upgrade": "omega_crit"})
         cfgs = target_queue.queue()
-        self.assertIn("needs gild_statues 9", target_queue.waits_for(cfgs[0], cfgs, ""))
+        self.assertIn("Platinize Statues needs Gild Statues level 9 first", target_queue.waits_for(cfgs[0], cfgs, ""))
         self.assertEqual(target_queue.waits_for(cfgs[1], cfgs, ""), "")
         targets.set_level("gild_statues", 9)
         self.assertEqual(target_queue.waits_for(cfgs[0], cfgs, ""), "")
@@ -301,9 +301,9 @@ class QueueTest(_Files):
         self.listed({"upgrade": "industrial_vein_spawn_rate"}, {"upgrade": "omega_crit"})
         targets.set_level("unlock_industrial_veins", 0)
         cfgs = target_queue.queue()
-        self.assertIn("needs unlock_industrial_veins 1", target_queue.waits_for(cfgs[0], cfgs, ""))
+        self.assertIn("needs Unlock Industrial Zone Veins first", target_queue.waits_for(cfgs[0], cfgs, ""))
         targets.set_level("unlock_industrial_veins", 1)      # bought while the Roman rate waits for gems
-        self.assertIn("needs roman_vein_spawn_rate 1", target_queue.waits_for(cfgs[0], cfgs, ""))
+        self.assertIn("needs Roman Vein Spawn Rate 2x first", target_queue.waits_for(cfgs[0], cfgs, ""))
         self.assertEqual(target_queue.waits_for(cfgs[1], cfgs, ""), "")
         targets.set_level("roman_vein_spawn_rate", 1)
         self.assertEqual(target_queue.waits_for(cfgs[0], cfgs, ""), "")
@@ -661,6 +661,25 @@ class ProgressTest(_Files):
         store.update("gild_statues", {"level": 3})
         targets._add_bought("gild_statues")
         self.assertTrue(targets.on_done_pending(target_queue.queue()[0]))
+
+
+class PreviewTest(_Files):
+    def test_the_preview_shows_a_running_bots_list(self):
+        from tools import dashboard_preview
+        self.listed({"upgrade": "gild_statues", "level": 7}, {"upgrade": "omega_crit", "take_turns": 5, "enabled": False},
+                    {"upgrade": catalog.CHALLENGE, "ore": "Macawrock"})
+        targets.set_level("gild_statues", 4)
+        live = json.loads(json.dumps(target_queue.describe()))
+        live[0]["costs"] = [{"resource": "Atomic veins", "have": 5.0, "need": None, "met": None}]
+        listed = store.load()
+        self.reset()
+        store.save([{"upgrade": "bar_output"}])
+        targets.set_level("gild_statues", 0)
+        with mock.patch.object(targets, "cost_status", targets.cost_status):       # put back afterwards
+            dashboard_preview.seed_targets(live)
+            shown = target_queue.describe()
+        self.assertEqual(store.load(), listed)
+        self.assertEqual((shown[0]["current_level"], shown[0]["costs"][0]["have"]), (4, 5.0))
 
 
 class WorkflowDefinitionTest(unittest.TestCase):

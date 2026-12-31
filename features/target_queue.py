@@ -111,7 +111,7 @@ def waits_for(cfg, cfgs, armed):
     gems, for its next look) does not hold up the ones behind it, and one that
     farms nothing (buy only, or collected) waits for nobody."""
     if missing_need(cfg):
-        return f"{cfg['name']} needs {missing_need(cfg)} first"
+        return f"{cfg['label']} needs {missing_need(cfg)} first"
     if not cfg["farm"] or targets.is_collected(cfg["name"]) or targets.target_done(cfg) or armed == cfg["name"]:
         return ""
     if armed:
@@ -126,10 +126,14 @@ def waits_for(cfg, cfgs, armed):
 
 
 def missing_need(cfg):
-    """The first upgrade that must still be bought before this one
-    ("gild_statues 9"), or ""."""
-    return next((f"{upgrade_id} {level}" for upgrade_id, level in cfg["needs"]
-                 if targets.level_of(upgrade_id) < level), "")
+    """The first upgrade that must still be bought before this one, as the
+    dashboard and the log name it ("Gild Statues level 9"; a one-level upgrade
+    without its level), or ""."""
+    for upgrade_id, level in cfg["needs"]:
+        if targets.level_of(upgrade_id) < level:
+            upgrade = catalog.BY_ID[upgrade_id]
+            return upgrade.label + (f" level {level}" if upgrade.cap > 1 else "")
+    return ""
 
 
 def _order(cfgs):

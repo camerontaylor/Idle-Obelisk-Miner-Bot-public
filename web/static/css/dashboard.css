@@ -105,7 +105,7 @@ body[data-run="paused"] .topbar,body[data-run="pausing"] .topbar{border-bottom-c
 .tabs::-webkit-scrollbar{display:none}
 .tab{position:relative;flex:1 0 auto;min-height:var(--tap);padding:0 8px;background:none;border:0;border-bottom:2px solid transparent;
   color:var(--dim);font-size:var(--t2);font-weight:600;white-space:nowrap;cursor:pointer}
-/* Seven tabs and the notice badge fit a 390 px phone without scrolling. */
+/* Eight tabs and the notice badge fit a 390 px phone without scrolling. */
 @media(max-width:430px){.tab{padding:0 2px;font-size:var(--t1)}.tab-badge{margin-left:3px}}
 .tab[aria-selected="true"]{color:var(--hi);border-bottom-color:var(--act)}
 .tab-badge{display:inline-block;min-width:17px;margin-left:5px;padding:0 5px;border-radius:var(--r3);background:var(--act);color:var(--ink);font-size:var(--t1);font-weight:700;line-height:17px;vertical-align:1px}
@@ -776,7 +776,9 @@ html:has(dialog.sheet[open]){overflow:hidden}
 .tgt-step input,.tgt-wide,.tgt-field input,.tgt-field select{min-height:var(--tap);border-radius:var(--r1);border:1px solid var(--s3);background:var(--bg);color:var(--hi);font-size:var(--t3);text-align:center;-moz-appearance:textfield}
 .tgt-step input::-webkit-outer-spin-button,.tgt-step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .tgt-foot{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}
-.tgt-cost-names{margin-top:6px;font-size:var(--t1);color:var(--dim)}
+.tgt-cost-names{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:6px;font-size:var(--t1);color:var(--dim)}
+.tgt-cost-names b{color:var(--text);font-weight:600}
+.tgt-old{color:var(--dim);font-weight:400;opacity:.8}
 .tgt-chip{padding:2px 8px;border-radius:var(--r3);background:var(--s2);font-size:var(--t1);color:var(--text)}
 .tgt-cost{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(30px,1fr) auto;gap:8px;align-items:center;margin-top:6px;font-size:var(--t1);color:var(--dim)}
 .tgt-cost.met{color:var(--on)}

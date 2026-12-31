@@ -13,7 +13,8 @@ Usage:
     python tools/dashboard_preview.py [--port 6099] [--from http://127.0.0.1:6001]
                                       [--state FILE.json] [--logs FILE.json]
 
---from reads /api/state and /api/logs once from a running bot (read-only GETs);
+--from reads /api/state, /api/logs and /api/targets once from a running bot
+(read-only GETs); the target list and its progress go into the temporary directory;
 --state / --logs use saved copies of those responses. Without either, a small
 built-in state is used. Screenshots at phone size: tools/dashboard_shots.mjs.
 """
@@ -212,6 +213,32 @@ def install_preview_combos(webapp, strategy_store):
         pass
 
 
+def seed_targets(listed):
+    """Use the `targets` of a running bot's /api/targets answer: the list and the
+    progress go into the scratch files (so edits work), the cost amounts are
+    shown as the bot gave them."""
+    from config import build_targets
+    from features import target_queue, targets
+    rows = []
+    for row in listed:
+        fields = {key: row[key] for key in build_targets.FIELDS
+                  if key in row and row[key] != row["defaults"].get(key)}
+        rows.append({"upgrade": row["upgrade"], **({"ore": row["ore"]} if row.get("ore") else {}), **fields})
+    build_targets.save(rows)
+    costs = {}
+    for row, live in zip(rows, listed):
+        name = target_queue.target_name(row)
+        if live["current_level"] is not None:
+            targets.set_level(name, live["current_level"])
+        if live["status"] == "active":
+            targets._set_armed_saved(name)
+        target_queue._last_result[name] = (live["status_text"], live["last_look"])
+        # `last` and `age_s` are missing from a bot older than 2026-12-31.
+        costs[name] = [{"last": None, "age_s": None, **cost} for cost in live["costs"]]
+    computed = targets.cost_status
+    targets.cost_status = lambda cfg: costs.get(cfg["name"]) or computed(cfg)
+
+
 MINIMAL = {
     "started": True, "game_running": True, "adb_connected": True, "adb_device": "preview",
     "automation_paused": False, "action_lock": {"locked": False}, "gems": {}, "cooldowns": {},
@@ -249,10 +276,11 @@ def main():
     parser.add_argument("--logs", help="saved /api/logs response")
     args = parser.parse_args()
 
-    state, logs = MINIMAL, []
+    state, logs, listed = MINIMAL, [], None
     if args.source:
         state = fetch_json(args.source.rstrip("/") + "/api/state")
         logs = fetch_json(args.source.rstrip("/") + "/api/logs")
+        listed = fetch_json(args.source.rstrip("/") + "/api/targets").get("targets")
     if args.state:
         state = json.loads(Path(args.state).read_text(encoding="utf-8"))
     if args.logs:
@@ -283,6 +311,8 @@ def main():
                            (ROOT / "temp" / "targets.json", scratch / "temp" / "targets.json")):
         if source.exists():
             shutil.copy(source, target)
+    if listed:
+        seed_targets(listed)
     # The Archaeology view edits a copy of the plan and the builds; its search
     # writes into a scratch directory, so pressing Calculate in a preview can
     # never be mistaken by the live bot for a result.
