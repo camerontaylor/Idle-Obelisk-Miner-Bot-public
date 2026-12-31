@@ -387,9 +387,9 @@ the Transmuter landed on an empty field and marked almost nothing.
    'Content-Type: application/json' -d
    '{"transmute_hold":{"GAME_SPEED":2.12}}'` (back up
    `config/user_settings.json` first; never the full settings POST).
-2. Leave `TRANSMUTE_HOLD_TAP_EVERY_MS` at or just above one period
-   (607 live): with phase timing it is rounded to whole ticks, so any value
-   from ~0.5 to 1.5 periods taps every tick; 1250 taps every other tick.
+2. Nothing else to set: the pulse taps once per auto-fire tick, calculated from
+   `GAME_SPEED` and the floor (`TRANSMUTE_HOLD_TAP_EVERY_MS` was removed on
+   2026-12-31).
 3. Check, read only, while the pulse runs (a `[TRANSMUTE_HOLD] pulse:
    firing the Transmuter` line in `bot.log` without a later `stopped:`):
    `cd ~/repos/Idle-Obelisk-Miner-Bot && .venv/bin/python

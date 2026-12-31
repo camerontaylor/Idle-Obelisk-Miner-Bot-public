@@ -34,12 +34,13 @@ EXPECTED_MOVED = {
     ('floors', 'STAR_MAX_FLOOR'): ('account', 'veins_unlocked_to'),
     ('floors', 'TRANSMUTE_HOLD_HAND_PRESS_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_HAND_PRESS_MS'),
     ('floors', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_PHASE_LATENCY_MS'),
-    ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'): ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
     ('smart_craft', 'FLOOR_AUTO_CHECK_INTERVAL_S'): ('operation', 'FLOOR_AUTO_CHECK_INTERVAL_S'),
     ('smart_craft', 'FLOOR_AUTO_GUARD'): ('operation', 'FLOOR_AUTO_GUARD'),
 }
 EXPECTED_RETIRED = {
     ('operation', 'FLOOR_CHECK_USES_DECISION'),
+    ('floors', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
+    ('transmute_hold', 'TRANSMUTE_HOLD_TAP_EVERY_MS'),
     ('floors', 'STAR_PREFER_ZONE'),
     ('floors', 'STAR_SIGN'),
     ('stars', 'STAR_PREFER_ZONE'),
@@ -286,8 +287,8 @@ def _legacy_document():
 
 class PinnedMigrationListsTest(unittest.TestCase):
     def test_the_moved_and_retired_contract_is_literal(self):
-        self.assertEqual(len(EXPECTED_MOVED), 18)
-        self.assertEqual(len(EXPECTED_RETIRED), 165)
+        self.assertEqual(len(EXPECTED_MOVED), 17)
+        self.assertEqual(len(EXPECTED_RETIRED), 167)
         self.assertEqual(MOVED, EXPECTED_MOVED)
         self.assertEqual(RETIRED, EXPECTED_RETIRED)
 
@@ -593,8 +594,8 @@ class RemovedSettingsTest(unittest.TestCase):
                 "prestige": ("EXP_GAIN_TARGET", 24), "stars": ("STAR_CHASE_FROM_FLOOR", 60),
                 "tuning": ("OVERLAY_GUARD", registry.by_key("OVERLAY_GUARD").default),
                 "mine_holds": ("MINE_HOLDS_MS", registry.by_key("MINE_HOLDS_MS").default),
-                "transmute_hold": ("TRANSMUTE_HOLD_TAP_EVERY_MS",
-                                   registry.by_key("TRANSMUTE_HOLD_TAP_EVERY_MS").default)}
+                "transmute_hold": ("TRANSMUTE_HOLD_HAND_PRESS_MS",
+                                   registry.by_key("TRANSMUTE_HOLD_HAND_PRESS_MS").default)}
         for section, (key, value) in keep.items():
             document[section][key] = value
         normalized = normalize_user_settings(document)

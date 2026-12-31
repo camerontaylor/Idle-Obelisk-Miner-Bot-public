@@ -407,17 +407,12 @@ SETTINGS = (
                  'sheet (e.g. a Google Play dialog) with the Back key only, a game menu left open with its '
                  'close button; anything else is left alone and reported after 5 min',
             choices=("on", "off")),
-    Setting("TRANSMUTE_HOLD_TAP_EVERY_MS", "transmute_hold", 1250, "int",
-            hint='pulse: one Fire tap (one charge) this often; 1250 = the slow fire and auto-fire rate. '
-                 'With TRANSMUTE_HOLD_PULSE_TIMING phase, rounded to whole auto-fire ticks (1250: every '
-                 'other tick; 600: every tick)',
-            unit="ms", min=200, max=60000),
     # Owner 2026-12-16: the pulsed Transmuter timed from the auto-fire timer bar
     # (features/hold_phase.py) so it marks the set just before the auto-fire
     # bomb clears it.
     Setting("TRANSMUTE_HOLD_PULSE_TIMING", "transmute_hold", "interval", "choice",
-            hint='pulse: when the Transmuter is tapped. interval (default): every TRANSMUTE_HOLD_TAP_EVERY_MS, '
-                 'blind to the auto-fire cycle; phase: timed from the auto-fire timer bar so the Transmuter '
+            hint='pulse: when the Transmuter is tapped. interval (default): once per auto-fire period '
+                 '(GAME_SPEED and the floor), not aligned to it; phase: timed from the auto-fire timer bar so the Transmuter '
                  'lands TRANSMUTE_HOLD_PULSE_OFFSET_MS against the auto-fire Plenty (an unreadable bar falls '
                  'back to the interval). Uses GAME_SPEED, TRANSMUTE_HOLD_PHASE_LATENCY_MS and '
                  'TRANSMUTE_HOLD_HAND_PRESS_MS; react: from the frames the emulator pushes (gRPC input only, from '
@@ -517,7 +512,7 @@ LIVE_KEYS = frozenset({
     "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
     "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "MINE_HOLDS_FRAMES", "BUFF_ZONE_MODE",
-    "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD", "TRANSMUTE_HOLD_TAP_EVERY_MS",
+    "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD",
     "TRANSMUTE_HOLD_HAND_PRESS_MS", "TRANSMUTE_HOLD_PHASE_LATENCY_MS", "GAME_SPEED",
     "STATS_EXPORT_GAME_SPEED", "TRANSMUTE_HOLD_PULSE_TIMING", "TRANSMUTE_HOLD_PULSE_OFFSET_MS",
     "TRANSMUTE_REACT_FROM", "TRANSMUTE_REACT_PREDICT", "TRANSMUTE_REACT_AIM_MS",

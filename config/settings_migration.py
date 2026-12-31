@@ -59,7 +59,6 @@ MOVED = {
     ("floors", "OVERLAY_GUARD"): ("tuning", "OVERLAY_GUARD"),
     ("floors", "TRANSMUTE_HOLD_FORCE"): ("transmute_hold", "TRANSMUTE_HOLD_FORCE"),
     ("floors", "TRANSMUTE_HOLD_MIN_FLOOR"): ("transmute_hold", "TRANSMUTE_HOLD_MIN_FLOOR"),
-    ("floors", "TRANSMUTE_HOLD_TAP_EVERY_MS"): ("transmute_hold", "TRANSMUTE_HOLD_TAP_EVERY_MS"),
     ("floors", "TRANSMUTE_HOLD_CYCLE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_CYCLE_MS"),
     ("floors", "TRANSMUTE_HOLD_MINE_MS"): ("transmute_hold", "TRANSMUTE_HOLD_MINE_MS"),
     ("bombs", "BOMB_EXCESS"): ("stocks", "stocks.excess"),
@@ -262,6 +261,9 @@ RETIRED |= {("items", "ITEMS_CHECK_INTERVAL_S")}
 # The trial switch of S5b (2026-12-31): the floor check always switches its
 # controls from the one Decision now.
 RETIRED |= {("operation", "FLOOR_CHECK_USES_DECISION")}
+# Owner 2026-12-31: the pulse follows the calculated auto-fire period, one tap
+# per tick; a fixed interval halved it once the game speed had grown.
+RETIRED |= {("floors", "TRANSMUTE_HOLD_TAP_EVERY_MS"), ("transmute_hold", "TRANSMUTE_HOLD_TAP_EVERY_MS")}
 RETIRED |= {
     ("floors", "STAR_PREFER_ZONE"), ("floors", "STAR_SIGN"),
     ("floors", "HAPPYBOT_EXP_FLOOR"), ("floors", "HAPPYBOT_EXP_EXCESS_FLOOR"),

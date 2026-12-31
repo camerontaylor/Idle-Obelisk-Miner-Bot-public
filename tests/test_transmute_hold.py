@@ -13,6 +13,7 @@ import config.app_state as state
 import config.settings as s
 from tests.frame_helpers import isolate_temp
 from core import tapper
+from features import ore_map
 from features import transmute_hold as th
 
 DATA = Path(__file__).parent / "data" / "transmute_hold"
@@ -62,7 +63,7 @@ class _Env:
             self.decision = over.pop("decision")
         else:
             self.decision = decision(pulse_row() if row is _ROW else row, hand, slot, combo)
-        self.over = {"TRANSMUTE_HOLD_TAP_EVERY_MS": 1250, "TRANSMUTE_HOLD_PULSE_TIMING": "interval", **over}
+        self.over = {"TRANSMUTE_HOLD_PULSE_TIMING": "interval", **over}
 
     def __enter__(self):
         self.lock = threading.Lock()
@@ -477,14 +478,19 @@ class CherryInlineTest(unittest.TestCase):
 
 class VariantTest(unittest.TestCase):
     def test_pulse_taps_fire_on_the_interval(self):
-        with _Env(TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
+        with _Env(GAME_SPEED=1.25):
             wait, sent, logs, host = _run()
         self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS)])
-        self.assertAlmostEqual(wait, 2.0, delta=0.05)    # the interval runs from the step start
+        self.assertAlmostEqual(wait, 1.0 / ore_map.speed_factor(FLOOR), delta=0.05)    # the interval runs from the step start
         self.assertEqual(host.taps, 1)
         self.assertEqual(th.status(), "pulse:tapping")
         self.assertEqual(logs, [f"[TRANSMUTE_HOLD] pulse: firing the Transmuter (slow) while "
                                 f"{th.BOMB_NAMES['plenty']} auto-fires"])
+
+    def test_the_interval_follows_the_floor(self):
+        with _Env(GAME_SPEED=1.25), mock.patch("features.detect_floor.known_floor", return_value=84):
+            wait, _sent, _logs, _host = _run()
+        self.assertAlmostEqual(wait, 1.0 / 0.7, delta=0.05)     # World 3 runs at 0.70x
 
     def test_skipped_tap_stops_the_round(self):
         with _Env():
@@ -812,13 +818,15 @@ class PulsePhaseTest(unittest.TestCase):
         self.assertTrue(all(e[3] == 30 for e in io.sent))           # the hand press length
         self.assertEqual(th.status(), "pulse@phase-60:tapping")
 
-    def test_tap_every_rounds_to_whole_ticks(self):
-        _host, _io, landings = self._sim(TRANSMUTE_HOLD_TAP_EVERY_MS=1250)
-        gaps = [round((b - a) / self.PERIOD) for a, b in zip(landings, landings[1:])]
-        self.assertTrue(gaps and all(g == 2 for g in gaps), gaps)     # every other tick
-        _host, _io, landings = self._sim(TRANSMUTE_HOLD_TAP_EVERY_MS=600)
-        gaps = [round((b - a) / self.PERIOD) for a, b in zip(landings, landings[1:])]
-        self.assertTrue(gaps and all(g == 1 for g in gaps), gaps)     # every tick
+    def test_taps_every_tick_at_any_game_speed(self):
+        # Owner 2026-12-31: a fixed interval tapped every second tick once the
+        # game speed had grown to 3.39x (369 ms) on a World 1 floor.
+        for period in (0.600, 0.528, 0.369, 0.300):
+            with self.subTest(period=period):
+                self.PERIOD = period
+                _host, _io, landings = self._sim(GAME_SPEED=1.25 / period)
+                gaps = [round((b - a) / period) for a, b in zip(landings, landings[1:])]
+                self.assertTrue(gaps and all(g == 1 for g in gaps), gaps)
 
     def test_the_offset_is_the_setting(self):
         _host, _io, landings = self._sim(TRANSMUTE_HOLD_PULSE_OFFSET_MS=-100)
@@ -831,17 +839,17 @@ class PulsePhaseTest(unittest.TestCase):
         self.assertEqual(host.pulse_fallback, 0)
 
     def test_an_unreadable_bar_falls_back_to_the_interval(self):
-        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="phase", TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
+        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="phase"):
             wait, sent, _logs, host = _run()                    # a 4x4 frame has no bar
         self.assertEqual(sent, [("ptap", *th.FIRE, th.TAP_MS)])
         self.assertEqual((host.taps, host.pulse_fallback), (1, 1))
 
     def test_interval_is_the_default(self):
-        with _Env(TRANSMUTE_HOLD_TAP_EVERY_MS=2000):
+        with _Env(GAME_SPEED=1.25):
             wait, sent, _logs, host = _run()
         self.assertEqual(th.pulse_timing(), "interval")
         self.assertEqual(host.pulse_fallback, 0)
-        self.assertAlmostEqual(wait, 2.0, delta=0.05)
+        self.assertAlmostEqual(wait, 1.0 / ore_map.speed_factor(FLOOR), delta=0.05)
 
     def _wait_then(self, action):
         """A sim whose first tap wait runs `action(clock)` (late wake-ups,
@@ -939,10 +947,10 @@ class CycleTest(unittest.TestCase):
         return io, clock, screens
 
     def test_cycle_includes_the_capture(self):
-        with _Env(TRANSMUTE_HOLD_TAP_EVERY_MS=1250):
+        with _Env(GAME_SPEED=1.0):
             io, clock, screens = self._io()
             wait = th.step(th._Host(), io=io.io, log=lambda m: None)
-        self.assertAlmostEqual(wait, 1.25 - 0.2, places=6)
+        self.assertAlmostEqual(wait, 1.25 / ore_map.speed_factor(FLOOR) - 0.2, places=6)
         self.assertEqual(len(screens), 1)
 
     def test_every_cycle_reads_a_fresh_frame(self):
