@@ -319,11 +319,12 @@ totals of the top six rows as balances (2026-12-31, `note_totals`) and, while
 (`floor`: `detect_floor.known_floor()`, empty when unknown; `strategy`:
 `features.transmute_hold.status()` when that module exists, else `n/a`;
 `autofire`: the auto-fire slot bomb, `floors.slot_bomb`, empty when the bomb
-panel is closed). An unknown icon seen at the same row in two reads in a row
-is saved once to `temp/resource_panel_icons/<signature>.png` (log `[RESOURCE]
+panel is closed). An unknown icon seen in two reads in a row (the second
+on the next frame, in any row) is saved once to `temp/resource_panel_icons/<signature>.png` (log `[RESOURCE]
 new panel icon ...`, at most 200) and matched by that name afterwards; to
 label it, move it to `images/resource_panel/<kind>_<name>.png` (kind ore,
-bar, vein or star; a second look of the same icon gets a `_2` suffix).
+bar, vein or star; a second look of the same icon
+needs no file since 2026-12-31: `IconSet.match` allows for the one-pixel row offset).
 
 Accuracy and cost: 7,470 rows read on 1,612 saved catch frames (2026-12-05
 to 11), 300 Grainbow frames (2026-12-07) and 1,677 live frames (2026-12-11);

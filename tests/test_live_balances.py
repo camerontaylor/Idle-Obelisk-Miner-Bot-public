@@ -119,6 +119,18 @@ class PanelTotalsTests(LiveCase):
         self.assertEqual(state.currency_panel["chests"]["industrial_veins"], 7e4)
 
 
+    def test_a_fast_delve_confirms_on_the_next_frame_or_by_the_recorded_balance(self):
+        img = panel_frame()
+        rp.log_detect(make_frame(img, ts=1000.0))
+        rp.log_detect(make_frame(img, ts=1000.43))                   # inside the one-second interval
+        self.assertEqual(state.currency_panel["chests"]["industrial_veins"], 909818.0)
+        rp.reset()                                                   # a single sighting later on
+        rp.note_totals([self.row(950000.0)], 2000.0)
+        self.assertEqual(state.currency_panel["chests"]["industrial_veins"], 950000.0)
+        rp.note_totals([self.row(9.5)], 3000.0)                      # covered digits: nothing vouches for it
+        self.assertEqual(state.currency_panel["chests"]["industrial_veins"], 950000.0)
+
+
 class FreshnessTests(LiveCase):
     def test_a_live_value_does_not_freshen_the_rest_of_its_tab(self):
         self.scan({"chests": {"industrial_veins": 5.0, "roman_veins": 9.0}}, 1000.0)

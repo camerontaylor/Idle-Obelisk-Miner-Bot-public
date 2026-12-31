@@ -77,15 +77,17 @@ TEXT_PAD = 8              # text starts about 20 px right of the box edge
 CANVAS_H, CANVAS_W = 24, 14
 BASE_ROW = 19             # canvas row of the text baseline
 MATCH_MAX = 0.16          # mismatched / inked pixels for a glyph (real reads: 99 % <= 0.09)
-ICON_MATCH_MAX = 22.0     # mean abs BGR difference over the icon mask (distinct icons >= 31.9,
-                          # but for bar_blue and bar_runite at 22.03; tests/test_resource_panel.py)
+ICON_MATCH_MAX = 15.0     # IconSet.match distance (mean abs BGR difference over the icon mask): the same
+                          # icon 0.0, distinct icons >= 29.9, but for bar_blue and bar_runite at 21.7
+ICON_SHORTLIST = 8        # icons compared with the row offset allowed for (the right one ranks first or second)
 
 # The recorded balances (note_totals). A purchase is decided from them, so they
 # ask for more than the log does: a row the HUD widget below cannot cover, an
-# icon that is the library's own and a total two reads in a row agree on.
+# icon that is the library's own and a total that the read before it or the
+# recorded balance confirms.
 TOTAL_ROWS = 6
 TOTAL_MAX_Y = 113 + 47 * TOTAL_ROWS - 24    # box tops 113, 160, ... 348; the seventh is at 395
-TOTAL_ICON_MAX = 10.0     # live icons match their own crop at 0.0, any other at 22+ (2026-12-31)
+TOTAL_ICON_MAX = 10.0     # live icons match their own crop at 0.0, any other at 21.7+ (2026-12-31)
 # Library names that are not the slug of features/currency_panel.py TAB_ROWS: the
 # first icons are named by what they show. Checked 2026-12-31 against the
 # Currencies panel's icons (web/static/images/game/) and its balances.
@@ -171,7 +173,14 @@ class IconSet:
         return len(self.names)
 
     def match(self, crop):
-        """(name, kind, distance) of the nearest icon, or None."""
+        """(name, kind, distance) of the nearest icon, or None.
+
+        The game draws an icon in one of two ways, depending on where its row
+        lands: some of the art's pixel rows sit one screen pixel higher or
+        lower. So each pixel may match its vertical neighbour, both ways
+        round. On 2026-12-31 that took the 25 icons saved in two looks from
+        22-38 apart to 0.0, and kept different icons at 21.7 or more. Only the
+        nearest few by the plain difference are compared that way (time)."""
         if not len(self) or crop is None or crop.shape != self.stack.shape[1:]:
             return None
         union = self.masks | _icon_mask(crop)[None]
@@ -179,8 +188,27 @@ class IconSet:
         diff = np.abs(self.stack - crop.astype(np.int16)[None]).sum(axis=3)
         d = (diff * union).sum(axis=(1, 2)) / np.maximum(1, 3 * n)
         d[n == 0] = np.inf
-        i = int(d.argmin())
-        return self.names[i], self.kinds[i], float(d[i])
+        near = np.argsort(d, kind="stable")[:ICON_SHORTLIST]
+        if d[near[0]] > 0:
+            near_d = _offset_distance(self.stack[near], crop.astype(np.int16), union[near], n[near])
+            best = int(near_d.argmin())
+            i, dist = int(near[best]), float(near_d[best])
+        else:
+            i, dist = int(near[0]), 0.0
+        return self.names[i], self.kinds[i], dist
+
+
+def _offset_distance(stack, crop, union, n):
+    """The distances of `match` with one pixel of vertical play."""
+    def nearest(fixed, moving):
+        """Per pixel of `fixed`, the smallest difference to `moving` in the
+        same column, at most one row away."""
+        rows = np.pad(moving, ((0, 0), (1, 1), (0, 0), (0, 0)), mode="edge")
+        return np.min([np.abs(rows[:, dy:dy + ICON_H] - fixed).sum(axis=3) for dy in range(3)], axis=0)
+    diff = np.maximum(nearest(crop[None], stack), nearest(stack, crop[None]))
+    d = (diff * union).sum(axis=(1, 2)) / np.maximum(1, 3 * n)
+    d[n == 0] = np.inf
+    return d
 
 
 _tpl = {"glyphs": None, "icons": None}
@@ -516,17 +544,25 @@ def balance_key(icon):
 
 def note_totals(rows, ts, taken=None):
     """Hand the totals of `rows` (one read at `ts`, its capture begun at
-    `taken`) to the recorded balances. Returns the keys whose balance changed."""
+    `taken`) to the recorded balances. A total counts when the read before it
+    or the balance already recorded is within a factor of 2: on a fast delve a
+    row can be gone before a second read. Returns (the keys whose balance
+    changed, whether a total still waits for a second read)."""
     from features import game_data
     gap_s = max(5.0, 2.5 * interval_s())
-    readings = {}
+    readings, waiting = {}, False
     for r in rows:
         if r.total is None or r.y > TOTAL_MAX_Y or not r.known_icon or r.icon_dist > TOTAL_ICON_MAX:
             continue
         key = balance_key(r.icon)
-        if key is not None and _agreed.accept(key, r.total, ts, gap_s):
+        if key is None:
+            continue
+        agreed, recorded = _agreed.accept(key, r.total, ts, gap_s), game_data.recorded(*key)
+        if agreed or (recorded is not None and _agreed.close(recorded, r.total)):
             readings[key] = r.total
-    return game_data.note_totals(readings, ts if taken is None else taken)
+        else:
+            waiting = True
+    return game_data.note_totals(readings, ts if taken is None else taken), waiting
 
 
 # ------------------------------------------------------------------ watcher
@@ -541,7 +577,7 @@ LEARN_MAX = 200
 
 _lock = threading.Lock()
 _agreed = TwoReads()
-_state = {"last": 0.0, "merged": None, "learned": 0, "pending": {}, "rows": [], "rows_ts": 0.0, "written": 0}
+_state = {"last": 0.0, "again": False, "merged": None, "learned": 0, "pending": {}, "rows": [], "rows_ts": 0.0, "written": 0}
 
 
 def enabled() -> bool:
@@ -644,19 +680,24 @@ def _icons():
 
 
 def _learn(rows, icons):
-    """Save an unknown icon seen at the same row in two reads in a row (a
-    star or banner crossing the icon is not learned); it joins `icons`."""
+    """Save an unknown icon seen in two reads in a row, whatever its row (the
+    rows move up and down as others come and go; a star or banner crossing
+    the icon is not learned); it joins `icons`. Returns whether an icon still
+    waits for its second read."""
     pending, _state["pending"] = _state["pending"], {}
+    seen = IconSet([(str(i), "unknown", c) for i, c in pending.items()])
     for r in rows:
         if r.known_icon or r.total is None or r.crop is None or r.icon == "u-empty":
             continue
-        before = pending.get(r.index)
-        same = IconSet([("p", "unknown", before)]).match(r.crop) if before is not None else None
+        if _state["learned"] >= LEARN_MAX:
+            break
+        same = seen.match(r.crop)
         if same is None or same[2] > ICON_MATCH_MAX:
             _state["pending"][r.index] = r.crop.copy()
             continue
-        if _state["learned"] >= LEARN_MAX:
-            continue
+        known = icons.match(r.crop)
+        if known is not None and known[2] <= ICON_MATCH_MAX:
+            continue                            # learned from another row of this read
         name, n = r.icon, 1
         while name in icons.names:
             n += 1
@@ -671,6 +712,7 @@ def _learn(rows, icons):
         r.icon, r.known_icon = name, True
         from core.file_logger import bot_log
         bot_log(f"[RESOURCE] new panel icon {name} (row {r.index}: {r.raw}) -> temp/{LEARN_DIR}/{name}.png", "TXT")
+    return bool(_state["pending"])
 
 
 def latest(max_age_s: float = 10.0):
@@ -684,19 +726,27 @@ def latest(max_age_s: float = 10.0):
 def log_detect(frame):
     """Watcher detect (never a hit), rate limited by RESOURCE_PANEL_INTERVAL_S:
     read the panel, record its totals as balances and, with RESOURCE_PANEL_LOG
-    on, append the readable rows to temp/resource_panel.csv."""
+    on, append the readable rows to temp/resource_panel.csv. When a total or an
+    icon waits for its second read, the next frame (~0.43 s) is read too: on a
+    fast delve the row may be gone a second later. One such extra read per
+    interval, and it is not logged."""
     img, gray, now = frame.img, frame.gray, frame.ts
-    if now - _state["last"] < interval_s():
+    extra = now - _state["last"] < interval_s()
+    if extra and not _state["again"]:
         return None
-    _state["last"] = now
+    _state["again"] = False
+    if not extra:
+        _state["last"] = now
     icons = _icons()
     rows = read_panel(img, icons=icons)
     with _lock:
         _state["rows"], _state["rows_ts"] = rows, now
-    note_totals(rows, now, frame.before)
-    if not enabled():
+    _changed, waiting = note_totals(rows, now, frame.before)
+    if enabled():
+        waiting = _learn(rows, icons) or waiting
+    _state["again"] = waiting and not extra
+    if extra or not enabled():
         return None
-    _learn(rows, icons)
     if not any(r.total is not None for r in rows):
         return None
     try:
@@ -716,5 +766,5 @@ def log_detect(frame):
 def reset() -> None:
     """Forget the rate limit, the learned icons and the last rows (tests)."""
     with _lock:
-        _state.update(last=0.0, merged=None, learned=0, pending={}, rows=[], rows_ts=0.0, written=0)
+        _state.update(last=0.0, again=False, merged=None, learned=0, pending={}, rows=[], rows_ts=0.0, written=0)
     _agreed.clear()

@@ -188,6 +188,23 @@ class LibraryTests(unittest.TestCase):
                      "vein_industrial", "vein_jurassic", "star_hercules", "star_super"):
             self.assertIn(name, library.names)
 
+    def test_an_icon_matches_in_the_look_the_library_does_not_have(self):
+        """Each icon saved in two looks (drawn for another row offset) reads as
+        itself from the other look alone."""
+        library = rp.load_icons()
+        crops = [c.astype(np.uint8) for c in library._crops]
+        twins = 0
+        for i, name in enumerate(library.names):
+            if library.names.count(name) < 2:
+                continue
+            twins += 1
+            others = rp.IconSet([(n, k, c) for j, (n, k, c) in enumerate(zip(library.names, library.kinds, crops))
+                                 if j != i])
+            near = others.match(crops[i])
+            self.assertEqual(near[0], name)
+            self.assertLess(near[2], 1.0, name)
+        self.assertGreaterEqual(twins, 50)
+
     def test_icons_of_different_resources_do_not_match_each_other(self):
         library = rp.load_icons()
         for i, name in enumerate(library.names):
@@ -195,7 +212,7 @@ class LibraryTests(unittest.TestCase):
             others = rp.IconSet([(n, k, c.astype(np.uint8)) for n, k, c
                                  in zip(library.names, library.kinds, library._crops) if n != name])
             near = others.match(crop)
-            # closest pair: bar_blue and bar_runite, 22.03
+            # closest pair: bar_blue and bar_runite, 21.7
             self.assertGreater(near[2], rp.ICON_MATCH_MAX, f"{name} reads as {near[0]}")
 
 
@@ -234,6 +251,22 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual((first["strategy"], first["autofire"]), ("long:holding", "transmuter"))
         self.assertEqual(lines[2]["per_min"], "1")
         self.assertEqual([r.raw for r in rp.latest(max_age_s=1e12)][3], "(fading)")
+
+    def test_an_icon_seen_on_two_frames_of_a_fast_delve_is_learned(self):
+        """The rows move between floors, and a second later the icon is gone."""
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        rp.reload_templates()
+        self.addCleanup(rp.reload_templates)
+        with mock.patch.object(rp, "ICON_DIR", Path(empty.name)):
+            img = frame("snow_ore_vein_star.png")
+            moved = np.zeros_like(img)
+            moved[47:] = img[:-47]                              # one row further down
+            rp.log_detect(make_frame(img, ts=1000.0))
+            rp.log_detect(make_frame(moved, ts=1000.43))
+            rp.log_detect(make_frame(img, ts=1000.86))          # one extra read per interval
+        self.assertEqual(len(list((Path(self.tmp.name) / rp.LEARN_DIR).glob("*.png"))), 4)
+        self.assertEqual(len(self.lines()), 4)                  # the extra read is not logged
 
     def test_rate_limited_by_the_live_interval(self):
         img = frame("flower_3rows.png")
