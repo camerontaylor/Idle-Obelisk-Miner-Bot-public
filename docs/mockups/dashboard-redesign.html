@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dashboard redesign mockup (sample data, not connected to a bot)</title>
+<style>
+/* Tokens: five text sizes, three radii, one meaning per colour. */
+:root{
+  --bg:#0b0d12;--s1:#141821;--s2:#1c212d;--s3:#262d3c;--line:#232938;
+  --text:#d5dae5;--hi:#f3f5fa;--dim:#9aa4b8;
+  --on:#34d17b;--on-bg:#12301f;      /* on, running, met */
+  --act:#7aa7ff;--act-bg:#1a2742;    /* something you can press */
+  --warn:#f5b83d;--warn-bg:#33270c;  /* pause, waiting, needs a look */
+  --bad:#ff6f6f;--bad-bg:#3a1a1d;    /* destructive, failed */
+  --t1:12px;--t2:14px;--t3:16px;--t4:20px;--t5:30px;
+  --r1:8px;--r2:14px;--r3:999px;--tap:44px;--nav:68px;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{color-scheme:dark;-webkit-text-size-adjust:100%}
+body{font:400 var(--t2)/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);
+  font-variant-numeric:tabular-nums;padding-bottom:calc(var(--nav) + 20px + env(safe-area-inset-bottom))}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+img.px{image-rendering:pixelated;object-fit:contain;flex:none}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.dim{color:var(--dim)}.on{color:var(--on)}.warn{color:var(--warn)}.t1{font-size:var(--t1)}
+.grow{flex:1;min-width:0}.row{display:flex;align-items:center;gap:12px}
+h2{font-size:var(--t3);font-weight:650;color:var(--hi)}
+
+/* Header */
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;min-height:56px;
+  padding:env(safe-area-inset-top) 16px 0;background:rgba(11,13,18,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--on);box-shadow:0 0 0 4px var(--on-bg);flex:none;margin:0 4px}
+.state{font-weight:700;color:var(--hi);font-size:var(--t3);line-height:1.2}
+.sub{font-size:var(--t1);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--r3);background:var(--s2);font-size:var(--t1);color:var(--dim);white-space:nowrap}
+.pill b{color:var(--hi)}.pill.on{background:var(--on-bg);color:var(--on)}.pill.warn{background:var(--warn-bg);color:var(--warn)}
+body[data-run=paused] .dot{background:var(--warn);box-shadow:0 0 0 4px var(--warn-bg)}
+body[data-run=paused] .state{color:var(--warn)}
+
+/* Navigation: four places and Pause, in one thumb row */
+nav{position:fixed;z-index:6;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr 116px 1fr 1fr;align-items:center;
+  height:calc(var(--nav) + env(safe-area-inset-bottom));padding:0 6px env(safe-area-inset-bottom);background:var(--s1);border-top:1px solid var(--line)}
+nav .go{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:56px;border-radius:var(--r2);font-size:var(--t1);color:var(--dim)}
+nav .go[aria-current=page]{color:var(--hi)}nav .go[aria-current=page] svg{color:var(--act)}
+.pause{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:var(--r3);background:var(--warn);color:#231800;font-weight:750;font-size:var(--t3)}
+.pause svg{fill:currentColor;stroke:none}
+body[data-run=paused] .pause{background:var(--on);color:#04210f}
+
+/* Layout */
+main{max-width:720px;margin:0 auto;padding:14px 14px 0;display:grid;gap:14px}
+main>*{min-width:0}
+.card{background:var(--s1);border-radius:var(--r2);padding:16px}
+.card>.row:first-child{margin-bottom:10px}
+.link{color:var(--act);font-weight:600;min-height:var(--tap);padding:0 4px;margin:-10px -4px -10px 0}
+.seg{display:flex;gap:4px;padding:4px;background:var(--s1);border-radius:var(--r2);overflow-x:auto;scrollbar-width:none}
+.seg button{flex:1 0 auto;min-height:40px;padding:0 10px;border-radius:10px;color:var(--dim);font-weight:600}
+.seg button[aria-selected=true]{background:var(--s3);color:var(--hi)}
+.big{font-size:var(--t5);font-weight:750;color:var(--hi);line-height:1.1;letter-spacing:-.02em}
+.bar{height:6px;border-radius:3px;background:var(--s3);overflow:hidden}.bar i{display:block;height:100%;background:var(--act);border-radius:3px}
+.item{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:8px 0;text-align:left;border-top:1px solid var(--line)}
+.item:first-child,.row+.item,.head+.item{border-top:0}
+.item .name{font-weight:600;color:var(--hi)}
+.item .chev{color:var(--dim)}
+.num{width:28px;text-align:center;color:var(--dim);font-weight:650}
+.btn{min-height:var(--tap);padding:0 16px;border-radius:var(--r1);background:var(--act-bg);color:var(--act);font-weight:650}
+.btn.quiet{background:var(--s2);color:var(--text)}.btn.bad{background:var(--bad-bg);color:var(--bad)}
+.icon{width:var(--tap);height:var(--tap);display:grid;place-items:center;border-radius:var(--r1);color:var(--act)}
+.sw{position:relative;width:50px;height:44px;flex:none}
+.sw::before{content:"";position:absolute;inset:7px 0;border-radius:var(--r3);background:var(--s3);transition:background .15s}
+.sw::after{content:"";position:absolute;top:10px;left:3px;width:24px;height:24px;border-radius:50%;background:#b6bece;transition:transform .15s,background .15s}
+.sw[aria-checked=true]::before{background:var(--on)}.sw[aria-checked=true]::after{transform:translateX(20px);background:#fff}
+select,.field{min-height:var(--tap);padding:0 12px;border-radius:var(--r1);border:1px solid var(--s3);background:var(--bg);font-size:16px}
+.step{display:inline-flex;align-items:center;background:var(--bg);border:1px solid var(--s3);border-radius:var(--r1)}
+.step b{min-width:44px;text-align:center;color:var(--hi);font-size:var(--t3)}.step button{width:44px;height:44px;font-size:var(--t4);color:var(--act)}
+.more{padding:4px 0 14px;display:grid;gap:12px}
+.more .row{min-height:var(--tap)}
+.suits{display:flex;gap:4px}
+.amts{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px;font-size:var(--t1);color:var(--dim)}
+.amts span{display:inline-flex;align-items:center;gap:5px}.amts .met{color:var(--on)}.amts .old{opacity:.6}
+.cost{display:grid;grid-template-columns:22px 1fr auto;gap:2px 10px;align-items:center;padding:6px 0}
+.cost img{grid-row:1/3}.cost .bar{grid-column:2/4}.cost.met .bar i{background:var(--on)}.cost.met .n{color:var(--on)}
+details summary{list-style:none;cursor:pointer}details summary::-webkit-details-marker{display:none}
+/* Ordered tags: the order is the decision, so the number leads */
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tag{display:inline-flex;align-items:center;min-height:var(--tap);border-radius:var(--r1);background:var(--act-bg);color:var(--hi)}
+.tag .lbl{display:inline-flex;align-items:center;gap:6px;padding:0 4px}.tag .n{color:var(--act);font-weight:700}
+.tag button{width:36px;height:44px;font-size:18px;color:var(--dim)}.tag button:disabled{opacity:.3}
+.tag.tail{background:none;border:1px dashed var(--s3);color:var(--dim);padding:0 12px}
+.tag.add{background:var(--s2);color:var(--act);font-weight:650;padding:0 14px}
+.ev{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:7px 0}.ev time{color:var(--dim);font-size:var(--t1);padding-top:2px}
+.logl{font:12px/1.6 var(--mono);color:var(--dim);overflow-wrap:anywhere}.logl b{color:var(--text);font-weight:400}
+.head{font-size:var(--t1);font-weight:650;color:var(--dim);padding:0 2px 2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px}
+.tile{display:flex;gap:10px;align-items:center;background:var(--s2);border-radius:var(--r1);padding:10px}.tile b{display:block;color:var(--hi);font-size:var(--t3)}
+.side,.desk{display:none}
+
+/* Sheet: every editor opens here, so lists stay short */
+dialog{margin:auto auto 0;width:100%;max-width:560px;max-height:86dvh;overflow:auto;border:0;border-radius:20px 20px 0 0;background:var(--s1);color:var(--text);padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+dialog::backdrop{background:rgba(4,6,10,.65)}
+dialog h2{font-size:var(--t4)}dialog .body{display:grid;gap:16px;margin:16px 0 20px}
+dialog .foot{display:flex;gap:10px}dialog .foot .btn:last-child{flex:1;background:var(--act);color:#071227}
+.choice{display:flex;flex-wrap:wrap;gap:8px}
+.choice button{display:flex;align-items:center;gap:8px;min-height:var(--tap);padding:0 12px;border-radius:var(--r1);background:var(--s2);border:1px solid transparent}
+.choice button[aria-pressed=true]{border-color:var(--act);background:var(--act-bg);color:var(--hi)}
+#toast{position:fixed;z-index:9;left:50%;bottom:calc(var(--nav) + 18px);transform:translateX(-50%);background:var(--s3);color:var(--hi);padding:10px 16px;border-radius:var(--r3);opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
+#toast.show{opacity:1}
+
+/* Desktop: rail, page, live column */
+@media(min-width:1100px){
+  body{padding:0 0 24px 216px}
+  header{padding:0 28px;min-height:64px}
+  nav{top:0;right:auto;width:216px;height:100dvh;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:18px 12px;border:0;border-right:1px solid var(--line)}
+  nav .go{flex-direction:row;justify-content:flex-start;gap:12px;height:46px;padding:0 14px;font-size:var(--t2);font-weight:600}
+  nav .go[aria-current=page]{background:var(--s3)}
+  .pause{order:9;margin-top:auto}
+  main{max-width:1280px;grid-template-columns:minmax(0,1fr) 380px;align-items:start;padding:20px 28px 0}
+  .page{grid-column:1}.side{display:grid;gap:14px;position:sticky;top:84px;grid-column:2;grid-row:1/9}
+  .now{grid-template-columns:1fr 1fr}.now>.wide{grid-column:1/-1}
+  dialog{margin:auto;border-radius:20px}#toast{bottom:24px}
+}
+.page{display:grid;gap:14px}.page>*{min-width:0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-run="running">
+<header>
+  <span class="dot"></span>
+  <div class="grow"><div class="state" id="state" role="status">Running</div><div class="sub" id="sub">Idle, next Deep Delve in 8 s</div></div>
+  <span class="pill">Lv <b>254</b></span><span class="pill">Floor <b>87</b></span>
+</header>
+<main><div class="page" id="page"></div><aside class="side" id="side"></aside></main>
+<nav aria-label="Main" id="nav"></nav>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+// Sample data only. No request leaves this page.
+const IMG = '../../web/static/images/game/';
+const px = (n, s = 28) => `<img class="px" src="${IMG}${n}.png" width="${s}" height="${s}" alt="">`;
+const PATHS = {
+  now:'<path d="M3 12h4l3 8 4-16 3 8h4"/>', plan:'<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/>',
+  activity:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  chev:'<path d="m9 6 6 6-6 6"/>', down:'<path d="m6 9 6 6 6-6"/>', run:'<path d="M7 4v16l13-8z"/>', pause:'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'
+};
+const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
+const S = {view:'now', plan:'run', act:'workflows', open:null, sheet:null, run:'running', tags:['target_veins']};
+const TAGS = [
+  ['By rule', [['target_veins','Zone a target needs'],['cheapest','Cheapest star'],['most_left','Most levels left'],['least_level','Lowest level'],['deepest','Deepest floor'],['shallowest','Shallowest floor']]],
+  ['Vein zones', ['stone','magma','virtual','space','cloud','atomic','deepsea','beach','valley','jungle','volcano','jurassic','roman','industrial'].map(z => [z, z[0].toUpperCase() + z.slice(1), z + '_veins'])],
+  ['Stars', ['aries','gemini','cancer','orion','capricorn','aquarius','draco'].map(z => [z, z[0].toUpperCase() + z.slice(1), z])],
+  ['Worlds', [['w1','World 1'],['w2','World 2'],['w3','World 3']]]];
+const TAG = Object.fromEntries(TAGS.flatMap(g => g[1]).map(x => [x[0], x]));
+const ORDERS = ['cheapest','most_left','least_level','deepest','shallowest'];
+const tagName = x => (TAG[x][2] ? px(TAG[x][2], 20) : '') + TAG[x][1];
+const tagHint = l => { const i = l.findIndex(x => ORDERS.includes(x)); return i >= 0 && i < l.length - 1 ? `${TAG[l[i]][1]} nearly always decides. What follows only breaks ties.` : ''; };
+const tagList = () => `<div class="tags">${S.tags.map((x, i) => `<span class="tag"><button data-tag="up:${x}" aria-label="Move ${TAG[x][1]} earlier" ${i ? '' : 'disabled'}>&lsaquo;</button><span class="lbl"><span class="n">${i + 1}</span>${tagName(x)}</span><button data-tag="del:${x}" aria-label="Remove ${TAG[x][1]}">&times;</button></span>`).join('')}${S.tags.includes('deepest') ? '' : `<span class="tag tail">${S.tags.length ? 'then deepest' : 'Deepest floor'}</span>`}<button class="tag add" data-sheet="tags:0">Add</button></div>${tagHint(S.tags) ? `<p class="t1 warn">${tagHint(S.tags)}</p>` : ''}`;
+const ACT = [
+  ['targets','Build targets','Next: Workshop W3 Turns Ores Gold',1], ['stars','Stars','Park on buffs, follow the zone a target needs',1],
+  ['contracts','Contracts','Farm contract floors, buy the plan\u2019s rows',1], ['buying','Buying','Upgrades on, surplus ore kept',1],
+  ['hold','Hold a floor','Off',0], ['prestige','Prestige','Never in a deep run',0]];
+const MORE = {
+  stars:[['Park on star buffs',1],['Follow star floors',1],['Climb first, then stars',0]],
+  contracts:[['Contract farming',1],['Contract buys',1]], buying:[['Buy upgrades',1],['Sell surplus ore',0]]};
+// name, level now, goal, status, tone, costs: [icon, name, have, need, share, note]
+const TARGETS = [
+  ['Workshop W3 Turns Ores Gold',17,35,'Farming on floor 87','on',[['telophite_bar','Telophite','202e12','447e12',45],['steamstone_bar','Steamstone','2.23e15','392e12',100],['equinine_bar','Equinine','494e12','337e12',100]]],
+  ['Workshop W3 Morph Chance',26,35,'Queued','dim',[['resinite_bar','Resinite','336e12'],['impactium_bar','Impactium','3.81e15'],['tricerastone_bar','Tricerastone','137e12']]],
+  ['Build World 3 Statues',7,9,'Queued','dim',[['industrial_veins','Industrial veins','23.0e6'],['blood_onyx_bar','Blood-Onyx','11.5e15',null,0,'old'],['impactium_bar','Impactium','3.81e15'],['guardium_bar','Guardium','364e12'],['gems','Gems','825']]],
+  ['Workshop W3 Bomb Damage',29,30,'Queued','dim',[['omeletite_bar','Omeletite','115e12'],['resinite_bar','Resinite','336e12'],['impactium_bar','Impactium','3.81e15']]],
+  ['Workshop W3 Pickaxe Damage',18,35,'Queued','dim',[['arcusite_bar','Arcusite','236e12'],['phalanxite_bar','Phalanxite','69.9e12'],['guardium_bar','Guardium','364e12']]],
+  ['Unlock Warfront Zone Veins',0,1,'Queued','dim',[['industrial_veins','Industrial veins','23.0e6','251e6',9],['dynamite_bar','Dynamite','48.9e12','5.50e15',1],['genevium_bar','Genevium','18.4e12','5.50e15',1]]],
+  ['Workshop W3 Hamburger Bonus',0,35,'Queued','dim',[['dynamite_bar','Dynamite','48.9e12'],['manhattite_bar','Manhattite','63.5e12'],['vaporium_bar','Vaporium','2.49e12']]]];
+const COMBOS = [
+  ['Everything else','plenty','Plenty','Pulse, 4 clicks from floor 43',['elixir','bombbear','void'],1],['Star floor','plenty','Plenty','Pulse',['elixir','bombbear','starburst']],
+  ['Target ore','plenty','Plenty','Pulse',['elixir','bombbear','void']],['Target veins','veinmorph','Veinmorpher','Pulse',['veinseeker','void','elixir']]];
+const WF = [
+  ['Craft and buy','Every minute, next in 43 s','56 s ago',1],['Lootbug','When a Lootbug appears','Bought 1 min ago, 742 today',1],['Freebies','When the gauge is nearly full','Claimed 54 min ago, 16 today',1],
+  ['Notices','When a game notice appears','Dismissed 1, 3 min ago',1],['Star levels','Every minute, next in 10 s','Aquarius 14 to 15, 39 min ago',1],['Bomb rotation','At 7,000 charges','Gem and Cherry, 12 min ago',1]];
+const WF_OFF = [['Exp Gain rush','Every 2 minutes','Not used yet',0],['Challenge claim','When a challenge is ready','Not used yet',0]];
+const EVENTS = [['22:06','Moved to floor 87 for <b>Telophite</b>'],['22:05','Bought from a Lootbug'],['22:03','Dismissed a game notice'],['21:54','Fired Gem and Cherry from the rotation'],['21:27','Aquarius star level 14 to 15']];
+const sw = (on, label) => `<button class="sw" role="switch" aria-checked="${!!on}" aria-label="${label}"></button>`;
+const events = () => EVENTS.map(e => `<div class="ev"><time>${e[0]}</time><div>${e[1]}</div></div>`).join('');
+const suits = l => `<span class="suits">${l.map(s => px('suit_' + s, 26)).join('')}</span>`;
+const seg = (key, tabs) => `<div class="seg" role="tablist">${tabs.map(t => `<button role="tab" aria-selected="${S[key] === t[0]}" data-seg="${key}" data-to="${t[0]}">${t[1]}</button>`).join('')}</div>`;
+const strategy = `<select aria-label="Strategy"><option>Deep run</option><option>Prestige</option><option>Happy-Bot</option></select>`;
+
+const bar = c => `<div class="cost ${c[4] >= 100 ? 'met' : ''}">${px(c[0], 22)}<span>${c[1]}</span><span class="n">${c[2]} / ${c[3]}</span><div class="bar"><i style="width:${c[4]}%"></i></div></div>`;
+const amounts = l => `<span class="amts">${l.map(c => `<span class="${c[4] >= 100 ? 'met' : ''} ${c[5] || ''}" title="${c[1]}">${px(c[0], 18)}${c[2]}${c[3] ? ' / ' + c[3] : ''}</span>`).join('')}</span>`;
+const target = (t, i) => `<button class="item" data-sheet="target:${i}"><span class="num">${i + 1}</span><span class="grow"><span class="name">${t[0]}</span><br><span class="t1 ${t[4]}">${t[3]}</span>${amounts(t[5])}</span><span class="dim">${t[1]} / ${t[2]}</span></button>`;
+const combo = (c, i) => `<button class="item" data-sheet="combo:${i}">${px('bomb_' + c[1], 34)}<span class="grow"><span class="name">${c[0]}</span> ${c[5] ? '<span class="pill on">In use</span>' : ''}<br><span class="t1 dim">${c[2]}. ${c[3]}</span></span>${suits(c[4])}</button>`;
+const wf = w => `<div class="item"><span class="grow"><span class="name">${w[0]}</span><br><span class="t1 dim">${w[1]}</span><br><span class="t1">${w[2]}</span></span><button class="icon" aria-label="Run ${w[0]} now" data-toast="${w[0]} queued">${ico('run')}</button>${sw(w[3], w[0])}</div>`;
+
+const VIEWS = {
+  now: () => `<div class="page now">
+    <section class="card wide"><div class="big">Floor 87</div><div style="margin-bottom:10px">Farming Telophite for <b style="color:var(--hi)">${TARGETS[0][0]}</b>, level ${TARGETS[0][1]} of ${TARGETS[0][2]}</div>${TARGETS[0][5].map(bar).join('')}<div class="row t1 dim" style="margin-top:8px"><span class="grow">39% through level 254</span><span>Read 2 s ago</span></div></section>
+    <section class="card"><div class="row"><h2 class="grow">Strategy</h2>${strategy}</div><p class="dim">Never prestiges. Follows star floors and farms contracts between targets.</p></section>
+    <section class="card"><div class="row"><h2 class="grow">Bombs and drones</h2><button class="link" data-view="plan" data-seg="plan" data-to="bombs">All rows</button></div>${combo(COMBOS[0], 0)}</section>
+    <section class="card wide"><div class="row"><h2 class="grow">Next targets</h2><button class="link" data-view="plan" data-seg="plan" data-to="targets">All 12</button></div>${TARGETS.slice(1, 4).map((t, i) => target(t, i + 1)).join('')}</section>
+    <section class="card wide phone-only"><div class="row"><h2 class="grow">What it did</h2><button class="link" data-view="activity" data-seg="act" data-to="log">Log</button></div>${events()}</section></div>`,
+  plan: () => seg('plan', [['run','Run'],['targets','Targets'],['bombs','Bombs'],['arch','Archaeology']]) + ({
+    run: () => `<section class="card"><div class="row"><h2 class="grow">Strategy</h2>${strategy}</div><p class="dim">Never prestiges. Follows star floors and farms contracts between targets.</p></section>
+      <section class="card">${ACT.map(a => { const kids = MORE[a[0]], open = S.open === a[0]; return `<div class="item">${kids ? `<button class="row grow" style="text-align:left;min-height:44px" data-open="${a[0]}" aria-expanded="${open}">` : '<div class="row grow">'}<span class="grow"><span class="name">${a[1]}</span><br><span class="t1 dim">${a[2]}</span></span>${kids ? `<span class="chev">${ico(open ? 'down' : 'chev')}</span></button>` : '</div>' + sw(a[3], a[1])}</div>${kids && open ? `<div class="more">${kids.map(k => `<div class="row"><span class="grow">${k[0]}</span>${sw(k[1], k[0])}</div>`).join('')}${a[0] === 'stars' ? `<div>Which star floor first</div>${tagList()}` : ''}</div>` : ''}`; }).join('')}</section>`,
+    targets: () => `<section class="card"><div class="row"><h2 class="grow">Build targets</h2><button class="btn" data-toast="Opens the upgrade picker">Add</button>${sw(1, 'Build targets')}</div>${TARGETS.map(target).join('')}</section>
+      <section class="card">${[['Off','5'],['Done','28']].map(r => `<button class="item" data-toast="Opens the ${r[0].toLowerCase()} targets"><span class="grow name">${r[0]}</span><span class="dim">${r[1]}</span><span class="chev">${ico('chev')}</span></button>`).join('')}</section>`,
+    bombs: () => `<section class="card">${COMBOS.map(combo).join('')}</section><section class="card"><div class="row" style="margin:0"><span class="grow"><b style="color:var(--hi)">Drone swapping</b><br><span class="t1 dim">The row in use picks the suits</span></span>${sw(1, 'Drone swapping')}</div></section>`,
+    arch: () => `<section class="card"><h2>Archaeology</h2><p class="dim" style="margin:6px 0 14px">No reading yet. The stat builds appear after the first one.</p><button class="btn" data-toast="Reading queued">Read stats now</button></section>`
+  })[S.plan](),
+  activity: () => seg('act', [['workflows','Workflows'],['log','Log'],['report','Report']]) + ({
+    workflows: () => `<section class="card"><div class="head">On</div>${WF.map(wf).join('')}</section><section class="card"><div class="head">Off</div>${WF_OFF.map(wf).join('')}</section>`,
+    log: () => `<section class="card"><div class="row"><h2 class="grow">What it did</h2><button class="btn quiet" data-toast="Switches to the raw log">Raw log</button></div>${events()}</section>`,
+    report: () => `<section class="card"><div class="row"><h2 class="grow">Freebie gems</h2></div><div class="tiles"><div class="tile"><div><span class="t1 dim">Last 24 h</span><b>180</b></div></div><div class="tile"><div><span class="t1 dim">Last 7 days</span><b>1,930</b></div></div><div class="tile"><div><span class="t1 dim">Per hour, 24 h</span><b>7.5</b></div></div></div></section>`
+  })[S.act](),
+  more: () => `<section class="card"><div class="tiles">${[['gold','Gold','5.07e15'],['gems','Gems','2220'],['bomb_exp','Exp Bomb','14519'],['skill_points','Skill Points','55']].map(r => `<div class="tile">${px(r[0])}<div><span class="t1 dim">${r[1]}</span><b>${r[2]}</b></div></div>`).join('')}</div><button class="item" data-toast="Opens Resources"><span class="grow name">All resources</span><span class="chev">${ico('chev')}</span></button></section>
+    <section class="card">${[['Notices','None unread'],['Settings','Search, tuning, 159 advanced'],['Workflow editor','30 workflows']].map(r => `<button class="item" data-toast="Opens ${r[0]}"><span class="grow"><span class="name">${r[0]}</span><br><span class="t1 dim">${r[1]}</span></span><span class="chev">${ico('chev')}</span></button>`).join('')}</section>
+    <section class="card"><button class="item" data-toast="Opens Diagnostics"><span class="grow"><span class="name">Diagnostics</span><br><span class="t1 dim">Last decision, watchers, incidents, inspector</span></span><span class="chev">${ico('chev')}</span></button><button class="item" data-toast="Asks before restarting"><span class="grow"><span class="name">Restart bot</span><br><span class="t1 dim">The game keeps running</span></span><span class="chev">${ico('chev')}</span></button></section>`
+};
+const SHEETS = {
+  target: i => { const t = TARGETS[i], known = t[5].filter(c => c[3]), rest = t[5].filter(c => !c[3]); return `<h2 id="sheet-title">${t[0]}</h2><div class="${t[4]}">${t[3]}</div><div class="body"><div>${known.map(bar).join('')}${rest.length ? amounts(rest) + '<p class="t1 dim" style="margin-top:8px">The cost of the next level is read when this target comes up.</p>' : ''}</div><div class="row"><span class="grow">Stop at level<br><span class="t1 dim">Now ${t[1]}</span></span><span class="step"><button aria-label="Lower">&minus;</button><b>${t[2]}</b><button aria-label="Higher">+</button></span></div><div><div class="head">What to do</div><div class="choice"><button data-pick aria-pressed="true">Collect and buy</button><button data-pick aria-pressed="false">Collect only</button><button data-pick aria-pressed="false">Buy only</button></div></div><div class="row"><span class="grow">On</span>${sw(1, 'On')}</div><div class="row"><button class="btn quiet grow">Move to top</button><button class="btn quiet grow">Mark as done</button></div><button class="item"><span class="grow name">More options</span><span class="chev">${ico('chev')}</span></button></div>`; },
+  tags: () => `<h2 id="sheet-title">Which star floor first</h2><p class="dim">Tags are used in the order you pick them.</p><div class="body">${TAGS.map(g => `<div><div class="head">${g[0]}</div><div class="choice">${g[1].map(x => `<button data-tagpick="${x[0]}" aria-pressed="${S.tags.includes(x[0])}">${tagName(x[0])}<b class="act"></b></button>`).join('')}</div></div>`).join('')}</div>`,
+  combo: i => { const c = COMBOS[i]; return `<h2 id="sheet-title">${c[0]}</h2><div class="body"><div><div class="head">Bomb</div><div class="choice">${[['plenty','Plenty'],['exp','Exp'],['mega','Mega'],['infinity','Infinity'],['transmuter','Transmuter'],['veinmorph','Veinmorpher']].map(b => `<button data-pick aria-pressed="${b[0] === c[1]}">${px('bomb_' + b[0], 24)}${b[1]}</button>`).join('')}</div></div><div><div class="head">Drones, up to three</div><div class="choice">${[['elixir','Elixir'],['bombbear','Bomb Bear'],['void','Void'],['starburst','Starburst'],['veinseeker','Veinseeker'],['midas','Midas']].map(b => `<button data-pick="many" aria-pressed="${c[4].includes(b[0])}">${px('suit_' + b[0], 24)}${b[1]}</button>`).join('')}</div></div><div class="row"><span class="grow">Transmuter pulse</span>${sw(1, 'Transmuter pulse')}</div></div>`; }
+};
+const $ = id => document.getElementById(id);
+function draw(){
+  $('page').innerHTML = VIEWS[S.view]();
+  $('side').innerHTML = `<section class="card"><div class="row"><h2 class="grow">What it did</h2></div>${events()}</section><section class="card"><div class="row"><h2 class="grow">Log</h2></div><div class="logl"><b>22:06:36</b> floor_manager queued by build targets<br><b>22:06:37</b> floor_manager ran after 0 s, ok<br><b>22:06:42</b> learned a sample of floor 87<br><b>22:07:10</b> deep: prestige never</div></section>`;
+  const go = (v, l) => `<button class="go" data-view="${v}" ${S.view === v ? 'aria-current="page"' : ''}>${ico(v)}${l}</button>`;
+  const paused = S.run === 'paused';
+  $('nav').innerHTML = go('now','Now') + go('plan','Plan') + `<button class="pause" id="pause">${ico(paused ? 'run' : 'pause')}${paused ? 'Resume' : 'Pause'}</button>` + go('activity','Activity') + go('more','More');
+  document.body.dataset.run = S.run;
+  $('state').textContent = paused ? 'Paused' : 'Running';
+  $('sub').textContent = paused ? 'Resumes by itself in 15 min' : 'Idle, next Deep Delve in 8 s';
+}
+function tagNumbers(){ document.querySelectorAll('[data-tagpick]').forEach(b => { const i = S.draft.indexOf(b.dataset.tagpick); b.setAttribute('aria-pressed', i >= 0); b.lastElementChild.textContent = i >= 0 ? i + 1 : ''; }); }
+function toast(t){ $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('show'), 1600); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.id === 'pause'){ S.run = S.run === 'paused' ? 'running' : 'paused'; return draw(); }
+  if(b.classList.contains('sw')) return b.setAttribute('aria-checked', b.getAttribute('aria-checked') !== 'true');
+  if(b.dataset.tag){ const [a, x] = b.dataset.tag.split(':'), i = S.tags.indexOf(x); S.tags.splice(i, 1); if(a === 'up') S.tags.splice(i - 1, 0, x); return draw(); }
+  if(b.dataset.tagpick){ const x = b.dataset.tagpick; S.draft = S.draft.includes(x) ? S.draft.filter(y => y !== x) : [...S.draft, x]; return tagNumbers(); }
+  if('save' in b.dataset){ if(S.draft) S.tags = S.draft; $('sheet').close(); return draw(); }
+  if('pick' in b.dataset){ if(b.dataset.pick === 'many' && b.getAttribute('aria-pressed') !== 'true' && b.parentElement.querySelectorAll('[aria-pressed="true"]').length >= 3) return toast('Three drones at most. Take one off first.'); if(b.dataset.pick !== 'many') b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', false)); return b.setAttribute('aria-pressed', b.dataset.pick !== 'many' || b.getAttribute('aria-pressed') !== 'true'); }
+  if('close' in b.dataset) return $('sheet').close();
+  if(b.dataset.sheet){ const [k, i] = b.dataset.sheet.split(':'); $('sheet').innerHTML = SHEETS[k](+i) + '<div class="foot"><button class="btn quiet" data-close>Cancel</button><button class="btn" data-save>Save</button></div>'; S.draft = k === 'tags' ? S.tags.slice() : null; if(S.draft) tagNumbers(); return $('sheet').showModal(); }
+  if(b.dataset.toast) return toast(b.dataset.toast);
+  if(b.dataset.open){ S.open = S.open === b.dataset.open ? null : b.dataset.open; return draw(); }
+  if(b.dataset.seg) S[b.dataset.seg] = b.dataset.to;
+  if(b.dataset.view) S.view = b.dataset.view;
+  if(b.dataset.seg || b.dataset.view){ draw(); scrollTo(0, 0); }
+});
+$('sheet').addEventListener('click', e => { const r = $('sheet').getBoundingClientRect(); if(e.target === $('sheet') && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $('sheet').close(); });
+const [v, sub] = location.hash.slice(1).split('/');
+const SUBS = {plan:['run','targets','bombs','arch'], activity:['workflows','log','report']};
+if(Object.hasOwn(VIEWS, v)){ S.view = v; if((SUBS[v] || []).includes(sub)) S[v === 'plan' ? 'plan' : 'act'] = sub; }
+draw();
+</script>
+<style>@media(min-width:1100px){.phone-only{display:none}}</style>
+</body>
+</html>
