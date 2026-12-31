@@ -109,13 +109,26 @@ function createRunStore({ask,say,changed}){
     return true;
   }
   /* Set one field. `value` has its type already (`commit` reads typed text). */
-  async function save(key,value){
-    const item=field(key);
-    if(!item) return;
-    if(sending.has(key)){waiting.set(key,value);set({drafts:{...state.drafts,[key]:value}});return;}
-    if(runSame(value,item.value)){set({drafts:without(state.drafts,key)});return;}
-    sending.add(key);
+  function save(key,value){
+    if(!field(key)) return;
+    /* Another choice for Chain: a floor on its way would switch it back to "from a floor". */
+    if(key==='chain.mode'&&value!=='from_floor') drop('chain.floor');
     set({drafts:{...state.drafts,[key]:value}});
+    if(sending.has(key)) waiting.set(key,value); else return send(key,value);
+  }
+  /* Give up an edit that is not sent yet. */
+  function drop(key){
+    clearTimeout(timers[key]);
+    delete timers[key];
+    waiting.delete(key);
+    set({drafts:without(state.drafts,key)});
+  }
+  /* The value was answered: the control follows the store again, unless it shows a newer edit. */
+  function settle(key,value){if(!(key in timers)&&runSame(state.drafts[key],value)) set({drafts:without(state.drafts,key)});}
+  async function send(key,value){
+    const item=field(key);
+    if(runSame(value,item.value)) return settle(key,value);
+    sending.add(key);
     mark(key,'saving');
     try{
       const saved=item.section?await patch(item,value)
@@ -131,9 +144,9 @@ function createRunStore({ask,say,changed}){
     if(waiting.has(key)){
       const next=waiting.get(key);
       waiting.delete(key);
-      return save(key,next);
+      return send(key,next);
     }
-    if(!(key in timers)&&runSame(state.drafts[key],value)) set({drafts:without(state.drafts,key)});
+    settle(key,value);
   }
 
   /* ---------- typed numbers ---------- */
@@ -159,7 +172,12 @@ function createRunStore({ask,say,changed}){
     if(item.max!=null) value=Math.min(item.max,value);
     type(key,String(value));
     clearTimeout(timers[key]);
-    timers[key]=setTimeout(()=>commit(key),RUN_STEP_DELAY_MS);
+    const preset=item.section?null:state.strategy.active;
+    timers[key]=setTimeout(()=>{
+      if(!preset||preset===state.strategy.active) return commit(key);
+      drop(key);
+      say(`${item.label} not changed: the strategy changed meanwhile`,true);
+    },RUN_STEP_DELAY_MS);
   }
 
   /* ---------- the preset ---------- */
@@ -170,6 +188,7 @@ function createRunStore({ask,say,changed}){
   }
   async function select(name){
     set({drafts:{...state.drafts,preset:name}});
+    await Promise.all(Object.keys(timers).map(commit));      /* taps made just before belong to the old strategy */
     await whole('/api/strategy/active',{preset:name},`Strategy: ${name}`,'Strategy not changed');
     set({drafts:without(state.drafts,'preset')});
   }
