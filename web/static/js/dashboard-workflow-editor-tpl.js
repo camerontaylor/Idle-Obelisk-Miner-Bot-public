@@ -179,7 +179,7 @@ function _tplPickItem(ev){
     hidden.value = full;
     hidden.dispatchEvent(new Event('change', {bubbles:true}));
   }
-  _tplPickerBtn.textContent = full ? _tplBasename(full) : '\u2014 select template \u2014';
+  _tplPickerBtn.querySelector('span').textContent = full ? _tplBasename(full) : '\u2014 select template \u2014';
   _tplPickerBtn.title = full;
   _tplPickerBtn.classList.toggle('placeholder', !full);
   _tplClosePicker();
