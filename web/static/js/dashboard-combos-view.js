@@ -33,18 +33,20 @@ function ComboRow({row,data,dirty,onOpen}){
       <span class="row-end"><${Icon} href="#i-chevron-right" /></span></button>`
     :html`<div class="row combo-row">${body}</div>`;
 }
-/* The row in use in one line, for the Now page: what is in force, the drones as icons. A tap opens its sheet. */
+/* What is in force in one line, for the Now page, the drones as icons. A tap opens the sheet of its row.
+   A forced bomb (prestige) has no row and a paused bot no bomb: then the reason says it all. */
 function ComboNowRow(){
   const {data}=useCombos(), now=data&&data.now, row=now&&data.rows.find(item=>item.id===now.row);
   if(!data) return null;
-  if(!row||!now.auto) return html`<p class="now-why">${(now&&now.why)||'No decision yet.'}</p>`;
-  const backup=comboNowText(data).backup, drones=data.switching&&Array.isArray(now.drones)?now.drones:[];
-  return html`<button type="button" class="row now-combo" data-combo=${row.id} onClick=${()=>combosStore.openRow(row.id)}>
-      <${GameIcon} name=${comboBombIcon(now.auto,data)} size=${34} />
-      <span class="row-main"><span class="row-name">${row.label} <span class="chip on">In use</span>${combosStore.dirty(row.id)?html` <span class="chip warn">Not saved</span>`:null}</span>
-        <span class="row-sub">${comboForceText(now,data)}</span></span>
+  if(!now||!(now.auto||now.why)) return html`<p class="now-why">No decision yet.</p>`;
+  const full=row&&now.auto, drones=full&&data.switching&&Array.isArray(now.drones)?now.drones:[], backup=full&&comboNowText(data).backup;
+  const body=html`<${GameIcon} name=${now.auto?comboBombIcon(now.auto,data):''} size=${34} />
+      <span class="row-main">${row?html`<span class="row-name">${row.label} <span class="chip on">In use</span>${combosStore.dirty(row.id)?html` <span class="chip warn">Not saved</span>`:null}</span>`:null}
+        <span class="row-sub">${full?comboForceText(now,data):now.why||comboBombName(now.auto,data)}</span></span>
       <span class="now-suits">${drones.map(id=>{const name=comboSuitName(id,data), icon=comboSuitIcon(id,data);
-        return icon?html`<${GameIcon} key=${id} name=${icon} size=${26} label=${name} />`:html`<span key=${id} class="chip">${name}</span>`;})}</span></button>
+        return icon?html`<${GameIcon} key=${id} name=${icon} size=${26} label=${name} />`:html`<span key=${id} class="chip">${name}</span>`;})}</span>`;
+  return html`${row?html`<button type="button" class="row now-combo" data-combo=${row.id} onClick=${()=>combosStore.openRow(row.id)}>${body}</button>`
+      :html`<div class="row now-combo">${body}</div>`}
     ${backup?html`<p class="now-warn">Backup bomb: ${backup}</p>`:null}`;
 }
 

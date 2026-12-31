@@ -172,7 +172,8 @@ const PLACES={
 };
 const VIEW_STORAGE_KEY='obeliskbot_view';
 const placeView={};                /* the view last open in each place, for its link */
-const viewScroll={};               /* how far down each view was left, for the back button */
+const entryScroll={};              /* history entry -> how far down it was left, for back and forward */
+let entry=0, entries=Date.now();   /* the entry shown and the last id given; kept in history.state, so unique across reloads */
 const viewListeners=[];
 function onViewChange(fn){viewListeners.push(fn);}
 function currentView(){return (document.body&&document.body.dataset.view)||'now';}
@@ -182,12 +183,12 @@ function placeOf(view){return Object.keys(PLACES).find(place=>PLACES[place].incl
 function viewNamed(name){
   if(name==='home') return 'now';
   if(placeOf(name)) return name;
-  return PLACES[name]?(placeView[name]||PLACES[name][0]):'';
+  return Object.keys(PLACES).includes(name)?(placeView[name]||PLACES[name][0]):'';
 }
 function showView(name,options){
   const view=viewNamed(name)||'now', place=placeOf(view), before=currentView(), changed=before!==view;
   const fromHistory=!!(options&&options.fromHistory);
-  if(changed) viewScroll[before]=window.scrollY||0;
+  entryScroll[entry]=window.scrollY||0;
   placeView[place]=view;
   document.body.dataset.view=view;
   document.body.dataset.place=place;
@@ -198,11 +199,14 @@ function showView(name,options){
   });
   document.querySelectorAll('.seg a').forEach(link=>mark(link,link.dataset.view===view));
   try{localStorage.setItem(VIEW_STORAGE_KEY,view);}catch(e){}
-  if(location.hash!=='#'+view){
-    /* An alias in the address bar is corrected in place; a jump from a script is a step back can undo. */
-    try{history[changed&&!fromHistory?'pushState':'replaceState'](null,'','#'+view);}catch(e){}
+  /* A jump from a script is a step back can undo; an alias in the address bar is corrected in
+     place. An entry without an id is new and starts at the top. */
+  const push=changed&&!fromHistory&&location.hash!=='#'+view, known=push?0:(history.state||{}).entry;
+  entry=known||++entries;
+  if(!known||location.hash!=='#'+view){
+    try{history[push?'pushState':'replaceState']({entry},'','#'+view);}catch(e){}
   }
-  if(changed) window.scrollTo(0,fromHistory?viewScroll[view]||0:0);
+  if(changed) window.scrollTo(0,entryScroll[entry]||0);
   const panel=document.getElementById('log-panel');
   if(panel&&changed) panel.scrollTop=panel.scrollHeight;
   viewListeners.forEach(fn=>{try{fn(view);}catch(e){}});
@@ -215,19 +219,14 @@ function initViews(){
     try{view=localStorage.getItem(VIEW_STORAGE_KEY);}catch(e){}
   }
   showView(view,{fromHistory:true});
-  /* A tapped link starts at the top; back and forward return to where the view was left. */
-  let tapped=false;
+  /* The link of the open view goes to its top; following it would drop the entry's id. */
   document.addEventListener('click',event=>{
     const link=event.target.closest&&event.target.closest('a[href^="#"]');
-    if(!link) return;
-    if(link.getAttribute('href')===location.hash) window.scrollTo({top:0,behavior:'smooth'});
-    else tapped=true;
+    if(!link||link.getAttribute('href')!==location.hash) return;
+    event.preventDefault();
+    window.scrollTo({top:0,behavior:'smooth'});
   });
-  window.addEventListener('hashchange',()=>{
-    if(tapped) delete viewScroll[viewNamed(location.hash.slice(1))];
-    tapped=false;
-    showView(location.hash.slice(1),{fromHistory:true});
-  });
+  window.addEventListener('hashchange',()=>showView(location.hash.slice(1),{fromHistory:true}));
 }
 
 /* ============ COLLAPSE CARDS ============ */

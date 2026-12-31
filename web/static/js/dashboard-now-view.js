@@ -1,8 +1,7 @@
 /* ============================================================
    dashboard-now-view.js — the Now page and "What it did", drawn with Preact
-   Components only draw the stores and call them. The page is
-   empty while another view is open: a target drawn twice would confuse the
-   sheet's way back to its row.
+   Components only draw the stores and call them. The page stays drawn while
+   another view is open: it needs its height when back returns to where it was left.
    ============================================================ */
 const NOW_XP_MS=15000;
 const NOW_EVENTS=6;
@@ -27,7 +26,7 @@ function NowHero({bot,combos,xp,current,loaded}){
       </button><${CostBars} costs=${current.costs} />`
       :loaded?html`<p class="now-why">No target is being worked on.</p>`:null}
     <div class="now-foot">
-      <span>${xp&&xp.fraction!=null&&bot?.detect_level?.current!=null?`${Math.floor(xp.fraction*100)}% through level ${bot.detect_level.current}`:''}</span>
+      <span>${xp&&xp.fraction!=null&&xp.level!=null?`${Math.floor(xp.fraction*100)}% through level ${xp.level}`:''}</span>
       <span>${floor.age==null?'':`Floor read ${fmtAgo(floor.age)} ago`}</span></div>
   </div>`;
 }
@@ -51,8 +50,7 @@ function NowEvents({limit}){
 const SideEvents=()=>html`<${NowEvents} limit=${useNow().view==='log'?Infinity:NOW_EVENTS} />`;
 
 function NowPage(){
-  const {view,bot,xp}=useNow(), {data:combos}=useCombos(), {rows,loaded}=useTargets();
-  if(view!=='now') return null;
+  const {bot,xp}=useNow(), {data:combos}=useCombos(), {rows,loaded}=useTargets();
   const {current,next,open}=nowTargets(rows);
   return html`<div class="now">
     <${NowHero} bot=${bot} combos=${combos} xp=${xp} current=${current} loaded=${loaded} />
@@ -71,8 +69,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
     render(html`<${NowPage} />`,document.getElementById('now-page'));
     render(html`<${SideEvents} />`,document.getElementById('side-events'));
     const xp=()=>{if(!document.hidden&&currentView()==='now') nowStore.loadXp();};
-    onViewChange(view=>{nowStore.set({view});xp();});
-    nowStore.set({view:currentView()});
+    onViewChange(xp);
     xp();
     setInterval(xp,NOW_XP_MS);
   });

@@ -304,6 +304,11 @@ test('the row in use fits one line on another page, opens its sheet, and says wh
   assert.equal(now().elements.filter(e => e.type === 'img').length, 1);
   await h.set(payload({now: {row: null, auto: 'plenty', why: 'Prestige: Bomb of Plenty (forced)'}}));
   assert.equal(now().text, 'Prestige: Bomb of Plenty (forced)');
+  assert.deepEqual([now().elements[0].type, now().icons[0]], ['div', 'bomb_plenty']);        // no row to open
+  await h.set(payload({now: {row: 'star', auto: null, why: 'Paused: keeping what is applied'}}));
+  drawn = now();
+  assert.equal(drawn.text, 'Star floor In use Paused: keeping what is applied');
+  assert.deepEqual([drawn.elements[0].type, drawn.icons.length], ['button', 0]);
   await h.set(payload({now: null}));
   assert.equal(now().text, 'No decision yet.');
 });

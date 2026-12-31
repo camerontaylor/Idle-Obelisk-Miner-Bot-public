@@ -485,7 +485,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `localStorage`; `body[data-place]` is its place. `showView(name)` accepts a view, a
   place (its view opened last) and the old `home`. Navigation is plain links, so back
   and forward work; a link opens its view at the top, back where it was left, which
-  needs a view to keep its height while it reloads. On wide screens what the bot did and
+  needs a view to keep its height while it reloads (the place is kept per history entry,
+  by an id in `history.state`). On wide screens what the bot did and
   the log stand beside Now, Run, Targets, Bombs and Workflows. Unread notices put a
   badge on More. Card collapse states use `obeliskbot_card_states_v2`.
   **Run** has the strategy, the activities and the live settings, **Bombs** the combo rows,

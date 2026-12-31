@@ -22,6 +22,7 @@ test('the floor says why the bot is on it, and when that is not sure', () => {
     assert.deepEqual(run('nowFloor(bot, combos)', {bot: bot(floor), combos: COMBOS}), {title: 'Floor not known yet', why: '', age: null});
   }
   assert.equal(run('nowFloor(null, null)').why, '');
+  assert.equal(run('nowFloor(bot, combos)', {bot: bot({current: 91}), combos: COMBOS}).why, '');   // the decision was about floor 90
 });
 
 test('the current target is the active one; done and off targets are not next', () => {
@@ -52,7 +53,7 @@ test('recorded hits read as sentences, newest first, without conditions', () => 
 test('the page draws the target with its bars as a button, and says when there is none', () => {
   const costs = [{resource: 'Tin', icon: null, have: 5e12, need: 1e13, met: false, last: null, age_s: null}];
   const hero = (current, loaded = true) => draw('html`<${NowHero} bot=${bot} combos=${combos} xp=${xp} current=${current} loaded=${loaded} />`',
-    {bot: {detect_floor: {enabled: true, current: 90, last_age: 5}, detect_level: {current: 254}}, combos: COMBOS, xp: {fraction: 0.299}, current, loaded});
+    {bot: {detect_floor: {enabled: true, current: 90, last_age: 5}, detect_level: {current: 255}}, combos: COMBOS, xp: {level: 254, fraction: 0.299}, current, loaded});
   const shown = hero(target('<b>X</b>', 'active', {costs, status_text: 'farming floor 70'}));
   assert.match(shown.text, /^Floor 90 On a star floor <b>X<\/b> farming floor 70 2 \/ 5 Tin 5\.00e12 \/ 10\.0e12 29% through level 254 Floor read 5 s ago$/);
   assert.equal(shown.elements.find(e => e.type === 'button').props['data-target'], '<b>X</b>');

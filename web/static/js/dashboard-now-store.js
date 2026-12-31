@@ -5,7 +5,7 @@
    and combo rows have stores of their own. dashboard-now-view.js draws it.
    ============================================================ */
 function createNowStore(){
-  let state={view:'',bot:null,xp:null};
+  let state={bot:null,xp:null};
   const listeners=new Set();
   return {
     get:()=>state,
@@ -28,7 +28,8 @@ function nowFloor(bot,combos){
   const floor=(bot&&bot.detect_floor)||{}, known=floor.enabled&&floor.current!=null;
   return {
     title:known?`Floor ${floor.current}${floor.stale?'?':''}`:'Floor not known yet',
-    why:known&&combos&&combos.now?NOW_ROW_WHY[combos.now.row]||'':'',
+    /* The decision is read on its own, so it can be about the floor before this one. */
+    why:known&&combos&&combos.now&&combos.now.floor===floor.current?NOW_ROW_WHY[combos.now.row]||'':'',
     age:known&&typeof floor.last_age==='number'?floor.last_age:null,
   };
 }

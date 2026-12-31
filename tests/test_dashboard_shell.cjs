@@ -96,10 +96,13 @@ function coreHarness(hash) {
   const places = ['now', 'plan', 'activity', 'more'].map(place => link({place}));
   const views = ['run', 'targets', 'bombs', 'arch', 'workflows', 'log', 'report'].map(view => link({view}));
   const store = {}, listeners = {}, panel = {scrollTop: 0, scrollHeight: 500}, trail = [];
-  const go = how => (a, b, url) => { context.location.hash = url; trail.push([how, url]); };
+  const stack = [{hash: hash || '', state: null}];                              // the browser's history, by entry
+  let at = 0;
+  const load = () => { context.location.hash = stack[at].hash; context.history.state = stack[at].state; };
+  const go = how => (state, b, url) => { if (how === 'push') stack.splice(++at, Infinity, {}); stack[at] = {hash: url, state}; load(); trail.push([how, url]); };
   const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,
     io(){return {on(){}, connect(){}, emit(){}};},
-    location:{hash:hash||''}, history:{scrollRestoration:'auto', replaceState:go('replace'), pushState:go('push')},
+    location:{hash:hash||''}, history:{state:null, scrollRestoration:'auto', replaceState:go('replace'), pushState:go('push')},
     localStorage:{getItem:k=>store[k]??null, setItem(k, v){store[k]=v;}},
     window:{scrollY:0, scrollTo(x, y){this.scrollY=y;}, addEventListener(e, fn){listeners[e]=fn;}},
     document:{body:{dataset:{view:'now'}}, addEventListener(e, fn){listeners['doc:'+e]=fn;},
@@ -109,8 +112,13 @@ function coreHarness(hash) {
   });
   vm.runInContext(read('web/static/js/dashboard-core.js'), context);
   const view = () => context.document.body.dataset.view;
-  const tap = to => { listeners['doc:click']({target:{closest:()=>({getAttribute:()=>'#'+to})}}); context.location.hash='#'+to; listeners.hashchange(); };
-  const back = to => { context.location.hash = '#' + to; listeners.hashchange(); };
+  const tap = to => {
+    let followed = true;
+    listeners['doc:click']({target:{closest:()=>({getAttribute:()=>'#'+to})}, preventDefault(){followed = false;}});
+    if (!followed) return;
+    stack.splice(++at, Infinity, {hash: '#' + to, state: null}); load(); listeners.hashchange();
+  };
+  const back = () => { at--; load(); listeners.hashchange(); };
   return {context, places, views, store, listeners, panel, trail, view, tap, back};
 }
 
@@ -145,9 +153,9 @@ test('views: the place and the view are marked, a place opens its last view, lis
   assert.equal(h.panel.scrollTop, 500);                                         // the log opens at its end
   assert.equal(h.places[1].attrs.href, '#targets');                             // Plan leads back to Targets
   h.context.showView('settings');                                               // a script's jump: back returns
-  assert.deepEqual(h.trail, [['push', '#settings']]);
+  assert.deepEqual(h.trail.filter(([how]) => how === 'push'), [['push', '#settings']]);
   assert.equal(h.places[3].attrs.href, '#more');                                // More always opens its list
-  h.context.showView('nonsense');
+  h.context.showView('constructor');                                            // no such view, and no such place
   assert.equal(h.view(), 'now');
   assert.deepEqual(seen, ['targets', 'log', 'settings', 'now']);
 });
@@ -158,10 +166,12 @@ test('views: a tapped link starts at the top, back returns to where the view was
   page.scrollY = 700;
   h.tap('bombs');
   assert.equal(page.scrollY, 0);
-  h.back('targets');
+  h.back();
   assert.equal(page.scrollY, 700);
   h.tap('bombs'); h.tap('targets');
   assert.equal(page.scrollY, 0);
+  h.back(); h.back();
+  assert.deepEqual([h.view(), page.scrollY], ['targets', 700]);                 // the first visit, not the second
 });
 
 test('durations stay short: minutes, then hours, then days', () => {
