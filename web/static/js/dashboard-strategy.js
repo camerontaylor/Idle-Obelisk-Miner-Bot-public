@@ -3,9 +3,9 @@
    (docs/SIMPLIFY_PLAN.md section 3)
 
    One stored value per switch, drawn wherever a mount names it: the
-   Activities card on Home, the section that holds the feature's own
+   Activities card in Plan, Run, the section that holds the feature's own
    settings (Stars, Contracts, Prestige, Buying, Chain and drones) and the
-   top of the Targets tab. Every copy of a row is drawn from the same
+   top of Plan, Targets. Every copy of a row is drawn from the same
    payload and re-drawn after every change, so two copies cannot disagree.
 
    A mount is an element with an id and either
@@ -109,8 +109,17 @@ function stratSummary(section){
   return '';
 }
 
+/* When the run ends. The two limits (plan S2) only count while the rule prestiges; 0 is off. */
+function stratPrestigeText(prestige){
+  if(prestige.rule==='never') return 'never prestiges';
+  return `prestiges ${prestige.rule==='level'?'at level '+prestige.at_level:'by the XP bar'}`
+    +(prestige.after_minutes>0?`, or after ${prestige.after_minutes} min`:'')
+    +(prestige.at_floor>0?`, or at floor ${prestige.at_floor}`:'');
+}
+
 function stratRender(data){
   stratData = data;
+  if(typeof nowStore!=='undefined') nowStore.set({strategy:{...data}});   /* a new object: a refused choice is drawn back */
   if(typeof document==='undefined') return;
   for(const mount of stratMounts()){
     const keys=mount.dataset.stratSection?stratSectionRows(mount.dataset.stratSection)
@@ -124,11 +133,7 @@ function stratRender(data){
   if(!top) return;
   const preset=data.presets.find(p=>p.name===data.active)||{};
   const options=data.presets.map(p=>`<option value="${esc(p.name)}"${p.name===data.active?' selected':''}>${esc(p.label)}</option>`).join('');
-  /* The two limits (plan S2) only count while the rule prestiges; 0 is off. */
-  const limits=(data.prestige.after_minutes>0?`, or after ${data.prestige.after_minutes} min`:'')
-    +(data.prestige.at_floor>0?`, or at floor ${data.prestige.at_floor}`:'');
-  const prestige=data.prestige.rule==='never'?'never prestiges'
-    :`prestiges ${data.prestige.rule==='level'?'at level '+data.prestige.at_level:'by the XP bar'}${limits}`;
+  const prestige=stratPrestigeText(data.prestige);
   const count=data.fields.filter(f=>f.changed).length;
   /* The bot runs on the conservative fallback and this card shows that same
      record (prestige never, no activities), not the deep preset's defaults
@@ -156,12 +161,12 @@ function stratMark(key,state){
 
 /* Workflows whose switch is an activity: where its one control is. */
 const STRAT_WORKFLOW_ROWS={
-  target_upgrade:{name:'Build targets',where:'on the Targets tab',view:'targets',mount:'strat-targets'},
-  contracts_delve:{name:'Contract farming',where:'on Home, under Contracts',view:'home',card:'contracts'},
-  contracts_buy:{name:'Contract buys',where:'on Home, under Contracts',view:'home',card:'contracts'},
-  auto_prestige:{name:'Prestige',where:'on Home, under Prestige',view:'home',card:'prestige'},
+  target_upgrade:{name:'Build targets',where:'in Plan, Targets',view:'targets',mount:'strat-targets'},
+  contracts_delve:{name:'Contract farming',where:'in Plan, Run, under Contracts',view:'run',card:'contracts'},
+  contracts_buy:{name:'Contract buys',where:'in Plan, Run, under Contracts',view:'run',card:'contracts'},
+  auto_prestige:{name:'Prestige',where:'in Plan, Run, under Prestige',view:'run',card:'prestige'},
   /* No switch of its own: it runs while the Exp Gain target is above 0. */
-  exp_gain_rush:{name:'Exp Gain rush',where:'by the Exp Gain target on Home, under Buying',view:'home',card:'buying'},
+  exp_gain_rush:{name:'Exp Gain rush',where:'by the Exp Gain target in Plan, Run, under Buying',view:'run',card:'buying'},
 };
 function stratGoto(slug){
   const target=STRAT_WORKFLOW_ROWS[slug];
@@ -338,7 +343,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('DOMContentLoaded',()=>{
     loadStrategy();
     setInterval(()=>{if(!document.hidden) loadStrategy();},STRAT_REFRESH_MS);
-    if(typeof onViewChange==='function') onViewChange(view=>{if(view==='home') loadStrategy();});
+    if(typeof onViewChange==='function') onViewChange(view=>{if(view==='run'||view==='now') loadStrategy();});
     document.addEventListener('focusout',()=>setTimeout(stratFlush,0),true);
   });
 }

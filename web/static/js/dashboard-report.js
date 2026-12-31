@@ -1,6 +1,6 @@
 /* ============================================================
    Morning report card (features/report.py): GET /api/report?hours=N.
-   Loaded when the card is opened or Refresh is pressed; read-only.
+   Loaded when its view or the card is opened, or Refresh is pressed; read-only.
    ============================================================ */
 function _repPairs(rows) {
   return (rows || []).map(r => `${esc(r[0])} <b>${esc(r[1])}</b>`).join(', ') || 'none';
@@ -9,6 +9,7 @@ function _repPairs(rows) {
 function renderReport(d) {
   const el = document.getElementById('report-panel');
   if (!el) return;
+  el.removeAttribute('aria-busy');
   if (!d || d.error) { el.textContent = `error: ${d && d.error ? d.error : 'no data'}`; return; }
   const w = d.window, r = d.runs, f = d.floors, s = d.stars;
   const t = d.targets, b = d.bombs, wf = d.workflows, a = d.arbiter, e = d.errors, rs = d.restarts;
@@ -40,7 +41,9 @@ function renderReport(d) {
 function refreshReport() {
   const hours = (document.getElementById('report-hours') || {}).value || 12;
   const el = document.getElementById('report-panel');
-  if (el) el.textContent = 'loading...';
+  /* The last report stays until the new one is here, so the page keeps its height and the back button its place. */
+  if (el && !el.querySelector('.report-sec')) el.textContent = 'loading...';
+  if (el) el.setAttribute('aria-busy', 'true');
   fetch(`/api/report?hours=${encodeURIComponent(hours)}`, {cache: 'no-store'})
     .then(r => r.json())
     .then(renderReport)
@@ -53,6 +56,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = document.getElementById('body-report');
     if (body && !body.classList.contains('collapsed')) refreshReport();
   }, 0));
+  const open = () => {
+    const body = document.getElementById('body-report');
+    if (currentView() === 'report' && body && !body.classList.contains('collapsed')) refreshReport();
+  };
+  onViewChange(open);
+  open();
   const btn = document.getElementById('report-refresh');
   if (btn) btn.addEventListener('click', refreshReport);
   const sel = document.getElementById('report-hours');

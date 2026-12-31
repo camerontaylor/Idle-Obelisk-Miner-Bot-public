@@ -1,5 +1,5 @@
 /* ============================================================
-   dashboard-combos.js - Home card "Bombs & drones"
+   dashboard-combos.js - the card "Bombs & drones" in Plan, Bombs
    One combo per situation (star floor, target ore, target veins, everything
    else): the auto-fire bomb, the Transmuter pulse, clicks and the drone suits
    (docs/COMBO_ROWS_PLAN.md, GET /api/combos). A closed row shows the drones,
@@ -772,6 +772,7 @@ function cboUnsaved(){
     || Object.values(cboSavedNames).some(name => String(name || '').trim());
 }
 function cboSetData(data, clear){
+  if (typeof nowStore !== 'undefined') nowStore.set({combos: data});
   const oldPreset = comboData && comboData.preset;
   const newPreset = data && data.preset;
   const presetChanged = !!oldPreset && !!newPreset && oldPreset !== newPreset;
@@ -1570,11 +1571,11 @@ if (typeof document !== 'undefined' && document.addEventListener){
         window.addEventListener(type, () => setTimeout(() => { cboPointerDown = false; }, 300));
       }
     }
-    if (typeof onViewChange === 'function') onViewChange(view => { if (view === 'home') loadCombos(); });
+    if (typeof onViewChange === 'function') onViewChange(view => { if (view === 'bombs' || view === 'now') loadCombos(); });
     loadCombos();
     setInterval(() => {
       if (document.hidden) return;
-      if (typeof currentView === 'function' && currentView() !== 'home') return;
+      if (typeof currentView === 'function' && !['bombs', 'now'].includes(currentView())) return;
       loadCombos();
     }, COMBO_REFRESH_MS);
   });

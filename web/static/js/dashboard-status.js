@@ -223,7 +223,7 @@ function runningWorkflowName(d){
   return wf ? (wf.name||wf.slug) : (d.workflows_running||'');
 }
 
-/* ============ BACKEND FALLBACK (top chip + Home line) ============ */
+/* ============ BACKEND FALLBACK (top chip + header line) ============ */
 function backendInfo(d){
   const be=d.backend||{};
   const off=[];
@@ -293,7 +293,8 @@ function updateHomeRuntime(d, isConnected){
     const stateText=busy
       ? 'Now: Paused (finishing '+(wf||'the current action')+')'
       : 'Now: Paused';
-    parts.push(stateText,'runs continue after resume');
+    const left=(d.pause||{}).auto_resume_in_s;
+    parts.push(stateText,left==null?'runs continue after resume':'resumes by itself in '+fmtAgo(left));
   }else{
     let nowText;
     if(!d.game_running) nowText='game not running';
@@ -320,7 +321,7 @@ function updateHomeRuntime(d, isConnected){
 /* ============ RUN STATE + PAUSE ============
    "Pause after current": running -> pausing (an action still holds the lock) -> paused.
    runState and pauseView are pure; updateRunState writes them to the top bar,
-   the Home headline and both pause buttons (dock on phones, top bar on wide screens). */
+   the header and the pause button. */
 /* False only after reconnecting has failed (dashboard-core.js, CONNECTION). */
 function dashboardOnline(){return typeof offline==='undefined'||!offline;}
 function runState(d,isConnected){
@@ -366,15 +367,12 @@ function updateRunState(d){
   const badge=document.getElementById('run-state'), text=document.getElementById('run-state-text');
   if(badge&&badge.dataset) badge.dataset.state=run.state;
   if(text&&text.textContent!==run.title) text.textContent=run.title;
-  const title=document.getElementById('hero-title');
-  if(title&&title.textContent!==run.title) title.textContent=run.title;
   updateHomeRuntime(d,online);
   if(document.body&&document.body.dataset) document.body.dataset.run=run.state;
   let view=pauseView(run);
   if(pausePending) view={state:view.state,label:pausePending.want?'Pausing\u2026':'Resuming\u2026',sub:pausePending.until===Infinity?'Connecting to the bot':'Sent to the bot'};
-  for(const id of ['btn-pause','btn-pause-top']){
-    const btn=document.getElementById(id);
-    if(!btn) continue;
+  const btn=document.getElementById('btn-pause');
+  if(btn){
     if(btn.dataset){btn.dataset.state=view.state;if(pausePending)btn.dataset.pending='1';else delete btn.dataset.pending;}
     const label=btn.querySelector&&btn.querySelector('.pause-label'), small=btn.querySelector&&btn.querySelector('.pause-sub');
     if(label&&label.textContent!==view.label) label.textContent=view.label;
@@ -384,8 +382,17 @@ function updateRunState(d){
   if(d&&d.started) _ttb_syncTabTitleAfterWebUI(run.state);
 }
 
+/* The button. The bot can confirm between the two taps of a double tap, and the
+   second would then undo the first, so a tap right after another does nothing. */
+const PAUSE_DOUBLE_TAP_MS=600;
+let pauseTappedAt=-Infinity;
+function pausePress(){
+  const now=Date.now(), again=now-pauseTappedAt<PAUSE_DOUBLE_TAP_MS;
+  pauseTappedAt=now;
+  if(!again) pauseTap();
+}
 /* Sends the explicit command for the state the button shows, never a toggle: a
-   double tap or a second browser cannot undo it. Ignored while a tap is pending. */
+   second browser cannot undo it. Ignored while a tap is pending. */
 function pauseTap(){
   if(!dashboardOnline()){showToast('Offline: the bot cannot be reached',true);return;}
   if(!botState||!botState.started){showToast('The bot has not started yet',true);return;}

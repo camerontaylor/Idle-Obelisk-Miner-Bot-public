@@ -455,8 +455,8 @@ test('a workflow row whose switch is an activity shows the state and leads to th
     assert.match(off, /<button class="wf-policy" type="button"/, slug);
     assert.match(on, /wf-run/, slug);                                  // the row's own run stays
   }
-  assert.match(row('auto_prestige', true), /Prestige is switched on Home, under Prestige/);
-  assert.match(row('target_upgrade', true), /Build targets is switched on the Targets tab/);
+  assert.match(row('auto_prestige', true), /Prestige is switched in Plan, Run, under Prestige/);
+  assert.match(row('target_upgrade', true), /Build targets is switched in Plan, Targets/);
   // Any other workflow keeps its Auto switch.
   assert.match(row('lootbug', true), /role="switch"[^>]*data-command="wf_auto:lootbug"/);
 });
@@ -476,7 +476,7 @@ test('the Exp Gain rush row has no switch: it leads to the Exp Gain target', () 
   const row = enabled => vm.runInContext(`_workflowRowHtml(${JSON.stringify({slug: 'exp_gain_rush', name: 'Exp Gain rush', enabled})},{now:0,toggle:true,run:true})`, ctx);
   assert.doesNotMatch(row(true), /role="switch"/);
   assert.match(row(true), /class="wf-policy on"[^>]*onclick="stratGoto\("exp_gain_rush"\)"/);
-  assert.match(row(false), /Exp Gain rush is switched by the Exp Gain target on Home, under Buying/);
+  assert.match(row(false), /Exp Gain rush is switched by the Exp Gain target in Plan, Run, under Buying/);
   assert.doesNotMatch(read('config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
 });
 

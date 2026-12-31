@@ -1,5 +1,5 @@
 /* ============================================================
-   dashboard-run.js — the live settings on Home
+   dashboard-run.js — the live settings in Plan, Run
    The values that change between runs (config/registry.py QUICK). Each has a
    place: the section that holds its feature's switches (Stars, Prestige,
    Buying) or the "Run settings" card. A host is an element with
@@ -117,6 +117,7 @@ function runSet(key,raw){
   if(runSame(value,field.value)) return;
   const previous=field.value;
   runSaving[key]=true;
+  runSaves++;
   runMark(key,'saving');
   fetch('/api/config/settings/patch',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({[field.section]:{[key]:value}})})
@@ -159,10 +160,12 @@ function runStep(key,delta){
 
 /* Refresh from the bot: first load renders, later loads only update values (another
    browser or a hand edit may have changed them), never while the card is being edited. */
+let runSaves=0;                    /* a read asked before a save may still hold the old value */
 function loadRunSettings(){
   if(runBusy()) return;
+  const saves=runSaves;
   fetch('/api/config/live',{cache:'no-store'}).then(r=>r.json()).then(data=>{
-    if(!data||!Array.isArray(data.fields)||runBusy()) return;
+    if(!data||!Array.isArray(data.fields)||runBusy()||saves!==runSaves) return;
     const same=runFields.length===data.fields.length&&data.fields.every((f,i)=>runFields[i].key===f.key);
     if(!same){renderRunSettings(data.fields);return;}
     for(const fresh of data.fields){
@@ -176,6 +179,6 @@ if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('DOMContentLoaded',()=>{
     loadRunSettings();
     setInterval(()=>{if(!document.hidden) loadRunSettings();},RUN_REFRESH_MS);
-    if(typeof onViewChange==='function') onViewChange(view=>{if(view==='home') loadRunSettings();});
+    if(typeof onViewChange==='function') onViewChange(view=>{if(view==='run') loadRunSettings();});
   });
 }

@@ -33,7 +33,7 @@ class Setting:
     hint: str = ""                # dashboard tooltip / help text
     unit: str = ""                # dashboard unit suffix
     restart_required: bool = True  # general settings need a process restart (False: LIVE_KEYS below)
-    quick: bool = False           # shown on the dashboard Home card "Run settings" (QUICK_KEYS below)
+    quick: bool = False           # shown on the dashboard card "Run settings" (Plan, Run) (QUICK_KEYS below)
     retired: bool = False         # phase 2: still saved and validated, but set on the Strategy card
                                   # (the bot no longer reads it; phase 6 removes the key)
 
@@ -88,12 +88,12 @@ _STOCKS_NOTE = ('<b>Stock levels</b> (Tuning): the owner\'s "we have excess" cha
                 'Infinity / Chain / Mega above it, and Deep Delve is live while the larger of Plenty / Transmuter '
                 'is at it, down to <code>excess - stocks.band</code>. <code>stocks.start</code>: the Transmuter '
                 'pulse begins from this many Transmuter charges and then spends them to 0. Which bomb is on '
-                'auto-fire does not depend on these counts: that is the Home card <b>Bombs &amp; drones</b>. '
+                'auto-fire does not depend on these counts: that is <b>Bombs &amp; drones</b> under Plan. '
                 'Saved changes apply at once.')
 
 _BOMB_NOTE = ('<b>Bombs</b> (Tuning): the bomb rotation, and when Mega / Infinity count as empty. '
               'The "we have excess" count is under <b>Bomb stock levels</b>; which bomb is on auto-fire is '
-              'the Home card <b>Bombs &amp; drones</b>. Saved changes apply at once.')
+              '<b>Bombs &amp; drones</b> under Plan. Saved changes apply at once.')
 
 
 _STAR_STREAM_NOTE = ('<b>Star stream</b> (features/stars.py): the rolling star and rainbow tracker on the '
@@ -119,7 +119,7 @@ _STARS_NOTE = ('<b>Star chasing</b> (Strategy tier): which star floor to follow 
 
 _PRESTIGE_NOTE = ('<b>Prestige and experience</b> (Strategy tier): the Exp Gain buying target and how '
                   'long a due prestige may hold for a buff or the XP bar. The prestige rule and its target '
-                  'levels are fields of the Home <b>Strategy</b> card; these are the remaining knobs the '
+                  'levels are fields of the <b>Strategy</b> under Plan, Run; these are the remaining knobs the '
                   'prestige code reads. Saved changes apply at once.')
 
 _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): background holds on the deep '
@@ -128,7 +128,7 @@ _MINE_HOLDS_NOTE = ('<b>Mine holds</b> (Tuning, features/mine_holds.py): backgro
 
 _TRANSMUTE_HOLD_NOTE = ('<b>Transmuter pulse</b> (Tuning, features/transmute_hold.py): how the pulse and its '
                         'clicks are timed. Whether a situation pulses at all, and with how many clicks, is its row '
-                        'on the Home card <b>Bombs &amp; drones</b>. Saved changes apply at once.')
+                        'in <b>Bombs &amp; drones</b> under Plan. Saved changes apply at once.')
 
 _OPERATION_NOTE = ('<b>Operation</b> (System tier): how a running bot behaves on this device or host. '
                    'Saved changes apply at once where marked live; the rest needs a restart.')
