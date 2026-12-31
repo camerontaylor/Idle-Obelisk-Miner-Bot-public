@@ -27,7 +27,7 @@ function NowHero({bot,combos,xp,current,loaded}){
       </button><${CostBars} costs=${current.costs} />`
       :loaded?html`<p class="now-why">No target is being worked on.</p>`:null}
     <div class="now-foot">
-      <span>${xp&&xp.fraction!=null&&bot?.detect_level?.current!=null?`${Math.floor(xp.fraction*100)}% through level ${bot.detect_level.current}`:''}</span>
+      <span>${xp&&xp.fraction!=null&&xp.level!=null?`${Math.floor(xp.fraction*100)}% through level ${xp.level}`:''}</span>
       <span>${floor.age==null?'':`Floor read ${fmtAgo(floor.age)} ago`}</span></div>
   </div>`;
 }

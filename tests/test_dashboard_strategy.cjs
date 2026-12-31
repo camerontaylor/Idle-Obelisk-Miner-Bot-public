@@ -310,6 +310,29 @@ test('a refresh shows what was changed elsewhere, but not over a number that is 
   assert.deepEqual([h.value('EXP_GAIN_TARGET'), h.store.shown('EXP_GAIN_TARGET')], [24, '1']);
 });
 
+test('a read asked before a save does not bring the old value back', async () => {
+  const h = await shown();
+  h.slow = true;
+  const refresh = h.store.load(), change = h.store.save('STAR_CHASE_MAXED', true);
+  await flush();
+  h.waiting[2]({data: {ok: true}});
+  await change;
+  h.waiting[0]({data: payload()});
+  h.waiting[1](liveAnswer);
+  await refresh;
+  assert.equal(h.value('STAR_CHASE_MAXED'), true);
+  /* Answered while the save is still on its way: the control keeps what was asked, the save decides. */
+  const second = h.store.load(), back = h.store.save('STAR_CHASE_MAXED', false);
+  await flush();
+  h.waiting[3]({data: payload()});
+  h.waiting[4]({data: {fields: LIVE.map(item => (item.key === 'STAR_CHASE_MAXED' ? {...item, value: true} : item))}});
+  await second;
+  assert.equal(h.store.shown('STAR_CHASE_MAXED'), false);
+  h.waiting[5]({data: {ok: true}});
+  await back;
+  assert.equal(h.value('STAR_CHASE_MAXED'), false);
+});
+
 test('a refused change goes back to the stored value and says why', async () => {
   const h = await shown({replies: [{status: 400, data: {ok: false, error: 'nope'}}]});
   await h.store.save('activities.hold', true);
