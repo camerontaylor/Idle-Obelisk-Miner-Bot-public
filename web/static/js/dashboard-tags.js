@@ -1,7 +1,7 @@
 /* ============================================================
    dashboard-tags.js — ordered tag list (registry kind "tags")
    Numbered chips in priority order, each with "earlier" and "remove", and a
-   grouped select that appends a tag. Used by the Settings tab and the Home
+   grouped select that appends a tag. Used by the Settings tab and the Run
    card "Run settings" (STAR_PRIORITY, docs/STAR_PRIORITY.md).
    ============================================================ */
 const tagLists = {};      /* id -> {groups, value, label, tail, onChange} */

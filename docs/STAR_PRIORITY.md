@@ -20,7 +20,7 @@ problems followed:
 
 ## The Setting
 
-`STAR_PRIORITY` (section `stars`, live, on the Home card "Run settings" as
+`STAR_PRIORITY` (section `stars`, live, on the card "Run settings" (Plan, Run) as
 "Star priority"): an ordered list of tags, each used at most once. The dashboard
 shows the list as numbered chips with a grouped "Add" select beside them.
 

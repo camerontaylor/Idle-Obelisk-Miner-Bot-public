@@ -181,6 +181,17 @@ test('a pause tap sends the explicit command once, shows it as pending and clear
   assert.equal(h.toasts.length,0);
 });
 
+test('the second tap of a double tap does not resume when the bot confirmed in between',()=>{
+  const h=pauseHarness(),running={started:true,game_running:true,automation_paused:false,action_lock:{locked:false}};
+  let now=50000;h.context.Date=class extends Date{static now(){return now;}};
+  h.state(running);
+  h.context.pausePress();h.state({...running,automation_paused:true});
+  now+=150;h.context.pausePress();
+  assert.deepEqual(h.sent,['automation_pause']);assert.equal(h.label(),'Resume');
+  now+=700;h.context.pausePress();
+  assert.deepEqual(h.sent,['automation_pause','automation_resume']);
+});
+
 test('a pause tap works while reconnecting and reports a connection that fails',()=>{
   const running={started:true,game_running:true,automation_paused:false,action_lock:{locked:false}};
   let h=pauseHarness();

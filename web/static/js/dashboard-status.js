@@ -223,7 +223,7 @@ function runningWorkflowName(d){
   return wf ? (wf.name||wf.slug) : (d.workflows_running||'');
 }
 
-/* ============ BACKEND FALLBACK (top chip + Home line) ============ */
+/* ============ BACKEND FALLBACK (top chip + header line) ============ */
 function backendInfo(d){
   const be=d.backend||{};
   const off=[];
@@ -382,8 +382,17 @@ function updateRunState(d){
   if(d&&d.started) _ttb_syncTabTitleAfterWebUI(run.state);
 }
 
+/* The button. The bot can confirm between the two taps of a double tap, and the
+   second would then undo the first, so a tap right after another does nothing. */
+const PAUSE_DOUBLE_TAP_MS=600;
+let pauseTappedAt=-Infinity;
+function pausePress(){
+  const now=Date.now(), again=now-pauseTappedAt<PAUSE_DOUBLE_TAP_MS;
+  pauseTappedAt=now;
+  if(!again) pauseTap();
+}
 /* Sends the explicit command for the state the button shows, never a toggle: a
-   double tap or a second browser cannot undo it. Ignored while a tap is pending. */
+   second browser cannot undo it. Ignored while a tap is pending. */
 function pauseTap(){
   if(!dashboardOnline()){showToast('Offline: the bot cannot be reached',true);return;}
   if(!botState||!botState.started){showToast('The bot has not started yet',true);return;}

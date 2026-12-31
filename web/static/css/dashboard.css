@@ -52,7 +52,8 @@
   --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
   --dock-h:68px;      /* the bar at the bottom of a phone; 0 with the rail */
 }
-html{color-scheme:dark;-webkit-text-size-adjust:100%}
+/* The padding keeps what gets the focus clear of the header and the bar. */
+html{color-scheme:dark;-webkit-text-size-adjust:100%;scroll-padding:72px 0 calc(var(--dock-h) + env(safe-area-inset-bottom) + 12px)}
 
 /* Scrollbars */
 *::-webkit-scrollbar{width:6px;height:6px}
@@ -741,6 +742,7 @@ html:has(dialog.sheet[open]){overflow:hidden}
 .why-beliefs .guess{color:var(--warn)}
 .why-beliefs .dim{color:var(--dim)}
 .report-bar{display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:var(--t1)}
+#report-panel[aria-busy]{opacity:.6}
 .report-sec{margin:6px 0 2px;font-weight:600;color:var(--hi)}
 .report-kv span{margin-right:12px}
 .report-kv b{color:var(--hi);font-weight:600}

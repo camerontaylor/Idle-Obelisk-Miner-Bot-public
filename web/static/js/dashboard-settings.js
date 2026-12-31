@@ -307,7 +307,7 @@ function renderSettings(data){
   let folded=0;
   for(const[section,vals]of sections){
     if(!isSection(vals))continue;
-    /* The strategy store (nested rows and overrides) is edited on the Home cards; the
+    /* The strategy store (nested rows and overrides) is edited on the cards under Plan; the
        settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
     if(section==='strategy')continue;
     const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
@@ -449,7 +449,7 @@ function sameSetting(a,b){
 }
 
 /* Only the fields changed since the form was loaded: a value changed elsewhere
-   in the meantime (another browser, Home > Run settings) is never written back. */
+   in the meantime (another browser, Plan > Run settings) is never written back. */
 function settingsChanges(){
   const all=collectSettings(), changes={};
   for(const[s,vals]of Object.entries(all)){

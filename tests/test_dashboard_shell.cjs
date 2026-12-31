@@ -21,7 +21,7 @@ test('template: balanced markup, every view in its place, one pause button and e
   const nav = html.slice(html.indexOf('<nav class="nav" id="nav" aria-label="Main">'), html.indexOf('<main'));
   assert.deepEqual([...nav.matchAll(/<a class="go" href="#(\w+)" data-place="(\w+)"/g)].map(m => [m[2], m[1]]),
     Object.entries(PLACES).map(([place, views]) => [place, views[0]]));
-  assert.match(nav, /<button class="pause-btn" id="btn-pause" type="button"[^>]*onclick="pauseTap\(\)"/);
+  assert.match(nav, /<button class="pause-btn" id="btn-pause" type="button"[^>]*onclick="pausePress\(\)"/);
   assert.ok(nav.indexOf('data-place="more"') < nav.indexOf('id="btn-pause"'));   // the rail's order is the focus order
   for (const [place, views] of Object.entries(PLACES)) {
     for (const view of views) {

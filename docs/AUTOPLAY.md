@@ -163,7 +163,7 @@ verified or dropped.
 
 ### Automated and verified live
 
-The four combo rows on the Home "Bombs & drones" card decide the auto-fire
+The four combo rows on the "Bombs & drones" card (Plan, Bombs) decide the auto-fire
 bomb, the Transmuter pulse, clicks and the drone suits for each situation
 ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)). The bomb and suit rules that some
 rows of this table still describe (Exp floor tiers, excess counts, the
@@ -473,7 +473,7 @@ the reasons change), `[PRESTIGE] prestige hold over after N min`,
 
 ### Limits: after minutes, at floor (2026-12-30)
 
-Two more ways to end a run, in the Prestige section on Home, saved per
+Two more ways to end a run, in the Prestige section under Plan, Run, saved per
 preset like the level. Both are 0, off, until set:
 
 | Field | Prestige when | Needs, or it does not fire |
