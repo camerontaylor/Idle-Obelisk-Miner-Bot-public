@@ -405,6 +405,22 @@ test('a number can be typed step by step; steppers stay in range and Save says w
   assert.equal(h.sent.length, 0);
 });
 
+test('a wrong number in place of 0 clicks counts as a change, so Save can say what is wrong', async () => {
+  const h = await opened();
+  h.store.setClicks(null, '1.5');
+  assert.equal(h.sheet().button('Save').props.disabled, false);
+  await h.store.save();
+  assert.match(h.draft().error, /whole number from 0 to 12/);
+});
+
+test('a row with clicks only from a floor on has none before it', async () => {
+  const data = payload();
+  data.rows[3].value = rowNoExtra({steps: [{from: 43, extra: {clicks: 4}}]});
+  const h = await opened({data});
+  assert.deepEqual(h.sheet().elements.filter(e => e.type === 'input' && e.props['aria-label'] === 'Clicks').map(e => e.props.value), ['0', '4']);
+  assert.equal(h.store.dirty('other'), false);
+});
+
 test('copying a row fills the draft; its own floor changes go', async () => {
   const h = await opened();
   h.store.copyFrom('row:target_veins');

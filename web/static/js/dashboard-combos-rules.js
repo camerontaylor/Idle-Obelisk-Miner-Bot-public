@@ -379,8 +379,7 @@ function comboComparable(value){
     pulse: row.pulse,
     /* null: the row names no clicks and takes the default, which is
        a different setting from an own 0 (owner 2026-12-28). */
-    extra: comboHas(row, 'extra')
-      ? {clicks: Number.isInteger(row.extra && row.extra.clicks) ? row.extra.clicks : 0} : null,
+    extra: comboNamesExtra(row) ? {clicks: row.extra && row.extra.clicks != null ? row.extra.clicks : 0} : null,
     drones: Array.isArray(row.drones) ? row.drones.slice() : row.drones,
     steps: [],
   };
@@ -398,7 +397,7 @@ let comboIdSeq = 0;
 /* A draft holds one part per floor step, so every part can list its own. */
 function comboDraftFrom(value){
   const draft = comboClone(value || {});
-  if (comboHas(draft, 'extra')){
+  if (comboNamesExtra(draft)){        /* clicks only from a floor on: none before it */
     draft.extra = Number.isInteger(draft.extra && draft.extra.clicks)
       ? {clicks: draft.extra.clicks} : {clicks: 0};
   } else delete draft.extra;          /* no own clicks: the default */

@@ -421,6 +421,49 @@ test('a list is sent whole, shown at once, and put back when it is refused', asy
   assert.equal(h.run("runText({key:'x'},[])"), '(none)');
 });
 
+test('text typed after a queued value is not replaced when that value is sent', async () => {
+  const h = await shown();
+  h.slow = true;
+  h.store.save('EXP_GAIN_TARGET', 1);
+  h.store.save('EXP_GAIN_TARGET', 2);
+  h.store.type('EXP_GAIN_TARGET', '3');
+  await flush();
+  h.waiting.shift()({data: {ok: true}});
+  await flush();
+  assert.deepEqual(h.sent.map(item => item.body.buy.EXP_GAIN_TARGET), [1, 2]);
+  assert.equal(h.store.shown('EXP_GAIN_TARGET'), '3');
+  h.waiting.shift()({data: {ok: true}});
+  await flush();
+  assert.deepEqual([h.value('EXP_GAIN_TARGET'), h.store.shown('EXP_GAIN_TARGET')], [2, '3']);
+});
+
+test('another choice for Chain gives up a floor that was not sent yet', async () => {
+  const from = having({'chain.mode': {value: 'from_floor', floor: 60}});
+  const h = await shown({data: from, replies: saved(having({'chain.mode': 'paused'}))});
+  h.store.step('chain.floor', 1);
+  await h.store.save('chain.mode', 'paused');
+  h.tick(700);
+  await flush();
+  assert.deepEqual(h.posts().map(item => item.body.value), ['paused']);
+  assert.equal(h.value('chain.mode'), 'paused');
+});
+
+test('stepper taps stay with the strategy they were made on', async () => {
+  const h = await shown({replies: [...saved(), ...saved(payload({active: 'happybot'})), {data: payload({active: 'farm'})}, liveAnswer]});
+  h.store.step('activities.hold.floor', 1);
+  await h.store.select('happybot');                                              // sent first, to the old strategy
+  h.tick(700);
+  await flush();
+  assert.deepEqual(h.posts().map(item => [item.url, item.body.preset]), [['/api/strategy/field', 'deep'], ['/api/strategy/active', 'happybot']]);
+  h.store.step('activities.hold.floor', 1);
+  await h.store.load();                                                          // switched by someone else
+  h.tick(700);
+  await flush();
+  assert.equal(h.posts().length, 2);
+  assert.match(h.errors()[0], /Hold floor not changed: the strategy changed meanwhile/);
+  assert.equal(h.store.shown('activities.hold.floor'), 0);
+});
+
 test('an edit made while a save is on its way is sent after it, the latest only, and stays on screen', async () => {
   const h = await shown();
   h.slow = true;
