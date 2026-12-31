@@ -38,6 +38,7 @@ function _resAge(group){
   const parts=[];
   if(group.capacity) parts.push('capacity '+fmtGame(group.capacity));
   if(age!=null) parts.push((group.age_s==null?'oldest read ':'read ')+fmtAgo(age)+' ago');
+  if(group.live_age_s!=null) parts.push('updated on the mine '+fmtAgo(group.live_age_s)+' ago');
   if(group.note) parts.push(group.note);
   return parts.join(', ');
 }

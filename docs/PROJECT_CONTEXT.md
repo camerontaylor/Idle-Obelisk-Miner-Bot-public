@@ -167,9 +167,8 @@ conditions read these values.
   back to the mine: a screen left on the Digsite cannot hold the bot for
   good. A bot workflow that visits the Digsite holds the lock, so it does not
   start the mode. Not checked in game yet.
-- **Star levels** (2026-12-25; since 2026-12-31 a fresh star total on the mine's
-  resource panel that covers a cost brings the exact balance read forward,
-  `passive_due`): workflow "Star Levels" (step `star_levels`,
+- **Star levels** (2026-12-25; since 2026-12-31 a star total on the mine's
+  resource panel is a balance too and can open the page by itself): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
   Currencies panel's stars tab (balance, read every 5 to 30 min depending on
@@ -209,13 +208,15 @@ conditions read these values.
     `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` in the registry's
     `operation` section.
 - **Level detection** (`features/detect_level.py`): the `level` watcher scans
-  the HUD from each frame-loop Frame every 5 s (digit templates loaded at
+  the HUD from each frame-loop Frame every second (digit templates loaded at
   startup, digit assembly for levels 1-999, filtering of horizontally
   overlapping matches). It is the only level reader and feeds
-  `state.current_level` and `run_tracker.note_level` once per reading; a
+  `state.current_level` with each reading and `run_tracker.note_level` with
+  one every 5 s (the tracker counts readings: three low ones are a prestige); a
   failed read keeps the last good level, which becomes unknown after 120 s.
-  The 60 s XP metrics sample is unchanged. `prestige_level` runs after it on
-  the same Frame and never parses digits: it compares the run's best level
+  The 60 s XP metrics sample is unchanged. The `hud_balances` watcher
+  (`game_data.hud_detect`) reads gold, gems and XP every second, in memory only;
+  a value needs two reads that agree. `prestige_level` runs every 5 s and never parses digits: it compares the run's best level
   with `prestige_gate.early_check_level` (the level rule's `prestige.at_level`,
   or `prestige.latest_level` when that is higher) and only queues the
   `auto_prestige` check. There is no level worker or
@@ -849,8 +850,10 @@ rationale is not documented:
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
   a watcher on the frame loop's frames reads the top-right collected-resources
-  panel (gain, stock, icon per row) and appends it to
-  `temp/resource_panel.csv`; read only. Analysis `tools/resource_rates.py`;
+  panel (gain, stock, icon per row) once a second, records the stocks of the
+  top six rows as balances (`game_data.note_totals`, one timestamp per value;
+  `panel_value` and `balance` use the newer of it and the tab's scan) and, with
+  the log on, appends the rows to `temp/resource_panel.csv`; read only. Analysis `tools/resource_rates.py`;
   panel semantics in AUTOPLAY.md "Resource panel".
 - Screen navigation (`features/ui_nav.py`, experiment branch `exp/watchers`):
   `where(img)` names the screen (mine, floor_panel, currency_panel,

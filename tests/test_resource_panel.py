@@ -17,6 +17,7 @@ from unittest import mock
 import cv2
 import numpy as np
 
+import config.app_state as state
 import config.settings as s
 from config import registry, validation
 from features import resource_panel as rp
@@ -210,6 +211,8 @@ class WatcherTests(unittest.TestCase):
                   mock.patch.object(rp, "strategy_tag", return_value="long:holding"),
                   mock.patch.object(rp, "autofire_tag", return_value="transmuter"),
                   mock.patch("features.detect_floor.known_floor", return_value=59),
+                  mock.patch.object(state, "currency_panel", None),
+                  mock.patch.object(state, "currency_panel_value_ts", {}),
                   mock.patch("core.file_logger.bot_log")):
             p.start()
             self.addCleanup(p.stop)

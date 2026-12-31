@@ -272,8 +272,9 @@ saved `temp/catch_debug` / `temp/grainbow` frames since 2026-12-05:
 
 - **Total** (white): the current stock of that resource. It falls when Craft
   All uses ores, when an upgrade is bought (bars 330e6 -> 21.4e6 at
-  22:00) or when ore is sold; bars also rise from crafting. Three significant
-  digits from 1e5 up, so a slow rate on a large stock moves in steps.
+  22:00) or when ore is sold; bars also rise from crafting. All digits up to
+  999,999 and four significant ones above (2026-12-31; three from 1e5 up
+  before), so a slow rate on a large stock moves in steps.
 - **Gain** (green) without "/m", e.g. `+12400` or `+1.53e6`: the amount
   collected **since the row appeared**. A row appears when a resource is
   picked up and it was not listed; it counts up for about 5 s (median 4.5-5 s
@@ -296,8 +297,8 @@ panel"): `read_panel(img)` finds the boxes by their fill in the right margin,
 reads the text with binary glyph templates (`images/digits/panel/`, `g_*`
 green, `w_*` white, harvested from labelled real frames; letter units k/m/b
 of the old notation too), and matches the icon against
-`images/resource_panel/<kind>_<name>[_<n>].png` (162 labelled icons for 141
-resources since 2026-12-30: ores and bars of all three worlds as far as they
+`images/resource_panel/<kind>_<name>[_<n>].png` (185 labelled icons for 159
+resources since 2026-12-31: ores and bars of all three worlds as far as they
 have been mined, the veins from Stone to Industrial, Super Stars and the
 zodiac stars; an unknown icon gets a colour signature `u...`
 and, between rows of one kind, an inferred kind such as `bar?`). The 40
@@ -305,10 +306,12 @@ icons of 2026-12-11 are named by what they show (`ore_roman_helmet` is
 Phalanxite, `bar_ice_drop` Frostbite), the later ones by the resource
 (`ore_steamstone`, `vein_industrial`, `star_leo`; Radion-73 and Earth-C-137
 are `radion73` and `earthc137`, because a trailing `_<n>` means "another
-look of the same icon"). The
+look of the same icon"). `resource_panel.ICON_SLUGS` maps the names that are
+not the resource's to it, for the recorded balances. The
 watcher `resource_panel` (fast, on the frame loop's frames, never a hit, no
-lock, no taps) reads once per `RESOURCE_PANEL_INTERVAL_S` (1 s) while
-`RESOURCE_PANEL_LOG` is `on` (both live) and appends the readable rows to
+lock, no taps) reads once per `RESOURCE_PANEL_INTERVAL_S` (1 s), records the
+totals of the top six rows as balances (2026-12-31, `note_totals`) and, while
+`RESOURCE_PANEL_LOG` is `on` (both live), appends the readable rows to
 `temp/resource_panel.csv`, rotated at 5 MB (`.1`-`.3`):
 
 `ts, time, floor, row, kind, icon, gain, per_min, total, raw, strategy, autofire`

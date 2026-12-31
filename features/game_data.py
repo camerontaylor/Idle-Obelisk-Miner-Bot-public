@@ -14,6 +14,11 @@ Two sources:
                  state.currency_panel with one timestamp per tab
                  (state.currency_panel_tab_ts), so a reader asks for "no
                  older than N s" and a fresh read from someone else counts.
+                 Between two scans the mine's own resource panel updates
+                 single values (`note_totals`, owner 2026-12-31), each with
+                 a timestamp of its own.
+
+Gold, gems and XP come off the mine HUD once a second (`hud_detect`).
 
 Readers: the targets (features/targets.py: met/short of each cost, done from
 the export), the Craft + Buy sale (features/econ.py: World 2 bars), star
@@ -31,6 +36,7 @@ from pathlib import Path
 
 import config.app_state as state
 import config.settings as s
+from core.two_reads import TwoReads
 
 # --- prestige cutoff ----------------------------------------------------------
 
@@ -226,22 +232,87 @@ def invalidate(tabs=None):
     """Forget when `tabs` (None = every tab) were read: a purchase spent from
     them, so the next reader reads the panel again instead of sharing a
     balance from before the purchase."""
-    stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
-    for tab in (list(stamps) if tabs is None else tabs):
-        stamps.pop(tab, None)
-    state.currency_panel_tab_ts = stamps
+    with state.currency_panel_lock:
+        stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
+        for tab in (list(stamps) if tabs is None else tabs):
+            stamps.pop(tab, None)
+        state.currency_panel_tab_ts = stamps
+        state.currency_panel_value_ts = {key: ts for key, ts in state.currency_panel_value_ts.items()
+                                         if tabs is not None and key[0] not in tabs}
+        # A frame captured before the purchase may still be on its way to note_totals.
+        from features.currency_panel import READABLE
+        now = time.time()
+        state.currency_panel_spent_ts = {**state.currency_panel_spent_ts,
+                                         **{tab: now for tab in (READABLE if tabs is None else tabs)}}
+
+
+def note_totals(readings, ts):
+    """Record single balances read off the mine: `readings` is {(tab, slug,
+    field): value}, `ts` when the frame's capture began. Only a value that
+    differs is written; an equal one only becomes fresh again. A reading older
+    than the tab's last scan or purchase is ignored. Returns the keys that changed."""
+    changed = []
+    with state.currency_panel_lock:
+        seen = getattr(state, "currency_panel_seen_ts", None) or {}
+        stamps = dict(state.currency_panel_value_ts)
+        panel = getattr(state, "currency_panel", None) or {}
+        for key, value in readings.items():
+            tab, slug, field = key
+            if ts <= max(seen.get(tab, 0.0), stamps.get(key, 0.0), state.currency_panel_spent_ts.get(tab, 0.0)):
+                continue
+            stamps[key] = float(ts)
+            row = (panel.get(tab) or {}).get(slug)
+            if (row if field == "value" else (row or {}).get(field)) == value:
+                continue
+            # Readers hold on to the published dicts, so none is changed in place.
+            row = float(value) if field == "value" else {"ore": None, "bars": None, **(row or {}),
+                                                         field: float(value)}
+            panel = {**panel, tab: {**(panel.get(tab) or {}), slug: row}}
+            changed.append(key)
+        state.currency_panel_value_ts = stamps
+        if changed:
+            state.currency_panel = panel
+    return changed
+
+
+def value_ts(tab, slug, field="value"):
+    """When this balance was last read: off the mine since the tab's last scan,
+    else with that scan. 0.0 if never, spent from since, or before the last
+    prestige."""
+    ts = float(state.currency_panel_value_ts.get((tab, slug, field), 0.0))
+    return ts if after_prestige(ts) else tab_ts(tab)
+
+
+def live_ts(tab):
+    """The newest read off the mine of any balance of `tab` in this run, 0.0
+    without one."""
+    return max((ts for key, ts in state.currency_panel_value_ts.items()
+                if key[0] == tab and after_prestige(ts)), default=0.0)
+
+
+def shows_old_run(tab):
+    """True when a balance kept for `tab` was read before the last prestige
+    (display: web/resources.py)."""
+    seen = (getattr(state, "currency_panel_seen_ts", None) or {}).get(tab)
+    stamps = [ts for key, ts in state.currency_panel_value_ts.items() if key[0] == tab]
+    return any(not after_prestige(ts) for ts in stamps + ([seen] if seen else []))
 
 
 def panel_value(tab, slug, field="value", max_age_s=None, now=None):
     """One balance of the Currencies panel: `field` "value" (chests, stars) or
     "ore"/"bars" (the ore tabs); None when unread, unparsed or (with
     max_age_s) stale."""
-    if max_age_s is not None and not tab_fresh(tab, max_age_s, now):
+    with state.currency_panel_lock:              # the value and its timestamp from one write
+        ts, scanned = value_ts(tab, slug, field), tab_ts(tab)
+        row = ((getattr(state, "currency_panel", None) or {}).get(tab) or {}).get(slug)
+    if ts <= 0:
         return None
-    if tab_ts(tab) <= 0 or getattr(state, "currency_panel_last_error", ""):
+    if max_age_s is not None and (time.time() if now is None else now) - ts > float(max_age_s):
+        return None
+    if ts == scanned and getattr(state, "currency_panel_last_error", ""):
         # The last scan failed: its rows, and an earlier read, are not trusted.
+        # A value the mine showed since does not depend on that scan.
         return None
-    row = ((getattr(state, "currency_panel", None) or {}).get(tab) or {}).get(slug)
     value = row.get(field) if isinstance(row, dict) else (row if field == "value" else None)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -261,12 +332,34 @@ def _names():
 
 GEMS_ROI = (540, 40, 670, 76)    # HUD gem count right of the gold box (2026-12-19 frames: 419, 495)
 _hud = {}                        # {"gold": (value, ts), "gems": (value, ts)}
+_hud_agreed = TwoReads()
 
 
-def read_hud(img, now=None):
+def hud_detect(frame):
+    """Watcher `hud_balances` (never a hit): gold, gems and XP off one mine
+    frame, every second like the level and the resource totals (owner
+    2026-12-31). In memory only; the once-a-minute sample in temp/metrics.csv
+    is written by features/detect_level.py. A value needs two reads that
+    agree. Follows the level detection switch."""
+    if not getattr(state, "detect_level_enabled", True):
+        return None
+    from core.digit_reader import read_xp
+    from features import detect_level, run_tracker
+    img = frame.gray if frame.gray is not None else frame.img
+    ts = float(frame.ts)
+    read_hud(img, ts, agreed=_hud_agreed)
+    xp, level = read_xp(img), detect_level.current_level(ts)
+    if xp and level is not None:
+        fits = [_hud_agreed.accept(key, value, ts) for key, value in zip(("xp", "xp_needed"), xp)]
+        if all(fits):
+            run_tracker.note_live_xp(level, xp[0], xp[1], ts)
+    return None
+
+
+def read_hud(img, now=None, agreed=None):
     """Read gold and gems off a mine frame and keep them (owner 2026-12-19:
-    "gold and gems can be grabbed when levels are"; called by the level
-    scan, features/detect_level.py). Unread values keep the earlier ones."""
+    "gold and gems can be grabbed when levels are"). Unread values keep the
+    earlier ones. `agreed` (a TwoReads): keep only what it accepts."""
     if img is None or getattr(img, "ndim", 0) not in (2, 3):
         # The level scan passes the cached gray frame (2026-12-19: gems read as
         # "?" live because only BGR frames were taken); both readers take gray.
@@ -278,7 +371,7 @@ def read_hud(img, now=None):
     text = read_xp_text(img, GEMS_ROI)
     gems = parse_amount(text) if text and "/" not in text else None
     for key, value in (("gold", gold), ("gems", gems)):
-        if isinstance(value, (int, float)):
+        if isinstance(value, (int, float)) and (agreed is None or agreed.accept(key, value, now)):
             _hud[key] = (float(value), now)
             out[key] = float(value)
     return out
@@ -286,7 +379,7 @@ def read_hud(img, now=None):
 
 def forget_hud(*keys):
     """Drop HUD balances a purchase just spent (e.g. "gold" after an Upgrades
-    Buy), so no reader shares the pre-buy value until the next level scan."""
+    Buy), so no reader shares the pre-buy value until the next HUD read."""
     for key in keys:
         _hud.pop(key, None)
 
@@ -298,7 +391,7 @@ def hud_reading(key):
 
 
 def hud_value(key, max_age_s=None, now=None):
-    """Gold or gems from the last level scan, or None (unread, stale, or read
+    """Gold or gems from the last HUD read, or None (unread, stale, or read
     before the last prestige)."""
     value, ts = _hud.get(key, (None, 0.0))
     if value is None or not after_prestige(ts):

@@ -28,10 +28,16 @@ library gets a colour signature "u<rgb><size>"; its kind is inferred from the
 row order when the rows around it are known ("ore?"). Nothing here raises
 into the caller; unreadable parts are None.
 
-The `resource_panel` watcher in features/watch_list.py appends every
-readable row to temp/resource_panel.csv at most once per
-RESOURCE_PANEL_INTERVAL_S while RESOURCE_PANEL_LOG is "on" (both live
-registry settings). It never takes the action lock and never taps. Unknown
+The `resource_panel` watcher in features/watch_list.py reads the panel at most
+once per RESOURCE_PANEL_INTERVAL_S and does two things with it (owner
+2026-12-31). It never takes the action lock and never taps:
+
+  totals  the stocks of the top TOTAL_ROWS rows go to the recorded balances
+          (`note_totals` -> features/game_data.py), always;
+  log     every readable row goes to temp/resource_panel.csv while
+          RESOURCE_PANEL_LOG is "on".
+
+Both settings are live registry settings. Unknown
 icons seen in two reads in a row are saved to temp/resource_panel_icons/
 (capped) and matched by that name from then on; moving such a file to
 images/resource_panel/ under a `<kind>_<name>.png` name labels it.
@@ -50,6 +56,7 @@ import cv2
 import numpy as np
 
 from core.rotate import rotate
+from core.two_reads import TwoReads
 
 _ROOT = Path(__file__).resolve().parents[1]
 GLYPH_DIR = _ROOT / "images" / "digits" / "panel"
@@ -73,6 +80,31 @@ MATCH_MAX = 0.16          # mismatched / inked pixels for a glyph (real reads: 9
 ICON_MATCH_MAX = 22.0     # mean abs BGR difference over the icon mask (distinct icons >= 31.9,
                           # but for bar_blue and bar_runite at 22.03; tests/test_resource_panel.py)
 
+# The recorded balances (note_totals). A purchase is decided from them, so they
+# ask for more than the log does: a row the HUD widget below cannot cover, an
+# icon that is the library's own and a total two reads in a row agree on.
+TOTAL_ROWS = 6
+TOTAL_MAX_Y = 113 + 47 * TOTAL_ROWS - 24    # box tops 113, 160, ... 348; the seventh is at 395
+TOTAL_ICON_MAX = 10.0     # live icons match their own crop at 0.0, any other at 22+ (2026-12-31)
+# Library names that are not the slug of features/currency_panel.py TAB_ROWS: the
+# first icons are named by what they show. Checked 2026-12-31 against the
+# Currencies panel's icons (web/static/images/game/) and its balances.
+ICON_SLUGS = {
+    "bar_blue": "mithril", "bar_blue_crystal": "elysium", "bar_earthc137": "earth_c_137",
+    "bar_gold": "topaz", "bar_green_crystal": "carnivorian", "bar_ice_drop": "frostbite",
+    "bar_orange_flask": "rafflenium", "bar_pink": "amethyst", "bar_pink_orb": "icebloom",
+    "bar_radion73": "radion_73", "bar_red_x": "blasphemite", "bar_roman_helmet": "phalanxite",
+    "bar_roman_shield": "guardium", "bar_white": "halium", "bar_white_blue": "angelite",
+    "ore_blue_flower": "icebloom", "ore_blue_rocks": "mithril", "ore_blue_tree": "elysium",
+    "ore_brown_rocks": "copper", "ore_dark_spike": "frostbite", "ore_earthc137": "earth_c_137",
+    "ore_gold_nugget": "citrine", "ore_green_pod": "carnivorian", "ore_orange_rock": "topaz",
+    "ore_purple_cluster": "amethyst", "ore_radion73": "radion_73", "ore_red_cross": "blasphemite",
+    "ore_red_flower": "rafflenium", "ore_roman_helmet": "phalanxite", "ore_roman_shield": "guardium",
+    "ore_scroll": "halium", "ore_white_wing": "angelite",
+    "vein_anchor": "cloud", "vein_brazier": "magma", "vein_skull": "stone", "vein_snowman": "valley",
+    "star_super": "super_stars",
+}
+
 GAIN_RE = re.compile(r"^\+(?P<num>[0-9.]+(?:e[0-9]+|[kmbt])?)(?P<pm>/m)?$")
 TOTAL_RE = re.compile(r"^[0-9.]+(?:e[0-9]+|[kmbt])?$")
 KINDS = ("ore", "bar", "vein", "star")
@@ -93,6 +125,7 @@ class Row:
     kind: str                   # ore | bar | vein | star, "ore?" (inferred from the order), unknown
     known_icon: bool = False    # icon matched the library (or a learned icon)
     gain_shown: bool = True     # the row draws a gain at all (see read_text)
+    icon_dist: float = float("inf")   # distance to the matched icon (0 = the same pixels)
     crop: Any = field(default=None, repr=False, compare=False)   # icon crop (BGR)
 
     @property
@@ -398,12 +431,17 @@ def icon_signature(crop):
 def match_icon(crop, icons=None):
     """(name, kind, known) for an icon crop: the nearest library icon within
     ICON_MATCH_MAX, else (signature, "unknown", False)."""
+    return _nearest_icon(crop, icons)[:3]
+
+
+def _nearest_icon(crop, icons=None):
+    """match_icon plus the distance to the matched icon (inf without one)."""
     if icons is None:
         icons = _templates()[1]
     best = icons.match(crop) if icons is not None else None
     if best and best[2] <= ICON_MATCH_MAX:
-        return best[0], best[1], True
-    return icon_signature(crop), "unknown", False
+        return best[0], best[1], True, best[2]
+    return icon_signature(crop), "unknown", False, float("inf")
 
 
 def infer_kinds(kinds):
@@ -439,16 +477,17 @@ def read_panel(img, icons=None):
         rows = []
         for i, box in enumerate(find_boxes(img)):
             crop = icon_crop(img, box)
-            name, kind, known = match_icon(crop, icons)
+            name, kind, known, dist = _nearest_icon(crop, icons)
             if not solid(img, box):
-                rows.append(Row(i, box[1], box[0], None, False, None, "(fading)", name, kind, known, crop=crop))
+                rows.append(Row(i, box[1], box[0], None, False, None, "(fading)", name, kind, known, crop=crop,
+                                icon_dist=dist))
                 continue
             gain_t, total_t = read_text(img, box, sets)
             g = parse_gain(gain_t)
             shown = gain_t != NO_GAIN
             rows.append(Row(i, box[1], box[0], g[0] if g else None, bool(g and g[1]), parse_total(total_t),
                             f"{'-' if not shown else (gain_t or '?')} {total_t or '?'}",
-                            name, kind, known, crop=crop, gain_shown=shown))
+                            name, kind, known, crop=crop, gain_shown=shown, icon_dist=dist))
         for row, kind in zip(rows, infer_kinds([r.kind for r in rows])):
             row.kind = kind
         return rows
@@ -456,7 +495,41 @@ def read_panel(img, icons=None):
         return []
 
 
-# ------------------------------------------------------------------ watcher (CSV log)
+# ------------------------------------------------------------------ recorded balances
+
+def balance_key(icon):
+    """Where the balances keep the resource of a library icon: (tab, slug,
+    field) as in features/game_data.py, or None ("bar_blue" -> ("ores_w1",
+    "mithril", "bars"), "vein_jungle" -> ("chests", "jungle_veins", "value"))."""
+    kind, _, rest = str(icon or "").partition("_")
+    slug = ICON_SLUGS.get(icon, rest)
+    if kind == "vein":
+        slug += "_veins"
+    from features.currency_panel import ORE_TABS, TAB_ROWS
+    tabs = {"ore": ORE_TABS, "bar": ORE_TABS, "vein": ("chests",), "star": ("stars",)}.get(kind, ())
+    field_name = {"ore": "ore", "bar": "bars"}.get(kind, "value")
+    for tab in tabs:
+        if any(slug == known for known, _display in TAB_ROWS[tab]):
+            return tab, slug, field_name
+    return None
+
+
+def note_totals(rows, ts, taken=None):
+    """Hand the totals of `rows` (one read at `ts`, its capture begun at
+    `taken`) to the recorded balances. Returns the keys whose balance changed."""
+    from features import game_data
+    gap_s = max(5.0, 2.5 * interval_s())
+    readings = {}
+    for r in rows:
+        if r.total is None or r.y > TOTAL_MAX_Y or not r.known_icon or r.icon_dist > TOTAL_ICON_MAX:
+            continue
+        key = balance_key(r.icon)
+        if key is not None and _agreed.accept(key, r.total, ts, gap_s):
+            readings[key] = r.total
+    return game_data.note_totals(readings, ts if taken is None else taken)
+
+
+# ------------------------------------------------------------------ watcher
 
 CSV_NAME = "resource_panel.csv"
 CSV_MAX_BYTES = 5 * 1024 * 1024     # rotated like temp/decisions.jsonl (features/arbiter.py)
@@ -467,6 +540,7 @@ LEARN_DIR = "resource_panel_icons"
 LEARN_MAX = 200
 
 _lock = threading.Lock()
+_agreed = TwoReads()
 _state = {"last": 0.0, "merged": None, "learned": 0, "pending": {}, "rows": [], "rows_ts": 0.0, "written": 0}
 
 
@@ -608,17 +682,21 @@ def latest(max_age_s: float = 10.0):
 
 
 def log_detect(frame):
-    """Watcher detect (never a hit): read the panel and append the readable
-    rows to temp/resource_panel.csv, rate limited by RESOURCE_PANEL_INTERVAL_S."""
+    """Watcher detect (never a hit), rate limited by RESOURCE_PANEL_INTERVAL_S:
+    read the panel, record its totals as balances and, with RESOURCE_PANEL_LOG
+    on, append the readable rows to temp/resource_panel.csv."""
     img, gray, now = frame.img, frame.gray, frame.ts
-    if not enabled() or now - _state["last"] < interval_s():
+    if now - _state["last"] < interval_s():
         return None
     _state["last"] = now
     icons = _icons()
     rows = read_panel(img, icons=icons)
-    _learn(rows, icons)
     with _lock:
         _state["rows"], _state["rows_ts"] = rows, now
+    note_totals(rows, now, frame.before)
+    if not enabled():
+        return None
+    _learn(rows, icons)
     if not any(r.total is not None for r in rows):
         return None
     try:
@@ -639,3 +717,4 @@ def reset() -> None:
     """Forget the rate limit, the learned icons and the last rows (tests)."""
     with _lock:
         _state.update(last=0.0, merged=None, learned=0, pending={}, rows=[], rows_ts=0.0, written=0)
+    _agreed.clear()

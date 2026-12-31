@@ -263,10 +263,10 @@ class LevelWatcherFactsTests(unittest.TestCase):
                                   side_effect=[(120, ""), (121, ""), (122, ""), (999, "")]), \
                 mock.patch.object(prestige_gate, "prestige_allowed", return_value=(True, "")), \
                 self._strategy():
-            for ts in (100.0, 200.0, 1000.0, 1003.0):
+            for ts in (100.0, 200.0, 1000.0, 1006.0):
                 detect_level.level_detect(self._frame(ts))
             self.assertEqual(state.current_level, 999)
-            self.assertIsNone(detect_level.prestige_level_detect(self._frame(1003.0)))
+            self.assertIsNone(detect_level.prestige_level_detect(self._frame(1006.0)))
             self.assertLess(run_tracker.snapshot()["best_level"], 137)
 
     def test_stale_level_does_not_start_prestige(self):

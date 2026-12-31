@@ -22,11 +22,11 @@ say the next level could be paid for, at the earliest `min_read_s` and at the
 latest `max_read_s` after the last one, and never while every star is capped.
 
 The mine's own resource panel (features/resource_panel.py, read passively by
-its watcher while RESOURCE_PANEL_LOG is on) shows a star's total for a while
-after a pickup. It is rounded to three digits, so it never counts as a
-balance; but a fresh total that covers a cost makes the exact read due now
-instead of at the estimate, still no earlier than `min_read_s` after the last
-read (SIMPLIFY_PLAN S6).
+its watcher) shows a star's total for a while after a pickup, with the same
+digits as the Currencies panel. Since 2026-12-31 a total that two reads agree
+on is a balance like a read one (game_data.note_totals) and can open the page
+by itself. A total not recorded that way still brings the read forward
+(`passive_due`), no earlier than `min_read_s` after the last read.
 
 On the page the row itself decides, not the calculation. Measured 2026-12-25
 (tests/data/star_levels/): only stars below their cap have a row; a purchase
@@ -121,24 +121,28 @@ def open_stars():
     return out
 
 
-def note_balance(sign, value, ts):
-    """Keep a balance; two reads without a purchase between give the rate."""
+def note_balance(sign, value, ts, rate=True):
+    """Keep a balance; two reads without a purchase between give the rate.
+    `rate` False (a total off the mine): the star is being collected right
+    now, so its rise says nothing about the average."""
     before = _balance.get(sign)
     if before is not None:
         if ts <= before[1]:
             return
-        if value >= before[0] and ts - before[1] >= 60:
+        if rate and value >= before[0] and ts - before[1] >= 60:
             _rate[sign] = (value - before[0]) / (ts - before[1])
     _balance[sign] = (float(value), ts)
 
 
 def _take_panel():
-    """Take over the stars tab, whoever read it. Returns its read time."""
+    """Take over the stars tab, whoever read it, and what the mine showed
+    since. Returns the tab's read time."""
     ts = game_data.tab_ts(TAB)
-    for sign in zodiac.SIGNS if ts else ():
-        value = game_data.panel_value(TAB, sign)
+    for sign in zodiac.SIGNS:
+        read = game_data.value_ts(TAB, sign)
+        value = game_data.panel_value(TAB, sign) if read else None
         if value is not None:
-            note_balance(sign, value, ts)
+            note_balance(sign, value, read, rate=read == ts)
     return ts
 
 
@@ -157,7 +161,7 @@ def _panel_sign(icon):
 
 def passive_due(stars, now):
     """The signs whose total on the mine's resource panel covers the next
-    level. A hint only: the total is rounded, the exact read decides."""
+    level. A hint only: one read of the panel, the exact read decides."""
     try:
         from features import resource_panel
         rows = resource_panel.latest(PASSIVE_MAX_AGE_S)
