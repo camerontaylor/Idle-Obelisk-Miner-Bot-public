@@ -189,7 +189,7 @@ class PickSignTest(unittest.TestCase):
         self.assertEqual(groups["Stars"], zodiac.SIGNS)
         self.assertEqual(groups["Vein zones"], zones.ZONE_ORDER)
         self.assertEqual(groups["Worlds"], ("w1", "w2", "w3"))
-        self.assertEqual(groups["Meta"],
+        self.assertEqual(groups["By rule"],
                          ("target_veins", "cheapest", "most_left", "least_level", "deepest", "shallowest"))
         self.assertIn("STAR_PRIORITY", registry.LIVE_KEYS)
         self.assertIn("STAR_PRIORITY", registry.QUICK_KEYS)
