@@ -18,7 +18,11 @@ class TwoReads:
         before, self._last[key] = self._last.get(key), (float(value), float(ts))
         if before is None or not 0 <= ts - before[1] <= gap_s:
             return False
-        low, high = sorted((before[0], float(value)))
+        return self.close(before[0], value)
+
+    def close(self, a, b):
+        """Whether two numbers are within the factor of each other."""
+        low, high = sorted((float(a), float(b)))
         return low * self.factor >= high
 
     def clear(self):

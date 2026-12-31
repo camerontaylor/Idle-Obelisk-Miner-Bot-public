@@ -275,6 +275,14 @@ def note_totals(readings, ts):
     return changed
 
 
+def recorded(tab, slug, field="value"):
+    """The balance last stored, however old or spent from (None: never). Not
+    for decisions; it only vouches for the size of a new reading."""
+    row = ((getattr(state, "currency_panel", None) or {}).get(tab) or {}).get(slug)
+    value = row.get(field) if isinstance(row, dict) else (row if field == "value" else None)
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def value_ts(tab, slug, field="value"):
     """When this balance was last read: off the mine since the tab's last scan,
     else with that scan. 0.0 if never, spent from since, or before the last
