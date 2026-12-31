@@ -448,6 +448,46 @@ test('another choice for Chain gives up a floor that was not sent yet', async ()
   assert.equal(h.value('chain.mode'), 'paused');
 });
 
+test('a typed number belongs to the strategy it was typed on', async () => {
+  const h = await shown({replies: [{data: payload({active: 'farm'})}, liveAnswer]});
+  h.store.type('buy.buy_all_passes', '3');
+  await h.store.load();                                                          // switched by someone else
+  await h.store.commit('buy.buy_all_passes');
+  assert.equal(h.posts().length, 0);
+  assert.match(h.errors()[0], /the strategy changed meanwhile/);
+});
+
+test('a strategy switch waits for every edit made before it', async () => {
+  const h = await shown();
+  h.slow = true;
+  h.store.save('buy.buy_all_passes', 1);
+  h.store.save('buy.buy_all_passes', 2);                                         // waits for the first
+  const switched = h.store.select('happybot');
+  const posts = () => h.posts().map(item => [item.body.preset, item.body.value]);
+  for (let i = 0; i < 12 && h.posts().length < 3; i++) {
+    await flush();
+    while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload()}});
+  }
+  assert.deepEqual(posts(), [['deep', 1], ['deep', 2], ['happybot', undefined]]);
+  while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload({active: 'happybot'})}});
+  await switched;
+});
+
+test('of two strategies chosen while a save is on its way only the last is sent', async () => {
+  const h = await shown();
+  h.slow = true;
+  h.store.step('activities.hold.floor', 1);
+  const first = h.store.select('happybot'), second = h.store.select('pets');
+  for (let i = 0; i < 12 && h.posts().length < 2; i++) {
+    await flush();
+    while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload()}});
+  }
+  assert.deepEqual(h.posts().map(item => [item.url, item.body.preset]), [['/api/strategy/field', 'deep'], ['/api/strategy/active', 'pets']]);
+  while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload({active: 'pets'})}});
+  await Promise.all([first, second]);
+  assert.equal(h.posts().length, 2);
+});
+
 test('stepper taps stay with the strategy they were made on', async () => {
   const h = await shown({replies: [...saved(), ...saved(payload({active: 'happybot'})), {data: payload({active: 'farm'})}, liveAnswer]});
   h.store.step('activities.hold.floor', 1);

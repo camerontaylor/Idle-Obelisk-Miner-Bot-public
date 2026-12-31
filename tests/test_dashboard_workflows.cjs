@@ -52,8 +52,7 @@ test('three lists: on, off and on demand; Stars is one of the rows', () => {
 test('a switch sends one command and rests; a refused one does not', () => {
   const h = workflows();
   h.take([timer('lootbug')], {enabled: true});
-  h.pageView().labelled('lootbug').props.onClick?.();
-  if (!h.commands.length) h.store.toggle('lootbug');
+  h.pageView().elements.find(e => e.props.role === 'switch' && e.props['aria-label'] === 'lootbug').props.onClick();
   assert.deepEqual(h.commands, ['wf_auto:lootbug']);
   assert.equal(h.store.toggle('lootbug'), false);                                 // a double tap would undo it
   assert.deepEqual(h.commands, ['wf_auto:lootbug']);
@@ -118,7 +117,7 @@ test('a workflow that an activity switches leads to that one switch', () => {
   assert.deepEqual(h.json('went').sort(), [...slugs].sort());
   assert.deepEqual(h.commands, []);
   assert.match(links.map(link => link.props['aria-label']).join('\n'), /auto_prestige: on\. Switched with Prestige in Plan, Run/);
-  assert.match(links.map(link => link.props['aria-label']).join('\n'), /exp_gain_rush: on\. Switched by the Exp Gain target/);
+  assert.match(links.map(link => link.props['aria-label']).join('\n'), /exp_gain_rush: on\. Switched by the Exp Gain target.* in Plan, Run/);
   assert.doesNotMatch(read('../../config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
 });
 

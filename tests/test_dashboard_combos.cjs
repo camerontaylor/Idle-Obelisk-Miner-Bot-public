@@ -601,6 +601,20 @@ test('an answer to a refresh that began before a save is dropped', async () => {
   assert.equal(h.store.row('other').value.auto, 'exp');
 });
 
+test('of two refreshes only the one begun last is shown', async () => {
+  const h = await opened();
+  h.slow = true;
+  const older = h.store.load(), newer = h.store.load();
+  await flush();
+  const now = payload();
+  now.rows[3].value.auto = 'exp';
+  h.waiting[1]({data: now});
+  assert.equal(await newer, true);
+  h.waiting[0]({data: payload()});
+  assert.equal(await older, false);
+  assert.equal(h.store.row('other').value.auto, 'exp');
+});
+
 test('an invalid draft is not sent; Cancel brings the saved values back', async () => {
   const h = await opened();
   h.store.addStep('extra');

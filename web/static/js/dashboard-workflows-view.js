@@ -10,7 +10,7 @@ const useWorkflows=()=>useStore(workflowsStore);
 function WorkflowSwitch({row,resting}){
   const activity=RUN_WORKFLOWS[row.slug];
   if(activity) return html`<button type="button" class="wf-policy" data-on=${String(row.on)} onClick=${()=>{workflowsStore.close();runGoto(row.slug);}}
-    aria-label=${`${row.name}: ${row.on?'on':'off'}. Switched ${activity.by?`by ${activity.by}`:`with ${activity.name} `}in Plan, Run`}>${row.on?'On':'Off'}<${Icon} href="#i-chevron-right" /></button>`;
+    aria-label=${`${row.name}: ${row.on?'on':'off'}. Switched ${activity.by?`by ${activity.by}`:`with ${activity.name}`} in Plan, Run`}>${row.on?'On':'Off'}<${Icon} href="#i-chevron-right" /></button>`;
   return html`<${Switch} label=${row.name} on=${row.on} disabled=${!!resting} onToggle=${()=>workflowsStore.toggle(row.slug)} />`;
 }
 

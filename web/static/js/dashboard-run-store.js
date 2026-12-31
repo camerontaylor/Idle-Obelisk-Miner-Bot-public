@@ -25,8 +25,9 @@ const runSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
    something was saved, `patch` = {section: {KEY: value}} for a live setting. */
 function createRunStore({ask,say,changed}){
   let state={strategy:null,live:[],drafts:{},marks:{},open:null};   /* marks: key -> saving, saved or error */
-  let done=0, last=Promise.resolve();
-  const holds=new Set(), listeners=new Set(), timers={}, sending=new Set(), waiting=new Map();
+  let done=0, last=Promise.resolve(), choice=0, switching=Promise.resolve();
+  const holds=new Set(), listeners=new Set(), timers={}, sending=new Set(), waiting=new Map(), saves=new Set();
+  const madeOn={};                      /* key -> the preset a typed number belongs to */
 
   function set(change){state={...state,...change};listeners.forEach(listener=>listener());}
   const without=(map,key)=>{const {[key]:_,...rest}=map;return rest;};
@@ -114,7 +115,10 @@ function createRunStore({ask,say,changed}){
     /* Another choice for Chain: a floor on its way would switch it back to "from a floor". */
     if(key==='chain.mode'&&value!=='from_floor') drop('chain.floor');
     set({drafts:{...state.drafts,[key]:value}});
-    if(sending.has(key)) waiting.set(key,value); else return send(key,value);
+    if(sending.has(key)){waiting.set(key,value);return;}
+    const run=send(key,value).finally(()=>saves.delete(run));      /* with every value that waited for it */
+    saves.add(run);
+    return run;
   }
   /* Give up an edit that is not sent yet. */
   function drop(key){
@@ -150,12 +154,20 @@ function createRunStore({ask,say,changed}){
   }
 
   /* ---------- typed numbers ---------- */
-  function type(key,text){set({drafts:{...state.drafts,[key]:text}});}
+  function type(key,text){
+    if(!(key in state.drafts)) madeOn[key]=(field(key)||{}).section?null:(state.strategy||{}).active;
+    set({drafts:{...state.drafts,[key]:text}});
+  }
   function commit(key){
     clearTimeout(timers[key]);
     delete timers[key];
     const item=field(key);
     if(!item||!(key in state.drafts)) return;
+    if(madeOn[key]&&madeOn[key]!==state.strategy.active){
+      drop(key);
+      say(`${item.label} not changed: the strategy changed meanwhile`,true);
+      return;
+    }
     const raw=String(state.drafts[key]).trim(), value=Number(raw.replace(',','.')), whole=item.kind==='int';
     if(!raw||!Number.isFinite(value)||(whole&&!Number.isInteger(value))||(item.min!=null&&value<item.min)||(item.max!=null&&value>item.max)){
       set({drafts:without(state.drafts,key)});
@@ -172,12 +184,7 @@ function createRunStore({ask,say,changed}){
     if(item.max!=null) value=Math.min(item.max,value);
     type(key,String(value));
     clearTimeout(timers[key]);
-    const preset=item.section?null:state.strategy.active;
-    timers[key]=setTimeout(()=>{
-      if(!preset||preset===state.strategy.active) return commit(key);
-      drop(key);
-      say(`${item.label} not changed: the strategy changed meanwhile`,true);
-    },RUN_STEP_DELAY_MS);
+    timers[key]=setTimeout(()=>commit(key),RUN_STEP_DELAY_MS);
   }
 
   /* ---------- the preset ---------- */
@@ -186,11 +193,18 @@ function createRunStore({ask,say,changed}){
     try{if(await strategy(url,body)) say(said);}
     catch(error){say(`${failed}: ${error.message||error}`,true);}
   }
-  async function select(name){
+  function select(name){
+    const turn=++choice;
     set({drafts:{...state.drafts,preset:name}});
-    await Promise.all(Object.keys(timers).map(commit));      /* taps made just before belong to the old strategy */
+    return switching=switching.then(()=>change(name,turn));
+  }
+  /* One switch after the other; of those that waited only the last is sent. */
+  async function change(name,turn){
+    /* Edits made before belong to the old strategy: they are saved first. */
+    while(turn===choice&&(saves.size||Object.keys(timers).length)){Object.keys(timers).forEach(commit);await Promise.all(saves);}
+    if(turn!==choice) return;
     await whole('/api/strategy/active',{preset:name},`Strategy: ${name}`,'Strategy not changed');
-    set({drafts:without(state.drafts,'preset')});
+    if(turn===choice) set({drafts:without(state.drafts,'preset')});
   }
   function reset(key){
     const item=field(key);
