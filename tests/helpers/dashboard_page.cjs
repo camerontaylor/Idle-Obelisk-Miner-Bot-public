@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const read = path => readFileSync(join(__dirname, '../../web/static', path), 'utf8');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const SCRIPTS = ['vendor/htm-preact-3.1.1.umd.js', ...['format', 'ui', 'tags', 'targets-store', 'targets-view', 'run-store', 'run-view', 'combos-rules', 'combos-store',
-  'combos-view', 'now-store', 'now-view'].map(name => `js/dashboard-${name}.js`)];
+  'combos-view', 'now-store', 'now-view', 'workflows-store', 'workflows-view'].map(name => `js/dashboard-${name}.js`)];
 
 /* `replies`: what fetch answers, in order: {status, data}, or a function that returns one.
    `sent`, `toasts` and `prompts` collect what the page did; `agree` answers a confirm. */

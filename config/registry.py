@@ -269,8 +269,8 @@ SETTINGS = (
     Setting("PRESTIGE_HOLD_MAX_MIN", "prestige", 8, "int",
             hint='0: off. Otherwise a due prestige waits while the 3x Experience buff or a star buff (telescope '
                  '2x, 3x Super Star) shows, or while the XP bar is past PRESTIGE_HOLD_XP_FRACTION of the level, '
-                 'for at most this many minutes per run in total; then it prestiges anyway. Not at '
-                 'PRESTIGE_MAX_LEVEL',
+                 'for at most this many minutes per run in total; then it prestiges anyway. It does '
+                 'not wait at the latest level the strategy allows',
             unit="min", min=0, max=60),
     Setting("PRESTIGE_HOLD_XP_FRACTION", "prestige", 0.5, "float",
             hint='0: off. A due prestige waits while the XP bar (the latest HUD reading, at most 2.5 min old) is '
@@ -651,7 +651,7 @@ def schema():
     return out
 
 
-# Settings tab, default view (docs/SIMPLIFY_PLAN.md S4, owner 2026-12-30: "Advanced
+# Settings page, default view (docs/SIMPLIFY_PLAN.md S4, owner 2026-12-30: "Advanced
 # fold enough"): Account, the Strategy sections and this short list are shown; every
 # other setting sits under one closed "Advanced" fold. The list is what the owner
 # changed in practice (the local-configuration tables of docs/CHANGELOG.md), as

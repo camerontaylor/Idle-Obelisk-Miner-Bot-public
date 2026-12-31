@@ -41,7 +41,7 @@
         (next||document.getElementById('notices-test')).focus();
       }catch(e){acknowledge.disabled=false;report(e.message);}
     });
-    const preview=document.createElement('button');preview.className='btn quiet';preview.type='button';preview.textContent='Enlarge';
+    const preview=document.createElement('button');preview.className='btn quiet';preview.type='button';preview.dataset.enlarge='1';preview.textContent='Enlarge';
     preview.addEventListener('click',()=>{
       document.getElementById('notice-preview-image').src=img.src;
       openSheet(document.getElementById('notice-preview'));

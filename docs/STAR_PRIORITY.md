@@ -122,7 +122,7 @@ old value that is not a tag today is left out.
 | Setting, tags and groups | `config/registry.py` `STAR_PRIORITY`, `STAR_TAG_GROUPS`, `TAG_DETAILS`; kind `tags` |
 | Validation | `config/validation.py` `tags` |
 | Migration | `config/settings_migration.py` |
-| Chip list widget | `web/static/js/dashboard-tags.js` (Run page and Settings tab) |
+| Chip list widget | `web/static/js/dashboard-tags.js` (Run page and Settings page) |
 | Tests | `tests/test_star_priority.py`, `tests/test_dashboard_tags.cjs` |
 
 A newly discovered star is unread until it is added (2026-12-31, Draco): its

@@ -457,36 +457,6 @@ test('the page has a place for Run, and the Targets page has the Build targets s
   assert.match(read('js/dashboard-run-view.js'), /<\$\{StrategySwitch\} id="activities\.target_farm" \/>/);
 });
 
-const workflowRow = () => {
-  const h = page({extra: {jsArg: JSON.stringify, icon: name => `<i-${name}></i-${name}>`}});
-  const status = read('js/dashboard-status.js');
-  h.run('function _wfStatus(){return ""}function _wfTriggerText(){return "every 1 min"}function _wfHasTimer(){return false}'
-    + 'function _wfLastText(){return "no hit yet"}function _wfTitle(){return ""}function fmtSec(v){return v}'
-    + status.slice(status.indexOf('function _switchHtml'), status.indexOf('function _featureRowHtml')));
-  return (slug, enabled) => h.run(`_workflowRowHtml(${JSON.stringify({slug, name: slug, enabled})},{now:0,toggle:true,run:true})`);
-};
-test('a workflow whose switch is an activity shows the state and leads to the one control', () => {
-  const row = workflowRow();
-  for (const slug of ['target_upgrade', 'contracts_delve', 'contracts_buy', 'auto_prestige']) {
-    const on = row(slug, true), off = row(slug, false);
-    assert.doesNotMatch(on, /role="switch"/, slug);                              // no second switch
-    assert.match(on, new RegExp(`<button class="wf-policy on" type="button" onclick="runGoto\\("${slug}"\\)"`), slug);
-    assert.match(off, /<button class="wf-policy" type="button"/, slug);
-    assert.match(on, /wf-run/, slug);                                            // the row's own run stays
-  }
-  assert.match(row('auto_prestige', true), /Prestige is switched in Plan, Run/);
-  assert.match(row('target_upgrade', true), /Build targets is switched in Plan, Run/);
-  assert.match(row('lootbug', true), /role="switch"[^>]*data-command="wf_auto:lootbug"/);       // any other keeps its Auto switch
-});
-
-test('the Exp Gain rush row has no switch: it leads to the Exp Gain target', () => {
-  const row = workflowRow();
-  assert.doesNotMatch(row('exp_gain_rush', true), /role="switch"/);
-  assert.match(row('exp_gain_rush', true), /class="wf-policy on"[^>]*onclick="runGoto\("exp_gain_rush"\)"/);
-  assert.match(row('exp_gain_rush', false), /Exp Gain rush is switched by the Exp Gain target under Buy upgrades in Plan, Run/);
-  assert.doesNotMatch(read('../../config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
-});
-
 test('going to a switch shows the Run page with its row open', () => {
   const seen = [], h = page({extra: {showView: view => seen.push(view), requestAnimationFrame: work => work(),
     document: {querySelector: selector => { seen.push(selector); return {scrollIntoView() { seen.push('scrolled'); }}; }}}});

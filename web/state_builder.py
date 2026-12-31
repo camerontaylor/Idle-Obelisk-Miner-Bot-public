@@ -47,7 +47,7 @@ def _fmt_trigger_interval(seconds):
 
 
 def _trigger_text(triggers, watcher_says):
-    """The Workflows tab trigger line, built once on the server.
+    """The Workflows page trigger line, built once on the server.
 
     Watchers read their human text from features/watch_list.py (`says`), so the
     line cannot disagree with what the bot runs. An empty trigger list means

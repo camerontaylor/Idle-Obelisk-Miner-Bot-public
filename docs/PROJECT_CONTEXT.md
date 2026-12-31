@@ -385,18 +385,10 @@ conditions read these values.
   from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
   phrases with commas and one final "or") and `frame_age_s` from
   `core.frames.age()`. The Workflows view joins workflows with triggers and
-  the Stars row. The order is snapshotted on page load, when the
-  Workflows tab opens, or when row membership changes: on rows first, then off
-  rows, saved order within each group. Running/queued only changes the badge
-  and border, and state updates do not reorder or replace the list while a
-  pointer that went down on the list is held or for 400 ms after the last one
-  lifts or is cancelled; page hidden, window blur, tab changes and a 10 s
-  event-free watchdog clear stuck pointers, and the newest state renders
-  afterwards. Rows without triggers fold under **On
-  demand**, while a helper with triggers stays in the main list. The fold uses
-  the shared card toggle, starts closed and remembers its state as
-  `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
-  and the shared hit record's last hit and today's count. Stars taps record into that
+  the Stars row. The lists (On, Off, On
+  demand) are described under "Dashboard Layout and Live Settings". Rows show the
+  server `trigger_text`, next timer, and the shared hit record's last hit and today's
+  count. Stars taps record into that
   same `state.watch_hits` map under the reserved key `@stars` (workflow
   validation rejects a slug that starts with `@`), and persist in
   `temp/watch_hits.json` with the workflow hits (same day and count reset
@@ -481,7 +473,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `#nav` with four places and Pause: a bar at the bottom, from 1100 px a rail on the left.
   `PLACES` maps each place to its views: **Now**; **Plan** (`run`, `targets`, `bombs`,
   `arch`); **Activity** (`workflows`, `log`, `report`); **More** (`more`, `resources`,
-  `settings`, `editor`). A view is a leaf name in `body[data-view]`, the URL hash and
+  `notices`, `settings`, `editor`, `diagnostics`). A view is a leaf name in `body[data-view]`, the URL hash and
   `localStorage`; `body[data-place]` is its place. `showView(name)` accepts a view, a
   place (its view opened last) and the old `home`. Navigation is plain links, so back
   and forward work; a link opens its view at the top, back where it was left, which
@@ -490,9 +482,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   the log stand beside Now, Run, Targets, Bombs and Workflows. Unread notices put a
   badge on More. Card collapse states use `obeliskbot_card_states_v2`.
   **Run** has the strategy, the activities and the live settings, **Bombs** the combo rows,
-  **Report** the morning report and Statistics, **More** the links to Resources, Settings
-  and the workflow editor, Notices, the status tiles, Game screen, Why?, Watchers
-  diagnostics, Incident viewer, Recognition inspector, Restart bot and Save incident;
+  **Report** the morning report and the Freebie gems; **More** is a list with four key
+  resources on top: Resources, Notices, Settings, Workflow editor, Diagnostics (status tiles,
+  Game screen, Why?, Watchers, Incidents with Save incident, Recognition Inspector) and
+  Restart bot;
   **Targets** is described in [BUILD_TARGETS.md](BUILD_TARGETS.md), **Archaeology** in
   [ARCH_PLAN.md](ARCH_PLAN.md). Touch screens have no hover: tapping an element marked
   `data-tip` shows its `title` texts as a toast. The scripts share one global scope: a
@@ -503,6 +496,11 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   target being collected for, the strategy (`StrategySelect`), the combo row in use
   (`ComboNowRow`, a tap opens its sheet), the next targets and "What it did". That list has the latest hit per
   workflow with today's count, from `watch_hits`: the bot stores no history of hits.
+- **Log** (`dashboard-log.js`): on a phone "What it did" first, with a button to the raw log
+  and its filters (`body[data-log]`, remembered); wide screens show both.
+- **Report** (`dashboard-report.js`, `dashboard-gem-stats.js`): the facts of `features/report.py`
+  as names and values, the rest under Details. Targets are named by `targets.names` of the
+  reply. Counts are written by `fmtCount` (English, whatever the browser's language).
 - **Visual system** (`dashboard.css`, [DASHBOARD_REDESIGN.md](DASHBOARD_REDESIGN.md)):
   five text sizes, three radii, a 44 px tap target and one meaning per colour
   (green on, running or met; blue can be pressed; amber paused, waiting or
@@ -545,15 +543,14 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   the bomb icons and the drone suit icons (`suit_<id>.png`, `SUIT_FRAMES`) of the
   Bombs page; `/api/combos` names a suit icon only when its file exists,
   and Angler, Prism and Minotaur have none yet (never seen worn).
-- **Workflows list** (`dashboard-status.js`): workflows with triggers and Stars
-  use one fixed on-then-off order computed at page load, when
-  the Workflows tab opens, or when row membership changes; running and queued
-  only change the badge and border. State updates wait while a pointer that
-  went down on the list is held and for 400 ms after the last one lifts or
-  cancels; hidden, blur, tab changes and a 10 s event-free watchdog clear
-  stuck pointers. Switches (class `switch`; `_switchHtml` sets on/off and
-  `aria-checked`) ignore taps for 1.5 s after a command is sent, not after a
-  cancelled confirmation.
+- **Workflows page** (`dashboard-workflows-store.js`, `dashboard-workflows-view.js`, Preact):
+  three lists, On, Off and On demand (no trigger; folded). A row says when it runs, what is next
+  and the last result in the words of "What it did" (`nowHitText`); a tap opens a sheet with
+  what it does (`summary` of `/api/state`, from `config/workflow_summaries.py`), how the last
+  run ended and Run now. The lists are made when the page opens or a workflow comes or goes, so
+  a row that is switched stays where it is. New states wait while a finger is on the page (10 s
+  at most). A switch rests for 1.5 s after a command. A workflow that an activity
+  switches (`RUN_WORKFLOWS`) shows On/Off and leads to that row on the Run page.
 - **Targets** (`dashboard-targets-store.js`, `dashboard-targets-view.js`,
   `/api/targets`): the build targets in priority order
   ([BUILD_TARGETS.md](BUILD_TARGETS.md)); Off and Done fold into a line each. Drawn
@@ -588,8 +585,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   surplus / targets over `buy.sell_surplus` and `SELL_MODE`) and `chain.mode`
   (running / paused / from a floor over the three `chain.*` fields,
   `strategy.set_chain`). What differs from the preset is listed under the strategy
-  with a reset each and one for all. A workflow row whose switch is an activity
-  (`RUN_WORKFLOWS`) shows On/Off and leads to the row (`runGoto`). The Stars switch is
+  with a reset each and one for all. The Stars switch is
   saved in `temp/workflow_auto.json` under `stars` (`stars.startup_enabled`).
 - **Bombs page** (`dashboard-combos-rules.js`, `-store.js`, `-view.js`; mounted on
   `#bombs-page`; `/api/combos`): the four combo rows to read, each opening a sheet with
@@ -603,11 +599,12 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   `ComboRow`, `useRun()`, `useCombos()`.
 - **Tag list** (`dashboard-tags.js`): chips in order, "Add" is a sheet where several
   tags are picked and saved once. Names, icons, orders and the implied last tag come
-  from the payload (`registry.TAG_DETAILS`). The Settings tab uses the same component
+  from the payload (`registry.TAG_DETAILS`). The Settings page uses the same component
   through `tagListHtml`.
 - **Settings form** (`dashboard-settings.js`): sections with live fields first,
-  registry sections in registry order, a `live` badge per field, hints as a
-  second line (tap to expand), search. Save posts only the fields changed
+  registry sections in registry order. Rows show a name from `config/setting_names.py`
+  (`registry.layout()`); a tap shows the whole hint and the key, and the search finds both.
+  "needs a restart" marks a row, or the section title when nothing in it is live. Save posts only the fields changed
   since the form was loaded to the patch route and reports what was applied
   and what needs a restart; `GET /api/config/pending` feeds the "saved but not
   applied yet" note with its Restart button. Opening the view reloads an
@@ -624,12 +621,13 @@ Tests: `tests/test_dashboard_shell.cjs` (template, places, hashes, back),
 `tests/test_dashboard_now.cjs` (Now: targets, texts of hits; the four share
 `tests/helpers/dashboard_page.cjs`), `tests/test_dashboard_visual.cjs` (tokens, icons, sheet),
 `tests/test_resources.py` and `tests/test_dashboard_resources.cjs` (Resources
-tab), `tests/test_dashboard_status.cjs` (run state, pause, unified list order hold,
-header line, shared hit fields, escaping, watcher diagnostics),
+page), `tests/test_dashboard_workflows.cjs` (Workflows: rows, lists, order, held finger,
+sheet, activity links), `tests/test_dashboard_status.cjs` (run state, pause,
+header line, shared hit fields, watcher diagnostics),
 `tests/test_dashboard_state.py` (trigger text, frame age, shared feature
-hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, live
-badges, forced defaults and engine-default parity),
-`tests/test_dashboard_connection.cjs` (On demand fold, per-command switch
+hits, state fields), `tests/test_dashboard_editors.cjs` (patch save, names,
+restart marks, forced defaults and engine-default parity),
+`tests/test_dashboard_connection.cjs` (per-command switch
 debounce, destructive-run confirms), `tests/test_watch_display.py` (shared
 hit persistence and throttle), `tests/test_settings_patch_api.py` (patch,
 live, pending routes; live keys are never read at import time).
@@ -656,7 +654,7 @@ observed remaining time for a deadline to its expiry; a changed deadline or
 feature reactivation resets it. Reloading the page starts a new observation.
 The remaining time always comes from the owner's published schedule, including
 variance and busy retries. Freebies, Lootbug, Founders and Notices no longer have
-Home tiles or countdowns; their workflows show Auto state and watcher schedule.
+tiles or countdowns; their workflows show Auto state and watcher schedule.
 Reduced-motion preferences disable the short transform transition.
 
 Regression tests: `tests/test_dashboard_status.cjs` and

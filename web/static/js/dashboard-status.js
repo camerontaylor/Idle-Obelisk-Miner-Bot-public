@@ -237,17 +237,6 @@ function backendInfo(d){
 }
 
 const FRAME_STALE_S=5;
-function fmtAgo(seconds){
-  let s=Math.max(0,Math.round(Number(seconds)||0));
-  if(s<60) return s+' s';
-  if(s<3600) return Math.floor(s/60)+' min';
-  if(s<86400){
-    const h=Math.floor(s/3600), m=Math.floor((s%3600)/60);
-    return m?h+' h '+m+' min':h+' h';
-  }
-  const d=Math.floor(s/86400), h=Math.floor((s%86400)/3600);
-  return h?d+' d '+h+' h':d+' d';
-}
 function fmtInterval(seconds){
   const s=Number(seconds)||0;
   if(s>=3600 && s%3600===0) return (s/3600)+' h';

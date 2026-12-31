@@ -9,8 +9,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 test('inbox supplies touch, keyboard, reduced motion and explicit hidden styles',()=>{
   const css=readFileSync(join(__dirname,'../web/static/css/dashboard.css'),'utf8');
   assert.match(css,/#card-notices \[hidden\]\{display:none!important\}/);
-  assert.match(css,/@media\(hover:none\)/);
-  assert.match(css,/notice-delete:focus-visible/);
+  assert.match(css,/:focus-visible\{/);
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
 });
 
@@ -18,7 +17,7 @@ function harness(){
   const timers=[],handlers={},elements=new Map();
   let focused=null,entries=[{id:'a'.repeat(32),created_ts:100,variant:'level',width:372,height:123}],failDelete=false;
   class Element{
-    constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.hidden=false;this.disabled=false;this.textContent='';this.className='';}
+    constructor(tag){this.tag=tag;this.dataset={};this.children=[];this.listeners={};this.hidden=false;this.disabled=false;this.textContent='';this.className='';}
     get classList(){return {contains:name=>this.className.split(' ').includes(name),add:name=>{this.className+=' '+name;}};}
     append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}
     remove(){this.parent.children=this.parent.children.filter(n=>n!==this);}
@@ -29,13 +28,14 @@ function harness(){
     close(){this.open=false;}
     querySelector(){
       const entry=this.children.find(n=>n.className.includes('notice-entry')&&!n.classList.contains('notice-removing'));
-      return entry?.children[0].children[0].children[1].children[1]||null;
+      return entry?.children[0].children[0].children[2].children[1]||null;
     }
   }
   const calls=[],countdowns=[];
   const context=vm.createContext({
     document:{hidden:false,createElement:tag=>new Element(tag),getElementById(id){if(!elements.has(id))elements.set(id,new Element('div'));return elements.get(id);}},
     socket:{on:(name,callback)=>{handlers[name]=callback;}},
+    openSheet(sheet){sheet.showModal();},closeSheet(sheet){sheet.close();},
     updateScanCountdown(...args){countdowns.push(args);},setBtn(){},fmtSec:s=>s+'s',setTimeout:callback=>{timers.push(callback);},setInterval:callback=>{handlers.poll=callback;},
     async fetch(url,options){
       calls.push({url,options});
@@ -55,10 +55,11 @@ test('persistent inbox preserves nodes across polls, previews and tests without 
   const h=harness();await flush();
   const list=h.elements.get('notices-list'), entry=list.children[0];
   assert.equal(h.elements.get('notices-count').textContent,1);
+  assert.equal(h.elements.get('more-notices').textContent,'1 unread');
   assert.equal(h.elements.get('notices-more').hidden,true);
   h.handlers.poll();await flush();assert.equal(list.children[0],entry);
   const card=entry.children[0].children[0];
-  card.children[2].listeners.click();assert.equal(h.elements.get('notice-preview').open,true);
+  card.children[2].children[0].listeners.click();assert.equal(h.elements.get('notice-preview').open,true);
   h.elements.get('notice-preview-close').listeners.click();assert.equal(h.elements.get('notice-preview').open,false);
   await h.elements.get('notices-test').listeners.click();
   assert.match(h.elements.get('notices-test-result').textContent,/Detected: shard.*no tap sent/);
@@ -68,7 +69,7 @@ test('persistent inbox preserves nodes across polls, previews and tests without 
 test('failed delete preserves entry; successful acknowledgement animates and updates count',async()=>{
   const h=harness();await flush();
   const list=h.elements.get('notices-list'), entry=list.children[0];
-  const button=entry.children[0].children[0].children[1].children[1];
+  const button=entry.children[0].children[0].children[2].children[1];
   h.setFail(true);await button.listeners.click();
   assert.equal(button.disabled,false);assert.equal(list.children.length,1);
   assert.match(h.elements.get('notices-error').textContent,/Disk error/);
@@ -114,7 +115,6 @@ test('Notices settings render and save numbers, ROI and paths independently',()=
     NOTICES_DETECT_ROI:[0,740,390,925],NOTICES_TEMPLATE_GLOB:'Notices/*_frame.png'}};
     renderSettings(settingsData);saveSettings();`,context);
   assert.match(container.innerHTML,/cfg-notices-NOTICES_SCREEN_REUSE_AGE_S/);
-  assert.match(container.innerHTML,/multiple masked frame variants/);
   // Only changed fields are posted (patch): the age, ROI and glob keep their loaded values.
   assert.deepEqual(saved,{notices:{NOTICES_POST_CLICK_DELAY_S:0.5}});
   inputs[0].value='6';inputs[2].value='0, 700, 390, 925';inputs[3].value='Notices/*.png';

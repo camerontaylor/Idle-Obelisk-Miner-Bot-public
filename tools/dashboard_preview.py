@@ -287,6 +287,14 @@ def main():
         state = json.loads(Path(args.state).read_text(encoding="utf-8"))
     if args.logs:
         logs = json.loads(Path(args.logs).read_text(encoding="utf-8"))
+    # Words this checkout has and an older bot does not.
+    from config.config_workflows import _DEFAULT_WORKFLOWS
+    from config.workflow_summaries import SUMMARIES
+    from web import state_builder
+    for row in state.get("workflows") or []:
+        row["summary"] = SUMMARIES.get(row["slug"], "")
+        if row["slug"] in _DEFAULT_WORKFLOWS:
+            row["trigger_text"] = state_builder._trigger_text(row.get("triggers"), state_builder._watcher_says())
     if not state.get("started"):
         sys.exit("the state snapshot is not from a started bot")
 

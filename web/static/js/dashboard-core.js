@@ -425,7 +425,7 @@ function jsArg(value){return esc(JSON.stringify(String(value)))}
 
 /* ============ RESTART ============ */
 function restartBot(){
-  if(!confirm('Restart the bot?\n\nIt stops for about a minute and applies the saved settings. The game keeps running.'))return;
+  if(!confirm('Restart the bot?\n\nIt stops for a moment and applies the saved settings. The game keeps running.'))return;
   fetch('/api/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()).then(r=>{
     if(r.ok){
       showToast('Restarting… page will reconnect automatically');

@@ -205,7 +205,7 @@ function schemaField(section,key){
 const settingName=key=>settingsLayout.names[key]||key;
 /* A hint names other settings by their key: say their name instead. */
 function plainHint(text){
-  return String(text||'').replace(/\b(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|stocks\.\w+|veins_unlocked_to)\b/g,key=>settingsLayout.names[key]?`"${settingsLayout.names[key]}"`:key);
+  return String(text||'').replace(/^[a-z](?=[a-z ])/,first=>first.toUpperCase()).replace(/\b(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|stocks\.\w+|veins_unlocked_to)\b/g,key=>settingsLayout.names[key]?`"${settingsLayout.names[key]}"`:key);
 }
 const RESTART_BADGE='<span class="cfg-badge">needs a restart</span>';
 
@@ -227,6 +227,7 @@ function schemaRow(section,field,val,restart){
   let hint=plainHint(field.hint);
   if((kind==='int'||kind==='float')&&(field.min!=null||field.max!=null))
     hint+=`${hint?'. ':''}${field.min==null?`Up to ${field.max}`:field.max==null?`From ${field.min}`:`${field.min} to ${field.max}`}`;
+  if(hint===settingName(key))hint='';     /* a Lootbug reward says it all in its name */
   const label=cfgLabel(key,hint,restart&&field.restart_required!==false);
   if(kind==='bool')return cfgRow(false,label,boolInput(id,name,val,meta.replace(/ aria-label=.*/,'')),'');
   if(kind==='choice')return cfgRow(false,label,`<select class="cfg-val" id="${id}" ${meta}>${field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('')}</select>`,field.unit||'');
@@ -298,10 +299,11 @@ function renderSettings(data){
     groups[tier].push(h);
     if(!shown.includes(tier))folded+=entries.length;
   }
-  const tierHtml=tier=>groups[tier].length?`<div class="cfg-tier"><div class="cfg-tier-title">${tier}</div>`+groups[tier].join('')+'</div>':'';
+  /* Account is one section of the same name: its own title is enough. */
+  const tierHtml=tier=>groups[tier].length?`<div class="cfg-tier">${tier==='Account'?'':`<h2 class="cfg-tier-title">${tier}</h2>`}`+groups[tier].join('')+'</div>':'';
   let html=TIERS.filter(t=>shown.includes(t)).map(tierHtml).join('');
   if(short.length){
-    html+='<div class="cfg-tier"><div class="cfg-tier-title">Tuning</div><div class="cfg-section cfg-short"><div class="cfg-fields open">'
+    html+='<div class="cfg-tier"><h2 class="cfg-tier-title">Tuning</h2><div class="cfg-section cfg-short"><div class="cfg-fields open">'
       +short.map(t=>settingRow(t.section,t.key,data[t.section][t.key],true)).join('')+'</div></div></div>';
   }
   const advanced=TIERS.filter(t=>!shown.includes(t)).map(tierHtml).join('');
@@ -451,7 +453,7 @@ function settingsApplied(patch){
 }
 
 /* Show what is edited but not saved (owner 2026-12-27: an edited row looked applied):
-   the row, its section title, the Settings tab and the save bar with the count.
+   the row, its section title, the Settings page and the save bar with the count.
    Uses settingsChanges(), so the marks are exactly what Save would post. */
 let unsavedCount=0, savesPending=0;
 function markUnsaved(){

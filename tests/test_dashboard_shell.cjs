@@ -11,7 +11,7 @@ const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 const PLACES = {now: ['now'], plan: ['run', 'targets', 'bombs', 'arch'], activity: ['workflows', 'log', 'report'],
-                more: ['more', 'resources', 'settings', 'editor']};
+                more: ['more', 'resources', 'notices', 'settings', 'editor', 'diagnostics']};
 
 test('template: balanced markup, every view in its place, one pause button and every script on disk', () => {
   const html = read('web/templates/index.html'), css = read('web/static/css/dashboard.css');
@@ -25,8 +25,8 @@ test('template: balanced markup, every view in its place, one pause button and e
   assert.ok(nav.indexOf('data-place="more"') < nav.indexOf('id="btn-pause"'));   // the rail's order is the focus order
   for (const [place, views] of Object.entries(PLACES)) {
     for (const view of views) {
-      if (view !== 'editor') assert.match(html, new RegExp(`<section class="view view-${view}" data-view="${view}"`), view);
-      assert.ok(css.includes(`body[data-view="${view}"] .view-${view === 'editor' ? 'settings' : view}`), view);
+      assert.match(html, new RegExp(`<section class="view view-${view}" data-view="${view}"`), view);
+      assert.ok(css.includes(`body[data-view="${view}"] .view-${view}`), view);
       if (place === 'plan' || place === 'activity') assert.match(html, new RegExp(`<nav class="seg" data-seg="${place}"[^\n]*<a href="#${view}" data-view="${view}">`), view);
       else assert.match(html, new RegExp(`href="#${view}"`), view);              // nothing is out of reach
     }
@@ -40,14 +40,14 @@ test('template: balanced markup, every view in its place, one pause button and e
   for (const src of scripts) assert.ok(existsSync(join(__dirname, '../web/static', src)), src);
   assert.match(html, /href="\/static\/css\/dashboard\.css\?v=\{\{ v \}\}"/);
   const section = view => html.slice(html.indexOf(`<section class="view view-${view}"`)).split('</section>')[0];
-  for (const [view, cards] of Object.entries({targets: ['targets'], report: ['report', 'gem-stats'], more: ['notices', 'status', 'screenshot', 'why', 'watchers', 'incidents', 'inspector', 'process']})) {
+  for (const [view, cards] of Object.entries({targets: ['targets'], report: ['report', 'gem-stats'], notices: ['notices'], settings: ['config'], editor: ['editor'],
+    diagnostics: ['status', 'screenshot', 'why', 'watchers', 'incidents', 'inspector']})) {
     for (const card of cards) assert.ok(section(view).includes(`id="card-${card}"`), `${view}: ${card}`);
   }
   for (const view of ['run', 'bombs']) assert.ok(section(view).includes(`<div id="${view}-page" data-needs="run`), view);
-  // The seldom-used Why? card sits under More, collapsed, after the notices.
-  assert.match(section('more'), /id="card-notices"[\s\S]*id="card-why"[\s\S]*class="card-body collapsed" id="body-why"/);
-  assert.match(section('workflows'), /id="wf-rows"[\s\S]*<details class="wf-demand" id="wf-demand"/);
-  assert.match(section('workflows'), /<summary><span id="wf-demand-count">On demand<\/span><span class="card-toggle" id="tog-wf-demand"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"\/><\/svg><\/span><\/summary>/);
+  assert.match(section('diagnostics'), /class="card-body collapsed" id="body-why"/);       // seldom used: closed
+  assert.match(section('workflows'), /<div id="workflows-page" data-needs="combos"><\/div>/);
+  assert.match(section('more'), /id="more-resources"[\s\S]*href="#resources"[\s\S]*<button class="row"[^>]*onclick="restartBot\(\)"/);
   assert.match(html, /<aside class="side"[\s\S]*id="side-events"[\s\S]*view-log[\s\S]*<\/aside>/);
 });
 

@@ -18,7 +18,7 @@
 <!-- HEADER: run state, level and floor; what runs now and next, or when a pause ends -->
 <header class="topbar">
   <div class="run-state" id="run-state" data-state="offline" role="status">
-    <span class="run-dot" id="status-dot"></span><span id="run-state-text">Connecting&#x2026;</span>
+    <span class="run-dot"></span><span id="run-state-text">Connecting&#x2026;</span>
   </div>
   <div class="top-chips">
     <span class="chip" title="Detected in-game level">Lv <b id="top-level">&#x2014;</b></span>
@@ -261,7 +261,7 @@
 </div>
 <div class="card links">
   <a class="row" href="#diagnostics"><span class="row-main"><span class="row-name">Diagnostics</span><span class="row-sub">Status, game screen, last decision, watchers, incidents</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
-  <button class="row" id="btn-restart" type="button" onclick="restartBot()"><span class="row-main"><span class="row-name">Restart bot</span><span class="row-sub" id="more-restart">The game keeps running</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></button>
+  <button class="row" type="button" onclick="restartBot()"><span class="row-main"><span class="row-name">Restart bot</span><span class="row-sub" id="more-restart">The game keeps running</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></button>
 </div>
 </section>
 
@@ -405,7 +405,7 @@
   <div class="card" id="card-log">
     <div class="card-hdr static">
       <h2 class="card-title">Raw log</h2>
-      <button class="btn quiet" id="log-back" type="button" onclick="showRawLog(false)">What it did</button>
+      <button class="btn quiet" type="button" onclick="showRawLog(false)">What it did</button>
     </div>
     <div id="log-filters"></div>
     <div class="card-body" id="body-log">

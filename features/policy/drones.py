@@ -11,7 +11,7 @@ hunted) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md): the button is only ever
 kept off. A paused bot leaves it as it is (guard 6).
 
 Suits are not decided here any more. Which suits to wear is the combo row's
-`drones` part (features/policy/combos.py, the Home card "Bombs & drones");
+`drones` part (features/policy/combos.py, the page Plan > Bombs);
 `features/arbiter.py` puts it on `Decision.suit` and features/drone_suits.py
 wears it. The suit protocols and their rows (vein farm, Plenty in use, star
 parked, always) and the Frogger-for-Veinseeker depth rule went with PR 5 of

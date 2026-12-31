@@ -6,7 +6,7 @@ const {test} = require('node:test');
 const vm = require('node:vm');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-test('Lootbug bounded Buy, close popup and Founders claims render and save', () => {
+test('Lootbug and Founders settings render and save', () => {
   const container = {innerHTML:''};
   const inputs = [
     ['lootbug','LOOTBUG_BUY_MAX_ATTEMPTS','4'],
@@ -26,15 +26,11 @@ test('Lootbug bounded Buy, close popup and Founders claims render and save', () 
   for (const field of inputs) {
     assert.ok(container.innerHTML.includes(`cfg-${field.dataset.section}-${field.dataset.key}`));
   }
-  assert.match(container.innerHTML,/bounded Buy search up to <b>BUY_MAX_ATTEMPTS<\/b> attempts/);
-  assert.match(container.innerHTML,/close the popup only with <b>CLOSE_POPUP<\/b>/);
-  assert.match(container.innerHTML,/queues the urgent bomb rotation after each claim/);
-  assert.match(container.innerHTML,/fresh workflow frames/);
   assert.deepEqual(saved,{lootbug:{LOOTBUG_BUY_MAX_ATTEMPTS:4,LOOTBUG_CLOSE_POPUP:true},
     founders:{FOUNDERS_MAX_CLAIMS_PER_CYCLE:2}});
 });
 
-test('Freebies controls explain the watcher and safety timer and save numbers', () => {
+test('Freebies settings render and save numbers', () => {
   const container = {innerHTML:''};
   const inputs = [
     ['FREEBIES_GAUGE_TRIGGER','0.8'], ['FREEBIES_DIAMONDS_PER_CLAIM','12'],
@@ -51,14 +47,10 @@ test('Freebies controls explain the watcher and safety timer and save numbers', 
     FREEBIES_DIAMONDS_PER_CLAIM:10}};renderSettings(settingsData);saveSettings();`,context);
   assert.match(container.innerHTML,/cfg-freebies-FREEBIES_GAUGE_TRIGGER/);
   assert.match(container.innerHTML,/cfg-freebies-FREEBIES_DIAMONDS_PER_CLAIM/);
-  assert.match(container.innerHTML,/freebie_gauge<\/code> watcher reads the green gauge/);
-  assert.match(container.innerHTML,/5 minute cooldown while it stays high/);
-  assert.match(container.innerHTML,/3 hour safety timer/);
-  assert.match(container.innerHTML,/claims every banked pack/);
   assert.deepEqual(saved.freebies,{FREEBIES_GAUGE_TRIGGER:0.8,FREEBIES_DIAMONDS_PER_CLAIM:12});
 });
 
-test('Notices watcher and action controls render with descriptions and save as numbers', () => {
+test('Notices settings render and save as numbers', () => {
   const container = {innerHTML:''};
   const inputs = [
     ['MAX_PER_CYCLE','7'], ['POST_CLICK_DELAY_S','0.5'],
@@ -75,9 +67,6 @@ test('Notices watcher and action controls render with descriptions and save as n
     NOTICES_POST_CLICK_DELAY_S:0.35}};renderSettings(settingsData);saveSettings();`,context);
   assert.match(container.innerHTML,/cfg-notices-NOTICES_MAX_PER_CYCLE/);
   assert.match(container.innerHTML,/cfg-notices-NOTICES_POST_CLICK_DELAY_S/);
-  assert.match(container.innerHTML,/notice_visible<\/code> watcher checks a shared frame every 30 seconds/);
-  assert.match(container.innerHTML,/saves each notice image before its single dismiss tap/);
-  assert.match(container.innerHTML,/takes the action lock before saving an attempt/);
   assert.deepEqual(saved.notices,{NOTICES_MAX_PER_CYCLE:7,NOTICES_POST_CLICK_DELAY_S:0.5});
 });
 
@@ -97,7 +86,6 @@ test('humanized tap controls render and save typed settings', () => {
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
   vm.runInContext(`settingsData={tapping:{TAP_HUMANIZE_ENABLED:true,TAP_HOLD_MS:100,
     TAP_HOLD_VARIANCE_PCT:30,TAP_JITTER_PX:4}};renderSettings(settingsData);saveSettings();`,context);
-  assert.match(container.innerHTML,/Humanized Taps/);
   assert.match(container.innerHTML,/cfg-tapping-TAP_HUMANIZE_ENABLED/);
   assert.match(container.innerHTML,/cfg-tapping-TAP_HOLD_VARIANCE_PCT/);
   assert.deepEqual(saved.tapping,{TAP_HUMANIZE_ENABLED:false,TAP_HOLD_MS:120,
@@ -190,22 +178,26 @@ test('settings form posts only changed fields to the patch route and reports liv
   assert.equal(vm.runInContext('settingsData.floors.FLOOR_PRIORITY',context),'contracts');
 });
 
-test('live registry fields carry a live badge; sections with live fields come first in registry order', () => {
+test('only what needs a restart is marked, once per section when nothing in it is live; sections with live fields come first in registry order', () => {
   const container = {innerHTML:''};
   const context = vm.createContext({icon:name=>`<i-${name}></i-${name}>`,esc,document:{getElementById(){return container;},querySelectorAll(){return [];}},showToast(){}});
   const source=readFileSync(join(__dirname,'../web/static/js/dashboard-settings.js'),'utf8');
   vm.runInContext(source.replace(/\nloadSettings\(\);\s*$/, ''),context);
   context.schema={floors:{label:'Floor priority',note:'',fields:[
     {key:'FLOOR_PRIORITY',kind:'choice',choices:['stars','contracts'],hint:'who decides',restart_required:false},
-    {key:'BUY_ALL_PASSES',kind:'int',min:0,max:1000,hint:'passes',restart_required:false}]},
+    {key:'BUY_ALL_PASSES',kind:'int',min:0,max:1000,hint:'passes',restart_required:true}]},
     star_catcher:{label:'Stars',note:'',fields:[{key:'STAR_CATCHER_ENABLED',kind:'bool',hint:'startup',restart_required:true}]}};
   vm.runInContext(`settingsSchema=schema;renderSettings({adb:{DEVICE:'x'},star_catcher:{STAR_CATCHER_ENABLED:true},
     floors:{BUY_ALL_PASSES:2,FLOOR_PRIORITY:'stars'}})`,context);
   const html=container.innerHTML;
-  assert.ok(html.indexOf('Floor priority')<html.indexOf('>adb<'));
+  assert.ok(html.indexOf('Floor priority')<html.indexOf('<span>adb'));
   assert.ok(html.indexOf('cfg-floors-FLOOR_PRIORITY')<html.indexOf('cfg-floors-BUY_ALL_PASSES'));
-  assert.match(html,/FLOOR_<wbr>PRIORITY<\/span><span class="cfg-badge live"/);
-  assert.doesNotMatch(html,/STAR_<wbr>CATCHER_<wbr>ENABLED<\/span><span class="cfg-badge live"/);
+  const badge='<span class="cfg-badge">needs a restart</span>';
+  assert.ok(html.includes(`<span class="cfg-key">BUY_ALL_PASSES ${badge}</span>`));      // the one of its section
+  assert.ok(html.includes('<span class="cfg-key">FLOOR_PRIORITY</span>'));              // live: not marked
+  assert.ok(html.includes(`<span>Stars ${badge}</span>`));                              // all of it: said in the title only
+  assert.ok(html.includes('<span class="cfg-key">STAR_CATCHER_ENABLED</span>'));
+  assert.ok(html.includes(`<span>adb ${badge}</span>`));
   assert.match(html,/id="cfg-floors-BUY_ALL_PASSES"/);
 });
 
@@ -244,32 +236,31 @@ test('settings default view is Account, Strategy and the Tuning list; the rest i
   const context = settingsContext(container);
   vm.runInContext(`settingsSchema=schema;
     settingsLayout={default_tiers:['Account','Strategy'],tuning:[
-      {section:'stocks',key:'stocks.excess',label:'Bomb excess count'},
-      {section:'tapping',key:'TAP_HOLD_MS',label:'Tap press time'},
-      {section:'gone',key:'NOT_THERE',label:'A key this build does not have'}]};
+      {section:'stocks',key:'stocks.excess'},{section:'tapping',key:'TAP_HOLD_MS'},{section:'gone',key:'NOT_THERE'}],
+      names:{'stocks.excess':'Bomb excess count',TAP_HOLD_MS:'Tap press time',NOT_THERE:'A key this build does not have'},
+      sections:{adb:{label:'Device connection',note:'How the bot reaches the game.'}}};
     renderSettings(values)`,context);
   const html=container.innerHTML;
   const fold=html.indexOf('<div class="cfg-advanced">');
   assert.ok(fold>0);
   const visible=html.slice(0,fold), advanced=html.slice(fold);
-  assert.match(visible,/<div class="cfg-tier"><div class="cfg-tier-title">Account<\/div>/);
-  assert.match(visible,/<div class="cfg-tier"><div class="cfg-tier-title">Strategy<\/div>/);
-  assert.match(visible,/<div class="cfg-tier"><div class="cfg-tier-title">Tuning<\/div><div class="cfg-section cfg-short">/);
-  assert.ok(visible.indexOf('cfg-tier-title">Account')<visible.indexOf('cfg-tier-title">Strategy'));
+  assert.match(visible,/<div class="cfg-tier"><h2 class="cfg-tier-title">Strategy<\/h2>/);
+  assert.match(visible,/<div class="cfg-tier"><h2 class="cfg-tier-title">Tuning<\/h2><div class="cfg-section cfg-short">/);
+  assert.ok(visible.indexOf('>Account<')<visible.indexOf('cfg-tier-title">Strategy'));
   assert.ok(visible.indexOf('cfg-tier-title">Strategy')<visible.indexOf('cfg-tier-title">Tuning'));
   // The one Account section is open; a Strategy section opens on a tap.
-  assert.match(visible,/cfg-section-title open" onclick="toggleCfgSection\(this\)">Account/);
-  assert.match(visible,/cfg-section-title" onclick="toggleCfgSection\(this\)">Star chasing/);
-  // Tuning rows carry the label, keep the key for the search box, and a registry row keeps its live badge.
-  assert.match(visible,/<div class="cfg-row" data-find="stocks\.excess">.*?title="count">Bomb excess count<\/span><span class="cfg-badge live"/);
-  assert.match(visible,/<div class="cfg-row" data-find="TAP_HOLD_MS">.*?>Tap press time<\/span>/);
+  assert.match(visible,/cfg-section-title open" aria-expanded="true" onclick="toggleCfgSection\(this\)"><span>Account/);
+  assert.match(visible,/cfg-section-title" aria-expanded="false" onclick="toggleCfgSection\(this\)"><span>Star chasing/);
+  // A row shows the name; the hint and the key are in its detail, where the search finds them too.
+  assert.match(visible,/<span class="cfg-key">Bomb excess count<\/span><span class="cfg-hint">Count<\/span><code class="cfg-id">stocks\.excess<\/code>/);
+  assert.match(visible,/<span class="cfg-key">Tap press time <span class="cfg-badge">needs a restart<\/span><\/span>.*?<code class="cfg-id">TAP_HOLD_MS<\/code>/);
   assert.doesNotMatch(html,/NOT_THERE|A key this build does not have/);
   assert.deepEqual(controls(visible),['cfg-account-veins_unlocked_to','cfg-stars-STAR_MAX','cfg-stocks-stocks.excess','cfg-tapping-TAP_HOLD_MS']);
   // The fold is closed, counts its settings and holds the Tuning and System tiers
   // (a hand-written section has no schema tier and reads as System).
   assert.match(advanced,/<button type="button" class="cfg-advanced-title" aria-expanded="false" onclick="toggleAdvanced\(\)">Advanced<span class="cfg-count">4 settings<\/span><\/button><div class="cfg-advanced-body" hidden>/);
   assert.ok(advanced.indexOf('cfg-tier-title">Tuning')<advanced.indexOf('cfg-tier-title">System'));
-  assert.ok(advanced.indexOf('>adb<')>advanced.indexOf('cfg-tier-title">System'));
+  assert.ok(advanced.indexOf('<span>Device connection ')>advanced.indexOf('cfg-tier-title">System'));
   assert.deepEqual(controls(advanced).sort(),['cfg-adb-DEVICE','cfg-operation-FLOOR_PANEL_READ','cfg-stocks-stocks.band','cfg-tapping-TAP_JITTER_PX']);
 });
 
@@ -277,9 +268,9 @@ test('settings fold: every setting keeps exactly one control, with or without a 
   const expected=['cfg-account-veins_unlocked_to','cfg-adb-DEVICE','cfg-operation-FLOOR_PANEL_READ','cfg-stars-STAR_MAX',
     'cfg-stocks-stocks.band','cfg-stocks-stocks.excess','cfg-tapping-TAP_HOLD_MS','cfg-tapping-TAP_JITTER_PX'];
   for (const layout of [
-    "{default_tiers:['Account','Strategy'],tuning:[{section:'stocks',key:'stocks.excess',label:'a'},{section:'stocks',key:'stocks.band',label:'b'}]}",
-    "{default_tiers:['Account','Strategy'],tuning:[]}",
-    "{default_tiers:[],tuning:[{section:'tapping',key:'TAP_HOLD_MS',label:'a'}]}",
+    "{default_tiers:['Account','Strategy'],tuning:[{section:'stocks',key:'stocks.excess'},{section:'stocks',key:'stocks.band'}],names:{},sections:{}}",
+    "{default_tiers:['Account','Strategy'],tuning:[],names:{},sections:{}}",
+    "{default_tiers:[],tuning:[{section:'tapping',key:'TAP_HOLD_MS'}],names:{},sections:{}}",
   ]) {
     const container = {innerHTML:''};
     const context = settingsContext(container);
@@ -291,7 +282,7 @@ test('settings fold: every setting keeps exactly one control, with or without a 
   const container = {innerHTML:''};
   const context = settingsContext(container);
   vm.runInContext(`settingsSchema=schema;settingsLayout={default_tiers:['Account','Strategy'],tuning:[
-    {section:'stocks',key:'stocks.excess',label:'a'},{section:'stocks',key:'stocks.band',label:'b'}]};renderSettings(values)`,context);
+    {section:'stocks',key:'stocks.excess'},{section:'stocks',key:'stocks.band'}],names:{},sections:{}};renderSettings(values)`,context);
   assert.doesNotMatch(container.innerHTML,/Stock levels/);
   assert.match(container.innerHTML,/<span class="cfg-count">4 settings<\/span>/);
 });
@@ -876,4 +867,14 @@ test('edited settings are marked as not saved until they are saved or discarded'
   assert.equal(els['cfg-save'].textContent,'Save settings');
   assert.equal(els['cfg-save-status'].textContent,'1 change saved');
   assert.equal(els['cfg-discard'].disabled,false);
+});
+
+test('a hint is a sentence that calls other settings by their names, and is not the name again', () => {
+  const context = settingsContext({innerHTML:''});
+  vm.runInContext("settingsLayout.names={PRESTIGE_LEVEL:'Prestige level',ORE:'Ore income'}",context);
+  assert.equal(vm.runInContext("plainHint('only above PRESTIGE_LEVEL, not UNKNOWN_KEY')",context),'Only above "Prestige level", not UNKNOWN_KEY');
+  const row=hint=>vm.runInContext(`schemaRow('x',{key:'ORE',kind:'bool',hint:${JSON.stringify(hint)}},true,false)`,context);
+  assert.doesNotMatch(row('Ore income'),/cfg-hint/);
+  assert.match(row('take it'),/<span class="cfg-hint">Take it<\/span><code class="cfg-id">ORE<\/code>/);
+  assert.match(row('take it'),/aria-label="Ore income"[^>]*role="switch"/);
 });

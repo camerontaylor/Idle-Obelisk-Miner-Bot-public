@@ -41,9 +41,9 @@ test('recorded hits read as sentences, newest first, without conditions', () => 
     'star levels: aquarius 14 -> 15, draco 1 -> 2', 'archaeology plan: 1 level(s), split set', '3109 crosshair tap(s) in 357s'].map(hit => say(hit)),
   ['Bought from a Lootbug', 'Claimed 3 Founders bundles', 'Claimed 1 Founders bundle', 'Dismissed 2 game notices', 'Auto-fire bomb: Veinmorpher',
     'Moved to floor 87', 'Started on Workshop W3 Turns Ores Gold', 'Star level: Aquarius 14 to 15, Draco 1 to 2',
-    'Archaeology: bought 1 level, split set', 'Archaeology: 3109 crosshair taps in 357 s']);
+    'Archaeology: bought 1 level, split set', 'Archaeology: 3,109 crosshair taps in 5 min']);
   for (const hit of ['ran', '', "if template_visible('pins/craft_pin_tpl' thr=0.9)"]) assert.equal(say(hit, 'Craft'), 'Craft ran');
-  assert.equal(say('gem 7418, cherry 7283', 'Bomb-Rotation'), 'Bomb-Rotation: gem 7418, cherry 7283');
+  assert.equal(say('gem 7418, cherry 7283', 'Bomb-Rotation'), 'Bomb rotation: Gem at 7,418, Cherry at 7,283');
   const bot = {workflows: [{slug: 'a', name: 'A', last_hit: 'ran', last_hit_ts: 100, hits_today: 3}, {slug: 'b', name: 'B', last_hit: '', last_hit_ts: 0},
     {slug: 'c', name: 'C', last_hit: 'ran', last_hit_ts: 300, hits_today: 1}], star_catcher: {last_hit: 'tapped 1 star', last_hit_ts: 200, hits_today: 9}};
   assert.deepEqual(run('nowEvents(bot, null, 2)', {bot}), [{slug: 'c', ts: 300, today: 1, text: 'C ran'}, {slug: 'stars', ts: 200, today: 9, text: 'Stars: tapped 1 star'}]);

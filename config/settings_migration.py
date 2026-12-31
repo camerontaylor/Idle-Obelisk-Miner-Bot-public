@@ -157,7 +157,7 @@ RETIRED = {
     ("bombs", "BOMB_FARM_PULSE"),
     # PR 5 of docs/COMBO_ROWS_PLAN.md (2026-12-30): the old bomb rules, the suit
     # protocols and the other hold modes are gone, with the settings only they
-    # read. The combo rows (Home card "Bombs & drones") decide instead. The old
+    # read. The combo rows (the page Plan > Bombs) decide instead. The old
     # `floors` names of the ones that had moved are listed too, so a file from
     # before phase 6 loses them in the same load.
     ("stocks", "stocks.excess_overrides"),

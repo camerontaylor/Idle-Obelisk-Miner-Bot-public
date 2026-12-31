@@ -47,7 +47,11 @@ function NowEvents({limit}){
 }
 
 /* Beside the other views on a wide screen; on the Log view all of it. */
-const SideEvents=()=>html`<${NowEvents} limit=${useNow().view==='log'?Infinity:NOW_EVENTS} />`;
+function SideEvents(){
+  const [view,setView]=useState(currentView());
+  useLayoutEffect(()=>onViewChange(setView),[]);
+  return html`<${NowEvents} limit=${view==='log'?Infinity:NOW_EVENTS} />`;
+}
 
 function NowPage(){
   const {bot,xp}=useNow(), {data:combos}=useCombos(), {rows,loaded}=useTargets();

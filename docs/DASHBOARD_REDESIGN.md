@@ -1,6 +1,6 @@
 # Dashboard redesign
 
-Status: design and plan final, 2026-12-31. PRs 1 to 5 are built; the rest is not.
+Status: design and plan final, 2026-12-31. All six PRs are built (2027-01-01).
 The clickable mockup is
 [mockups/dashboard-redesign.html](mockups/dashboard-redesign.html): open it in a
 browser from this checkout. It uses the icons in `web/static/images/game/`, holds
@@ -231,12 +231,48 @@ their own (`registry.QUICK`). What differs from the preset is one list under the
 strategy, not a mark on each row. The bomb past the last vein floor is set in the
 defaults sheet only.
 
-### PR 6: Activity, Settings, More
+### PR 6: Activity, Settings, More (built 2027-01-01)
 
 - Workflows, readable log with a switch to the raw one, report.
 - Settings by name with the key in the detail; only "needs a restart" is marked.
 - Diagnostics on their own page; Reset statistics moves away from the add button.
 - The workflow editor and the incident viewer get the new style, no rewrite.
+
+**As built.**
+
+- Workflows is Preact with a sheet per row. Each shipped workflow has a sentence of what it
+  does (`config/workflow_summaries.py`); one made in the editor shows its own description.
+- Names of settings are in `config/setting_names.py`, for registry and hand-written sections alike.
+- On a phone Resources opens only the newest world of ores; the others are one tap away.
+- The log shows the latest result per workflow, not a history, and says so.
+- Gone: the Gem and Actions buttons of the statistics card, which only hid parts of it, and
+  folding the report, statistics and notices cards.
+
+## Result
+
+Measured like the table at the top (390 x 844, replay of the live state). Controls are
+counted without the bar and the header. "Under 40 px" on Run is three number fields inside
+steppers whose buttons are 44 px.
+
+| View | Height in screens | Controls | Under 40 px high or 32 px wide | Text under 12 px |
+|---|---|---|---|---|
+| Now | 1.7 | 9 | 0 | 0% |
+| Run | 2.1 | 31 | 3 | 0% |
+| Targets | 1.3 | 54 | 0 | 0% |
+| Bombs | 1.2 | 11 | 0 | 0% |
+| Archaeology | 2.3 | 15 | 0 | 0% |
+| Workflows | 3.0 | 89 | 0 | 0% |
+| Log | 1.4 | 4 | 0 | 0% |
+| Report | 1.7 | 10 | 0 | 0% |
+| More | 1.0 | 6 | 0 | 0% |
+| Resources | 2.9 | 5 | 0 | 0% |
+| Notices (5 saved) | 1.7 | 7 | 0 | 0% |
+| Settings | 1.9 | 29 | 0 | 0% |
+| Workflow editor | 2.8 | 154 | 0 | 0% |
+| Diagnostics | 1.0 | 6 | 0 | 0% |
+
+Workflows is as tall as before because a row has three lines to read; its controls are
+the row, Run now and the switch of each workflow.
 
 ### Later, separate: costs of waiting targets
 

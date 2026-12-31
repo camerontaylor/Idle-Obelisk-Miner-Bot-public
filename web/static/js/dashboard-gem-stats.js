@@ -171,7 +171,7 @@ function _gsSection(s, sinceDate, tips) {
   h += '</tr>';
 
   /* All-Time -- show date directly as label */
-  var atLabel = sinceDate ? 'Since ' + sinceDate : 'All-Time';
+  var atLabel = sinceDate ? 'Since <span class="nowrap">' + sinceDate + '</span>' : 'All-Time';
   var avgAt = isUptime ? s.avg_up_alltime : s.avg_alltime;
   var atSuffix = null;
   if (!isUptime && s.wallclock_alltime != null && s.wallclock_alltime > 0) {

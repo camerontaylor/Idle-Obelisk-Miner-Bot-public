@@ -310,6 +310,9 @@ Craft and the item rules stay as they are for now.
 
 ## Dashboard
 
+As built first; since 2027-01-01 the page has three lists and a sheet per row
+([PROJECT_CONTEXT.md](PROJECT_CONTEXT.md), "Dashboard Layout and Live Settings").
+
 One list on the Workflows tab replaces the Features card on Home, the Watchers
 card and the workflow rows:
 
