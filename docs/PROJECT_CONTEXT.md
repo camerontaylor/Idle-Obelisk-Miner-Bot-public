@@ -1494,6 +1494,10 @@ protocols of phase 4d); they are the combo row's `drones` now.
   drone toggles from the frame loop's frame (every 2 s, at most 6 s old).
   Nothing acts on it; the floor check compares its own slot and counts with
   it and journals differences (stage `hud_record`).
+- **`features/bomb_rotation.py`** (2026-12-31): the watcher
+  `bomb_rotation_full` (every 30 s, mine frame, bomb panel open) hits when
+  Battery, Gem, Cherry or D20 has 7,000 charges and starts
+  `bomb_basic_rotation_all`, which keeps its 600 s timer.
 - **`features/drone_suits.py`**: `settle(want, blocked)` wears the decision's
   suits at once (owner 2026-12-16: no hold, no interval); only a
   failed visit waits 120 s, repeated failures double to a 30 min cap, suits

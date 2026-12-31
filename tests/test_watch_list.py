@@ -31,6 +31,7 @@ TABLE = {
     "buff_zone_capture": ("features.buff_zone", "capture_detect", 1.0, True),
     "drone_pause": ("features.drone_pause", "detect", 2.0, True),
     "hud_record": ("features.hud_record", "detect", 2.0, True),
+    "bomb_rotation_full": ("features.bomb_rotation", "detect", 30.0, True),
     "super_star_log": ("features.catcher", "super_star_detect", 2.0, True),
     "rainbow": ("features.catcher", "rainbow_detect", 2.0, True),
     "galactic_rainbow": ("features.catcher", "galactic_detect", 0.0, True),

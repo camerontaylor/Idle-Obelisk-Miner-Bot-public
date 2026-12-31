@@ -914,7 +914,7 @@ analysis by the phase-calibration agent, not an owner observation.
   gate (`tapper.input_wanted`), so a star tap lifts the hold within one 50 ms
   poll plus one ADB `UP`. Each hold is capped at `TRANSMUTE_HOLD_MAX_S` and
   preceded by one Fire tap (v2.2.62: "Fire Bomb must be pressed before
-  holding works"). `pulse` taps Fire every `TRANSMUTE_HOLD_TAP_EVERY_MS`;
+  holding works"). `pulse` taps Fire once per auto-fire period;
   `alternate` taps Fire, then holds the mine field `TRANSMUTE_HOLD_MINE_MS`,
   once per `TRANSMUTE_HOLD_CYCLE_MS` (the hard-floor variant; clicks pre-empt
   bomb effects, so compare it with care).

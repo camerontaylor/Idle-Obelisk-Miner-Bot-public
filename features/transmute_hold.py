@@ -8,7 +8,7 @@ bomb clears it. With clicks on the row, rapid mine presses follow each landing
 (docs/PULSE_CLICKS.md).
 
 How a tap is timed is TRANSMUTE_HOLD_PULSE_TIMING:
-  interval   one Fire tap every TRANSMUTE_HOLD_TAP_EVERY_MS (`_fire`);
+  interval   one Fire tap per auto-fire period, not aligned to it (`_fire`);
   phase      timed from the auto-fire timer bar (`_pulse_phase`,
              features/hold_phase.py);
   react      from the emulator's pushed frames (`_pulse_react`,
@@ -855,7 +855,7 @@ def _note_fire(host, at):
 
 def pulse_timing():
     """TRANSMUTE_HOLD_PULSE_TIMING: "interval" (a Transmuter tap every
-    TRANSMUTE_HOLD_TAP_EVERY_MS), "phase" (timed from the auto-fire timer
+    auto-fire period, unaligned), "phase" (timed from the auto-fire timer
     bar against the auto-fire Plenty) or "react" (from what the emulator's frames
     show, phase where it cannot run); unknown reads as interval."""
     value = str(getattr(s, "TRANSMUTE_HOLD_PULSE_TIMING", "interval")).strip().lower()
@@ -1165,8 +1165,8 @@ def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
     goes out at landing + offset - latency if that is within GATE_VALID_S of
     this frame's arrival (the frame vouches for the selection and slow mode
     that long), else the step returns
-    early enough for the next capture to land just before it. Taps keep
-    TRANSMUTE_HOLD_TAP_EVERY_MS rounded to whole ticks. An unreadable bar
+    early enough for the next capture to land just before it. One tap per
+    auto-fire tick, at any game speed (owner 2026-12-31). An unreadable bar
     falls back to the interval tap."""
     from features import hold_phase
     if row is _UNSET:
@@ -1185,9 +1185,7 @@ def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
         host.pulse_fallback += 1
         _trace(host, "pulse-fallback", reason="no bar read")
         return _fire(host, io, ts, start, clock, row=row)
-    every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
-    ticks = max(1, round(every / clk.period))
-    not_before = host.pulse_last_landing + ticks * clk.period - clk.period / 2
+    not_before = host.pulse_last_landing + clk.period / 2      # the next tick, never the same one
     tap_at, landing = clk.plan(now + PULSE_LEAD_S + host.pulse_late, offset, not_before)
     due = tap_at - host.pulse_late          # the lateness correction: call this much earlier
     if due - arrived > GATE_VALID_S:
@@ -1229,7 +1227,7 @@ def _pulse_phase(host, io, img, ts, start, clock, row=_UNSET, floor=None):
     _trace(host, "pulse", down=_down_at(io, host.tap_start), tap_at=tap_at, landing=landing, offset=offset, late=late,
            late_ctl=host.pulse_late, latency=clk.latency, period=clk.period,
            frame_age=host.tap_start - arrived, rainbow=host.rainbow_frame)
-    nxt = landing + ticks * clk.period + offset - clk.latency - host.pulse_late
+    nxt = landing + clk.period + offset - clk.latency - host.pulse_late
     if _clicks_n(floor, row) > 0:
         _click_burst(host, io, ts, arrived, landing, clk, nxt, row=row, floor=floor)
     return max(0.02, nxt - mono() - (host.frame_capture_s or 0.05) - PULSE_RECAPTURE_S)
@@ -1437,9 +1435,9 @@ def _pulse_wait(seconds):
 
 
 def _fire(host, io, ts, start, clock, row=_UNSET):
-    """One interval pulse on a verified frame (captured at `ts`). The cycle
-    (TRANSMUTE_HOLD_TAP_EVERY_MS) runs from `start`, the beginning of the
-    step, so the capture and checks are inside it."""
+    """One interval pulse on a verified frame (captured at `ts`). The cycle,
+    the calculated auto-fire period (game speed and floor), runs from `start`,
+    the beginning of the step, so the capture and checks are inside it."""
     _set_status(host, "tapping", row=row)
     if io["ptap"](FIRE[0], FIRE[1], ts, TAP_MS) == "tapped":
         host.taps += 1
@@ -1447,8 +1445,7 @@ def _fire(host, io, ts, start, clock, row=_UNSET):
     else:
         host.skipped += 1
         return 0.3
-    every = int(getattr(s, "TRANSMUTE_HOLD_TAP_EVERY_MS", 1250)) / 1000.0
-    return max(0.02, every - (clock() - start))
+    return max(0.02, _clock_period(host, host.pulse_clock) - (clock() - start))
 
 
 def _worker():

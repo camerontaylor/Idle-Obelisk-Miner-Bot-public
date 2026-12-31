@@ -50,8 +50,7 @@ class _Env:
         self.decisions = decisions
         self.floor = floor
         self.view = dict(READY, **(view or {}))
-        self.over = {"TRANSMUTE_HOLD_TAP_EVERY_MS": 1250,
-                     "TRANSMUTE_HOLD_PULSE_TIMING": "interval",
+        self.over = {"TRANSMUTE_HOLD_PULSE_TIMING": "interval",
                      "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 40,
                      "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": 360,
                      "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 0,

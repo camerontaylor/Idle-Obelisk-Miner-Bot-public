@@ -129,6 +129,7 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `starburst_buff`, `resource_panel` | every frame | 0 | records |
 | `buff_zone_capture` | 1 s | 1 | records |
 | `drone_pause`, `super_star_log` | 2 s | 2 | records, returns a hit |
+| `bomb_rotation_full` (added 2026-12-31) | - | 30 | `bomb_basic_rotation_all` |
 | `rainbow` | 2 s | 2 | records, returns a hit |
 | `galactic_rainbow` (added 2026-12-28) | - | 0 | records, returns a hit when a floor starts |
 | `stats_panel_closed` | 30 s | 30 | `stats_panel_open` |

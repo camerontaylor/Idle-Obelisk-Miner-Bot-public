@@ -23,8 +23,8 @@ _LIST = None
 
 def _build():
     from core import game_state
-    from features import (arch_crosshairs_fast, buff_zone, catcher, challenges, detect_floor, detect_level,
-                          drone_pause, floors, founders, freebies, game_data, hud_record, lootbug,
+    from features import (arch_crosshairs_fast, bomb_rotation, buff_zone, catcher, challenges, detect_floor,
+                          detect_level, drone_pause, floors, founders, freebies, game_data, hud_record, lootbug,
                           notices, resource_panel, stars)
     from features import floor_buffs
     W = host.Watcher
@@ -65,6 +65,8 @@ def _build():
           says="drone pause mode changed"),
         W("hud_record", hud_record.detect, every_s=hud_record.EVERY_S,
           says="auto-fire slot, bomb counts and drone toggles recorded"),
+        W("bomb_rotation_full", bomb_rotation.detect, every_s=bomb_rotation.EVERY_S,
+          says="a bomb of the rotation has 7,000 charges"),
         W("super_star_log", catcher.super_star_detect, every_s=2,
           says="super star on the mine"),
         W("rainbow", catcher.rainbow_detect, every_s=2,

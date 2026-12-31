@@ -208,8 +208,7 @@ SETTINGS = {"TRANSMUTE_HOLD_PULSE_TIMING": "react", "TRANSMUTE_REACT_FROM": 73, 
             "TRANSMUTE_REACT_AIM_MS": 15, "TRANSMUTE_REACT_CLICK_AIM_MS": 15,
             "TRANSMUTE_HOLD_HAND_PRESS_MS": 25, "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 22,
             "TRANSMUTE_HOLD_CLICKS_GAP_MS": 25, "TRANSMUTE_HOLD_CLICKS_STYLE": "taps",
-            "TRANSMUTE_HOLD_PULSE_OFFSET_MS": -15, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 0,
-            "TRANSMUTE_HOLD_TAP_EVERY_MS": 607}
+            "TRANSMUTE_HOLD_PULSE_OFFSET_MS": -15, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 0}
 CLICKS = 4     # the clicks of the combo row in charge (the Bombs & drones card's default)
 # Measured: period, R (in frames, with their shares), a set's life without clicks, share of landings that kill it.
 FLOORS = {"81 (live 2026-12-29)": dict(period=0.5314, refill={25: 1}, life=None, plenty_kills=0.78),
