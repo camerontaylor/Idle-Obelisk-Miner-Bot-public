@@ -427,7 +427,7 @@ difference disappears with the second path.
 
 ### S7. Structure
 
-**Code items complete 2026-12-31** (the state object, the split, the shared helpers). The editor and the docs items of this phase are the S3/S7 session's.
+**Complete 2026-12-31** (the state object, the split, the shared helpers, the editor, the docs archive and the changelog split).
 
 **Status.**
 
@@ -458,7 +458,12 @@ difference disappears with the second path.
   holds `format` 2 (`config_workflows.saved_form` / `full_collection`).
 - Docs: finished plans move to `docs/archive/`; the changelog is split by
   month; the list in `AGENTS.md` names only current documents.
-  **Archive built 2026-12-31** (the changelog split is its own, last PR): nine
+  **Changelog split done 2026-12-31**, once: the entries moved to
+  `docs/changelog/2026-11.md` and `2026-12.md`; `docs/CHANGELOG.md` keeps the
+  introduction, the index and the local configuration table. No split tool is
+  kept, because #330 closed that file and new notes are files in
+  `docs/changelog.d/`.
+  **Archive built 2026-12-31**: nine
   documents moved ([archive/README.md](archive/README.md) lists them), the
   rules that still bind moved to [STANDING_RULES.md](STANDING_RULES.md).
   Not moved although built, because each is still the description of live
