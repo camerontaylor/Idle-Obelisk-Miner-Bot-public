@@ -1118,10 +1118,11 @@ WORKFLOWS = {
         'steps': [{'type': 'build_targets'}],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (setting stocks.excess) and Founders from 30,000; reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (setting stocks.excess) and Founders from 30,000; reopens the panel only when it was closed. Runs on its timer and as soon as Battery, Gem, Cherry or D20 has 7,000 charges (read while the panel is open)',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': True,
-        'triggers': [{'every_s': 600}],
+        # owner 2026-12-31: also as soon as Battery, Gem, Cherry or D20 has 7,000 charges
+        'triggers': [{'every_s': 600}, {'watcher': 'bomb_rotation_full'}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,
