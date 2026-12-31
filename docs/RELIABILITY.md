@@ -84,7 +84,7 @@ cause of the intermittent `test_gem_statistics`/`test_secret_key` failures.
 **Pause after current** sets `state.automation_paused`. Each feature checks it
 directly before taking the action lock for new work and postpones instead;
 the action that already holds the lock finishes normally, so a pause never
-interrupts a workflow, a Smart Craft cycle or a Lootbug purchase halfway. A
+interrupts a workflow, a feature cycle or a Lootbug purchase halfway. A
 pause therefore never leaves a menu open by itself. The `stars` watcher takes
 no action lock but also stops tapping while paused. Tests:
 `test_workflow_safety.py` (queue kept, running flow finishes, resume continues)
@@ -197,14 +197,18 @@ The response lists `live` (key, old, new) and `restart` (keys saved but not in
 use). Because only posted keys are touched, a form loaded earlier cannot write
 stale values over a change made elsewhere (the Home card, a second browser, a
 hand edit). `GET /api/config/pending` compares the file with the settings
-module and lists what a restart would change. `POST /api/config/settings`
-(whole document, nothing applied) is unchanged for scripts.
+module and lists what a restart would change. The patch route is the only way
+to save: `POST /api/config/settings` (whole document) was removed on 2026-12-30
+(S4 of [SIMPLIFY_PLAN.md](SIMPLIFY_PLAN.md)) and answers 405. Its body became
+the entire file, so a partial body wiped every other saved setting
+(2026-12-10).
 
-The live Tuning switch `COMBO_ROWS_ACTUATE` (default off) is read at call time
-by the arbiter and `/api/combos`: turning it on or off changes which
-bomb/pulse/suit rules and card controls apply at the next check without a
-restart. Stored combo rows and saved combos stay in the strategy store either
-way; card writes are refused with 409 while the switch is off.
+The combo rows (the Home card "Bombs & drones", `/api/combos`) are read from
+the strategy store on every check, so a saved row applies at the next check
+without a restart. There is no switch between them and older rules: the rows
+are the only bomb, pulse and suit decision (the switch `COMBO_ROWS_ACTUATE`
+went on 2026-12-30). When the rows cannot be read the check decides no bomb
+and the slot keeps what is firing.
 
 ## Configuration Protection
 
@@ -271,24 +275,19 @@ not equivalent, and the difference is not about effort.
 `config/user_workflows.json`, and with no such file it falls back to the
 already-imported Python module, so a reload re-reads the same objects.
 
-**The dashboard editor route, and why it is not yet the simple one.** The
-workflow editor already has an `every_s` field per trigger, and `POST
-/api/config/workflows/full` plus *Reload* applies it without a restart. But that
-endpoint writes the **entire** collection to `config/user_workflows.json`, and
-from then on `load_workflow_definitions()` prefers the saved body for every slug
-it contains (`config/config_workflows.py:2388`). Only slugs absent from the file
-are refilled from `RESTORED_WORKFLOWS`. So one edit to one number freezes all
-~40 workflows against every future code-side change, silently: shipped step
-fixes, new watchers and retired steps stop arriving on this install. That file
-deliberately does not exist on the live bot, which is why a 120 -> 60 change went
-through a commit instead.
-
-**Open item.** The gap to close is a narrow override -- a per-slug interval map
-applied over the shipped definitions, writable from the UI and from
-`/api/config`, carrying no other workflow content -- so that a timer tweak is
-reloadable without adopting the whole collection. Until that exists, the
-`runtime` commit is the route, and it is still a small one: one line, one
-commit, one restart, no ritual.
+**The dashboard editor route.** The workflow editor has an `every_s` field per
+trigger, and `POST /api/config/workflows/full` plus *Reload* applies it without
+a restart. Since 2026-12-31 (docs/SIMPLIFY_PLAN.md S7) that endpoint writes only
+the workflows that differ from the shipped ones to `config/user_workflows.json`
+(`config_workflows.saved_form`: `{"format": 2, "workflows": {...}, "removed":
+[...]}`), and `load_workflow_definitions()` lays them over the shipped
+definitions (`full_collection`). So one edit to one number saves that one
+workflow: it alone stops following code-side changes, and every other workflow
+keeps receiving shipped step fixes, new watchers and retired steps. A file saved
+before that date has no `format`; it is the whole collection and loads as it
+did (every workflow in it is frozen, a shipped workflow it lacks stays
+deleted) until the next Save rewrites it. The live bot has no such file; the
+`runtime` commit stays the route for a change that should last in the repo.
 
 ## Stuck Guard (experiment, branch `exp/stuck-guard`)
 
@@ -317,7 +316,7 @@ each step failure and each completed run.
 
 Legitimate repeats are recorded but never counted (`EXCLUDED_SCOPES`, tested):
 the star catcher's passive taps, event collection holds and paths
-(`event_collect`), `hold_and_wiggle`, taps 2..n of a step's own `count`/`clicks`
+(`event_collect`), taps 2..n of a step's own `count`/`clicks`
 (`step_repeat`, e.g. craft_and_buy's `tap_xy` count=20) and the guard's own
 recovery taps.
 
@@ -430,9 +429,16 @@ In addition to the existing tests, `test_action_results.py`,
 atomic file operations and failures, concurrent readers/writers, nested
 workflows, cancellation, reload and LAN-device access. JavaScript tests cover
 connection handling and editor serialization. `.github/workflows/tests.yml`
-runs the checks on Windows with Python 3.13 and Node 22
+runs the checks on Ubuntu with Python 3.13 and Node 22: the Python suite in
+four parallel shards (`tools/ci_shard.py`, split by test count; `--list` prints
+a shard's files) and all `tests/*.cjs` in a job of their own
 (`all_pythons` on a manual run adds 3.10 and 3.14). It runs for PRs and pushes
-to `main` and `runtime`; other branches need a manual run. A local test
+to `main` and `runtime`; other branches need a manual run. A change that only
+touches `docs/` or Markdown files starts no run, and a new push to a PR cancels
+the run before it. Windows, the installers' platform, runs the whole suite
+nightly and on request (`gh workflow run tests.yml --ref BRANCH -f
+windows=true`); it took about 13 minutes per run there, which is why it left
+the PR path on 2026-12-31. When a PR may merge is in `AGENTS.md`, "Merging". A local test
 run does not confirm that the workflow has already run on GitHub.
 
 After an intentional restart, check manually:

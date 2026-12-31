@@ -1,6 +1,7 @@
-# Buff / star zone detector (design, not built)
+# Buff / star zone detector (design; built 2026-12-10)
 
-Status: design only, 2026-12-10. Nothing in this file is implemented. Screen is
+Status: built on 2026-12-10 (`features/buff_zone.py`, watchers on the frame loop); the
+Bomb Recharge template is still missing. The text below is the design as written. Screen is
 900x1600 (emulator-5554, game v2.2.62). "Verified" means measured on a live frame
 or fixture; "inference" means derived from docs or the wiki and not seen in game.
 
@@ -265,7 +266,7 @@ the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
    fired with `workflows.queue_run(trigger="buff_totem", priority="urgent",
    expires_s=<buff window>)` (`features/workflows.py:3317-3355`). That already
    waits through a busy lock, honours pause, coalesces duplicates and lists the
-   slug in `workflows_waiting(_urgent)` so Smart Craft yields (Grainbow uses the
+   slug in `workflows_waiting(_urgent)` so a yielding feature pauses (Grainbow uses the
    same pattern). The frame loop only queues; nothing
    blocks it (the lootbug `_acquire_when_seen` wait would freeze the stream).
    Code changes this needs: the step must run with `ITEMS_ENABLED` off

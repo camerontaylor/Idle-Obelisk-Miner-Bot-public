@@ -12,9 +12,18 @@ park cannot show the old floor. Only when the toggle reads "off" it takes
 the action lock, confirms on a fresh frame and taps the toggle once, then
 verifies it turned green.
 
-Never acts while a Smart Craft floor trip is active (the trip switches Auto off
-on purpose and restores it itself), while "Pause after current" is set, or when
-the button is not visible (a menu or popup is open).
+Never acts while the owner's pause is set or the button is not visible (a menu
+or popup is open).
+
+Phase S5d of docs/SIMPLIFY_PLAN.md (shadow first): the plan is that the guard
+stops tapping and asks for an urgent `floor_manager` run instead, whose floor
+actuator switches Auto on for a free floor anyway. Each time Auto is first
+read off the guard records whether such a request was possible
+(`would_request`, stage `floor_auto` in temp/decisions.jsonl) and, when Auto
+is on again, how long that took and by which path. With
+`FLOOR_AUTO_GUARD_REQUEST` (default off) it really requests the run and taps
+only when the run cannot come (floor_manager's Auto is off, the queue refused)
+or Auto is still off after REQUEST_GRACE_S.
 """
 import threading
 import time
@@ -47,10 +56,87 @@ WAKE_WINDOW_S = 60.0   # ... for this long
 BOOT_CLAIM_WAIT_S = 180.0
 _started_ts = None
 _target_restored = False
+REQUEST_WORKFLOW = "floor_manager"
+REQUEST_GRACE_S = 20.0  # request mode: Auto still off this long after the request -> tap
+# One "Auto reads off" episode: from the first read "off" until it reads "on".
+_episode = None        # {"since", "would_request", "requested", "tapped"}
+
+
+def _manager_runs() -> bool:
+    """floor_manager may run by itself (its Auto switch is on). With it off a
+    request would never be served, so the guard has to tap."""
+    try:
+        rt = (getattr(state, "workflows", None) or {}).get(REQUEST_WORKFLOW)
+        return bool(rt and rt.get("enabled"))
+    except Exception:
+        return False
+
+
+def _journal(record):
+    try:
+        from features import arbiter
+        arbiter.write_journal(record)
+    except Exception:
+        pass
+
+
+def _request() -> bool:
+    """Queue one urgent floor check. `origin="watcher"`: the run re-checks
+    floor_manager's Auto switch at its start, like any detector's trigger."""
+    try:
+        from features import workflows
+        return bool(workflows.queue_run(REQUEST_WORKFLOW, priority="urgent", expires_s=REQUEST_GRACE_S,
+                                        source="the floor Auto guard", origin="watcher"))
+    except Exception as exc:
+        _log(f"[FLOOR_AUTO] request failed: {type(exc).__name__}: {exc}", "FULL")
+        return False
+
+
+def _off_seen(now) -> bool:
+    """Auto reads off and nothing holds the floor. Opens the episode and
+    records the shadow answer once. Returns True when the guard must NOT tap
+    now, because the requested floor check is still on its way."""
+    global _episode
+    wanted = bool(getattr(s, "FLOOR_AUTO_GUARD_REQUEST", False))
+    if _episode is None:
+        would = _manager_runs()
+        _episode = {"since": now, "would_request": would, "requested": False, "tapped": False}
+        if would:
+            state.floor_auto_would_request = getattr(state, "floor_auto_would_request", 0) + 1
+        if wanted and would and _request():
+            _episode["requested"] = True
+            state.floor_auto_requested = getattr(state, "floor_auto_requested", 0) + 1
+        mode = "request" if _episode["requested"] else "tap"
+        _log(f"[FLOOR_AUTO] floor Auto is off: {mode}"
+             + ("" if _episode["requested"] else
+                f" (would request an urgent floor check: {'yes' if would else 'no, floor_manager is off'})"), "TXT")
+        _journal({"ts": now, "stage": "floor_auto", "event": "off", "would_request": would,
+                  "mode": mode, "setting": wanted})
+    if not _episode["requested"] or _episode["tapped"]:
+        return False
+    if now - _episode["since"] >= REQUEST_GRACE_S or not _manager_runs():
+        _log(f"[FLOOR_AUTO] the requested floor check did not switch Auto on within "
+             f"{REQUEST_GRACE_S:.0f} s -> the guard taps", "FULL")
+        return False
+    return True
+
+
+def _on_seen(now, by=""):
+    """Auto reads on: close the episode and record how long it was off."""
+    global _episode
+    episode, _episode = _episode, None
+    if episode is None:
+        return
+    if not by:
+        by = "request" if episode["requested"] and not episode["tapped"] else "other"
+    after = round(max(0.0, now - episode["since"]), 2)
+    _log(f"[FLOOR_AUTO] floor Auto on again after {after:.1f} s (by {by})", "TXT")
+    _journal({"ts": now, "stage": "floor_auto", "event": "on", "after_s": after, "by": by,
+              "would_request": episode["would_request"], "requested": episode["requested"]})
 
 
 def wake():
-    """Check now (a star-buff park ended: floors.release_buff_park). While
+    """Check now (a star-buff park ended: floor_buffs.release_buff_park). While
     the action lock is busy the check retries every WAKE_RETRY_S for
     WAKE_WINDOW_S instead of the usual cadence."""
     global _urgent_until, _wake_ts
@@ -64,15 +150,15 @@ def _log(msg: str, level: str = "TXT"):
 
 
 def _reader():
-    from features import smart_craft  # owns the toggle reader and floor templates
-    return smart_craft
+    from features import screen_readers  # owns the toggle reader and template
+    return screen_readers
 
 
 def _read(img):
     """(on: True/False/None, tap position) for a color frame."""
     if img is None:
         return None, None
-    return _reader()._auto_state(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+    return _reader().floor_auto_state(img, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
 
 
 def restore_target_once() -> bool:
@@ -101,8 +187,7 @@ def restore_target_once() -> bool:
     global _target_restored
     if _target_restored:
         return False
-    if getattr(state, "smart_craft_trip", None) \
-            or getattr(state, "automation_paused", False):
+    if getattr(state, "automation_paused", False):
         return False
     settled = True
     try:
@@ -121,11 +206,9 @@ def _blocked() -> str:
     # Pure read (audit B7): the saved target is restored by
     # `restore_target_once`, from `check_once` and the star step, not from
     # this predicate.
-    # Review follow-up 1 (Muse M4): trip and pause outrank the claim hold, so
-    # the reverse shadow sees the real reason and never reports a trip/pause
-    # as a floor claim.
-    if getattr(state, "smart_craft_trip", None):
-        return "floor trip active"
+    # Review follow-up 1 (Muse M4): the pause outranks the claim hold, so the
+    # reverse shadow sees the real reason and never reports a pause as a floor
+    # claim.
     if getattr(state, "automation_paused", False):
         return "automation paused"
     # Phase 4b: one value from the floor actuator. The legacy star, contract
@@ -142,12 +225,21 @@ def _blocked() -> str:
 _last_result = None
 
 
+def _held() -> str:
+    """The floor is held (or paused): Auto off is wanted now, so an open
+    "Auto is off" episode is over without a result."""
+    global _episode
+    _episode = None
+    return "blocked"
+
+
 def check_once() -> str:
-    """One check. Returns on | unknown | blocked | busy | restored | failed | no_game."""
+    """One check. Returns on | unknown | blocked | busy | requested | restored | failed | no_game."""
     if not is_game_running():
         return "no_game"
-    if _blocked() and not getattr(state, "star_floor_active", False):
-        return "blocked"
+    from features import floor_view
+    if _blocked() and not floor_view.star_active():
+        return _held()
     restore_target_once()
     interval = float(getattr(s, "FLOOR_AUTO_CHECK_INTERVAL_S", 5.0))
     if time.time() < _urgent_until and _wake_ts:
@@ -159,21 +251,29 @@ def check_once() -> str:
     if img is None:
         return "unknown (no frame)"
     if _blocked():
-        return "blocked"
+        return _held()
     on, _pos = _read(img)
     if on is not False:
+        if on:
+            _on_seen(time.time())
         return "on" if on else "unknown (toggle not visible)"
+    if _off_seen(time.time()):
+        return "requested"
     lock = state.ingame_action_lock
     if not lock.acquire(blocking=False):
         return "busy"
     try:
         reason = _blocked()  # a trip may have started while we looked
         if reason:
-            return "blocked"
+            return _held()
         img, _w, _h = get_screen(_SLOT, max_age=0.0, force=True, color=True)
         on, pos = _read(img)
         if on is not False:
+            if on:
+                _on_seen(time.time())
             return "on" if on else "unknown"
+        if _episode is not None:
+            _episode["tapped"] = True
         _log(f"[FLOOR_AUTO] floor Auto is off -> switching it on at {pos}", "FULL")
         if not tap(int(pos[0]), int(pos[1]), jitter=3):
             _log("[FLOOR_AUTO] tap failed", "FULL")
@@ -194,6 +294,7 @@ def check_once() -> str:
         if on:
             state.floor_auto_restored = getattr(state, "floor_auto_restored", 0) + 1
             _log("[FLOOR_AUTO] floor Auto is on again", "FULL")
+            _on_seen(time.time(), by="tap")
             return "restored"
         _log(f"[FLOOR_AUTO] floor Auto still not on after the tap (read: {on})", "FULL")
         return "failed"
@@ -220,8 +321,8 @@ def _worker():
                     _last_result = label
                 if result in ("on", "restored"):
                     _urgent_until = 0.0
-                elif time.time() < _urgent_until:
-                    interval = WAKE_RETRY_S   # woken: busy lock, a menu over the toggle
+                elif time.time() < _urgent_until or result == "requested":
+                    interval = WAKE_RETRY_S   # woken: busy lock, a menu over the toggle; or a run is on its way
                 if result == "busy":
                     interval = min(interval, 10.0)
                 elif result == "failed":

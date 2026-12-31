@@ -1,7 +1,7 @@
 # Transmute stats: do the Transmuter pulses mark the rocks?
 
 Owner 2026-12-28: "Create a reusable mechanism that can be turned on and collect
-stats." The pulse (`TRANSMUTE_HOLD` pulse, [PULSE_CLICKS.md](PULSE_CLICKS.md))
+stats." The pulse (a combo row's Transmuter pulse, [PULSE_CLICKS.md](PULSE_CLICKS.md))
 taps Fire so that the Transmuter lands just before the auto-fire Plenty. The
 bot's log only counts the taps it sent. This counts what they did.
 
@@ -26,6 +26,50 @@ open, for the timings `react` and `phase`. It adds what was sent and why not: ma
 set, delays (median, p95 of the last 50) and the reason a set missed a mark ("no tap:
 late", "tap early", "died before Plenty", ...). `report --by mode` compares the timings.
 A `[PULSE]` line warns once when fewer than half the sets of 3 minutes got both marks.
+
+**The floor's times** (2026-12-29) are in the same lines, also with prediction off and for
+`phase` while `TRANSMUTE_STATS` is on. Times in ms; a mean leaves out what is more than
+2.5 frames off the median.
+
+| Field | Holds |
+|---|---|
+| `period` | gaps between auto landings: mean `ms`, `n`, the `model`'s value, `frames` (histogram) |
+| `refill` | last death to the next set, after **tagged** sets only, the same way |
+| `life` | refill to death of tagged sets: mean and n |
+| `used` | what the reactive loop went by last: its `refill` estimate, `aim`, `repeat`, `predict` |
+| `second_taps` | gap to the Fire tap before it (20 ms steps) -> [taps, how many tagged the set] |
+| `early` | taps at the refill because the predicted one before them came too early |
+
+`report --by floor` ends with a table of model against measured; `!` marks a difference of
+more than a frame (17 ms). That is a sign that the model or `GAME_SPEED` is wrong for the
+floor: correct the model, do not rely on the loop's own adjustment.
+
+## Period and refill: the model and the data (2026-12-29)
+
+Means over all trials of 2026-12-28/29 (R: tagged sets, within 2.5 frames of the most
+common value):
+
+| Floors | Period, model | Period, measured (n) | R, model | R, measured (n) | R in frames |
+|---|---|---|---|---|---|
+| 39, 41 (3.36x) | 372 | 371.5 (239) | 286 | 284.3 (95) | 17 |
+| 78, 79, 81, 85, 87, 96 (3.36x) | 531.5 | 531.3 (4276) | 417 | 417.8 (2598) | 25, some 26 |
+| 84 (3.30x) | 541 | 541.8 (1735) | 425 | 426.2 (152) | 25 or 26 |
+| 89, 90 (3.36x) | 708.6 | 708.4 (2440) | 562 | 560.2 (1666) | 33 (39 %) or 34 (61 %) |
+
+- Period: 1.25 s / speed. **R = 0.819 x period - 18.5 ms**, about 1.02 s / speed - 18 ms
+  (`hold_phase.refill_s`), a line through these four points, at most 2 ms off. The
+  earlier rule, 1.0 s / speed, is 7-13 ms off on the outer floors. Not measured: 0.75x
+  floors of World 1 and 2, floors above 96.
+- Use means. Every value is a whole number of frames, so a median misleads: floor 41 gives
+  a median period of 367 ms, the mean is 372.
+- On floor 90 33 and 34 follow each other almost at random (1249 pairs).
+- `hold_phase.REFILL` (0.773 periods, floor 2) belongs to the older hold timing and is unchanged.
+
+**When a tap marks** (clips of floors 20, 84, 87, 90, 96): the icon shows on the very frame on which
+the Fire button goes dark, 36 of 36. A press that shows on the refill's own frame marks
+nothing: 0 of 9 on clips (floor 90 eight, floor 95 one). The trials fit that: of 67 on floors 87 and 90, 49 had no icon
+within 100 ms, and the other 18 match the second tap's icon 6 frames later. The button stays dark for 5-6
+frames after a 25 ms press, 10-11 after 100 ms, and hides the press of a second tap.
 
 | Command | Does |
 |---|---|
@@ -109,9 +153,9 @@ This is the "phase-shift risk" of [PULSE_CLICKS.md](PULSE_CLICKS.md).
 
 ## Timing trial, floor 84 (2026-12-28, 18:54-19:07)
 
-**Speed.** The next set comes 1.0 s / speed after the last death and the auto bomb
-lands every 1.25 s / speed. A set killed on the landing therefore leaves this
-window before the next one: 76 ms at 3.30x, 108 ms at 2.31x, 144 ms at 1.73x.
+**Speed.** The next set comes about 1.02 s / speed - 18 ms after the last death
+("Period and refill" above) and the auto bomb lands every 1.25 s / speed. A set killed on the landing therefore leaves this
+window before the next one: 87 ms at 3.30x, 116 ms at 2.31x, 149 ms at 1.73x.
 
 **Three arms, alternating every minute** (220 s each):
 

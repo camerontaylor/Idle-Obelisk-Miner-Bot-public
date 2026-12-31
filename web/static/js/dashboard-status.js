@@ -266,11 +266,6 @@ function nextScheduled(d){
     const rem=Math.max(0,Number(wf.next_remaining)||0);
     if(!next || rem<next.rem) next={name:wf.name||wf.slug||'workflow',rem,queued:false};
   }
-  const sc=d.smart_craft||{};
-  if(sc.enabled){
-    const rem=Math.max(0,Number(sc.next_check_remaining)||0);
-    if(!next || rem<next.rem) next={name:'Smart Craft',rem,queued:false};
-  }
   return next;
 }
 
@@ -403,7 +398,7 @@ function pauseTap(){
 }
 
 /* ============ WORKFLOWS: one unified list ============
-   Rows with triggers, joined by Stars and Smart Craft; rows without triggers
+   Rows with triggers, joined by Stars; rows without triggers
    fold under On demand. Row order is snapshotted at
    page load, when the Workflows tab is opened, or when the set of rows
    changes: on rows first, then off rows, saved order within each group (On
@@ -460,7 +455,6 @@ function _wfComputeOrder(d){
     if(wf && typeof wf==='object') base.set('wf:'+String(wf.slug), index++);
   }
   base.set('stars', index++);
-  base.set('smart', index++);
   const active=[], demand=[];
   for(const wf of list){
     if(!wf || typeof wf!=='object') continue;
@@ -468,7 +462,6 @@ function _wfComputeOrder(d){
     if(_wfHasTriggers(wf)) active.push(item); else demand.push(item);
   }
   active.push({key:'stars', on:!!((d&&d.star_catcher)||{}).enabled});
-  active.push({key:'smart', on:!!((d&&d.smart_craft)||{}).enabled});
   wfListMainOrder=active.map((item,order)=>({item,order}))
     .sort((a,b)=>(a.item.on===b.item.on?0:(a.item.on?-1:1))
       || (base.get(a.item.key)-base.get(b.item.key)) || (a.order-b.order))
@@ -497,7 +490,6 @@ function _wfRenderWorkflows(d){
   const activeSeen=new Set();
   for(const key of wfListMainOrder){
     if(key==='stars') activeParts.push(_starsRowHtml(d,now));
-    else if(key==='smart') activeParts.push(_smartCraftRowHtml(d,now));
     else if(key.startsWith('wf:')){
       const slug=key.slice(3), wf=activeMap.get(slug);
       if(wf){ activeParts.push(_workflowRowHtml(wf,{now,toggle:true,run:true,demand:false})); activeSeen.add(slug); }
@@ -664,7 +656,11 @@ function _workflowRowHtml(wf, opts){
   if(!on) classes.push('off');
   const name=esc(wf.name||wf.slug||'workflow');
   const controls=[];
-  if(opts.toggle) controls.push(_switchHtml(on,'wf_auto:'+wf.slug,'Auto for '+(wf.name||wf.slug),
+  /* A workflow whose switch is an activity has no second switch here: the row
+     shows the state and leads to the one control (docs/SIMPLIFY_PLAN.md section 3). */
+  const activity=opts.toggle&&typeof STRAT_WORKFLOW_ROWS!=='undefined'&&STRAT_WORKFLOW_ROWS[wf.slug];
+  if(activity) controls.push(`<button class="wf-policy${on?' on':''}" type="button" onclick="stratGoto(${jsArg(wf.slug)})" title="${esc(activity.name)} is switched ${esc(activity.where)}" aria-label="${esc(activity.name)}: ${on?'on':'off'}. Change it ${esc(activity.where)}">${on?'On':'Off'} &#x203A;</button>`);
+  else if(opts.toggle) controls.push(_switchHtml(on,'wf_auto:'+wf.slug,'Auto for '+(wf.name||wf.slug),
     'Auto for '+(wf.name||wf.slug)+': '+(on?'on (tap to switch off)':'off (tap to switch on)')));
   if(opts.run) controls.push(`<button class="btn warn wf-run" type="button" onclick="cmd(${jsArg('wf_run:'+wf.slug)})" title="Run once" aria-label="Run ${name} once">&#x25B6;&#xFE0E;</button>`);
   return `<div class="${classes.join(' ')}">
@@ -696,24 +692,6 @@ function _starsRowHtml(d, now){
     +`Taps: ${Number(st.taps)||0} \u00B7 skipped (other input): ${Number(st.skipped)||0}`;
   return _featureRowHtml({name:'Stars',on,command:'star_catcher_toggle',
     trigger:'on every frame',last,description:desc});
-}
-function _smartCraftRowHtml(d, now){
-  const sc=d.smart_craft||{}, on=!!sc.enabled;
-  let trigger='every '+fmtInterval(sc.interval_s==null?600:sc.interval_s);
-  if(on){
-    const rem=Math.max(0,Number(sc.next_check_remaining)||0);
-    trigger+=' \u00B7 next in '+(rem>0?fmtSec(rem):'now');
-  }
-  const ts=Number(sc.last_hit_ts)||0;
-  const hits=Number(sc.hits_today)||0;
-  const last=ts
-    ? `last: ${sc.status||'ran'}, ${fmtAgo(now-ts)} ago \u00B7 ${hits} today`
-    : `no cycle yet \u00B7 ${hits} today`;
-  const trip=sc.trip?'\nFloor trip '+sc.trip.origin+' \u2192 '+sc.trip.floor:'';
-  const desc=(sc.status?'Last cycle: '+sc.status:'No cycle yet')+trip
-    +`\nCrafted: ${Number(sc.crafted)||0} bars \u00B7 bought: ${Number(sc.bought)||0} upgrades`;
-  return _featureRowHtml({name:'Smart Craft',on,command:'smart_craft_toggle',
-    trigger,last,description:desc});
 }
 function updateWorkflows(d){
   const container=document.getElementById('wf-rows');

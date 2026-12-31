@@ -142,6 +142,27 @@ class StoreTest(_Files):
         # a Workshop cap grows with the statues, so it is no limit
         store.validate([{"upgrade": "workshop_w3_bomb_damage", "level": 32}])
 
+    def test_a_when_done_with_the_old_star_settings_loads_as_star_priority(self):
+        targets = store.validate([
+            {"upgrade": "omega_crit", "when_done": {"stars": {"STAR_PREFER_ZONE": "roman_or_w2w1"}}},
+            {"upgrade": "bar_output", "when_done": {"stars": {"STAR_SIGN": "orion"}}},
+            {"upgrade": "fuel_save_chance", "when_done": {"floors": {"STAR_PREFER_ZONE": "auto"}}},
+            {"upgrade": "gild_statues",
+             "when_done": {"stars": {"STAR_PREFER_ZONE": "deepest", "STAR_PRIORITY": ["cheapest"]}}},
+            {"upgrade": "rainbow_vein_chance", "when_done": {"stars": {"STAR_SIGN": "any", "STAR_CHASE_MAXED": True}}}])
+        self.assertEqual(targets[0]["when_done"],
+                         {"stars": {"STAR_PRIORITY": ["neon", "warfront", "industrial", "roman",
+                                                       "jungle", "valley", "beach", "deepsea", "w1"]}})
+        self.assertEqual(targets[1]["when_done"], {"stars": {"STAR_PRIORITY": ["orion", "target_veins"]}})
+        self.assertEqual(targets[2]["when_done"], {"stars": {"STAR_PRIORITY": ["target_veins"]}})
+        self.assertEqual(targets[3]["when_done"], {"stars": {"STAR_PRIORITY": ["cheapest"]}})
+        self.assertEqual(targets[4]["when_done"],
+                         {"stars": {"STAR_CHASE_MAXED": True, "STAR_PRIORITY": ["target_veins"]}})
+        # written through save and read back converted: the list stays usable
+        self.listed({"upgrade": "omega_crit", "when_done": {"stars": {"STAR_PREFER_ZONE": "deepest"}}})
+        self.assertEqual(store.load()[0]["when_done"], {"stars": {"STAR_PRIORITY": ["deepest"]}})
+        self.assertEqual(store.error(), "")
+
     def test_changes(self):
         self.listed({"upgrade": "omega_crit"}, {"upgrade": "bar_output"})
         store.add({"upgrade": "gild_statues"}, 0)
@@ -628,7 +649,7 @@ class ProgressTest(_Files):
         self.assertFalse((self.dir / "targets.before_upgrade_ids.json").exists())
 
     def test_when_done_runs_once_per_wanted_level(self):
-        setting = {"stars": {"STAR_PREFER_ZONE": "deepest"}}
+        setting = {"stars": {"STAR_PRIORITY": ["deepest"]}}
         self.listed({"upgrade": "gild_statues", "level": 2, "when_done": setting})
         targets.set_level("gild_statues", 1)
         self.assertFalse(targets.on_done_pending(target_queue.queue()[0]))
@@ -707,6 +728,24 @@ class ApiTest(_Files):
         self.assertEqual(store.load(), [{"upgrade": "bar_output"},
                                         {"upgrade": "omega_crit", "level": 7, "mode": "collect_only"}])
         self.assertEqual(targets.level_read("omega_crit"), 3)
+
+    def test_progress_takes_cost_amounts_the_page_read_cannot_give(self):
+        listed = next(t for t in store.load() if t["upgrade"] == "gild_statues")
+        name, n = target_queue.target_name(listed), len(target_queue.resolve(listed)["costs"])
+        given = [5.5e15] * n
+        self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"needs": given})[0], 200)
+        self.assertEqual(targets.stored_needs(name), given)
+        for bad in ([1.0] * (n + 1), [0] * n, ["5e15"] * n, [True] * n, [float("inf")] * n,
+                    [float("nan")] * n, 5):
+            self.assertEqual(self.call("put", "/api/targets/gild_statues/progress", {"needs": bad})[0], 400, bad)
+        self.assertEqual(targets.stored_needs(name), given)
+
+    def test_the_upgrades_page_reads_its_own_cost_and_takes_no_given_amount(self):
+        # Its stored entry is {level, bar_need, gold_need}: a given amount would replace it unused.
+        targets._note_upgrade_needs("omega_crit", 3, 7.0, 8.0)
+        before = targets._load()[targets.NEEDS_KEY]["omega_crit"]
+        self.assertEqual(self.call("put", "/api/targets/omega_crit/progress", {"needs": [5.5e15]})[0], 400)
+        self.assertEqual(targets._load()[targets.NEEDS_KEY]["omega_crit"], before)
 
     def test_only_a_saved_change_asks_for_a_pass_now(self):
         self.call("get", "/api/targets")

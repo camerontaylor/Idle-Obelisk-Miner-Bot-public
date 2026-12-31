@@ -107,15 +107,6 @@ def floor_xp(floor):
     return sum(share * by[_key(o)][1] for o, share in mix.items())
 
 
-def floor_hp(floor):
-    """Mean ore HP on a floor (wiki base HP, before health modifiers), None if unknown."""
-    mix = floor_ores(floor)
-    by = {_key(k): v for k, v in ORES.items()}
-    if not mix or any(_key(o) not in by for o in mix):
-        return None
-    return sum(share * by[_key(o)][0] for o, share in mix.items())
-
-
 def floor_mods(floor):
     """The modifiers of a floor's ores, e.g. ["Super crit+ only", "Damage -50%"]."""
     by = {_key(k): v for k, v in ORES.items()}
@@ -143,6 +134,20 @@ def speed_factor(floor):
 
 # Every factor a floor of the table can have.
 SPEED_FACTORS = (1.0, 0.75, 0.70, 0.525)
+
+
+_RECHARGE_MOD = re.compile(r"bomb recharge (\d*\.?\d+)x", re.I)
+
+
+def bomb_recharge_factor(floor):
+    """What the floor makes of the bomb recharge rate: the lowest "Bomb
+    recharge 0.40x" among its ores (Infernite on 67-68, Arcusite on 79-82),
+    1.0 without one. Like speed_factor, an ore counts on every floor it is
+    on, whatever its share. None: unknown floor."""
+    if floor is None or not floor_ores(floor):
+        return None
+    found = [float(m.group(1)) for m in map(_RECHARGE_MOD.search, floor_mods(floor)) if m]
+    return min(found, default=1.0)
 
 
 def floor_ores(floor):

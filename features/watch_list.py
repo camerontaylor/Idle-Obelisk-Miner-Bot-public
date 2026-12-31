@@ -24,8 +24,9 @@ _LIST = None
 def _build():
     from core import game_state
     from features import (arch_crosshairs_fast, buff_zone, catcher, challenges, detect_floor, detect_level,
-                          drone_pause, floors, founders, freebies, lootbug, notices,
-                          resource_panel, stars)
+                          drone_pause, floors, founders, freebies, game_data, hud_record, lootbug,
+                          notices, resource_panel, stars)
+    from features import floor_buffs
     W = host.Watcher
     return [
         W("game_running", game_state.check, every_s=1.5, needs_mine=False,
@@ -38,15 +39,17 @@ def _build():
           says="star sign rotated"),
         W("floor_look", detect_floor.floor_look, every_s=1,
           says="checks the mine picture for the floor"),
-        W("level", detect_level.level_detect, every_s=5,
+        W("level", detect_level.level_detect, every_s=1,
           says="records the HUD level and feeds the run tracker"),
+        W("hud_balances", game_data.hud_detect, every_s=1,
+          says="records gold, gems and XP"),
         W("prestige_level", detect_level.prestige_level_detect, every_s=5,
           says="level reached the prestige target"),
         W("star_buff_start", buff_zone.star_buff_start_detect, every_s=0,
           says="star buff started"),
         W("star_buff_over", buff_zone.star_buff_over_detect, every_s=0,
           says="star buff ended, parked or not"),
-        W("star_buff_end", floors.star_buff_end_detect, every_s=0,
+        W("star_buff_end", floor_buffs.star_buff_end_detect, every_s=0,
           says="star buff ended"),
         W("exp_buff", buff_zone.exp_buff_detect, every_s=0,
           says="Exp buff started"),
@@ -55,11 +58,13 @@ def _build():
         W("starburst_buff", buff_zone.starburst_detect, every_s=0,
           says="Starburst buff changed"),
         W("resource_panel", resource_panel.log_detect, every_s=0,
-          says="resource gains on the panel"),
+          says="records the resource totals on the panel"),
         W("buff_zone_capture", buff_zone.capture_detect, every_s=1,
           says="buff column captured for learning"),
         W("drone_pause", drone_pause.detect, every_s=2,
           says="drone pause mode changed"),
+        W("hud_record", hud_record.detect, every_s=hud_record.EVERY_S,
+          says="auto-fire slot, bomb counts and drone toggles recorded"),
         W("super_star_log", catcher.super_star_detect, every_s=2,
           says="super star on the mine"),
         W("rainbow", catcher.rainbow_detect, every_s=2,

@@ -47,10 +47,11 @@ plan starts without anyone watching for it.
 """
 import copy
 import json
-import os
+import math
 import threading
 import time
 from contextlib import contextmanager
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import cv2
@@ -58,11 +59,15 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import screens
+from config.json_store import atomic_write_json
 from core import scrollbar
 from core.digit_reader import read_gold
 from core.poll import poll_frames
 from core.scroll import scroll
 from features import floors, ore_map, ui_nav
+from features import floor_slot
+from features import floor_panel
 from game import upgrade_catalog as catalog
 
 # None: under settings.TEMP_DIR (temp/targets.json, temp/targets/ live; a
@@ -81,8 +86,8 @@ def _crops_dir():
 _CROPS_KEEP = 30
 MISSING_ROW_BACKOFF_S = 1800
 
-CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
-CLOSE_ROI = (405, 1471, 658, 1546)
+CLOSE_TPL = screens.CLOSE_TPL
+CLOSE_ROI = screens.CLOSE_ROI
 MENU_TPL = "workflows/menu/main_menu_tpl.png"
 MENU_ROI = (350, 1470, 550, 1560)
 TILES = {"workshop": "workflows/menu/permanent/workshop_tpl.png",
@@ -128,7 +133,7 @@ LAYOUTS = {
     # (708,665); six cost boxes in two columns, anchored on the gem icon
     # (365,739) like the gild. Order here: veins, the four bars (left/right,
     # top row first), gems - veins first so the `veins` farm rule (cost 0)
-    # applies.
+    # applies. "Build Statue" (World 3) is the same panel further down the list.
     "construct_platinize": {"buy": (708, -74), "level": None, "gone_ok": False,
                             "costs": [(130, -14, 300, 16), (130, -167, 300, -137), (393, -167, 560, -137),
                                       (130, -89, 300, -59), (393, -89, 560, -59), (393, -14, 500, 16)],
@@ -165,6 +170,13 @@ WORKSHOP_SCROLL_AREA = (850, 250, 900, 1350)
 WORKSHOP_TOP_DRAGS = 12             # one drag moves the thumb ~146 px, the whole track is ~8
 WORKSHOP_SCAN_DRAGS = 6             # then down the rows, 650 px each
 WORKSHOP_ROW_Y = (220, 1378)        # label y with the level box and the Buy button both in view
+# Statues tab: also one long list that keeps its scroll, the World 1 grid first,
+# the World 3 panel ~1700 px down (2026-12-28; the thumb moves 1 px per ~3.5 px).
+STATUES_TRACK = (104, 1360)
+STATUES_AT_TOP = 115
+STATUES_ROW_Y = (280, 1340)         # gem icon y with the cost boxes above it and Buy in view
+LIST_VIEWS = {"workshop": (WORKSHOP_TRACK, WORKSHOP_AT_TOP, WORKSHOP_ROW_Y),
+              "construct_platinize": (STATUES_TRACK, STATUES_AT_TOP, STATUES_ROW_Y)}
 LIT_MIN_RED = 125      # Buy mean red: lit 164, dark 83-89 (2026-12-03 frames)
 
 # Page `upgrades` (owner 2026-12-16, docs/UPGRADE_TARGETS.md): a run upgrade
@@ -414,32 +426,6 @@ def is_collected(name):
     is off. It holds nothing, only looks, and the next target farms meanwhile
     (owner 2026-12-19)."""
     return name in _collected
-
-
-def saving():
-    """Why the Plenty/Transmuter slot looks the way it does, "" when there is
-    nothing to say (owner 2026-12-04): a target is armed, or the targets are
-    switched on with bars still to farm.
-
-    Since owner 2026-12-27 the armed case is a report, not a rule: the auto-fire
-    table no longer holds charges back for it (`bomb_policy.target_banks_charges`).
-    The string is still produced because the dashboard and the journal show it
-    as the reason beside the slot."""
-    armed = armed_name()
-    if armed:
-        return f"target {armed} armed"
-    from features.policy import strategy as policy
-    if "target_farm" not in policy.current().activities:
-        return ""
-    from features import target_queue
-    try:
-        queue = target_queue.queue()
-    except Exception:
-        return "target_upgrade on"
-    for cfg in queue:
-        if cfg["farm"] and not target_done(cfg):
-            return f"saving for {cfg['name']}"
-    return ""
 
 
 def holding_prestige():
@@ -746,9 +732,8 @@ def _load():
 def _save(data):
     path = _progress_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1))
-    os.replace(tmp, path)
+    atomic_write_json(path, data, indent=1, ensure_ascii=True,
+                      trailing_newline=False, allow_nan=True)
 
 
 @contextmanager
@@ -893,7 +878,9 @@ def read_needs(img_bgr, row, page):
             colour = met[i] if i < len(met) else None
             if colour is not None and (have >= amount) != bool(colour):
                 continue
-            if best is None or len(text) > best[0]:
+            # Same length: the wider box wins. A cut last glyph can read as another
+            # one (2026-12-28: "5.500e6" as "5.500e8" with half the 6 outside).
+            if best is None or len(text) >= best[0]:
                 best = (len(text), amount, need_s.isdigit())
         out.append(best[1] if best and not (best[2] and best[0] < cut) else None)
     return out
@@ -920,6 +907,19 @@ def _two_line_need(img_bgr, box, colour):
     return need
 
 
+def _read_needs_quietly(img, row, page):
+    """read_needs, or [] when it fails: the amounts are extra evidence only."""
+    try:
+        return read_needs(img, row, page)
+    except Exception:
+        return []
+
+
+def _needs_moved(before, after):
+    """True when a cost read on both frames asks for another amount."""
+    return any(a and b and abs(a - b) > 1e-6 * max(a, b) for a, b in zip(before, after))
+
+
 def _note_entry(key, name, entry):
     """Keep a page read (NEEDS_KEY, BAR_READ_KEY) for `name`. An unchanged,
     still valid one is left alone; a read after a prestige renews its time."""
@@ -932,7 +932,37 @@ def _note_entry(key, name, entry):
 
 
 def _note_needs(name, needs):
-    _note_entry(NEEDS_KEY, name, {"bought": level_of(name), "needs": list(needs)})
+    """Keep the amounts a page read gave for `name`, with the ones given by hand
+    for the same level. One transaction: a give_needs between a read and its
+    write would otherwise be lost, or a taken-back amount restored."""
+    from features import game_data
+    with _editing() as data:
+        section = _section(data, NEEDS_KEY)
+        old = section.get(name) if isinstance(section.get(name), dict) else {}
+        entry = {"bought": level_of(name), "needs": list(needs)}
+        if isinstance(old.get("given"), list) and old.get("bought") == entry["bought"]:
+            entry["given"] = list(old["given"])
+        if game_data.after_prestige(old.get("ts")) and all(old.get(k) == v for k, v in entry.items()):
+            return
+        section[name] = {**entry, "ts": round(time.time())}
+
+
+def give_needs(name, amounts):
+    """Owner 2026-12-30: cost amounts the page read cannot give. The game draws
+    a long amount into the percentage after it ("5.500e15" and "(0.89%)" share
+    the last digit), so the read leaves that cost empty. A given amount fills an
+    empty cost only: an amount read off the page wins. It stays with the level
+    (a purchase drops it) and through page reads and prestiges; `None` leaves a
+    cost to the reader, an empty list takes them all back."""
+    amounts = [None if v is None else float(v) for v in amounts]
+    with _editing() as data:
+        old = _section(data, NEEDS_KEY).get(name)
+        keep = old if isinstance(old, dict) and old.get("bought") == level_of(name) else {}
+        entry = {"bought": level_of(name), "needs": keep.get("needs") or [None] * len(amounts),
+                 "ts": keep.get("ts") or round(time.time())}
+        if any(v is not None for v in amounts):
+            entry["given"] = amounts
+        _section(data, NEEDS_KEY)[name] = entry
 
 
 def stored_needs(name):
@@ -947,8 +977,10 @@ def stored_needs(name):
     from features import game_data
     if not game_data.after_prestige(entry.get("ts")):
         return None      # owner 2026-12-19: read before the last prestige = missing
+    given = entry.get("given") if isinstance(entry.get("given"), list) else []
+    needs = [v if v is not None or i >= len(given) else given[i] for i, v in enumerate(entry["needs"])]
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-            for v in entry["needs"]]
+            for v in needs]
 
 
 def data_progress(cfg, max_age_s, now=None):
@@ -1385,24 +1417,26 @@ def _monument_view(screen, sleep, img, tpl, label_dy=0):
     return img
 
 
-def _workshop_view(screen, sleep, img, tpl, label_dy=0):
-    """Scroll the Workshop until the target's row is in view: to the top of the
-    list, then down its rows. Returns (frame, status): status "" when the row
+def _list_view(screen, sleep, img, tpl, page, label_dy=0):
+    """Scroll a LIST_VIEWS page until the target's row is in view: to the top of
+    the list, then down its rows. Returns (frame, status): status "" when the row
     is there and the list stands still, "row not found on the page" when the
     rows were searched from the top, else SCAN_INCOMPLETE (the list position
     is unknown, which says nothing about the row)."""
+    track, top_y, (row_min, row_max) = LIST_VIEWS[page]
+
     def row_y(frame):
-        row = read_row(frame, tpl, "workshop", label_dy)
-        return row["cy"] if row and WORKSHOP_ROW_Y[0] <= row["cy"] <= WORKSHOP_ROW_Y[1] else None
+        row = read_row(frame, tpl, page, label_dy)
+        return row["cy"] if row and row_min <= row["cy"] <= row_max else None
 
     if row_y(img) is not None:
         return img, ""
     at_top, drags = False, 0
     for _ in range(WORKSHOP_TOP_DRAGS + WORKSHOP_SCAN_DRAGS + 1):
-        thumb = scrollbar.thumb(img, WORKSHOP_TRACK)
+        thumb = scrollbar.thumb(img, track)
         if thumb is None:
             return img, SCAN_INCOMPLETE       # covered, or not the list: no drag
-        if not at_top and thumb[0] <= WORKSHOP_AT_TOP:
+        if not at_top and thumb[0] <= top_y:
             at_top, drags = True, 0
         if drags >= (WORKSHOP_SCAN_DRAGS if at_top else WORKSHOP_TOP_DRAGS):
             break
@@ -1444,8 +1478,8 @@ def check_page(screen, tap, sleep, log, cfg):
     if img is None:
         return "page did not open", None, False
     try:
-        if page == "workshop":
-            img, missing = _workshop_view(screen, sleep, img, tpl, cfg.get("label_dy", 0))
+        if page in LIST_VIEWS:
+            img, missing = _list_view(screen, sleep, img, tpl, page, cfg.get("label_dy", 0))
             if missing:
                 if img is not None:
                     _save_missing(name, img)
@@ -1473,6 +1507,7 @@ def check_page(screen, tap, sleep, log, cfg):
         if lay["level"]:
             x1, y1, x2, y2 = lay["level"]
             before = _gray(img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
+        needs_before = _read_needs_quietly(img, row, page)
         tap(*row["buy"])
         # 2026-12-14: poll for the purchase showing (button dark, or the two-tap
         # arm); the 1.0 s wait is the timeout. Only a positive read of the new
@@ -1514,6 +1549,14 @@ def check_page(screen, tap, sleep, log, cfg):
             x1, y1, x2, y2 = lay["level"]
             now = _gray(after_img)[row["cy"] + y1:row["cy"] + y2, x1:x2].astype(int)
             changed = now.shape == before.shape and float(np.abs(now - before).mean()) > 3.0
+        if not changed and before is None and after is not None:
+            # No level box (Statues, Research, Monuments): with resources for the
+            # next one too, Buy stays lit after a purchase and it went uncounted,
+            # so the next check bought again (CodeRabbit, PR #279). The panel
+            # then asks for the next level's amounts: a cost read on both frames
+            # that differs is the purchase. The "have" side is not compared, it
+            # moves while the bot mines.
+            changed = _needs_moved(needs_before, _read_needs_quietly(after_img, after, page))
         if not changed:
             return "Buy tapped, no visible change", row, False
         count = _add_bought(name)
@@ -1660,13 +1703,29 @@ def _scan_upgrades_row(screen, sleep, library, name, cancelled=None):
 
 
 def _fmt_amount(value):
-    """Log number like the game's cost line: 9.9e9, 2.39e9, 6.85e11."""
-    if value is None:
-        return "?"
+    """Amount the way the game and the dashboard (fmtGame) write it: engineering
+    notation, exponent a multiple of 3, three digits: 9.90e9, 685e9, 13.6e12, 79275."""
     try:
-        return f"{float(value):.3g}".replace("e+0", "e").replace("e+", "e").replace("e-0", "e-")
+        number = float(value)
     except (TypeError, ValueError):
         return "?"
+    if not math.isfinite(number):
+        return "?"
+    if abs(number) < 1e5:
+        return str(round(number))
+    exp = math.floor(math.log10(abs(number)) / 3) * 3
+    mantissa = _three_digits(number / 10 ** exp)
+    if abs(mantissa) >= 1000:                           # 999.6e3 rounds up to 1.00e6
+        exp += 3
+        mantissa = _three_digits(number / 10 ** exp)
+    return f"{mantissa:.{2 - mantissa.adjusted()}f}e{exp}"
+
+
+def _three_digits(value):
+    """Three significant digits, a tie rounded away from zero as JavaScript's
+    toPrecision does (1.125 -> 1.13; Python's own formatting gives 1.12)."""
+    exact = Decimal(value)
+    return exact.quantize(Decimal(1).scaleb(exact.adjusted() - 2), rounding=ROUND_HALF_UP)
 
 
 def _cost_met(have, need):
@@ -1920,7 +1979,7 @@ def _read_charges(img):
     if not floors._found(gray, floors.EXP_BOMB, floors.BOMB_ROI, 0.85)["found"]:
         return
     for n in ("plenty", "transmuter"):
-        c = floors._bomb_count(img, n)
+        c = floor_slot._bomb_count(img, n)
         if c is not None:
             _charges[n] = c
 
@@ -1933,21 +1992,21 @@ def move_to(screen, tap, sleep, floor):
         return "floor panel did not open"
     from game.zones import world_of, world_offset
     world = world_of(floor)
-    tap(*floors.WORLD_TABS[world - 1])
+    tap(*floor_panel.WORLD_TABS[world - 1])
     # 2026-12-14: poll for the tab's floor buttons (0.8 s in all before). The
     # requested world must be the selected tab: on the transition the other
     # world's buttons are still drawn, and panel_current_floor then reads a
     # floor of that world (review).
-    img, _ = poll_frames(screen, lambda im: floors.panel_world(im) == world and floors.world_has_floors(im),
+    img, _ = poll_frames(screen, lambda im: floor_panel.panel_world(im) == world and floor_panel.world_has_floors(im),
                          0.8, sleep=sleep)
-    current = floors.panel_current_floor(img) if img is not None else None
+    current = floor_panel.panel_current_floor(img) if img is not None else None
     if current is not None:
         floors._note_panel(img)
     if current == floor:
         tap(*floors.PANEL_CLOSE)
         poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 0.5, sleep=sleep)
         return f"on floor {floor}"
-    tap(*floors.floor_button(floor - world_offset(world)))
+    tap(*floor_panel.floor_button(floor - world_offset(world)))
     poll_frames(screen, lambda im: floors.on_mine(_gray(im)), 1.5, sleep=sleep)
     floors._note_move(floor)
     return f"moved to floor {floor} (was {current})"
@@ -2053,7 +2112,7 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
     floor = ore_map.best_floor(ores)
     if floor is None:
         return f"armed; no floor known for {ores}"
-    if floors._max_floor is None:
+    if floors.S._max_floor is None:
         # After a restart: the run's deepest floor survives in econ (2026-12-18:
         # the floor 61 challenge waited to "climb" while star following parked
         # the miner on floor 41, so it never got there).
@@ -2061,11 +2120,11 @@ def challenge_tick(screen, tap, sleep, log, cfg, yielded=""):
             floors.sync_max_floor(log)
         except Exception:
             pass
-    reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
+    reached = max(floors.S._max_floor or 0, int(_load().get("_farm_floor") or 0))
     if reached < floor:
         state.target_floor = None
         clear_claim()          # floor Auto must be free to climb
-        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor {floor} for {ores} not reached)"
+        return f"armed; climbing (deepest floor {floors.S._max_floor}, farm floor {floor} for {ores} not reached)"
     if floor != getattr(state, "target_floor", None):
         _last_check = time.time()
         state.target_floor = floor
@@ -2143,7 +2202,7 @@ def _arm_gate(screen, sleep, log, cfg):
         # re-armed and reopened Construct every ~70 s. Wait for the next check.
         return f"waiting (next look in {left} s)"
     if cfg.get("arm_floor"):
-        deepest = floors._max_floor
+        deepest = floors.S._max_floor
         if deepest is None:
             try:
                 deepest = floors.sync_max_floor(log)
@@ -2219,13 +2278,13 @@ def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
     while it is not reached yet."""
     # The saved farm floor was reached in this run (a prestige clears it);
     # after a restart _max_floor is unknown until the floor panel is read.
-    reached = max(floors._max_floor or 0, int(_load().get("_farm_floor") or 0))
-    if floor is not None and reached < floor and floors._world1_done \
-            and time.time() - floors._floor_checked >= 60:
+    reached = max(floors.S._max_floor or 0, int(_load().get("_farm_floor") or 0))
+    if floor is not None and reached < floor and floors.S._world1_done \
+            and time.time() - floors.S._floor_checked >= 60:
         # The auto-fire step stops reading the deepest floor after World 1;
         # a World 2 farm floor needs it (the panel opens on the current world).
         floors._read_max_floor(screen, tap, sleep, log)
-        reached = floors._max_floor or 0
+        reached = floors.S._max_floor or 0
     name = cfg["name"]
     if floor is None or reached < floor:
         if cfg.get("skip_unreached"):
@@ -2233,11 +2292,11 @@ def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
             # target farms meanwhile (waiting_nonbar frees the queue).
             release(log, f"{name}: farm floor for {wanted} not open")
             _blocked_until[name] = time.time() + cfg["check_every_s"]
-            return f"skipped: farm floor for {wanted} not open (deepest floor {floors._max_floor})"
+            return f"skipped: farm floor for {wanted} not open (deepest floor {floors.S._max_floor})"
         state.target_floor = None
         state.target_veins = ""
         clear_claim()          # floor Auto must be free to climb
-        return f"armed; climbing (deepest floor {floors._max_floor}, farm floor for {wanted} not reached)"
+        return f"armed; climbing (deepest floor {floors.S._max_floor}, farm floor for {wanted} not reached)"
     state.target_veins = veins
     if floor != getattr(state, "target_floor", None):
         state.target_floor = floor

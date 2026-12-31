@@ -1,4 +1,4 @@
-"""The eight activities and their claim memory (phase 4a, design section 6).
+"""The seven activities and their claim memory (phase 4a, design section 6).
 
 Pure unit tests: no settings store, no ADB, no game. `tests/test_policy_facts.py`
 covers the facts; this file pins each activity, the owner's priorities and the
@@ -12,26 +12,21 @@ from config import strategies
 from features.beliefs import Belief
 from features.policy import activities
 from features.policy import strategy as ps
+from tests import legacy_modes
 
 NOW = 1000.0
-CFG = {"excess": 1050, "excess_range": 100, "destruct_floor": 60, "destruct_min": 50,
-       "star_max_floor": 60, "star_prefer": None, "star_zone": None,
-       "resource_bombs": True, "resource_min": None,
-       "chain_floor": 60, "mine_holds": False, "mine_holds_bomb_min": 300,
-       "transmute_hold": "off", "transmute_hold_force": "off", "exp_buff_autofire": True,
-       "deepest_floor": 40, "star_exp_min_floor": 25, "veinmorph_min_floor": 0,
-       "tiers": None, "climb_floor": 48, "deep_hold_floor": 0, "delve_hold_s": 45.0,
-       "vein_excess": False, "vein_yield": False}
+CFG = {"star_max_floor": 60, "star_priority": (), "climb_floor": 48,
+       "delve_hold_s": 45.0}
 
 
-def deep(activities_set=None, floor_mode="delve_stars", prestige="never"):
-    return ps.Strategy(name="deep",
-                       prestige=ps.Prestige(rule=prestige),
-                       floor_mode=floor_mode,
-                       activities=frozenset(activities_set if activities_set is not None else
-                                            {"target_farm", "delve", "star_park",
-                                             "star_follow", "vein_spend"}),
-                       bombs=ps.Bombs(order=strategies.DEEP_BOMB_ORDER))
+def deep(activities_set=None, floor_mode="delve_stars", prestige="never", hold_floor=0):
+    """A deep-run record for a situation named by an old floor mode
+    (tests/legacy_modes.py): the mode's parameters, with the activities it
+    vetoed taken out."""
+    return legacy_modes.strategy(
+        floor_mode, activities_set if activities_set is not None else
+        {"target_farm", "delve", "star_park", "star_follow"},
+        prestige=prestige, hold_floor=hold_floor)
 
 
 def belief(value, exact=True):
@@ -43,11 +38,11 @@ def make(floor=30, exact=True, applied="plenty", strategy=None, cfg=None,
     b = {
         "floor": belief(floor, exact), "floor_guess": belief(floor if exact else None),
         "applied": belief(applied), "automation_paused": belief(False),
-        "smart_craft_trip": belief(False), "star_floor_active": belief(False),
+        "star_floor_active": belief(False),
         "parked_floor": belief(None), "parked_final": belief(False),
         "target_hold": belief(""), "target_floor": belief(None),
         "target_veins": belief(""), "target_ore": belief(False),
-        "target_armed": belief(""), "saving": belief(""),
+        "target_armed": belief(""),
         "delve_live": belief(False),
         "floor_hold_until": belief(0.0), "exp_buff": belief(False),
         "star_buff": belief(False), "prestige_running": belief(False),
@@ -120,66 +115,54 @@ class StarParkOutranksTargetTest(unittest.TestCase):
         self.assertEqual((c.activity, c.floor), ("target_farm", 18))
 
     def test_a_yielded_target_drops_the_claim_not_the_armed_state(self):
-        b = make(floor=62, star_floors=(55, 59), cfg={"vein_excess": True, "vein_yield": True})
+        b = make(floor=62, star_floors=(55, 59))
         b["target_hold"] = belief("")          # targets.yield_floor()
         b["target_floor"] = belief(None)
         b["target_armed"] = belief("Jungle")   # still armed: prestige held
         self.assertIsNone(called("target_farm", b))
-        self.assertEqual(claim(b).activity, "vein_spend")
+        self.assertEqual(claim(b).activity, "star_follow")
         self.assertEqual(b["target_armed"].value, "Jungle")
 
 
-class VeinSpendTest(unittest.TestCase):
+class StarPickTest(unittest.TestCase):
     def test_the_star_floor_is_the_one_the_live_picker_would_choose(self):
         from features.floors import pick_sign
-        zone = ((1, 8), (55, 60))          # STAR_PREFER_ZONE valley+stone
+        zone = ("valley", "stone")
         for star_floors in ((5, 20, 58), (5, 20), (20,)):
             with self.subTest(star_floors=star_floors):
                 b = make(floor=40, star_floors=star_floors)
                 b["strategy"] = belief(deep().as_dict())
                 params = activities.params_from(
                     b["strategy"].value,
-                    {**b, "cfg": belief({**CFG, "star_zone": zone})})
+                    {**b, "cfg": belief({**CFG, "star_priority": zone})})
                 self.assertEqual(activities._pick_star(params, 1),
                                  pick_sign(sorted(star_floors), zone))
 
-    def test_the_veinmorpher_uses_the_vein_preference_not_the_star_zone(self):
-        # happybot: floors.vein_prefer() is every floor, while the star zone
-        # stays the configured one. The spend must follow the former.
-        b = make(floor=40, star_floors=(60, 20))
-        b["strategy"] = belief(deep(floor_mode="happybot").as_dict())
-        params = activities.params_from(
-            b["strategy"].value,
-            {**b, "cfg": belief({**CFG, "star_zone": ((1, 8),),
-                                 "star_prefer": (1, 10 ** 6)})})
-        self.assertEqual(activities._pick_star(params, 1, prefer=params.vein_prefer), 60)
-
-    def test_excess_veinmorpher_moves_to_a_star_floor_when_the_held_floor_has_no_veins(self):
-        b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
-                 cfg={"vein_excess": True, "star_max_floor": 60})
-        c = claim(b)
-        self.assertEqual((c.activity, c.floor), ("vein_spend", 59))
-
-    def test_no_detour_where_the_veinmorpher_can_already_fire(self):
-        b = make(floor=55, star_floors=(55, 59), veinmorph=1200,
-                 cfg={"vein_excess": True, "star_max_floor": 60})
-        self.assertIsNone(called("vein_spend", b))
-        self.assertEqual(claim(b).activity, "star_follow")
-        self.assertEqual(claim(b).floor, 59)
-
-    def test_no_claim_below_excess(self):
-        b = make(floor=62, star_floors=(55, 59), veinmorph=300,
-                 cfg={"vein_excess": False, "star_max_floor": 60})
-        self.assertIsNone(called("vein_spend", b))
-
 
 class StarFollowTest(unittest.TestCase):
-    def test_stars_follow_in_delve_stars_only_while_delve_is_not_live(self):
-        b = make(floor=30, star_floors=(20, 24))
-        self.assertEqual(claim(b).activity, "star_follow")
-        b["delve_live"] = belief(True)
-        self.assertIsNone(called("star_follow", b))
-        self.assertEqual(claim(b).activity, "delve")
+    def test_delve_stars_and_veinmorph_are_plain_star_following(self):
+        """Both modes follow a known star floor from floor 1, whatever the
+        Veinmorpher stock is and also while Deep Delve is live; star following
+        ranks above delve."""
+        for mode in ("delve_stars", "veinmorph"):
+            for veinmorph in (0, 1200):
+                with self.subTest(mode=mode, veinmorph=veinmorph):
+                    b = make(floor=30, star_floors=(20, 24), veinmorph=veinmorph,
+                             strategy=deep(floor_mode=mode))
+                    self.assertEqual((claim(b).activity, claim(b).floor), ("star_follow", 24))
+                    b["delve_live"] = belief(True)
+                    self.assertEqual(called("star_follow", b).floor, 24)
+                    self.assertEqual((claim(b).activity, claim(b).floor), ("star_follow", 24))
+
+    def test_a_buff_in_those_modes_follows_rather_than_parks(self):
+        for mode in ("delve_stars", "veinmorph"):
+            with self.subTest(mode=mode):
+                b = make(floor=30, star_floors=(9, 24), strategy=deep(floor_mode=mode))
+                b["star_buff"] = belief(True)
+                b["star_floor_active"] = belief(True)
+                b["parked_floor"] = belief(9)
+                c = called("star_park", b)
+                self.assertEqual((c.activity, c.floor, c.buff_park), ("star_park", 24, False))
 
     def test_contracts_mode_does_not_follow(self):
         b = make(floor=30, star_floors=(20, 24), strategy=deep(floor_mode="contracts"))
@@ -188,7 +171,7 @@ class StarFollowTest(unittest.TestCase):
 
     def test_a_prestiging_run_holds_instead_of_following(self):
         b = make(floor=48, star_floors=(20, 24), max_floor=48,
-                 strategy=deep({"target_farm", "star_park", "star_follow", "vein_spend", "hold"},
+                 strategy=deep({"target_farm", "star_park", "star_follow", "hold"},
                                floor_mode="progression", prestige="level"))
         self.assertIsNone(called("star_follow", b))
         c = claim(b)
@@ -213,7 +196,7 @@ class StarFollowTest(unittest.TestCase):
         self.assertEqual(claim(b).activity, "star_follow")
 
     def test_star_floors_past_the_cap_are_ignored(self):
-        """Owner 2026-12-06 (STAR_MAX_FLOOR): a sign floor past the cap is
+        """Owner 2026-12-06 (veins_unlocked_to): a sign floor past the cap is
         skipped; the deepest floor at or below it is the pick."""
         b = make(floor=46, star_floors=(46, 55, 60), max_floor=60,
                  cfg={"star_max_floor": 60})
@@ -297,65 +280,34 @@ class DelveAndHoldTest(unittest.TestCase):
         self.assertEqual((c.expires, c.hold_s), (NOW + 90.0, 90.0))
         self.assertEqual(c.to_json()["hold_s"], 90.0)      # the journal keeps it
 
-    def test_an_excess_veinmorpher_pre_empts_deep_delve(self):
-        b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
-                 cfg={"vein_excess": True, "star_max_floor": 60})
-        b["delve_live"] = belief(True)
-        self.assertIsNone(called("delve", b))
-        self.assertEqual(claim(b).activity, "vein_spend")
-
-    def test_the_veinmorpher_pre_empts_delve_in_every_preset_with_both(self):
-        # Owner 2026-12-12: not only delve_stars. Live contracts mode lets a
-        # contract hold start while the Veinmorpher is in excess (shadow
-        # difference); the claim table must not.
+    def test_a_large_veinmorpher_stock_does_not_stop_deep_delve(self):
+        """Excess is no reason to move the miner: with Deep Delve live and no
+        star floor to follow, delve claims in every mode that delves."""
         for mode in ("contracts", "veinmorph", "delve_stars"):
             with self.subTest(mode=mode):
-                b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
-                         strategy=deep(floor_mode=mode),
-                         cfg={"vein_excess": True, "star_max_floor": 60})
+                b = make(floor=62, star_floors=(), veinmorph=1200,
+                         strategy=deep(floor_mode=mode))
                 b["delve_live"] = belief(True)
-                self.assertIsNone(called("delve", b))
-                self.assertEqual(claim(b).activity, "vein_spend")
-
-    def test_the_latch_keeps_delve_blocked_below_the_excess_count(self):
-        # The owner's rule is latched, until below the hysteresis floor. The
-        # count alone (1000 < 1050, > 950) is not enough to let delve run.
-        common = dict(floor=62, star_floors=(55, 59), veinmorph=1000,
-                      strategy=deep(floor_mode="contracts"), cfg={"star_max_floor": 60})
-        latched = make(**{**common, "cfg": {**common["cfg"], "vein_excess": True}})
-        latched["delve_live"] = belief(True)
-        self.assertIsNone(called("delve", latched))
-        self.assertNotEqual(claim(latched).activity, "delve")
-        released = make(**{**common, "cfg": {**common["cfg"], "vein_excess": False}})
-        released["delve_live"] = belief(True)
-        self.assertEqual(claim(released).activity, "delve")
-
-    def test_an_excess_veinmorpher_blocks_delve_with_no_known_spend_floor(self):
-        b = make(floor=62, star_floors=(), veinmorph=1200,
-                 strategy=deep(floor_mode="contracts"), cfg={"vein_excess": True})
-        b["delve_live"] = belief(True)
-        self.assertIsNone(called("delve", b))
-        self.assertNotEqual(claim(b).activity, "delve")
+                c = called("delve", b)
+                self.assertEqual((c.activity, c.floor), ("delve", 62))
+                self.assertEqual(claim(b).activity, "delve")
 
     def test_hold_uses_the_climb_floor_or_the_deep_hold_floor(self):
-        holding = {"target_farm", "star_park", "star_follow", "vein_spend", "hold"}
+        holding = {"target_farm", "star_park", "star_follow", "hold"}
         b = make(floor=20, max_floor=48,
                  strategy=deep(holding, floor_mode="progression", prestige="level"))
         self.assertEqual(called("hold", b).floor, 48)
         b = make(floor=20, max_floor=65,
-                 strategy=deep(holding, floor_mode="contracts"),
-                 cfg={"deep_hold_floor": 65})
+                 strategy=deep(holding, floor_mode="contracts", hold_floor=65))
         self.assertEqual(called("hold", b).floor, 65)
         b = make(floor=20, max_floor=65,
-                 strategy=deep(holding, floor_mode="contracts"),
-                 cfg={"deep_hold_floor": 0})
+                 strategy=deep(holding, floor_mode="contracts", hold_floor=0))
         self.assertIsNone(called("hold", b))
 
     def test_an_explicit_hold_switch_holds_in_stars_mode(self):
         """2026-12-13 08:49: activities.hold on + DEEP_HOLD_FLOOR 2 in stars
         mode climbed; the switch, not the floor mode, decides."""
-        b = make(floor=20, max_floor=65, strategy=deep({"hold"}, floor_mode="stars"),
-                 cfg={"deep_hold_floor": 2})
+        b = make(floor=20, max_floor=65, strategy=deep({"hold"}, floor_mode="stars", hold_floor=2))
         self.assertEqual(called("hold", b).floor, 2)
         self.assertEqual(claim(b).activity, "hold")
         b = make(floor=20, max_floor=65, strategy=deep(set(), floor_mode="stars"),
@@ -403,27 +355,21 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
         self.assertEqual(claim(b).activity, "delve")
         self.assertEqual(claim(b, now=NOW + 21).activity, "star_park")
 
-    def test_an_excess_veinmorpher_also_waits_for_the_active_hold(self):
-        b = self._active(star_floors=(55, 59), veinmorph=1200,
-                         strategy=deep(floor_mode="contracts"),
-                         cfg={"vein_excess": True})
-        self.assertEqual(claim(b).activity, "delve")
-        self.assertEqual(claim(b, now=NOW + 21).activity, "vein_spend")
-
-    def test_the_three_waiters_match_the_live_floor_waiter(self):
-        # Live ac3c24c: floors.floor_waiter() is the authority. The claim
-        # must see the same three waiters, including an armed target still
-        # climbing and a star buff with no known star floor.
+    def test_the_waiters_match_the_live_floor_waiter(self):
+        # floors.floor_waiter() is the authority. The claim must see the same
+        # two waiters, including an armed target still climbing and a star
+        # buff with no known star floor.
         # 2026-12-28: a waiter counts only while its activity is switched on.
         import itertools
         from features import floors, targets
+        from features import floor_buffs
         for on in (None, {"delve"}, {"delve", "target_farm"}, {"delve", "star_park"},
                    {"delve", "star_follow"}):
             strategy = deep(on, floor_mode="contracts")
-            for hold, armed, buff, vein in itertools.product(
-                    ("", "Platinize Statue 1"), (False, True), (False, True), (False, True)):
-                with self.subTest(on=on, hold=hold, armed=armed, buff=buff, vein=vein):
-                    b = make(floor=62, strategy=strategy, cfg={"vein_excess": vein})
+            for hold, armed, buff in itertools.product(
+                    ("", "Platinize Statue 1"), (False, True), (False, True)):
+                with self.subTest(on=on, hold=hold, armed=armed, buff=buff):
+                    b = make(floor=62, strategy=strategy)
                     b["target_hold"] = belief(hold)
                     b["target_armed"] = belief("Jungle" if armed else "")
                     b["star_buff"] = belief(buff)
@@ -431,18 +377,31 @@ class ContractHoldPrecedenceTest(unittest.TestCase):
                     with mock.patch.object(state, "target_hold", hold, create=True), \
                             mock.patch.object(floors.policy, "current", return_value=strategy), \
                             mock.patch.object(targets, "_armed", armed), \
-                            mock.patch.object(floors, "star_buff_active", return_value=buff), \
-                            mock.patch.object(floors, "_vein_excess", return_value=vein):
+                            mock.patch.object(floor_buffs, "star_buff_active", return_value=buff):
                         live = bool(floors.floor_waiter())
                     claimed = activities._higher_claim_waiting(b, p)
                     self.assertEqual(claimed, live)
+
+    def test_a_veinmorpher_stock_is_not_a_waiter(self):
+        from features import floors, targets
+        from features import floor_buffs
+        strategy = deep(floor_mode="contracts")
+        b = make(floor=62, strategy=strategy, veinmorph=5000)
+        p = activities.params_from(b["strategy"].value, b, now=NOW)
+        self.assertFalse(activities._higher_claim_waiting(b, p))
+        with mock.patch.object(state, "target_hold", "", create=True), \
+                mock.patch.object(floors.policy, "current", return_value=strategy), \
+                mock.patch.object(targets, "_armed", False), \
+                mock.patch.object(floor_buffs, "star_buff_active", return_value=False), \
+                mock.patch.object(floors.S, "_last_vein", 5000):
+            self.assertEqual(floors.floor_waiter(), "")
 
     def test_a_switched_off_activity_does_not_keep_delve_waiting(self):
         """Live 2026-12-28 20:42: target farming and both star activities off,
         upgrade_pickaxe still armed, the star buff running: climb, never delve."""
         waiting = dict(target_hold="upgrade_pickaxe", target_armed="upgrade_pickaxe",
                        star_buff=True, delve_live=True)
-        off = make(floor=90, strategy=deep({"delve", "hold", "vein_spend"}), **waiting)
+        off = make(floor=90, strategy=deep({"delve", "hold"}), **waiting)
         self.assertEqual(claim(off).activity, "delve")
         for extra in ("target_farm", "star_park", "star_follow"):
             with self.subTest(on=extra):
@@ -482,9 +441,7 @@ class OrderAndPurityTest(unittest.TestCase):
                 (True, True, 90, (20, 24, 75), ("star_park", 75)),
                 (True, False, 90, (20, 75), ("star_follow", 75))):
             with self.subTest(on=on, buff=buff, deepest=deepest, signs=signs), \
-                    mock.patch.object(floors, "_sign_names", names), \
-                    mock.patch.object(floors, "star_rank_mode", return_value=None), \
-                    mock.patch.object(zodiac, "wanted", return_value=None), \
+                    mock.patch.object(floors.S, "_sign_names", names), \
                     mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
                 b = make(floor=12, star_floors=signs, max_floor=deepest,
                          cfg={"star_chase_maxed": on, "star_max_floor": 78},
@@ -500,9 +457,7 @@ class OrderAndPurityTest(unittest.TestCase):
                                (True, False, ("climb", activities.FREE)),
                                (False, True, ("climb", activities.FREE))):
             with self.subTest(on=on, buff=buff), \
-                    mock.patch.object(floors, "_sign_names", {20: "aries", 24: "leo"}), \
-                    mock.patch.object(floors, "star_rank_mode", return_value=None), \
-                    mock.patch.object(zodiac, "wanted", return_value=None), \
+                    mock.patch.object(floors.S, "_sign_names", {20: "aries", 24: "leo"}), \
                     mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"aries", "leo"})):
                 b = make(floor=48, star_floors=(20, 24), max_floor=48,
                          cfg={"star_chase_maxed": on, "star_max_floor": 78, "climb_floor": 42},
@@ -528,23 +483,21 @@ class OrderAndPurityTest(unittest.TestCase):
         self.assertEqual((c.activity, c.floor), ("climb", activities.FREE))
 
     def test_the_fixed_order(self):
-        # Grainbow hunting (`rainbow`) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
         self.assertEqual(activities.ACTIVITY_ORDER,
                          ("prestige", "star_park", "target_farm",
-                          "vein_spend", "star_follow", "delve", "hold", "climb"))
+                          "star_follow", "delve", "hold", "climb"))
+        self.assertFalse(hasattr(activities, "vein_spend"))
+        self.assertFalse(hasattr(activities, "rainbow"))
 
-    def test_the_shadow_never_moves_the_live_latches_or_flags(self):
+    def test_a_claim_never_moves_the_live_latches_or_flags(self):
         from features import floors
-        b = make(floor=62, star_floors=(55, 59), veinmorph=1200,
-                 cfg={"vein_excess": True, "vein_yield": True})
+        b = make(floor=62, star_floors=(55, 59), veinmorph=1200)
         b["target_hold"] = belief("Jungle")
-        with mock.patch.object(floors, "_vein_stars", False), \
-                mock.patch.object(floors, "_delve_live", False), \
+        with mock.patch.object(floors.S, "_delve_live", False), \
                 mock.patch.object(state, "target_hold", "Jungle", create=True), \
                 mock.patch.object(state, "target_floor", 62, create=True):
-            self.assertEqual(claim(b).activity, "vein_spend")
-            self.assertIs(floors._vein_stars, False)
-            self.assertIs(floors._delve_live, False)
+            self.assertEqual(claim(b).activity, "star_follow")
+            self.assertIs(floors.S._delve_live, False)
             self.assertEqual((state.target_hold, state.target_floor), ("Jungle", 62))
 
     def test_a_prestige_clears_the_claim_memory(self):
@@ -567,38 +520,44 @@ class OrderAndPurityTest(unittest.TestCase):
 
 class PlatinizePresetTest(unittest.TestCase):
     """Owner 2026-12-12: the platinize preset collects Stone resources after
-    contracts: permanent lowest-Stone star tracking, Veinmorpher before the
-    resource bombs, no Exp and no prestige."""
+    contracts: permanent lowest-Stone star tracking, the Veinmorpher on the
+    star and default combo rows, no Exp and no prestige."""
 
     def test_the_preset_activity_data(self):
         flat = strategies.preset("platinize")
         self.assertEqual(flat["prestige.rule"], "never")
-        self.assertEqual(flat["floor_mode"], "platinize")
+        self.assertNotIn("floor_mode", flat)
+        self.assertTrue(flat["stars.lowest_stone"])
+        self.assertTrue(flat["activities.star_park.follow"])
+        self.assertFalse(flat["activities.star_follow.after_climb"])
         self.assertTrue(flat["activities.star_follow"])
         self.assertTrue(flat["activities.star_park"])
-        self.assertTrue(flat["activities.vein_spend"])
+        self.assertNotIn("activities.vein_spend", flat)
         self.assertTrue(flat["activities.target_farm"])
         self.assertFalse(flat["activities.hold"])
         self.assertFalse(flat["activities.delve"])
         self.assertNotIn("activities.rainbow", flat)
 
-    def test_the_bomb_order_is_veinmorpher_then_resources_without_exp(self):
-        order = strategies.bomb_entries(strategies.preset("platinize")["bombs.order"])
-        self.assertEqual(order[0], ("veinmorph", None))
-        self.assertTrue(all(bomb == "resource" for bomb, _ in order[1:]))
-        self.assertNotIn("exp", [bomb for bomb, _ in order])
-        self.assertFalse(strategies.preset("platinize")["buy.exp_gain_rush"])
+    def test_the_combo_rows_fire_the_veinmorpher_and_never_exp(self):
+        rows = strategies.COMBO_ROWS["platinize"]
+        self.assertEqual(rows["star"]["auto"], "veinmorph")
+        self.assertEqual(rows["other"]["auto"], "veinmorph")
+        for row_id, row in rows.items():
+            bombs = [row["auto"]] + [step.get("auto") for step in row["steps"]]
+            self.assertNotIn("exp", bombs, row_id)
+        # The Exp Gain rush has no switch any more (S3c): it follows the Exp
+        # Gain target, so no preset carries a field for it.
+        self.assertNotIn("buy.exp_gain_rush", strategies.preset("platinize"))
 
-    def test_the_record_never_prestiges_and_keeps_the_hold_mode_free(self):
+    def test_the_record_never_prestiges_and_stores_no_hold_mode(self):
         from features.policy import strategy
         record = strategy._record({"active": "platinize", "overrides": {}})
         self.assertEqual(record.prestige.rule, "never")
-        self.assertEqual(record.floor_mode, "platinize")
+        self.assertTrue(record.lowest_stone)
         self.assertIn("star_follow", record.activities)
         self.assertNotIn("delve", record.activities)
-        self.assertEqual(record.bombs.order[0], ("veinmorph", None))
-        # TRANSMUTE_HOLD and the floor bands stay live inputs: the preset
-        # stores no hold mode.
+        self.assertFalse(hasattr(record, "bombs"))
+        # The pulse belongs to the combo rows: the preset stores no hold mode.
         self.assertNotIn("transmute_hold", strategies.preset("platinize"))
 
     def test_nothing_migrates_into_platinize(self):
@@ -611,63 +570,42 @@ class StonePickerTest(unittest.TestCase):
         from types import SimpleNamespace
         from features import floors
         with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="platinize")):
-            prefer, note = floors.star_prefer()
-            vein = floors.vein_prefer()
-        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
-        self.assertIn("lowest Stone", note)
-        # The Veinmorpher's picker is the same preference.
-        self.assertEqual(floors.pick_sign([2, 5, 7], vein), 2)
+                               return_value=SimpleNamespace(lowest_stone=True)):
+            tags = floors.star_priority()
+        self.assertEqual(tags, ("stone", "shallowest"))
+        self.assertEqual(floors.pick_sign([2, 5, 7], tags), 2)
+        # no Stone star floor: the zone is skipped and the order still applies
+        self.assertEqual(floors.pick_sign([12, 30], tags), 12)
 
-    def test_setting_stone_lowest_is_a_sibling_of_stone(self):
-        from types import SimpleNamespace
+    def test_shallowest_is_what_stone_lowest_was(self):
+        from config import settings_migration
         from features import floors
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="stars")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_lowest", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=None):
-            prefer, _ = floors.star_prefer()
-        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 2)
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="stars")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=None):
-            prefer, _ = floors.star_prefer()
-        self.assertEqual(floors.pick_sign([2, 5, 7], prefer), 7)
+        self.assertEqual(settings_migration.star_priority_from_legacy("stone_lowest", "any"),
+                         ["stone", "shallowest"])
+        self.assertEqual(floors.pick_sign([2, 5, 7], ("stone", "shallowest")), 2)
+        self.assertEqual(floors.pick_sign([2, 5, 7], ("stone",)), 7)
 
 
-class StoneTwoToSevenTest(unittest.TestCase):
-    """Owner 2026-12-13: "change the 2-6 stone target to 2-7. Remove the
-    'strict'. Outside of 2-7 just fall back as usual." """
+class StoneZoneTest(unittest.TestCase):
+    """The Stone zone as a tag (the stone_2_7 choice of 2026-12-13 is gone;
+    a saved one becomes `stone`)."""
 
-    def _prefer(self):
-        from types import SimpleNamespace
+    def test_the_deepest_stone_floor_else_the_deepest(self):
         from features import floors
-        with mock.patch.object(floors.policy, "current",
-                               return_value=SimpleNamespace(floor_mode="deep")), \
-                mock.patch.object(floors.s, "STAR_PREFER_ZONE", "stone_2_7", create=True), \
-                mock.patch("features.targets.vein_prefer", return_value=(19, 24)):
-            return floors.star_prefer()
+        self.assertEqual(floors.pick_sign([1, 3, 7, 9], ("stone",)), 7)
+        self.assertEqual(floors.pick_sign([9, 30], ("stone",)), 30)
 
-    def test_the_deepest_floor_in_2_to_7_else_the_deepest(self):
-        from features import floors
-        prefer, note = self._prefer()
-        self.assertEqual(tuple(prefer), (2, 7))
-        self.assertIn("2-7", note)
-        self.assertEqual(floors.pick_sign([1, 3, 7, 9], prefer), 7)
-        self.assertEqual(floors.pick_sign([1, 8, 30], prefer), 30)
-
-    def test_star_follow_falls_back_outside_the_range(self):
-        prefer, _ = self._prefer()
-        b = make(floor=30, star_floors=(3, 8, 12), cfg={"star_zone": prefer})
+    def test_star_follow_falls_back_outside_the_zone(self):
+        b = make(floor=30, star_floors=(3, 9, 12), cfg={"star_priority": ("stone",)})
         self.assertEqual(called("star_follow", b).floor, 3)
-        b = make(floor=30, star_floors=(8, 12), cfg={"star_zone": prefer})
+        b = make(floor=30, star_floors=(9, 12), cfg={"star_priority": ("stone",)})
         self.assertEqual(called("star_follow", b).floor, 12)
 
-    def test_a_saved_stone_2_6_becomes_stone_2_7(self):
+    def test_a_saved_stone_choice_becomes_the_stone_tag(self):
         from config import user_overrides
-        out = user_overrides.normalize_user_settings({"stars": {"STAR_PREFER_ZONE": "stone_2_6"}})
-        self.assertEqual(out["stars"]["STAR_PREFER_ZONE"], "stone_2_7")
+        for old in ("stone_2_6", "stone_2_7"):
+            out = user_overrides.normalize_user_settings({"stars": {"STAR_PREFER_ZONE": old}})
+            self.assertEqual(out["stars"], {"STAR_PRIORITY": ["stone"]})
 
 
 class PlatinizeStarParkTest(unittest.TestCase):
@@ -675,9 +613,9 @@ class PlatinizeStarParkTest(unittest.TestCase):
         from features import floors
         with mock.patch.object(floors.policy, "current",
                                return_value=mock.Mock(floor_mode="platinize")):
-            zone = floors.star_prefer()[0]
+            zone = floors.star_priority()
         b = make(floor=7, star_floors=(2, 5, 7),
-                 cfg={"star_zone": zone, "star_max_floor": 66},
+                 cfg={"star_priority": zone, "star_max_floor": 66},
                  strategy=deep(floor_mode="platinize"))
         b["star_buff"] = belief(True)
         c = called("star_park", b)
@@ -690,7 +628,7 @@ class StarParkModeParityTest(unittest.TestCase):
 
     def _parked(self, mode, prestige="never"):
         b = make(floor=46, star_floors=(46, 55), max_floor=40,
-                 strategy=deep({"target_farm", "star_park", "star_follow", "vein_spend"},
+                 strategy=deep({"target_farm", "star_park", "star_follow"},
                                floor_mode=mode, prestige=prestige))
         b["star_buff"] = belief(True)
         b["star_floor_active"] = belief(True)
@@ -726,7 +664,7 @@ class StarParkModeParityTest(unittest.TestCase):
         """Owner 2026-12-18: a star at its level cap wastes star time; the
         buff park leaves it for a star floor that still levels, or releases."""
         names = {46: "sagittarius", 55: "scorpio"}
-        with mock.patch("features.floors._sign_names", names), \
+        with mock.patch("features.floors.S._sign_names", names), \
                 mock.patch("features.zodiac.maxed_signs", return_value=frozenset({"sagittarius"})):
             c = called("star_park", self._parked("happybot"))
             self.assertEqual((c.activity, c.floor), ("star_park", 55))
@@ -737,7 +675,7 @@ class StarParkModeParityTest(unittest.TestCase):
             follow["star_floors"] = belief((46,))
             follow["star_buff"] = belief(False)
             self.assertIsNone(called("star_follow", follow))
-        with mock.patch("features.floors._sign_names", names), \
+        with mock.patch("features.floors.S._sign_names", names), \
                 mock.patch("features.zodiac.maxed_signs", return_value=frozenset()):
             self.assertEqual(called("star_park", self._parked("happybot")).floor, activities.HOLD)
             self.assertEqual(called("star_follow", follow).floor, activities.HOLD)
@@ -769,10 +707,22 @@ class PresetActivityDataTest(unittest.TestCase):
                 for key, _activity in strategies.ACTIVITY_FIELDS:
                     self.assertIsInstance(flat[key], bool)
 
-    def test_the_floor_mode_mapping_matches_the_presets(self):
-        deep = strategies.preset("deep")
-        self.assertEqual(strategies.FLOOR_MODE_ACTIVITIES[deep["floor_mode"]],
-                         {activity: deep[key] for key, activity in strategies.ACTIVITY_FIELDS})
+    def test_each_preset_is_the_translation_of_the_mode_it_had(self):
+        """A preset without saved changes needs no translation: its own values
+        are what its old floor mode and switches stood for
+        (strategies.dissolve_floor_mode), so reading an old store changes
+        nothing about it."""
+        for name in strategies.PRESET_NAMES:
+            with self.subTest(preset=name):
+                self.assertEqual(strategies.dissolve_floor_mode({}, name), {})
+                mode = strategies.LEGACY_PRESET_FLOOR_MODE[name]
+                flat = strategies.preset(name)
+                self.assertEqual(flat["activities.star_follow.after_climb"],
+                                 mode in strategies.LEGACY_CLIMB_FIRST)
+                self.assertEqual(flat["buy.every_pass"], mode in strategies.LEGACY_EVERY_PASS)
+        self.assertEqual(set(strategies.LEGACY_PRESET_FLOOR_MODE), set(strategies.PRESET_NAMES))
+        self.assertEqual(set(strategies.LEGACY_FLOOR_MODE_ACTIVITIES),
+                         set(strategies.LEGACY_FLOOR_MODES))
 
 
 if __name__ == "__main__":

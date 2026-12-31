@@ -11,7 +11,7 @@
 
    Step types:
      tap_roi, tap_xy, swipe, click_template, wait,
-     rainbow_check, call_workflow, trigger_workflow, hold_and_wiggle,
+     call_workflow, trigger_workflow, and the feature steps of STEP_TYPES,
      if (block-step with branches + else)
 
    Step paths (address a step inside a WF):
@@ -24,7 +24,7 @@ const WFE_IF_COLLAPSED_KEY = 'wfe.ifCollapsed';
 /* Mirrors config_workflows.RESTORED_WORKFLOWS: load_workflow_definitions puts
    these shipped workflows back whenever user_workflows.json lacks them. */
 const WFE_RESTORED_WORKFLOWS = new Set(['founders', 'lootbug', 'freebies', 'notices',
-  'arch_apply', 'arch_crosshairs', 'arch_crosshairs_fast', 'agent_jobs', 'star_levels']);
+  'arch_apply', 'arch_crosshairs', 'arch_crosshairs_fast', 'agent_jobs', 'star_levels', 'items']);
 /* Levels of nested if blocks (settings WORKFLOWS_MAX_IF_DEPTH, loaded with the
    workflows; the server validates the same limit on save). */
 let wfeMaxIfDepth = 3;
@@ -40,17 +40,12 @@ const STEP_TYPES = [
   {value:'tap_while_lit',   label:'Tap a Buy button while lit'},
   {value:'swipe',           label:'Swipe / Scroll'},
   {value:'click_template',  label:'Click Template'},
-  {value:'click_rotating',  label:'Click Rotating Template'},
   {value:'wait',            label:'Wait (Sleep)'},
   {value:'wait_stable',     label:'Wait Until Stable (screen stops changing)'},
   {value:'defer',           label:'Defer Next Run'},
-  {value:'read_number',     label:'Read Number (store / compare)'},
   {value:'use_items',       label:'Use Items (item bag)'},
-  {value:'item_cooldown',   label:'Item Cooldown'},
-  {value:'rainbow_check',   label:'Rainbow Floor Check'},
   {value:'call_workflow',   label:'Call Workflow'},
   {value:'trigger_workflow', label:'Trigger Workflow (queue, runs later)'},
-  {value:'hold_and_wiggle', label:'Hold & Wiggle (chained swipes)'},
   {value:'event_collect',   label:'Event: Collect Ores'},
   {value:'claim_founders',  label:'Claim Founders (bundle crates)'},
   {value:'buy_lootbug',     label:'Buy Lootbug (visible or Buy dialog)'},
@@ -59,6 +54,7 @@ const STEP_TYPES = [
   {value:'stats_export',    label:'Stats Export (JSON via the emulator clipboard)'},
   {value:'arch_read',       label:'Archaeology Read (stats, upgrades, cards -> temp/archaeology)'},
   {value:'star_levels',     label:'Star Levels (buy what the collected stars pay for)'},
+  {value:'items_cycle',     label:'Items (the bag rules of Settings -> Items, when due)'},
   {value:'prestige_check',  label:'Prestige Check (run timing)'},
   {value:'mark_prestige',   label:'Mark Prestige (new run)'},
   {value:'floor_auto',      label:'Floor Auto On (auto-descend)'},
@@ -69,7 +65,7 @@ const STEP_TYPES = [
   {value:'read_upgrade_rows', label:'Read Upgrade Rows (Upgrades page: row levels from the bottom, temp/upgrade_rows.jsonl)'},
   {value:'read_currency_panel', label:'Read Currencies (HUD cart panel: chests, ores, stars)'},
   {value:'read_metrics',    label:'Read Metrics (gems, bombs, gold, pickaxe, contracts)'},
-  {value:'exp_autofire',    label:'Auto-Fire Bomb (Plenty/Transmuter, then Exp)'},
+  {value:'exp_autofire',    label:'Auto-Fire Bomb (the Bombs & drones row)'},
   {value:'floor_confirm',   label:'Floor Confirm (Floor Select read when the floor is unknown)'},
   {value:'bomb_chain',      label:'Bomb Chain (Fire All on each bomb, verified selection)'},
   {value:'star_floor',      label:'Star Floor while Auto-catch'},
@@ -148,25 +144,6 @@ const STEP_FIELDS = {
     ...SETTLE_FIELDS,
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
-  'click_rotating': [
-    {k:'template',            label:'Template (./images/workflows/)', type:'tpl'},
-    {k:'roi',                 label:'ROI (x1,y1,x2,y2)',              type:'roi'},
-    {k:'threshold',           label:'Threshold',                      type:'num', step:0.01},
-    {k:'rotations',           label:'Rotations (N evenly over 360°)', type:'num', step:1, hint:'How many rotated copies of the template to test. 24 = 15° steps. Higher = better angle precision but slower first match (cached afterwards).'},
-    {k:'mask',                label:'Mask',                           type:'select', options:['circle','none'], hint:'circle = use an inscribed circular mask so only the center disk of the template is matched (recommended for round emblems like star signs — avoids corner artifacts from rotation, expect true-match scores ~0.95+). none = match the full square (fall-back for non-circular templates; uses the same metric as click_template, threshold ~0.8).'},
-    {k:'downscale',           label:'Downscale (1=full, 2=half)',     type:'num', step:1, hint:'Pre-scale screen + template by 1/N before matching. 2 = ~10x faster overall and usually still accurate enough. Use 1 if precision suffers on small templates. Cached separately per downscale value.'},
-    {k:'offset_x',            label:'Offset X',                       type:'num', step:1},
-    {k:'offset_y',            label:'Offset Y',                       type:'num', step:1},
-    {k:'jitter',              label:'Jitter (px)',                    type:'num', step:1},
-    {k:'clicks',              label:'Clicks (repeat)',                type:'num', step:1},
-    {k:'click_interval_s',    label:'Click Interval (s)',             type:'num', step:0.05},
-    {k:'hold_ms',             label:'Hold (ms)',                      type:'num', step:50, hint:'Blank = default (~100ms). Applied to every click when Clicks > 1.'},
-    {k:'optional',            label:'Optional (no fail if missing)',  type:'bool'},
-    {k:'use_prev_screenshot', label:'Use Prev Screenshot',            type:'bool'},
-    {k:'log_mode',            label:'Log Mode',                       type:'select', options:['both','hit_only','miss_only','none'], hint:'Which log lines to emit (workflow log_level_step still controls FULL/TXT/UI routing).'},
-    ...SETTLE_FIELDS,
-    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
-  ],
   'wait': [
     {k:'seconds',             label:'Seconds',                        type:'num', step:0.1},
   ],
@@ -179,18 +156,9 @@ const STEP_FIELDS = {
     {k:'required',            label:'Required',                       type:'bool', hint:'Yes: a timeout fails the step (and the workflow unless On Error = continue). No: the workflow continues after the timeout.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
-  'read_number': [
-    {k:'roi',                 label:'ROI (x1,y1,x2,y2)',              type:'roi'},
-    {k:'key',                 label:'Key',                            type:'text', hint:'Name of the value within this run, e.g. drone_points.'},
-    {k:'expect',              label:'Expect',                         type:'select', options:['store','increased','changed'], hint:'store: remember the number. increased/changed: compare with the number stored earlier in the same run; otherwise the step fails.'},
-    {k:'optional',            label:'Optional (no fail if missing)',  type:'bool', hint:'A failed read or comparison skips the step (an If "last step failed" can react) instead of aborting.'},
-    {k:'use_prev_screenshot', label:'Use Prev Screenshot',            type:'bool'},
-    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
-  ],
   'use_items': [
     {k:'items',               label:'Items',                          type:'text', hint:'Comma-separated: apple, bread, drone_juice, banana_coffee, pike, eye_of_newt, rock_cake, juicy_plums, chaos_totem, primal_meat, strawberries, charge_magnet, blue_cow, skill_bit. Each is used when held above Reserve and its buff is not running. Needs ITEMS_ENABLED.'},
     {k:'reserve',             label:'Reserve',                        type:'num', step:1, hint:'Keep at least this many of each item (0 = use the last one).'},
-    {k:'cooldown_key',        label:'Cooldown Key',                   type:'text', hint:'Optional. An Item Cooldown step with the same key blocks this step for a while.'},
     {k:'ignore_items_enabled', label:'Ignore ITEMS_ENABLED',          type:'bool', hint:'Use the items even while ITEMS_ENABLED is off (for example the Chaos Totem reaction to a Bomb Recharge buff).'},
     {k:'ignore_throttle',     label:'Ignore Item Throttle',           type:'bool', hint:'Skip the per-item wait between bag checks. A running buff is still never reused.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
@@ -206,6 +174,7 @@ const STEP_FIELDS = {
   'star_levels': [
     {k:'min_read_s',          label:'Read Balances at Most Every (s)', type:'num', step:60, hint:'The star balances (Currencies panel) are read again when a star is expected to have enough for its next level, but not sooner than this (default 300).'},
     {k:'max_read_s',          label:'Read Balances at Least Every (s)', type:'num', step:60, hint:'Longest time between two reads while any star is below its cap (default 1800). With every star capped nothing is read.'},
+    {k:'caps_read_s',         label:'Read Star Caps Every (s)',        type:'num', step:60, hint:'The whole Stars page is read this often for the level cap of each star (default 1800; 0 = never). The stats export has no caps, and a star whose cap was raised counts as maxed until its row is read.'},
   ],
   'read_currency_panel': [
     {k:'tabs',                label:'Tabs',                           type:'text', hint:'Comma list of the tabs to read: chests (chest, point and vein counts), ores_w1 (World 1 ores: ore and bars), ores_w2 (World 2 ores), ores_w3 (World 3 ores), stars (Super Stars and the zodiac). Blank = all five. The panel is opened with the cart button and closed with its own X; the rows go to state.currency_panel (/api/state "currency_panel").'},
@@ -287,9 +256,6 @@ const STEP_FIELDS = {
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   'exp_autofire': [
-    {k:'exp_floor_tiers',     label:'Exp Bomb Floor Tiers',           type:'text', hint:'charges:floor pairs, e.g. 0:38 or 0:38,300:19,excess:1 (excess = the Bomb stock levels setting stocks.excess; that tier stays on until stocks.excess - stocks.band) = with fewer than 300 Exp charges fire only from floor 38, with 300+ from floor 19, with 900+ anywhere. Keeps firing until 200 below the tier. Otherwise Plenty/Transmuter (off while parked on a star floor).'},
-    {k:'resource_bombs',      label:'Use Plenty/Transmuter',          type:'bool', default:true, hint:'Off: never put Bomb of Plenty or Transmuter on auto-fire (bank their charges for targeted upgrades); the Exp Bomb rule is unchanged. Charges keep through a prestige.'},
-    {k:'resource_min',        label:'Resource Bomb Min Charges',      type:'text', hint:'Blank: Plenty/Transmuter fire whenever the Exp Bomb is not wanted. "excess": from the Bomb stock levels setting stocks.excess (off below stocks.excess - stocks.band). A number: from that many charges (off stocks.band below it). Never while a targeted upgrade saves them (Build Targets on with bars still to farm).'},
     {k:'bomb',                label:'Force Bomb',                     type:'text', hint:'Blank: the policy picks. exp / plenty / transmuter / veinmorph: put that bomb on auto-fire. before_prestige: the strategy\'s prestige bomb (buy.prestige_bomb, Transmuter or Plenty).'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
@@ -310,25 +276,8 @@ const STEP_FIELDS = {
     {k:'label',               label:'Label',                          type:'text', hint:'Optional; gems only. "before_bombs" / "after_bombs" also record the gems the bombs produced.'},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
-  'item_cooldown': [
-    {k:'key',                 label:'Key',                            type:'text', hint:'Cooldown key of the Use Items steps to block.'},
-    {k:'seconds',             label:'Seconds',                        type:'num', step:60},
-  ],
   'defer': [
     {k:'seconds',             label:'Seconds',                        type:'num', step:10, hint:'The next automatic run of this workflow (the top-level one, also from a called helper) is not before now + Seconds. The current run continues.'},
-  ],
-  'rainbow_check': [
-    {k:'roi',                    label:'ROI (x1,y1,x2,y2)',           type:'roi'},
-    {k:'sat_min',                label:'Saturation Min (0..255)',     type:'num', step:1},
-    {k:'val_min',                label:'Value Min (0..255)',          type:'num', step:1},
-    {k:'min_sat_pixels',         label:'Min Saturated Pixels',        type:'num', step:100},
-    {k:'min_hue_buckets',        label:'Min Active Hue Buckets',      type:'num', step:1},
-    {k:'min_pixels_per_bucket',  label:'Min Pixels / Bucket',         type:'num', step:10},
-    {k:'hue_buckets',            label:'Hue Buckets (total)',         type:'num', step:1},
-    {k:'min_hue_entropy',        label:'Min Hue Entropy (0..log2 N)', type:'num', step:0.05},
-    {k:'optional',               label:'Optional (no abort if miss)', type:'bool'},
-    {k:'use_prev_screenshot',    label:'Use Prev Screenshot',         type:'bool'},
-    {k:'sleep_after',            label:'Sleep After (s)',             type:'num', step:0.05},
   ],
   'call_workflow': [
     {k:'target',              label:'Target Workflow',                type:'wf'},
@@ -336,15 +285,8 @@ const STEP_FIELDS = {
   ],
   'trigger_workflow': [
     {k:'target',              label:'Target Workflow',                type:'wf', hint:'Queue this workflow on the trigger queue instead of running it inline (Call Workflow). It runs after the current workflow and before any further due one, retried while the action lock is busy or the game is not running. A trigger for a target that is already queued is dropped; one for a running target queues one further run. No data is passed: the target must check the screen itself. Trigger cycles are rejected on save.'},
-    {k:'priority',            label:'Priority',                       type:'select', options:['normal','urgent'], hint:'normal: runs after the workflow in progress. urgent: in addition Smart Craft pauses for it at once, like for the workflows in SMART_CRAFT_YIELD_PRIORITY.'},
+    {k:'priority',            label:'Priority',                       type:'select', options:['normal','urgent'], hint:'normal: runs after the workflow in progress. urgent: in addition a yielding feature (items, freebies) pauses for it at once.'},
     {k:'expires_s',           label:'Expires After (s)',              type:'num', step:10, hint:'Drop the run when it could not start within this many seconds (blank = 600). Time in "Pause after current" does not count.'},
-    {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
-  ],
-  'hold_and_wiggle': [
-    {k:'roi',                 label:'ROI (x1,y1,x2,y2)',              type:'roi'},
-    {k:'duration_s',          label:'Duration (s)',                   type:'num', step:0.1},
-    {k:'step_ms',             label:'Step Duration (ms)',             type:'num', step:10},
-    {k:'max_step_px',         label:'Max Step Size (px)',             type:'num', step:5},
     {k:'sleep_after',         label:'Sleep After (s)',                type:'num', step:0.05},
   ],
   /* 'if' is rendered separately (block-step) */
@@ -357,7 +299,7 @@ const WF_META_FIELDS = [
   {k:'log_level',             label:'Log Level (general)',   type:'loglevel'},
   {k:'log_level_step',        label:'Log Level (step)',      type:'loglevel'},
   {k:'log_level_busy',        label:'Log Level (busy)',      type:'loglevel'},
-  {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (for example Smart Craft or Floor Auto) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
+  {k:'ignore_action_lock',    label:'Ignore Action Lock',    type:'bool', hint:'Run this workflow even when a feature (for example Items or Floor Auto) is currently holding the action lock. Use ONLY for very small, defensively-checked workflows (e.g. "if popup is visible, click close — otherwise nothing"). Larger workflows may interleave taps with feature actions and disrupt other flows. Note: this does NOT preempt another running workflow — workflows are still serialized on the scheduler thread. The is_game_running() check is unaffected.'},
   {k:'yield_urgent',          label:'Yield to urgent',       type:'bool', hint:'End the run before its next step while an urgent trigger (e.g. the lootbug run) is queued. Only for workflows whose steps may be skipped or repeated: a queued feature or manual run starts again from step 1 after the urgent one, at most twice (a timer or watcher run\'s next run does the rest; the bomb rotation). Do not set it on a workflow with a step that must not be repeated.'},
 ];
 
@@ -374,39 +316,28 @@ const CONDITION_KINDS = [
   {value:'floor_lte',            label:'Floor <= value (tracked floor)'},
   {value:'last_step_ok',         label:'Last step was OK'},
   {value:'last_step_failed',     label:'Last step FAILED'},
-  {value:'star_floor_active',    label:'Parked on a star floor'},
-  {value:'star_floor_inactive',  label:'NOT parked on a star floor'},
-  {value:'target_active',        label:'Targeted upgrade armed (prestige held)'},
-  {value:'target_inactive',      label:'NO targeted upgrade armed'},
   {value:'target_farming',       label:'Farming a target floor (bars saved)'},
-  {value:'target_farming_w2',    label:'Farming a target floor in World 2+'},
-  {value:'target_collecting',    label:'A target collects its resources (armed, not waiting for gems/veins)'},
   {value:'bomb_count_gt',        label:'Bomb charges > value (panel open)'},
-  {value:'upgrades_buy_on',      label:'Upgrade buying on (settings CRAFT_BUY_UPGRADES)'},
-  {value:'upgrades_buy_off',     label:'Upgrade buying off (settings CRAFT_BUY_UPGRADES)'},
   {value:'buy_action_none',      label:'Buy table: nothing (buying off or a target collects)'},
   {value:'buy_action_pickaxe',   label:'Buy table: pickaxe only (World 2 target floor)'},
   {value:'buy_action_exp_gain',  label:'Buy table: pickaxe + Exp Gain'},
   {value:'buy_action_buy_all',   label:'Buy table: Buy All'},
-  {value:'exp_gain_pending',     label:'Exp Gain still pending'},
-  {value:'exp_bomb_gate_unmet',  label:'Exp Bomb waits for its Exp Gain level (World 2)'},
   {value:'exp_gain_rush',        label:'Exp Gain rush (pending and deepest floor reached)'},
-  {value:'buy_all_spent',        label:'Buy All passes spent'},
   {value:'sell_surplus_on',      label:'Sell surplus on (settings)'},
   {value:'sell_targets_on',      label:'Sell targeted ores unlocked'},
-  {value:'contract_follow_on',   label:'Contract floor follow on (settings)'},
   {value:'prestige_transmuter_on', label:'Prestige transmuter on'},
   {value:'pets_mode',            label:'Pets mode on'},
   {value:'contract_plan_deep',   label:'Contract plan: deep'},
   {value:'contract_plan_fight',  label:'Contract plan: fight'},
-  {value:'floor_free',           label:'No floor hold (star floor or target farming)'},
   {value:'delve_active',         label:'The delve activity claimed the floor (Deep Delve jump, contract hold elapsed)'},
-  {value:'delve_on',             label:'Deep Delve on, Plenty/Transmuter past the excess count'},
   {value:'all',                  label:'ALL of (combinator, JSON)', combinator:true},
   {value:'any',                  label:'ANY of (combinator, JSON)', combinator:true},
   {value:'not',                  label:'NOT (combinator, JSON)',    combinator:true},
 ];
 const CONDITION_COMBINATORS = ['all','any','not'];
+/* A saved workflow can still name a kind that was removed (config/validation.py
+   RETIRED_CONDITION_KINDS): it loads and is never true. It is shown, not offered. */
+function wfeKnownConditionKind(kind){ return CONDITION_KINDS.some(k=>k.value === kind); }
 
 /* Fields every step (including if blocks) may carry. */
 const STEP_COMMON_FIELDS = [

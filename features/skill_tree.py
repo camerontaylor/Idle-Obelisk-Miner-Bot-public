@@ -139,7 +139,7 @@ def find_nodes(img) -> list:
 
 
 def read_points(gray):
-    from features import smart_craft as sc
+    from features import screen_readers as sc
     if not sc._glyphs:
         sc.load_templates()
     return sc.parse_int(sc.read_text(gray, _POINTS_ROI))

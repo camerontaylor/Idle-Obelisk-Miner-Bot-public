@@ -113,8 +113,7 @@ Bot (rough effort):
   - Use `features/items.py` `use_items` for the pickaxe items (cooldown key
     `obelisk`).
   - Skip it while `damage_warning_tpl` is visible.
-  - Log the HP left. `SMART_CRAFT_YIELD_PRIORITY` already lists
-    `obelisk_fight`.
+  - Log the HP left.
 - **Contracts for the fight** (small). `contracts_buy` buys only level 1 of
   "Pickaxe Damage per Contract". Levels 2-3 add about +221% each at 221
   contracts (DEVELOPMENT_NOTES). Buy them in a run that will fight, or always

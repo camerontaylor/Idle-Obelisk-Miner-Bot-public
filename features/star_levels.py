@@ -8,14 +8,25 @@ The calculation (`plan`), without any input:
 
     level    the stats export (`stars_star_level_array`, permanent, so an
              export from before a prestige counts) or a later read off the page
-    cap      zodiac.BASE_CAPS + the bought "Star Level Caps"
+    cap      zodiac.BASE_CAPS + the bought "Star Level Caps", or the higher
+             cap a row of the page showed (zodiac.note_cap: other sources
+             raise single stars and the export has none of them)
     cost     game/star_costs.py
     balance  the Currencies panel's stars tab, shared with every other reader
 
-The Stargazing page is opened only when a balance covers a cost. The balance
+The Stargazing page is opened when a balance covers a cost, and every
+`caps_read_s` (owner 2026-12-31: "we need to occasionally read caps (30m)")
+to read the cap of every row: the first time right after the start. The balance
 itself is read from the Currencies panel (about 1 s) when the last two reads
 say the next level could be paid for, at the earliest `min_read_s` and at the
 latest `max_read_s` after the last one, and never while every star is capped.
+
+The mine's own resource panel (features/resource_panel.py, read passively by
+its watcher) shows a star's total for a while after a pickup, with the same
+digits as the Currencies panel. Since 2026-12-31 a total that two reads agree
+on is a balance like a read one (game_data.note_totals) and can open the page
+by itself. A total not recorded that way still brings the read forward
+(`passive_due`), no earlier than `min_read_s` after the last read.
 
 On the page the row itself decides, not the calculation. Measured 2026-12-25
 (tests/data/star_levels/): only stars below their cap have a row; a purchase
@@ -46,9 +57,12 @@ MIN_READ_S = 300.0                # step defaults: earliest / latest next balanc
 MAX_READ_S = 1800.0
 FIRST_READ_S = 900.0              # no second read yet, so no rate
 RETRY_S = 300.0                   # a read or a page visit that failed
+PASSIVE_MAX_AGE_S = 30.0          # a resource panel row older than this says nothing about now
 BLOCK_S = 3600.0                  # affordable by the numbers, but the page did not sell it
 MAX_BUYS = 12                     # per visit; the rest is due again at the next check
 MAX_SCROLLS = 6
+CAPS_READ_S = 1800.0              # step default: the whole Stars page is read for the caps this often
+CAPS_SCROLLS = 20                 # a cap read goes down the whole list (it stops where the list stops)
 
 # A row, as offsets from the top of its name box (first row at y 478).
 BOX = (25, 20, 15)                # BGR fill of the text boxes
@@ -77,15 +91,17 @@ _balance = {}                     # {sign: (stars, read at)}
 _rate = {}                        # {sign: stars per second between the last two reads}
 _blocked = {}                     # {sign: not before}
 _next_read = 0.0
+_hint_ts = 0.0                    # the last read a resource panel total brought forward
+_next_caps = 0.0                  # the next read of the whole page for the caps
 _last_text = ""
 
 
 def reset():
     """Forget the readings (tests)."""
-    global _next_read, _last_text
+    global _next_read, _last_text, _hint_ts, _next_caps
     for store in (_balance, _rate, _blocked):
         store.clear()
-    _next_read, _last_text = 0.0, ""
+    _next_read, _last_text, _hint_ts, _next_caps = 0.0, "", 0.0, 0.0
 
 
 # --- the calculation ---------------------------------------------------------
@@ -105,24 +121,28 @@ def open_stars():
     return out
 
 
-def note_balance(sign, value, ts):
-    """Keep a balance; two reads without a purchase between give the rate."""
+def note_balance(sign, value, ts, rate=True):
+    """Keep a balance; two reads without a purchase between give the rate.
+    `rate` False (a total off the mine): the star is being collected right
+    now, so its rise says nothing about the average."""
     before = _balance.get(sign)
     if before is not None:
         if ts <= before[1]:
             return
-        if value >= before[0] and ts - before[1] >= 60:
+        if rate and value >= before[0] and ts - before[1] >= 60:
             _rate[sign] = (value - before[0]) / (ts - before[1])
     _balance[sign] = (float(value), ts)
 
 
 def _take_panel():
-    """Take over the stars tab, whoever read it. Returns its read time."""
+    """Take over the stars tab, whoever read it, and what the mine showed
+    since. Returns the tab's read time."""
     ts = game_data.tab_ts(TAB)
-    for sign in zodiac.SIGNS if ts else ():
-        value = game_data.panel_value(TAB, sign)
+    for sign in zodiac.SIGNS:
+        read = game_data.value_ts(TAB, sign)
+        value = game_data.panel_value(TAB, sign) if read else None
         if value is not None:
-            note_balance(sign, value, ts)
+            note_balance(sign, value, read, rate=read == ts)
     return ts
 
 
@@ -130,6 +150,30 @@ def due(stars, now):
     """The signs whose balance covers the next level, in panel order."""
     return [sign for sign, cost in stars.items()
             if _balance.get(sign, (0.0, 0.0))[0] >= cost and now >= _blocked.get(sign, 0.0)]
+
+
+def _panel_sign(icon):
+    """"star_cancer_2" -> "cancer"; None for anything that is not a sign."""
+    name = re.sub(r"_\d+$", "", str(icon or ""))
+    sign = name[5:] if name.startswith("star_") else ""
+    return sign if sign in zodiac.SIGNS else None
+
+
+def passive_due(stars, now):
+    """The signs whose total on the mine's resource panel covers the next
+    level. A hint only: one read of the panel, the exact read decides."""
+    try:
+        from features import resource_panel
+        rows = resource_panel.latest(PASSIVE_MAX_AGE_S)
+    except Exception:
+        return []
+    out = []
+    for row in rows:
+        sign = _panel_sign(row.icon) if row.kind == "star" and row.known_icon else None
+        if sign in stars and row.total is not None and row.total >= stars[sign] \
+                and now >= _blocked.get(sign, 0.0) and sign not in out:
+            out.append(sign)
+    return out
 
 
 def read_wait(stars, min_s, max_s, now):
@@ -259,14 +303,18 @@ def _settled_rows(screen, sleep, cancelled=None):
     return seen[0] if still[0] else []
 
 
-def _note_rows(rows):
-    """The page is the best source there is: keep its levels and balances."""
+def _note_rows(rows, log=None):
+    """The page is the best source there is: keep its levels, caps and
+    balances. A cap that is new is logged."""
     now = time.time()
     for row in rows:
         if row["sign"] is None:
             continue
         if row["level"] is not None:
             zodiac.note_level(row["sign"], row["level"])
+        if row["cap"] is not None and zodiac.note_cap(row["sign"], row["cap"]) and log is not None:
+            log(f"[STARS] {row['sign']}: cap {row['cap']} read off the page"
+                + (f" (level {row['level']})" if row["level"] is not None else ""))
         if row["have"] is not None:
             note_balance(row["sign"], row["have"], now)
 
@@ -293,10 +341,12 @@ def _buy(row, screen, tap, sleep):
     return ok
 
 
-def collect(wanted, screen, tap, sleep, log, cancelled=None):
+def collect(wanted, screen, tap, sleep, log, cancelled=None, max_scrolls=MAX_SCROLLS):
     """Open the Stars page, buy every level it can sell and close it again.
     Returns (["libra 19 -> 20", ...], the `wanted` signs dealt with or seen
-    unaffordable). (None, set()) when the page did not open."""
+    unaffordable). (None, set()) when the page did not open. The list is
+    followed down until every `wanted` sign was seen, it stops moving or
+    `max_scrolls` swipes are done, and then back up to its top."""
     stop = cancelled or (lambda: False)
     img = targets._open_page(screen, tap, sleep, PAGE)
     if img is None:
@@ -304,10 +354,15 @@ def collect(wanted, screen, tap, sleep, log, cancelled=None):
         return None, set()
     bought, seen = [], set()
     try:
-        scrolls, last = 0, None
+        # The game opens the list where it was left (a cap read leaves it at
+        # its end; live 2026-12-31 10:40: Gemini, the second row, had "no row
+        # on the page" a minute after one). So the list is followed down, and
+        # where it ends without every wanted sign it is followed back up to
+        # the top, once.
+        scrolls, last, direction, limit = 0, None, "up", max_scrolls
         while len(bought) < MAX_BUYS and not stop():
             rows = _settled_rows(screen, sleep, cancelled)
-            _note_rows(rows)
+            _note_rows(rows, log)
             seen.update(r["sign"] for r in rows if r["sign"])
             row = next((r for r in rows if affordable(r)), None)
             if row is not None and not stop():
@@ -322,10 +377,14 @@ def collect(wanted, screen, tap, sleep, log, cancelled=None):
                 bought.append(step)
                 continue
             here = [(r["sign"], r["y"]) for r in rows]
-            if set(wanted) <= seen or scrolls >= MAX_SCROLLS or (scrolls and here == last) or not rows:
+            if set(wanted) <= seen:
                 break
+            if scrolls >= limit or (scrolls and here == last) or not rows:
+                if direction == "down":
+                    break
+                scrolls, here, direction, limit = 0, None, "down", CAPS_SCROLLS
             last, scrolls = here, scrolls + 1
-            if not scroll("up", area=SCROLL_AREA, distance=SCROLL_PX, duration_ms=SCROLL_MS):
+            if not scroll(direction, area=SCROLL_AREA, distance=SCROLL_PX, duration_ms=SCROLL_MS):
                 break
     finally:
         ui_nav.back_to_mine(screen, tap, sleep, log)
@@ -343,13 +402,43 @@ def _say(text, log):
         log(f"[STARS] {text}")
 
 
-def tick(screen, tap, sleep, log, min_read_s=MIN_READ_S, max_read_s=MAX_READ_S, cancelled=None):
+def read_caps(screen, tap, sleep, log, caps_read_s, cancelled=None):
+    """Go down the whole Stars page so every row's cap is read (and a level
+    its row can sell is bought on the way, as on any visit). Returns the
+    levels bought. The next one is `caps_read_s` later, RETRY_S when the page
+    did not open."""
+    global _next_caps
+    # every sign is "wanted": no visit sees them all (a star at its cap has no
+    # row), so the list is followed to its end and back to its top, where the
+    # next visit finds it
+    bought, seen = collect(zodiac.SIGNS, screen, tap, sleep, log, cancelled, max_scrolls=CAPS_SCROLLS)
+    if bought is None:
+        _next_caps = time.time() + RETRY_S
+        log("[STARS] cap read: the Stars page did not open")
+        return []
+    _next_caps = time.time() + float(caps_read_s)
+    caps = zodiac.caps()
+    log("[STARS] cap read: " + (", ".join(f"{sign} {caps[sign]}" for sign in zodiac.SIGNS if sign in seen)
+                                or "no star row on the page"))
+    return bought
+
+
+def tick(screen, tap, sleep, log, min_read_s=MIN_READ_S, max_read_s=MAX_READ_S, cancelled=None,
+         caps_read_s=0.0):
     """One check. Returns the levels bought ([] for none). No input and no
-    screenshot unless a balance read or a purchase is due."""
-    global _next_read
+    screenshot unless a balance read, a purchase or a cap read is due.
+    `caps_read_s`: how often the whole page is read for the caps (0: never;
+    the workflow step gives CAPS_READ_S)."""
+    global _next_read, _hint_ts
     now = time.time()
     if getattr(state, "automation_paused", False):
         return []
+    if float(caps_read_s or 0) > 0 and now >= _next_caps:
+        # Before the calculation: a star it takes for capped is what the read
+        # is for. Busy elsewhere: the next check is a minute away.
+        if ui_nav.where(screen()) != "mine":
+            return []
+        return read_caps(screen, tap, sleep, log, caps_read_s, cancelled)
     stars = open_stars()
     if stars is None:
         _say("no star levels yet: waiting for a stats export", log)
@@ -360,7 +449,15 @@ def tick(screen, tap, sleep, log, min_read_s=MIN_READ_S, max_read_s=MAX_READ_S, 
     _take_panel()
     ready = due(stars, now)
     if not ready and now < _next_read:
-        return []
+        hint = passive_due(stars, now)
+        # Counted from the last read or the last hint, so a read that fails
+        # (tab_ts stays) is not tried again every minute.
+        if not hint or now - max(game_data.tab_ts(TAB) or 0.0, _hint_ts) < float(min_read_s):
+            return []
+        if ui_nav.where(screen()) != "mine":
+            return []
+        _hint_ts = now
+        log(f"[STARS] the resource panel shows enough for {', '.join(hint)}: reading the balances now")
     if ui_nav.where(screen()) != "mine":
         return []                            # busy elsewhere: the next check is soon
     if not ready:

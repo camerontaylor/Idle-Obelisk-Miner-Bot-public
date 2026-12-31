@@ -106,8 +106,7 @@ FREEBIES_SCROLL_TO_TOP_COUNT = 6    # fast scrolls used to reach the top
 FREEBIES_POST_OPEN_DELAY_S = 1.0    # minimum wait for the Store page (polled, at least 3 s)
 FREEBIES_TAP_JITTER_PX = 4
 FREEBIES_DIAMONDS_PER_CLAIM = 10    # gems per claimed pack (Freebie Pack row shows 10 on 2026-12-05; 5 on 2026-11-24)
-FREEBIES_LOG_LEVEL = "TXT"
-FREEBIES_LOG_LEVEL_CLAIMED = "FULL"  # log level for "Freebie Claimed +X Diamonds" line
+FREEBIES_LOG_LEVEL = "TXT"          # lines outside a workflow run; a run logs at the workflow's level
 
 # Post-claim: close the menu
 FREEBIES_CLOSE_TEMPLATE = "close_menu.png"
@@ -138,40 +137,15 @@ LOOTBUG_CLOSE_POPUP = False           # tap the popup's X after a Buy or exhaust
 LOOTBUG_POPUP_CLOSE_TEMPLATE = "Lootbug/lootbug_popup_close.png"
 LOOTBUG_POPUP_CLOSE_ROI = (380, 960, 520, 1110)
 
-# Per-event log levels — set to FULL while testing, lower later.
-LOOTBUG_LOG_LEVEL = "TXT"             # general workflow / scan messages
-LOOTBUG_LOG_LEVEL_DETECT = "TXT"      # template-match outcomes
-LOOTBUG_LOG_LEVEL_CLICK = "FULL"       # actual taps performed
-LOOTBUG_LOG_LEVEL_BUSY = "FULL"        # postponed because action lock held
-LOOTBUG_LOG_LEVEL_BONUS = "FULL"       # bonus-purchase events
+# One log destination per component (docs/SIMPLIFY_PLAN.md S4). It applies to lines
+# written outside a workflow run; a run logs through the workflow's own level.
+LOOTBUG_LOG_LEVEL = "TXT"
 
 # ========= Founders workflow =========
 FOUNDERS_MAX_CLAIMS_PER_CYCLE = 3     # fresh recheck after every successful tap
 FOUNDERS_DETECT_ROI = (110, 201, 753, 1021)
 FOUNDERS_TAP_JITTER_PX = 4
 FOUNDERS_LOG_LEVEL = "FULL"
-FOUNDERS_LOG_LEVEL_CLICK = "FULL"
-
-# ========= Smart Craft feature =========
-# Reads bar costs of buyable upgrades, crafts the missing bars, then buys
-# the affordable bar-cost upgrades. Templates: images/smart_craft/. Layout targets 900x1600, English.
-SMART_CRAFT_ENABLED = False            # startup default; runtime toggle is separate
-SMART_CRAFT_INTERVAL_S = 600.0
-SMART_CRAFT_BUSY_RETRY_S = 15.0
-SMART_CRAFT_BUY_UPGRADES = True        # buy affordable bar-cost upgrades after crafting
-SMART_CRAFT_BUY_GOLD_UPGRADES = False  # True: also buy affordable gold-cost upgrades; False: never spend gold (keeps it for drone points)
-SMART_CRAFT_MAX_BUYS = 20              # upgrade purchases per cycle
-SMART_CRAFT_MAX_ROUNDS = 3             # read -> craft -> buy rounds per cycle (more levels)
-SMART_CRAFT_USE_5X = True              # switch the Craft page to 5x before crafting
-SMART_CRAFT_CRAFT_TARGET = "next"      # "next": craft per bar only for the cheapest row whose need is not met yet; "all": for every row (all ore)
-SMART_CRAFT_YIELD = True               # pause between steps for auto workflows waiting for the action lock
-SMART_CRAFT_YIELD_PRIORITY = "obelisk_fight,auto_prestige,lootbug"  # paused for at once (comma-separated slugs)
-SMART_CRAFT_YIELD_MIN_WAIT_S = 45.0    # other waiting workflows (bombs) only after waiting this long
-SMART_CRAFT_WORKSHOP = True            # also craft for and buy permanent Workshop upgrades (after Upgrades)
-SMART_CRAFT_FLOOR_TRIPS = False        # mine missing ore on a lower floor, then return
-SMART_CRAFT_FLOOR_TRIP_S = 600.0       # time spent on the lower floor per trip
-FLOOR_AUTO_GUARD = True                # switch the floor Auto toggle back on when found off (not during floor trips)
-FLOOR_AUTO_CHECK_INTERVAL_S = 5.0      # how often the newest frame is checked (no lock unless Auto is off)
 
 # --- Stars (features/stars.py) -------------------------------------------------------
 # Taps moving zodiac stars on the mine without the action lock (a visible star is
@@ -179,14 +153,14 @@ FLOOR_AUTO_CHECK_INTERVAL_S = 5.0      # how often the newest frame is checked (
 STAR_CATCHER_ENABLED = True            # startup default (dashboard "Stars" toggle)
 
 # --- Bomb stock and bombs (owner 2026-12-04) -------------------------------------------
-# The registry declares each default, limit and hint; the attrs keep their old
-# names for one release (see config/registry.py): stocks.excess -> BOMB_EXCESS,
-# stocks.start -> BOMB_EXCESS_START, stocks.band -> BOMB_EXCESS_RANGE.
+# The registry declares each default, limit and hint. The stock levels are
+# stored under their keys (stocks.excess, stocks.start, stocks.band); read
+# them with registry.read(settings, key).
 from config import registry as _registry
 _registry.install_defaults(globals(), "bombs")
 _registry.install_defaults(globals(), "stocks")
 # --- Account (progress facts) --------------------------------------------------------
-# veins_unlocked_to -> the STAR_MAX_FLOOR attribute (one release of compatibility).
+# veins_unlocked_to (the old STAR_MAX_FLOOR).
 _registry.install_defaults(globals(), "account")
 # --- Star chasing, prestige and contracts (Strategy-tier settings) --------------------
 for _section in ("stars", "prestige", "contracts"):
@@ -214,8 +188,7 @@ _registry.install_defaults(globals(), "lootbug_rewards")
 _registry.install_defaults(globals(), "selling")
 
 # --- Items (features/items.py; also the use_items workflow step) -------------------
-ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening and use_items steps
-ITEMS_CHECK_INTERVAL_S = 60.0          # how often the bag rules are checked (the bag opens only when an item may need it)
+ITEMS_ENABLED = False                  # master switch: bag rules, chest/relic opening (workflow `items`) and use_items steps
 ITEMS_KEEP_RUNNING = "bread,drone_juice,banana_coffee,eye_of_newt"  # used whenever their buff is not running
 ITEMS_RESERVE = 2                      # keep-running items (and Strawberries) are used only while more are held
 ITEMS_STRAWBERRIES_WHEN_UNCAPPED = True  # Strawberries (EXP 3x) while the HUD is not 'Level Capped'
@@ -227,23 +200,6 @@ ITEMS_COMBINE_SKILL_BITS = True        # combine 10 Skill Bits into a Skill Poin
 ITEMS_SKILL_TREE = False               # spend Skill Points in the Skill Tree (after a combine and every interval)
 ITEMS_SKILL_TREE_INTERVAL_S = 1800.0   # Skill Tree visit interval (points can also come from the Store)
 ITEMS_SKILL_TREE_DRY_RUN = True        # only select and log affordable nodes, never press the cost button
-SMART_CRAFT_SELL_SURPLUS_ORE = False   # Sell All for ores no buyable bar-cost upgrade needs
-SMART_CRAFT_MAX_PRESSES_PER_BAR = 50   # Craft presses per bar type and cycle
-SMART_CRAFT_MAX_BATCH = 10             # presses between two verification screenshots
-SMART_CRAFT_MAX_SCROLL_PAGES = 6       # Upgrades list pages scanned per cycle
-SMART_CRAFT_SCROLL_PX = 400
-SMART_CRAFT_SCROLL_MS = 1000           # drag duration; short swipes are ignored in-game
-SMART_CRAFT_UI_DELAY_S = 0.8           # wait after navigation taps and craft batches
-SMART_CRAFT_SCROLL_SETTLE_S = 0.2      # wait after a drag before checking that the list stands still
-SMART_CRAFT_CRAFT_TAP_GAP_S = 0.15     # gap between Craft presses of one batch
-SMART_CRAFT_TIMING_SCALE = 1.0         # multiplies the fixed waits (experiment; every wait is followed by a check)
-SMART_CRAFT_TIMING_LOG = False         # log how long each kind of action took to show on screen
-SMART_CRAFT_LIST_ROI = (40, 170, 860, 1395)   # scrollable list area (Upgrades/Craft)
-SMART_CRAFT_ICON_THRESHOLD = 0.8
-SMART_CRAFT_BUTTON_THRESHOLD = 0.8
-SMART_CRAFT_GLYPH_MAX_RATIO = 0.75     # accept a digit only if clearly nearest; lower = stricter
-SMART_CRAFT_TAP_JITTER_PX = 3
-SMART_CRAFT_LOG_LEVEL = "FULL"
 
 # ========= Level watcher =========
 # The `level` watcher reads the HUD from the frame loop every 5 s and publishes
@@ -322,10 +278,9 @@ WORKFLOWS_BUSY_RETRY_S = 10.0            # retry delay when ingame_action_lock h
 WORKFLOWS_MAX_CALL_DEPTH = 5             # max nested call_workflow depth
 WORKFLOWS_MAX_IF_DEPTH = 3               # levels of nested if steps (1 = no if inside an if; max 6)
 
-# Per-event log levels — pro-WF override possible via WF dict
-WORKFLOWS_LOG_LEVEL = "FULL"             # general scheduler messages
-WORKFLOWS_LOG_LEVEL_STEP = "FULL"        # individual step execution
-WORKFLOWS_LOG_LEVEL_BUSY = "FULL"        # postponed / rejected (lock busy)
+# Log destination of every workflow line. A workflow definition may still set its own
+# log_level, log_level_step and log_level_busy.
+WORKFLOWS_LOG_LEVEL = "FULL"
 
 # ========= Emulator restart (features/emulator_restart.py) =========
 EMULATOR_RESTART_ENABLED = False         # restart BlueStacks periodically (memory leak) and relaunch the game

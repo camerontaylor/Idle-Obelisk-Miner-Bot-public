@@ -1,6 +1,8 @@
 # Combo rows: bombs and drones per situation (implementation plan)
 
-Status: approved by the owner, 2026-12-27, for PRs 1 to 5; being built. PR 6 and the
+Status: built. Approved by the owner on 2026-12-27 for PRs 1 to 5; PR 5, which deletes
+the old rules, was built on 2026-12-30 (section 13 says what it did and where it differs
+from the text below). PR 6 and the
 hard-floor trial (section 8) are skipped for now (owner). Section 10 records
 what the review changed. Section 11 is the binding interface contract,
 section 12 the numbered requirements the finished work is checked against.
@@ -689,3 +691,80 @@ Each finished PR is checked against these one by one, against the code.
 - **R13** No prestige rule, field or level changes; `tests/test_prestige_safety.py`
   is green without having been weakened.
 - **R14** Docs and changelog are current; no setting is left that nothing reads.
+
+## 13. PR 5 as built (2026-12-30)
+
+The cut-over had been live since 2026-12-27; PR 5 removed what it replaced.
+Sections 3 to 6 and 11 describe a switch (`COMBO_ROWS_ACTUATE`), an
+`actuated` flag and a fallback to the old rules. None of the three exists any
+more: read those passages as the history of how the rows were introduced.
+
+**Deleted.** `features/policy/autofire.py`, `legacy_autofire.py`,
+`guards.py`, `hold_bands.py`, `combos_legacy.py` and `combo_diffs.py`;
+`tools/strategy_replay.py`; in `features/bomb_policy.py` everything but the
+bomb name groups, `delve_next` and the star preference helpers
+(`pick_destruct` had no caller left, so it went too); in `features/floors.py`
+the Exp tiers and gate, the Veinmorpher excess latch, the destruct floor, the
+hold-mode readers, the Chain-held machinery and the legacy shadow; in
+`features/transmute_hold.py` the `alternate` and `inverted` modes with the
+press scheduler (2,721 lines became 1,480); in `features/drone_suits.py` the
+interim pair switcher; the suit protocols in `config/strategies.py`; the
+action-lock acquire and release hooks and the tapper's input hook, which only
+the inverted hold used.
+
+**Settings removed** (28; the settings migration drops them on load):
+`stocks.excess_overrides`, `BOMB_DESTRUCT_ON`, `BOMB_DESTRUCT_FLOOR`,
+`HAPPYBOT_EXP_FLOOR`, `HAPPYBOT_EXP_EXCESS_FLOOR`, `EXP_BUFF_AUTOFIRE`,
+`VEINMORPH_MIN_FLOOR`, `STAR_EXP_MIN_FLOOR`, `SUIT_SWITCH`,
+`SUIT_PROTOCOL_ACTUATE`, `COMBO_ROWS_ACTUATE`, `DEEP_RESOURCE_BOMBS`,
+`PLENTY_FIRST`, `EXP_MIN_FLOOR`, `MINE_HOLDS_BOMB_MIN`, `TRANSMUTE_HOLD`,
+`TRANSMUTE_HOLD_BANDS`, `TRANSMUTE_HOLD_HAND_BOMB`,
+`TRANSMUTE_HOLD_HAND_TIMING`, `TRANSMUTE_HOLD_HAND_EVERY_MS`,
+`TRANSMUTE_HOLD_PHASE_OFFSET_MS`, `TRANSMUTE_HOLD_FORCE`,
+`TRANSMUTE_HOLD_MIN_FLOOR`, `TRANSMUTE_HOLD_MAX_S`, `TRANSMUTE_HOLD_CLICKS`,
+`TRANSMUTE_HOLD_CLICKS_MIN_FLOOR`, `TRANSMUTE_HOLD_CYCLE_MS`,
+`TRANSMUTE_HOLD_MINE_MS`. Kept, because the pulse or another feature reads
+them: `stocks.excess` and `stocks.band` (bomb rotation, Deep Delve),
+`stocks.start` (the pulse's start stock), `BOMB_DESTRUCT_MIN` (a row that
+names Mega or Infinity), `TRANSMUTE_HOLD_HAND_PRESS_MS`, the pulse timing and
+click timing keys, `GAME_SPEED`.
+
+**Strategy store, version 7.** The fields `drones.protocol` and
+`activities.vein_spend` are gone, with the preset data `bombs.order`,
+`bombs.park` and `bombs.exp`. Stored overrides for them load quietly and are
+written no more. No prestige field is touched.
+
+**What the three consequences of section 7 became.**
+- `vein_spend` is deleted as an activity, not only as a bomb rule. `happybot`
+  and `platinize` no longer detour to a vein floor for an excess Veinmorpher.
+  This was already the behaviour under the switch since 2026-12-27.
+- Deep Delve no longer refuses while the Veinmorpher is in excess. It starts
+  when `activities.delve` is on and the larger of Plenty and the Transmuter is
+  at `stocks.excess`. (The latch that kept it from ever starting under the
+  switch was fixed on 2026-12-28, in the star step.)
+- The floor modes `veinmorph` and `delve_stars` are plain star following.
+  `floors.active_priority()` answers `stars` for both.
+
+**Deviations from the text above, and why.**
+- *No fallback.* Section 9 answered "something is wrong after the cut-over"
+  with the switch. Without old rules there is nothing to switch back to: when
+  the rows cannot be read or a row fails, the check decides no bomb, the slot
+  keeps what is firing, no pulse goes out and the suits stay
+  (`[COMBO] decision unavailable`, `[DECIDE] no bomb decision, slot kept`).
+- *No carry-over of old settings.* A store that never had rows gets the
+  preset's default rows (`config/strategies.COMBO_ROWS`), not rows derived
+  from the old bomb and hold settings: the code that asked the old table what
+  it would do went with the table. One value is carried: a suit protocol of
+  "off" on such a store becomes `drones.switching` false, so a bot that never
+  swapped suits does not start to.
+- *`BOMB_DESTRUCT_FLOOR` had a second reader.* Mine holds started "from the
+  destruct floor" when `MINE_HOLDS_MIN_FLOOR` was 0. That floor is now always
+  the mine holds' own setting (default 90, as the old pair resolved); the
+  migration writes the saved destruct floor into a file that still had 0.
+- *More went than section 7 lists,* because nothing read it any more: the Exp
+  Gain gate's row scan in Craft + Buy (the condition `exp_bomb_gate_unmet`
+  stays registered and always answers no, so a saved workflow still
+  validates), the Exp buff watcher's floor-manager trigger, the auto-fire
+  step's parameters `exp_floor_tiers`, `resource_bombs` and `resource_min`
+  (still accepted from a saved workflow, ignored), `targets.saving()`.
+- *The card has no read-only state.* "Old rules in use" cannot occur.

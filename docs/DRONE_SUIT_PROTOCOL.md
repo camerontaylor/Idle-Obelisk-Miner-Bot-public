@@ -1,12 +1,12 @@
-# Drone suit protocol (design; phase 4d implementation, shadow by default)
+# Drone suit protocol (protocols REMOVED 2026-12-30; the grid reader and actuator remain)
 
-> **Update 2026-12-27 (combo rows):** with the live Tuning switch
-> `COMBO_ROWS_ACTUATE` on, the four combo rows
-> ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md); Home "Bombs & drones" card)
-> decide the suit pair for the row in charge and this protocol is not used.
-> With the switch off (the repo default) the protocol remains in charge; the
-> Strategy card shows its `drones.protocol` field only while the switch is
-> off.
+> **Removed on 2026-12-30** (PR 5 of [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)).
+> The suit protocols, the strategy field `drones.protocol`, the interim pair
+> switcher and the switches `SUIT_SWITCH` and `SUIT_PROTOCOL_ACTUATE` are no
+> longer in the code. Each combo row names its own suits (the Home card
+> "Bombs & drones"), and `features/drone_suits.settle` wears them. What this
+> document says about the suit grid reader, the retry and the back-off still
+> describes that actuator; the protocol rows are history.
 
 > **Update 2026-12-27 (owner):** new protocol `el_bear_void`: `el_bear_plus`
 > with Void instead of Frogger in the `always` row, for the Pinnacle ore card
@@ -114,7 +114,7 @@ Owner requests, 2026-12-12:
 
 Terms: BoP = the Bomb of Plenty. "Manual fire mode" = the transmute-hold
 worker's hand fire, including the planned inverted hold
-(docs/INVERTED_HOLD.md: the Transmuter on auto-fire, Plenty pressed by
+(docs/archive/INVERTED_HOLD.md: the Transmuter on auto-fire, Plenty pressed by
 hand).
 
 Live context (2026-12-12 evening): the strategy is star tracking deepest,

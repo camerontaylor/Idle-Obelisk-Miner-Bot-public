@@ -56,13 +56,13 @@ class WatchDisplayTests(unittest.TestCase):
         from features import arbiter, beliefs
         from features.actuators import floor as floor_actuator
         floors = types.SimpleNamespace(manage_autofire=Mock(return_value="switched to exp"),
-                                       EXP_FLOOR_TIERS=[(0, 38)], parse_tiers=Mock(),
-                                       parse_range=Mock(return_value=None),
-                                       star_prefer=Mock(return_value=(None, "")))
+                                       )
         self.w._game_io = lambda: (Mock(), Mock(), Mock())
         claim = {"activity": "target_farm", "floor": 19, "expires": None, "why": "test"}
+        # The current floor is read exactly, so the move needs no panel read first.
+        known = {"floor": beliefs.Belief(41, "test", time.time(), True)}
         with patch.object(features, "floors", floors, create=True), \
-                patch.object(beliefs, "snapshot", return_value={}), \
+                patch.object(beliefs, "snapshot", return_value=known), \
                 patch.object(arbiter, "decide", return_value=Mock(claim=claim)), \
                 patch.object(floor_actuator, "reconcile", return_value="moved to floor 19"):
             rt = self.run_due("floor_manager", {"steps": [{"type": "star_floor"}]})
@@ -129,16 +129,13 @@ class WatchDisplayTests(unittest.TestCase):
                 "star_catcher", count=1, reason="tapped 1 star", min_interval_s=5.0))
             saved = json.loads((Path(tmp) / "watch_hits.json").read_text())
             self.assertEqual(saved["@stars"]["hits_today"], 2)
-            self.assertTrue(self.w.record_watch_hit("smart_craft", reason="cycle started"))
             self.w.state.watch_hits = {}
             self.w.state.workflows = {}
             self.w._load_hits()
             star = self.w.state.watch_hits["@stars"]
-            craft = self.w.state.watch_hits["@smart_craft"]
-            self.assertEqual((star["hits_today"], star["last_hit"]), (3, "tapped 1 star"))
-            self.assertEqual((craft["hits_today"], craft["last_hit"]), (1, "cycle started"))
+            # The third tap was inside the 5 s throttle, so only the first two were saved.
+            self.assertEqual((star["hits_today"], star["last_hit"]), (2, "tapped 2 stars"))
             self.assertGreater(star["last_hit_ts"], 0)
-            self.assertGreater(craft["last_hit_ts"], 0)
 
     def test_star_hit_throttle_window_ends(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -151,7 +148,7 @@ class WatchDisplayTests(unittest.TestCase):
             self.assertEqual(self.w.state.watch_hits["@stars"]["hits_today"], 2)
 
     def test_feature_hit_keys_do_not_collide_with_same_named_workflows(self):
-        for slug, key in (("star_catcher", "@stars"), ("smart_craft", "@smart_craft")):
+        for slug, key in (("star_catcher", "@stars"),):
             with self.subTest(slug=slug), tempfile.TemporaryDirectory() as tmp:
                 self.w.s.TEMP_DIR = Path(tmp)
                 self.w.state.watch_hits = {}

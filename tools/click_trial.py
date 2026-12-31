@@ -1,16 +1,18 @@
 """Click trial: run the pulse-click arms beside the live bot and analyze the
-data (docs/PULSE_CLICKS.md). Read only toward the game; settings change only
-through the dashboard's patch endpoint.
+data (docs/PULSE_CLICKS.md). Read only toward the game; the click timing
+settings change only through the dashboard's patch endpoint and the click
+count only through the combo row of the current situation (PUT /api/combos).
 
 run:
   python tools/click_trial.py run --arms S1 --minutes 4 --out DIR
         [--grab] [--base-url http://127.0.0.1:6001] [--arms-file FILE]
-  Reads the current arm settings (GET /api/config/settings), saves them to
-  DIR/restore.json, then for each arm patches only those keys through
-  POST /api/config/settings/patch, waits the minutes, and records the arm
-  with wall and monotonic start/end and the floor and auto-fire bomb read at
-  start and end in DIR/arms.jsonl. Restores restore.json at the end, on
-  SIGINT and on any exception. Never sends input. With --grab a read-only
+  Reads the click timing settings (GET /api/config/settings) and the combo
+  row in use (GET /api/combos), saves both to DIR/restore.json, then for each
+  arm patches only those settings through POST /api/config/settings/patch,
+  writes the arm's click count into that row (its base and every floor step),
+  waits the minutes, and records the arm with wall and monotonic start/end and
+  the floor and auto-fire bomb read at start and end in DIR/arms.jsonl.
+  Restores restore.json at the end, on SIGINT and on any exception. Never sends input. With --grab a read-only
   gRPC frame grabber records frame data to DIR/frames.jsonl and keeps crops.
 
 analyze:
@@ -25,7 +27,6 @@ import argparse
 import copy
 import json
 import os
-import re
 import signal
 import statistics
 import sys
@@ -42,13 +43,13 @@ from tools import resource_rates, xp_rates  # noqa: E402  (after the path fix)
 
 DEFAULT_BASE_URL = "http://127.0.0.1:6001"
 SECTION = "transmute_hold"
-ARM_KEYS = ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_DELAY_MS",
-            "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
-            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR", "TRANSMUTE_HOLD_CLICKS_PRESS_MS",
-            "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS",
-            "TRANSMUTE_HOLD_CLICKS_STYLE")   # every arm sets all of them; the run restores them
-ROW_TIMING_KEYS = tuple(k for k in ARM_KEYS
-                        if k not in ("TRANSMUTE_HOLD_CLICKS", "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR"))
+CLICKS = "clicks"            # an arm's click count: written to the combo row, not a setting
+ROW_TIMING_KEYS = ("TRANSMUTE_HOLD_CLICKS_DELAY_MS",
+                   "TRANSMUTE_HOLD_CLICKS_WINDOW_MS", "TRANSMUTE_HOLD_CLICKS_GATE",
+                   "TRANSMUTE_HOLD_CLICKS_PRESS_MS",
+                   "TRANSMUTE_HOLD_CLICKS_GAP_MS", "TRANSMUTE_HOLD_CLICKS_RESERVE_MS",
+                   "TRANSMUTE_HOLD_CLICKS_STYLE")   # the settings every arm patches; the run restores them
+ARM_KEYS = (CLICKS,) + ROW_TIMING_KEYS       # every arm sets all of them
 SETTLE_S = 30.0              # the first 30 s of each arm are dropped (settling)
 CLEAR_BOMB_WINDOW_S = 0.040  # a clear within 0-40 ms after a landing counts as a bomb kill
 CROP_FX = 0.5                # half-size field crops
@@ -57,11 +58,10 @@ GRID_SIZE = (16, 20)         # per-frame gray grid of the field (w, h) for refil
 GRAB_CLEAR_DARK = 0.08       # provisional dark share for keeping crops at grab time (Stone: fresh 0.02, cleared 0.14)
 
 
-def _arm(clicks, delay=40, window=360, gate="off", min_floor=73, press=0, gap=0, reserve=0,
-         style="taps"):
-    return {"TRANSMUTE_HOLD_CLICKS": clicks, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": delay,
+def _arm(clicks, delay=40, window=360, gate="off", press=0, gap=0, reserve=0, style="taps"):
+    return {CLICKS: clicks, "TRANSMUTE_HOLD_CLICKS_DELAY_MS": delay,
             "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": window, "TRANSMUTE_HOLD_CLICKS_GATE": gate,
-            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": min_floor, "TRANSMUTE_HOLD_CLICKS_PRESS_MS": press,
+            "TRANSMUTE_HOLD_CLICKS_PRESS_MS": press,
             "TRANSMUTE_HOLD_CLICKS_GAP_MS": gap, "TRANSMUTE_HOLD_CLICKS_RESERVE_MS": reserve,
             "TRANSMUTE_HOLD_CLICKS_STYLE": style}
 
@@ -77,17 +77,11 @@ ARMS = {
     # one held press over the same window
     "F": _arm(12, window=1000, press=22, gap=25, reserve=60),
     "H": _arm(1, window=1000, reserve=60, style="hold"),
-    # the one-tick control floor (e.g. 59) is below the default click minimum
-    # (73): these arms lower it to 0; the restore puts it back (CodeRabbit, PR #127)
-    "B0lo": _arm(0, min_floor=0),
-    "C2lo": _arm(2, min_floor=0),
-    "C5lo": _arm(5, min_floor=0),
 }
 ARM_SETS = {
     "S1": ("B0", "C2", "C5"),
     "S2": ("B0", "C5L", "C5G"),
     "S3": ("B0", "C8X", "B0"),
-    "CONTROL": ("B0lo", "C2lo", "C5lo"),
     "S4": ("B0", "F", "H", "C8X"),
     "S5": ("H", "F", "B0"),
 }
@@ -97,7 +91,7 @@ def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="patch each arm, wait, record the arm window")
-    r.add_argument("--arms", default="S1", help="arm set name (S1, S2, S3, CONTROL) or comma-separated arm names")
+    r.add_argument("--arms", default="S1", help="arm set name (S1 to S5) or comma-separated arm names")
     r.add_argument("--arms-file", help="JSON list of arm names or {name, keys} objects")
     r.add_argument("--minutes", type=float, default=4.0, help="minutes per arm")
     r.add_argument("--out", required=True, help="output directory")
@@ -157,7 +151,7 @@ def patch_settings(base_url, values):
     return result
 
 
-def check_arm_keys(settings, keys=ARM_KEYS):
+def check_arm_keys(settings, keys=ROW_TIMING_KEYS):
     sec = settings.get(SECTION) if isinstance(settings, dict) else None
     missing = [k for k in keys if not isinstance(sec, dict) or k not in sec]
     if missing:
@@ -165,25 +159,21 @@ def check_arm_keys(settings, keys=ARM_KEYS):
 
 
 def fetch_combos(base_url):
-    """GET /api/combos, or None only when the bot has no such endpoint (HTTP 404).
+    """GET /api/combos: the card with the row in use.
 
-    Any other failure stops the trial before anything is changed: a 500, a
-    timeout or a malformed answer must not quietly fall back to the old
-    settings path and run arms against the wrong thing."""
+    Any failure stops the trial before anything is changed: a missing
+    endpoint, a 500, a timeout or a malformed answer leaves no row to write
+    the clicks to."""
     try:
         payload = http_json(base_url, "/api/combos")
     except Exception as exc:
-        status = getattr(exc, "status", None)
-        missing = (status == 404) if status is not None else bool(re.search(r"\bHTTP 404\b", str(exc)))
-        if missing:
-            return None
         raise RuntimeError(f"GET /api/combos failed: {exc}") from None
     if not isinstance(payload, dict):
         raise RuntimeError("GET /api/combos returned a malformed answer: expected a JSON object")
     if payload.get("ok") is False:
         raise RuntimeError(f"GET /api/combos failed: {payload.get('error') or 'the bot refused'}")
-    if not isinstance(payload.get("actuate"), bool):
-        raise RuntimeError("GET /api/combos returned a malformed answer: no actuate flag")
+    if not isinstance(payload.get("rows"), list):
+        raise RuntimeError("GET /api/combos returned a malformed answer: no rows")
     return payload
 
 
@@ -381,20 +371,14 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     base = args.base_url.rstrip("/")
     settings = fetch_settings(base)
-    combos_payload = fetch_combos(base)
-    row_mode = isinstance(combos_payload, dict) and combos_payload.get("actuate") is True
-    if row_mode:
-        check_arm_keys(settings, ROW_TIMING_KEYS)
-        row_id, row_preset, row_original = combo_row_target(combos_payload)
-    else:
-        check_arm_keys(settings)
+    check_arm_keys(settings)
+    row_id, row_preset, row_original = combo_row_target(fetch_combos(base))
     if args.grab:
         grab_preflight(args.device)        # before any patch: a silent grab failure loses the frames
-    saved = {k: settings[SECTION][k] for k in (ROW_TIMING_KEYS if row_mode else ARM_KEYS)}
-    restore_payload = {SECTION: saved}
-    if row_mode:
-        restore_payload["combos"] = {"row": row_id, "preset": row_preset,
-                                     "value": copy.deepcopy(row_original)}
+    saved = {k: settings[SECTION][k] for k in ROW_TIMING_KEYS}
+    restore_payload = {SECTION: saved,
+                       "combos": {"row": row_id, "preset": row_preset,
+                                  "value": copy.deepcopy(row_original)}}
     restore_path = out / "restore.json"
     if restore_path.exists():
         # a run in this directory may have ended without its restore: the
@@ -423,13 +407,10 @@ def run(args):
     lines = out / "arms.jsonl"
     try:
         for name, keys in arms:
-            if row_mode:
-                patch_settings(base, {k: keys[k] for k in ROW_TIMING_KEYS})
-                row_value = row_with_clicks(row_original, keys["TRANSMUTE_HOLD_CLICKS"])
-                http_json(base, f"/api/combos/{row_id}",
-                          {"preset": row_preset, "value": row_value}, method="PUT")
-            else:
-                patch_settings(base, keys)
+            patch_settings(base, {k: keys[k] for k in ROW_TIMING_KEYS})
+            row_value = row_with_clicks(row_original, keys[CLICKS])
+            http_json(base, f"/api/combos/{row_id}",
+                      {"preset": row_preset, "value": row_value}, method="PUT")
             floor0, bomb0 = read_live(base)
             wall0, mono0 = time.time(), time.monotonic()
             _wait_until(mono0 + max(0.0, float(args.minutes) * 60.0), stop)
@@ -460,7 +441,7 @@ def run(args):
                 patch_settings(base, restore[SECTION])
             except Exception as exc:
                 restore_errors.append(f"settings: {exc}")
-            row_restore = restore.get("combos") if row_mode else None
+            row_restore = restore.get("combos")
             if isinstance(row_restore, dict):
                 try:
                     http_json(base, f"/api/combos/{row_restore['row']}",

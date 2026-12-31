@@ -156,6 +156,7 @@ TAB_ROWS = {
         ("pisces", "Pisces"), ("ophiuchus", "Ophiuchus"),   # Ophiuchus seen 2026-12-24
         ("orion", "Orion"),                                 # seen 2026-12-25
         ("hercules", "Hercules"),                           # seen 2026-12-28
+        ("draco", "Draco"),                                 # seen 2026-12-31
     ],
 }
 
@@ -518,28 +519,32 @@ def _publish(result, started, log):
     (a tab that would not select, a panel that would not close): the error is
     kept in currency_panel_last_error next to them."""
     now = time.time()
-    if result["dataset"]:
-        # 2026-12-19: tabs merge, each with its own timestamp, so a read of one
-        # tab (the sale's ores_w2) keeps the others (the targets' chests) and
-        # features/game_data.py can share a fresh tab between readers.
-        merged = dict(getattr(state, "currency_panel", None) or {})
-        merged.update(result["dataset"])
-        state.currency_panel = merged
-        state.currency_panel_ts = now
-        state.currency_panel_seen_ts = {**(getattr(state, "currency_panel_seen_ts", None) or {}),
-                                        **{tab: now for tab in result["dataset"]}}
-        state.currency_panel_tabs = list(result["tabs"])
-        # `started` is time.monotonic() (scan); `now` is the wall clock for the age checks
-        _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {time.monotonic() - started:.1f}s", log)
-    stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
-    for tab in result.get("requested") or result["tabs"]:
-        # A failed scan's rows are not trusted (econ.world2_count), so every
-        # tab it asked for loses its timestamp; a good scan stamps its tabs.
-        if result["ok"] and tab in (result["dataset"] or {}):
-            stamps[tab] = now
-        else:
-            stamps.pop(tab, None)
-    state.currency_panel_tab_ts = stamps
+    with state.currency_panel_lock:
+        if result["dataset"]:
+            # 2026-12-19: tabs merge, each with its own timestamp, so a read of one
+            # tab (the sale's ores_w2) keeps the others (the targets' chests) and
+            # features/game_data.py can share a fresh tab between readers.
+            merged = dict(getattr(state, "currency_panel", None) or {})
+            merged.update(result["dataset"])
+            state.currency_panel = merged
+            # The scan replaced these rows, and with them what the mine had shown.
+            state.currency_panel_value_ts = {key: ts for key, ts in state.currency_panel_value_ts.items()
+                                             if key[0] not in result["dataset"]}
+            state.currency_panel_ts = now
+            state.currency_panel_seen_ts = {**(getattr(state, "currency_panel_seen_ts", None) or {}),
+                                            **{tab: now for tab in result["dataset"]}}
+            state.currency_panel_tabs = list(result["tabs"])
+            # `started` is time.monotonic() (scan); `now` is the wall clock for the age checks
+            _log(f"[CURRENCY] read {', '.join(result['tabs'])} in {time.monotonic() - started:.1f}s", log)
+        stamps = dict(getattr(state, "currency_panel_tab_ts", None) or {})
+        for tab in result.get("requested") or result["tabs"]:
+            # A failed scan's rows are not trusted (econ.world2_count), so every
+            # tab it asked for loses its timestamp; a good scan stamps its tabs.
+            if result["ok"] and tab in (result["dataset"] or {}):
+                stamps[tab] = now
+            else:
+                stamps.pop(tab, None)
+        state.currency_panel_tab_ts = stamps
     if result["ok"]:
         state.currency_panel_last_error = ""
     else:

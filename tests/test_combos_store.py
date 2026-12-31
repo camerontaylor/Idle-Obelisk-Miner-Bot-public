@@ -14,17 +14,16 @@ from unittest import mock
 from config import settings as s
 from config import strategies
 from features import workflows
-from features.policy import combos, combos_legacy as cl, strategy
+from features.policy import combos, strategy
 
 
 def default_row(preset="deep", row="star"):
     return combos.validate_row(strategies.COMBO_ROWS[preset][row])
 
 
-def legacy_rows(section, preset="deep"):
-    settings = {name: getattr(s, name) for name in cl.SETTING_NAMES
-                if getattr(s, name, None) is not None}
-    return cl.rows_from_legacy(settings, section, preset)
+def preset_rows(preset="deep"):
+    """The rows a store without stored rows answers with."""
+    return {row: default_row(preset, row) for row in combos.ROWS}
 
 
 class ComboStoreTestCase(unittest.TestCase):
@@ -95,10 +94,12 @@ class ComboStoreTestCase(unittest.TestCase):
 
 class ComboRowsReadWriteTest(ComboStoreTestCase):
     def test_an_old_store_without_rows_reads_the_defaults_and_round_trips_a_row(self):
-        self.seed_strategy({"active": "deep", "overrides": {
+        """An old store without rows answers with the preset's rows, and a
+        row save carries the ordinary overrides along. The saved `floor_mode`
+        is translated on the read (contracts vetoed Deep Delve, S3b)."""
+        self.seed_strategy({"active": "deep", "version": 8, "overrides": {
             "deep": {"floor_mode": "stars"}}})
-        expected = legacy_rows({"active": "deep",
-                                "overrides": {"deep": {"floor_mode": "stars"}}})
+        expected = preset_rows()
         effective = strategy.effective_rows()
         self.assertEqual(set(effective), set(combos.ROWS))
         for row_id in combos.ROWS:
@@ -118,9 +119,12 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         self.assertEqual(stored["rows"]["deep"]["star"], value)
         self.assertEqual(stored["rows_previous"]["deep"]["star"],
                          expected["star"])
-        # The ordinary override and every other saved key survive.
-        self.assertEqual(stored["overrides"]["deep"], {"floor_mode": "stars"})
-        self.assertEqual(strategy.current().floor_mode, "stars")
+        # The ordinary override (the mode's translation) survives.
+        self.assertEqual(stored["overrides"]["deep"], {"activities.delve": False})
+        record = strategy.current()
+        self.assertEqual((record.star_after_climb, record.star_park_follow,
+                          record.lowest_stone), (False, True, False))
+        self.assertNotIn("delve", record.activities)
         star = next(row for row in strategy.payload_rows() if row["id"] == "star")
         self.assertTrue(star["changed"])
         self.assertEqual(star["value"], value)
@@ -257,9 +261,13 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
                                      section["rows_previous"]["deep"]["other"])
                 self.assertEqual(stored["version"], strategies.STORE_VERSION)
 
-    def test_copy_section_and_floor_mode_activity_upgrade_carry_the_combo_keys(self):
+    def test_copy_section_and_the_store_upgrade_carry_the_combo_keys(self):
+        """Replaces the `_floor_mode_activity_upgrade` test: the helper is
+        gone, the modes are translated on the read (S3b). `_copy_section`
+        still carries the combo keys, and the version 9 store upgrade writes
+        the old mode out as parameters while keeping the rows, the previous
+        rows and the saved combos."""
         section = self.fixture_section()
-        section["overrides"]["deep"]["floor_mode"] = "leveling"
         copied = strategy._copy_section(section)
         self.assertEqual(copied["rows"], section["rows"])
         self.assertEqual(copied["rows_previous"], section["rows_previous"])
@@ -268,14 +276,24 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         copied["rows"]["deep"]["star"]["auto"] = "mega"
         self.assertNotEqual(copied["rows"]["deep"]["star"]["auto"],
                             section["rows"]["deep"]["star"]["auto"])
-        upgraded = strategy._floor_mode_activity_upgrade(strategy._copy_section(section))
-        self.assertIsNotNone(upgraded)
+        section["version"] = 8
+        section["overrides"]["deep"]["floor_mode"] = "leveling"
+        self.seed_strategy(section)
+        strategy.ensure_store(self.root)
+        upgraded = self.saved_strategy()
+        self.assertEqual(upgraded["version"], strategies.STORE_VERSION)
         self.assertEqual(upgraded["rows"], section["rows"])
         self.assertEqual(upgraded["rows_previous"], section["rows_previous"])
         self.assertEqual(upgraded["saved_combos"], section["saved_combos"])
-        self.assertIn("activities.star_park", upgraded["overrides"]["deep"])
+        deep = upgraded["overrides"]["deep"]
+        self.assertNotIn("floor_mode", deep)
+        # leveling on deep: no star park or following and no Deep Delve.
+        self.assertIs(deep["activities.star_park"], False)
+        self.assertIs(deep["activities.star_follow"], False)
+        self.assertIs(deep["activities.star_park.follow"], False)
+        self.assertIs(deep["activities.delve"], False)
 
-    def test_a_row_change_on_a_version_4_store_writes_version_5(self):
+    def test_a_row_change_on_a_version_4_store_writes_the_current_version(self):
         section = self.fixture_section()
         section["version"] = 4
         self.seed_strategy(section)
@@ -293,13 +311,8 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         self.assertNotIn({"from": 99, "auto": "exp"},
                          self.saved_strategy()["rows"]["deep"]["star"]["steps"])
 
-    def test_an_empty_rows_key_means_set_up_and_an_absent_or_broken_one_never(self):
+    def test_an_empty_rows_key_is_kept_and_an_absent_or_broken_one_is_not_added(self):
         base = {"active": "deep", "overrides": {}}
-        self.assertFalse(strategy.rows_stored(base))
-        self.assertTrue(strategy.rows_stored({**base, "rows": {}}))
-        self.assertFalse(strategy.rows_stored({**base, "rows": None}))
-        self.assertFalse(strategy.rows_stored({**base, "rows": []}))
-        self.assertTrue(strategy.rows_stored({**base, "rows": {"deep": {"star": "bad"}}}))
 
         # Absent stays absent on both validators and on every copy/rebuild.
         clean, warnings = strategies.normalize_section(base)
@@ -323,7 +336,7 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
         self.assertEqual(self.saved_strategy()["rows"], {})
 
         # A rows value that is not an object is absent; a broken row inside
-        # is a set-up store with no stored rows.
+        # is dropped and the preset's row applies.
         for bad in (None, [], "rows", 3):
             with self.subTest(bad=bad):
                 clean, warnings = strategies.normalize_section({**base, "rows": bad})
@@ -340,34 +353,10 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
 
     def test_an_ordinary_field_save_never_adds_rows_to_a_store_without_the_key(self):
         self.seed_strategy({"active": "deep", "overrides": {}})
-        self.assertFalse(strategy.rows_stored())
         strategy.set_field("prestige.at_level", 180)
         self.assertNotIn("rows", self.saved_strategy())
-        self.assertFalse(strategy.rows_stored())
         strategy.reset_field("prestige.at_level")
         self.assertNotIn("rows", self.saved_strategy())
-
-    def test_set_row_reset_row_and_reset_rows_all_leave_the_rows_key(self):
-        base = {"active": "deep", "overrides": {}}
-        for name, action, previous in (
-            ("set_row default", lambda: strategy.set_row(
-                "star", default_row("deep", "star"), preset="deep"), True),
-            ("set_row changed", lambda: strategy.set_row(
-                "star", default_row("deep", "star") | {"auto": "exp"}, preset="deep"), True),
-            ("reset_row", lambda: strategy.reset_row("star", preset="deep"), False),
-            ("reset_rows", lambda: strategy.reset_rows(preset="deep"), False),
-        ):
-            with self.subTest(action=name):
-                self.seed_strategy(base)
-                action()
-                stored = self.saved_strategy()
-                self.assertIn("rows", stored)
-                self.assertIsInstance(stored["rows"], dict)
-                if previous:
-                    self.assertIn("rows_previous", stored)
-                else:
-                    self.assertNotIn("rows_previous", stored)
-                self.assertTrue(strategy.rows_stored())
 
     def test_reset_rows_then_load_save_another_field_and_load_keeps_the_reset(self):
         self.seed_strategy({"active": "deep", "overrides": {}})
@@ -380,75 +369,13 @@ class ComboRowsReadWriteTest(ComboStoreTestCase):
 
         strategy._invalidate_store()
         self.assertEqual(strategy.effective_rows()["star"], default_row("deep", "star"))
-        self.assertTrue(strategy.rows_stored())
-        # The next carry-over check must see the reset, not write the old
-        # settings over it.
-        log_count = len(self.logs)
-        strategy.store_rows({"deep": {"star": custom}})
-        self.assertEqual(self.saved_strategy()["rows"], {})
-        self.assertEqual(len(self.logs), log_count)
 
         strategy.set_field("prestige.at_level", 180)
         stored = self.saved_strategy()
         self.assertEqual(stored["rows"], {})
         self.assertEqual(stored["overrides"]["deep"]["prestige.at_level"], 180)
         strategy._invalidate_store()
-        self.assertTrue(strategy.rows_stored())
         self.assertEqual(strategy.effective_rows()["star"], default_row("deep", "star"))
-
-
-class ComboRowsFirstWriteTest(ComboStoreTestCase):
-    def test_store_rows_writes_only_while_absent_and_leaves_defaults_out(self):
-        self.seed_strategy({"active": "deep", "overrides": {}})
-        self.logs.clear()
-        custom_star = default_row("deep", "star") | {"auto": "exp"}
-        custom_leveling = default_row("leveling", "other") | {"auto": "mega"}
-        rows = {
-            "deep": {"star": custom_star, "other": default_row("deep", "other")},
-            "leveling": {"other": custom_leveling},
-        }
-        strategy.store_rows(rows)
-        stored = self.saved_strategy()
-        self.assertEqual(stored["rows"], {"deep": {"star": custom_star},
-                                          "leveling": {"other": custom_leveling}})
-        self.assertNotIn("rows_previous", stored)
-        self.assertEqual(stored["version"], strategies.STORE_VERSION)
-        self.assertTrue(strategy.rows_stored())
-        owners = [line for line in self.logs if "[STRATEGY] owner: deep rows:" in line]
-        self.assertEqual(len(owners), 1, self.logs)
-
-        # A second call changes nothing, even with different rows, and logs nothing.
-        before = self.path.read_text(encoding="utf-8")
-        log_count = len(self.logs)
-        strategy.store_rows({"deep": {"star": default_row("deep", "star") | {"auto": "mega"}}})
-        self.assertEqual(self.saved_strategy()["rows"], stored["rows"])
-        self.assertEqual(len(self.logs), log_count)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-
-    def test_store_rows_with_only_defaults_still_marks_the_store_set_up(self):
-        self.seed_strategy({"active": "deep", "overrides": {}})
-        self.logs.clear()
-        strategy.store_rows({"deep": {"star": default_row("deep", "star")}})
-        stored = self.saved_strategy()
-        self.assertEqual(stored["rows"], {})
-        self.assertTrue(strategy.rows_stored())
-        self.assertNotIn("rows_previous", stored)
-        self.assertEqual(len([line for line in self.logs
-                              if "[STRATEGY] owner: deep rows:" in line]), 1)
-
-    def test_store_rows_refuses_bad_input_without_writing(self):
-        self.seed_strategy({"active": "deep", "overrides": {}})
-        before = self.path.read_text(encoding="utf-8")
-        for bad in ([], None, {"ghost": {}}, {"deep": []},
-                    {"deep": {"nope": default_row("deep", "star")}},
-                    {"deep": {"star": {"auto": "nope", "pulse": "off",
-                                       "extra": {"clicks": 0}, "drones": "leave",
-                                       "steps": []}}}):
-            with self.subTest(bad=bad):
-                with self.assertRaises(ValueError):
-                    strategy.store_rows(bad)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        self.assertFalse(strategy.rows_stored())
 
 
 class ComboSavedCombosTest(ComboStoreTestCase):

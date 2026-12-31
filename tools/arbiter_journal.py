@@ -1,9 +1,9 @@
-"""Summarise the arbiter shadow journal (temp/decisions.jsonl, features/arbiter.py).
+"""Summarise the arbiter journal (temp/decisions.jsonl, features/arbiter.py).
 
-Read-only. Groups the disagreements by kind (the text before "legacy=" /
-"shows" / "(", so the counts do not split them) and prints, per kind, the
-number of checks, the first and last time and one example with the
-decision's last reasons.
+Read-only. Groups the differences between what a check decided and what it
+actuated or saw by kind (the text before "actuated=" / "shows" / "(", so the
+counts do not split them) and prints, per kind, the number of checks, the
+first and last time and one example with the decision's last reasons.
 
     python tools/arbiter_journal.py [temp/decisions.jsonl ...] [--examples N] [--stage exp_autofire]
 
@@ -11,14 +11,13 @@ Rotated files (decisions.jsonl.1, .2) can be passed too; they are read in
 the order given.
 
     python tools/arbiter_journal.py --ready [journal ...] [--log bot.log ...]
-        [--min-checks 300] [--max-unexplained 0.01]
+        [--min-checks 300] [--max-differences 0.01]
 
-prints the exit-criteria checklist for letting auto-fire follow the arbiter
-(settings ARBITER_AUTOFIRE, cutover step 2): enough exp_autofire checks; a
+prints a coverage checklist for the journal: enough exp_autofire checks; a
 prestige, a contract jump and target farming seen in the journal or in the bot
 log inside the journal's time window (default: the bot.log* files of the
-checkout holding the journal); and auto-fire differences without a known
-explanation below the rate. Exit status 0 when every item is met, else 1.
+checkout holding the journal); and auto-fire differences (a switch that did
+not take) below the rate. Exit status 0 when every item is met, else 1.
 """
 import argparse
 import json
@@ -29,21 +28,22 @@ from pathlib import Path
 
 DEFAULT = Path(__file__).resolve().parent.parent / "temp" / "decisions.jsonl"
 
-# What the stage 3 replay reads from every record (design section 9, added in
-# phase 0).
-STAGE3_FIELDS = ("actuated", "forced", "exp_gain_level", "exp_gate_open", "world2",
-                 "deepest_floor", "parked_floor", "parked_is_climb_floor", "settings")
+# The run state every record carries next to its decision
+# (features/arbiter._journal_state).
+RUN_FIELDS = ("actuated", "forced", "exp_gain_level", "world2",
+              "deepest_floor", "parked_floor", "parked_is_climb_floor", "settings")
 
 
-def stage3_count(records):
-    """Records carrying every stage-3 field (the replay's data coverage)."""
-    return sum(1 for rec in records if all(k in rec for k in STAGE3_FIELDS))
+def run_state_count(records):
+    """Records carrying every run-state field."""
+    return sum(1 for rec in records if all(k in rec for k in RUN_FIELDS))
 
 
 def kind_of(diff):
-    """'autofire legacy=exp arbiter=mega' -> 'autofire'; 'drone state shows ...' -> 'drone state';
+    """'autofire actuated=exp decision=mega' -> 'autofire'; 'drone state shows ...' -> 'drone state'.
+    Records of older journals name the two sides "legacy=" and "arbiter=":
     "star move legacy='moved ...' ..." -> 'star move'."""
-    m = re.match(r"(.+?)\s+(?:legacy[= ]|shows |\()", diff)
+    m = re.match(r"(.+?)\s+(?:actuated=|legacy[= ]|shows |\()", diff)
     return (m.group(1) if m else diff).strip()
 
 
@@ -87,32 +87,13 @@ def summarise(records, stage=None, examples=1):
 
 # ------------------------------------------------------------------ --ready
 
-MIN_CHECKS = 300            # "several hundred clean checks" (advisor's cutover plan)
-MAX_UNEXPLAINED = 0.01      # unexplained auto-fire differences per exp_autofire check
+MIN_CHECKS = 300            # several hundred checks
+MAX_DIFFERENCES = 0.01      # auto-fire differences per exp_autofire check
 EVENTS = ("prestige", "contract jump", "target farming")
 # No Grainbow event: the hunt went with Grainbow hunting (PR 1 of
 # docs/COMBO_ROWS_PLAN.md) and no run can happen again. Old records still read
 # (`rainbow` shows in the owners; the `[GRAINBOW]` log lines are simply not
 # counted).
-# An auto-fire difference is explained when the decision's reasons name a
-# known, intended difference (docs/DEVELOPMENT_NOTES.md, arbiter section).
-EXPLANATIONS = (
-    ("hysteresis seeded from the slot", "slot on screen seeds the choice (e.g. after a restart)"),
-    ("too old: unknown", "bomb counts older than 10 min are unknown"),
-    ("slot not seen", "applied bomb from memory, slot not seen"),
-    ("owner rule:", "guessed floor: only keep or switch off"),
-    ("deep run: ", "deep-run pick (excess first, holds, destructive order)"),
-    ("3x Experience buff on:", "3x Experience buff auto-fires the Exp Bomb (owner decisions g/h)"),
-    ("contract floor hold", "contract hold keeps the resource bomb (owner decision c)"),
-)
-# Fixed in legacy on fix/legacy-guess-slot (2026-12-05): manage_autofire reads
-# the slot before deciding and keeps it on a guessed floor, so these classes
-# only explain records of the older legacy (no "slot_first" in its trace).
-PRE_SLOT_FIRST = {EXPLANATIONS[0][1], EXPLANATIONS[2][1], EXPLANATIONS[3][1]}
-HOLD_TEXT = EXPLANATIONS[6][1]
-# The expected contract-hold pair: the arbiter kept an early resource bomb
-# while legacy picked something else (review follow-up 1, F6).
-HOLD_PAIR = re.compile(r"^autofire legacy=\S+ arbiter=(plenty|transmuter)\b")
 LOG_EVENTS = (
     ("prestige", re.compile(r"\[WF\] mark_prestige: new run|\[RUN\] new run")),
     ("contract jump", re.compile(r"\[WF\] floor Auto held off for|\[WF\] contract floor button: floor \d")),
@@ -127,8 +108,8 @@ def _belief(rec, key):
 
 def _owners(rec):
     """The names that claim the floor in a record: the claim activities the
-    phase 4b journals record, plus the legacy `intents` owners of older
-    records (the arbiter stopped computing them in the 2026-12-13 cleanup).
+    journal records, plus the `intents` owners of records written before the
+    2026-12-13 cleanup.
     `claims` holds activity names (`["delve"]`); a dict entry keeps its
     `activity`, so a hand-written record reads too."""
     out = set()
@@ -188,109 +169,53 @@ def default_logs(journal):
     return [str(p) for p in sorted(base.glob("bot.log*")) if re.fullmatch(r"bot\.log(\.\d+)?", p.name)]
 
 
-def _contract_hold_pair(rec, diff):
-    """F6: the contract-hold explanation needs the expected pair and the hold
-    facts: an early resource bomb kept by the arbiter while a contract floor
-    hold or Deep Delve was live. Any other mismatch stays unexplained."""
-    if not HOLD_PAIR.match(diff):
-        return False
-    beliefs = rec.get("beliefs") or {}
-    if (beliefs.get("delve_live") or {}).get("value"):
-        return True
-    until = (beliefs.get("floor_hold_until") or {}).get("value")
-    try:
-        return until is not None and float(until) > float(rec.get("ts") or 0.0)
-    except (TypeError, ValueError):
-        return False
-
-
-def explain(rec, diff):
-    """The known explanation of an auto-fire difference, or None. Slot vs
-    memory and guessed-floor classes count only for the older legacy."""
-    old_legacy = not (rec.get("legacy") or {}).get("slot_first")
-    because = " | ".join((rec.get("decision") or {}).get("because") or [])
-    for needle, text in EXPLANATIONS:
-        if needle not in because:
-            continue
-        if text == HOLD_TEXT and not _contract_hold_pair(rec, diff):
-            continue
-        if old_legacy or text not in PRE_SLOT_FIRST:
-            return text
-    # Journals written before those reasons existed: the same facts from the beliefs.
-    beliefs = rec.get("beliefs") or {}
-    applied, memory = beliefs.get("applied") or {}, beliefs.get("applied_memory") or {}
-    if old_legacy and applied.get("exact") and "screen" in str(applied.get("source")) \
-            and memory.get("value") != applied.get("value"):
-        return EXPLANATIONS[0][1]
-    if any(k.startswith("bombs.") and b.get("value") is not None and not b.get("exact")
-           for k, b in beliefs.items()):
-        return EXPLANATIONS[1][1]
-    return None
-
-
-def readiness(records, logs=(), min_checks=MIN_CHECKS, max_unexplained=MAX_UNEXPLAINED):
-    """The exit criteria as a dict: items [(ok, label, detail)], ready, and the counts behind them."""
+def readiness(records, logs=(), min_checks=MIN_CHECKS, max_differences=MAX_DIFFERENCES):
+    """The checklist as a dict: items [(ok, label, detail)], ready, and the counts behind them."""
     records = sorted(records, key=lambda r: r.get("ts") or 0)
     checks = [r for r in records if r.get("stage") == "exp_autofire"]
-    explained, unexplained, other = {}, [], {}
+    differences, other = [], {}
     for rec in checks + [r for r in records if r.get("stage") != "exp_autofire"]:
         for diff in rec.get("differs") or []:
             kind = kind_of(diff)
-            if kind != "autofire":
+            if kind == "autofire" and rec.get("stage") == "exp_autofire":
+                differences.append((rec.get("time"), diff))
+            elif kind != "autofire":
                 other[kind] = other.get(kind, 0) + 1
-            elif rec.get("stage") == "exp_autofire":
-                why = explain(rec, diff)
-                if why:
-                    explained[why] = explained.get(why, 0) + 1
-                else:
-                    unexplained.append((rec.get("time"), diff))
     first = records[0].get("time") if records else None
     last = records[-1].get("time") if records else None
     in_journal = journal_events(records)
     in_log = log_events(logs, first, last) if records else dict.fromkeys(EVENTS, 0)
-    shadowed = [r for r in checks if r.get("legacy_bomb") is not None]
-    shadow_diff = sum(1 for r in shadowed
-                      if (r.get("legacy_bomb") or None) != ((r.get("decision") or {}).get("bomb")))
     items = [(len(checks) >= min_checks, "checks",
               f"{len(checks)} exp_autofire checks (need >= {min_checks}); "
-              f"{stage3_count(records)} carry the stage-3 fields"),
-             (len(shadowed) >= min_checks, "reverse shadow",
-              f"{len(shadowed)} checks carry legacy_bomb (need >= {min_checks}); "
-              f"table differs from legacy in {shadow_diff}")]
+              f"{run_state_count(records)} carry the run-state fields")]
     for name in EVENTS:
         items.append((in_journal[name] + in_log[name] > 0, name,
                       f"journal {in_journal[name]}, log {in_log[name]}"))
-    rate = len(unexplained) / len(checks) if checks else 1.0
-    items.append((bool(checks) and rate <= max_unexplained, "unexplained auto-fire differences",
-                  f"{len(unexplained)}/{len(checks)} = {rate:.2%} (max {max_unexplained:.2%})"))
+    rate = len(differences) / len(checks) if checks else 1.0
+    items.append((bool(checks) and rate <= max_differences, "auto-fire differences",
+                  f"{len(differences)}/{len(checks)} = {rate:.2%} (max {max_differences:.2%})"))
     modes = {}
     for rec in checks:
         modes[rec.get("mode", "shadow")] = modes.get(rec.get("mode", "shadow"), 0) + 1
     return {"items": items, "ready": all(ok for ok, _, _ in items), "first": first, "last": last,
-            "reverse_shadow": {"checks": len(shadowed), "table_differs": shadow_diff},
-            "records": len(records), "stage3": stage3_count(records),
-            "explained": explained, "unexplained": unexplained, "other": other,
+            "records": len(records), "run_state": run_state_count(records),
+            "differences": differences, "other": other,
             "modes": modes, "logs": list(logs)}
 
 
 def print_readiness(out):
-    print(f"Arbiter auto-fire cutover readiness: {out['records']} journal records, "
+    print(f"Arbiter journal checklist: {out['records']} journal records, "
           f"{out['first'] or '-'} .. {out['last'] or '-'}")
     if out["modes"]:
         print("  modes: " + ", ".join(f"{k} {v}" for k, v in sorted(out["modes"].items())))
     print(f"  log files: {len(out['logs'])}")
-    print(f"  stage-3 fields: {out['stage3']}/{out['records']} records carry them")
-    shadow = out.get("reverse_shadow") or {}
-    print(f"  reverse shadow: {shadow.get('checks', 0)} checks journal a legacy_bomb, "
-          f"{shadow.get('table_differs', 0)} where the table differed")
+    print(f"  run-state fields: {out['run_state']}/{out['records']} records carry them")
     for ok, label, detail in out["items"]:
         print(f"[{'x' if ok else ' '}] {label}: {detail}")
-    for why, n in sorted(out["explained"].items(), key=lambda kv: -kv[1]):
-        print(f"      explained: {why}: {n}")
-    for when, diff in out["unexplained"][:5]:
-        print(f"      unexplained: {when} {diff}")
+    for when, diff in out["differences"][:5]:
+        print(f"      {when} {diff}")
     if out["other"]:
-        print("    not gating (later cutover steps): "
+        print("    not counted (other kinds): "
               + ", ".join(f"{k} {v}" for k, v in sorted(out["other"].items(), key=lambda kv: -kv[1])))
     print("READY" if out["ready"] else "NOT READY")
 
@@ -300,14 +225,14 @@ def main(argv=None):
     ap.add_argument("paths", nargs="*", default=[str(DEFAULT)])
     ap.add_argument("--examples", type=int, default=1)
     ap.add_argument("--stage", default=None, help="exp_autofire or star_floor")
-    ap.add_argument("--ready", action="store_true", help="print the cutover exit-criteria checklist")
+    ap.add_argument("--ready", action="store_true", help="print the journal coverage checklist")
     ap.add_argument("--log", action="append", default=None, help="bot log file(s) for --ready")
     ap.add_argument("--min-checks", type=int, default=MIN_CHECKS)
-    ap.add_argument("--max-unexplained", type=float, default=MAX_UNEXPLAINED)
+    ap.add_argument("--max-differences", type=float, default=MAX_DIFFERENCES)
     args = ap.parse_args(argv)
     if args.ready:
         logs = args.log if args.log is not None else default_logs(args.paths[0])
-        out = readiness(read(args.paths), logs, args.min_checks, args.max_unexplained)
+        out = readiness(read(args.paths), logs, args.min_checks, args.max_differences)
         print_readiness(out)
         return 0 if out["ready"] else 1
     out = summarise(read(args.paths), args.stage, args.examples)
@@ -319,10 +244,10 @@ def main(argv=None):
             for line in because:
                 print(f"       - {line}")
     recs = list(read(args.paths))
-    print(f"\nstage-3 fields: {stage3_count(recs)}/{len(recs)} records carry them")
+    print(f"\nrun-state fields: {run_state_count(recs)}/{len(recs)} records carry them")
     if recs:
         last = recs[-1]
-        print("  last record: " + ", ".join(f"{k}={last.get(k)!r}" for k in STAGE3_FIELDS))
+        print("  last record: " + ", ".join(f"{k}={last.get(k)!r}" for k in RUN_FIELDS))
     return 0
 
 

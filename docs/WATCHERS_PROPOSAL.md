@@ -119,9 +119,11 @@ and releases a rainbow hold at once, the old `stars.on_frame(None)` call.
 | `floor_banner` | every frame | 0 | records, returns a hit |
 | `sign_rotation` | every frame | 0 | `floor_manager` |
 | `floor_look` | 10 s | 1, looks every 10 s | records |
-| `level` | 60 s, and 5 s in the prestige watcher | 5 | records |
+| `level` | 60 s, and 5 s in the prestige watcher | 1 (5 until 2026-12-31) | records |
+| `hud_balances` (added 2026-12-31) | - | 1 | records gold, gems and XP |
 | `prestige_level` | 5 s | 5 | `auto_prestige` |
-| `star_buff_start`, `star_buff_end`, `exp_buff` | every frame | 0 | `floor_manager` |
+| `star_buff_start`, `star_buff_end` | every frame | 0 | `floor_manager` |
+| `exp_buff` | every frame | 0 | none since 2026-12-30: it never hits; it keeps the buff state fresh for the prestige hold |
 | `star_buff_over` (added 2026-12-27) | every frame | 0 | `target_upgrade` |
 | `buff_bomb_recharge` | every frame | 0 | `buff_totem` |
 | `starburst_buff`, `resource_panel` | every frame | 0 | records |
@@ -245,7 +247,7 @@ toggle command and tile go.
   the bomb rotation; do not set `yield_urgent` on a step that must not be
   repeated. It is meant for Grainbow. A normal triggered run is listed in
   `workflows_waiting` once an attempt came back busy or yielded to retry, as
-  timer runs are, so Smart Craft yields to it. Do not
+  timer runs are, so a yielding feature pauses for it. Do not
   list every queued run there: mine holds, the overlay guard and the transmute
   hold read it too.
 - **One lock rule.** The four steps use the engine's lock at the first tap, like
@@ -325,8 +327,8 @@ Stars          on every frame                                     [on]
   the server (`trigger_text`), so it cannot disagree with what the bot does. It
   joins multiple watcher/timer phrases with commas and one final "or".
 - "last" and "today" use the existing hit record (`_note_hit`), for every row.
-- Stars and Smart Craft are rows of the same list, fed by their own state.
-- Rows with triggers, Stars and Smart Craft use one fixed order: on rows first,
+- Stars is a row of the same list, fed by its own state.
+- Rows with triggers and Stars use one fixed order: on rows first,
   then off rows, saved order within each group. The order is computed at page
   load, when the Workflows tab opens, or when row membership changes. Running
   and queued only change the badge and border; state updates do not reorder
@@ -407,7 +409,6 @@ apart, so a star regression and a workflow regression cannot be confused.
 | Watcher | Workflow | Priority | Expires | Cooldown |
 |---|---|---|---|---|
 | `star_buff_start`, `star_buff_end` | `floor_manager` | urgent | 60 s | 30 s |
-| `exp_buff` | `floor_manager` | urgent | 60 s | 60 s |
 | `prestige_level` | `auto_prestige` | urgent | 60 s | 45 s |
 | `buff_bomb_recharge` | `buff_totem` | urgent | 45 s | 30 s |
 | `stats_panel_closed` | `stats_panel_open` | normal | default | 120 s |

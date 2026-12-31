@@ -1,13 +1,18 @@
 """Phase 4b star parity: the sign refresh and mode-aware buff parks."""
+from features import floor_view
 import time
 import unittest
 from unittest import mock
+
+from tests import legacy_modes
 
 import numpy as np
 
 import config.app_state as state
 from features import (arbiter, beliefs, catcher, detect_floor, drone_pause, floors,
                       targets, workflows)
+from features import floor_panel
+from features import floor_buffs
 from features import zodiac as floors_zodiac
 from features.beliefs import Belief
 from features.policy import activities
@@ -22,16 +27,16 @@ def _mine_frame():
 
 class RefreshSignFloorsTest(unittest.TestCase):
     def setUp(self):
-        self._saved = (floors._sign_floors, floors._sign_floors_ts,
-                       floors._sign_looked, floors._max_floor)
-        floors._sign_floors = (46,)
-        floors._sign_floors_ts = 123.0
-        floors._sign_looked = 123.0
-        floors._max_floor = 42
+        self._saved = (floors.S._sign_floors, floors.S._sign_floors_ts,
+                       floors.S._sign_looked, floors.S._max_floor)
+        floors.S._sign_floors = (46,)
+        floors.S._sign_floors_ts = 123.0
+        floors.S._sign_looked = 123.0
+        floors.S._max_floor = 42
 
     def tearDown(self):
-        (floors._sign_floors, floors._sign_floors_ts,
-         floors._sign_looked, floors._max_floor) = self._saved
+        (floors.S._sign_floors, floors.S._sign_floors_ts,
+         floors.S._sign_looked, floors.S._max_floor) = self._saved
 
     def test_one_panel_visit_refreshes_and_closes_without_moving(self):
         taps = []
@@ -41,7 +46,7 @@ class RefreshSignFloorsTest(unittest.TestCase):
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", None), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
+                mock.patch.object(floor_panel, "sign_floors", return_value=[3, 9]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
                 mock.patch.object(floors, "_world_signs", return_value=[]):
             out = floors.refresh_sign_floors(
@@ -50,10 +55,10 @@ class RefreshSignFloorsTest(unittest.TestCase):
                 lambda _seconds: None,
                 logs.append)
         self.assertEqual(out, (3, 9))
-        self.assertEqual(floors._sign_floors, (3, 9))
-        self.assertGreaterEqual(floors._sign_floors_ts, 123.0)
+        self.assertEqual(floors.S._sign_floors, (3, 9))
+        self.assertGreaterEqual(floors.S._sign_floors_ts, 123.0)
         self.assertEqual(taps[-1], floors.PANEL_CLOSE)
-        self.assertNotIn(floors.floor_button(3), taps)
+        self.assertNotIn(floor_panel.floor_button(3), taps)
         opened.assert_called_once()
         self.assertTrue(any("refreshed" in line for line in logs))
 
@@ -62,12 +67,12 @@ class RefreshSignFloorsTest(unittest.TestCase):
                 mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(drone_pause, "_last_mode", None), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors") as signs:
+                mock.patch.object(floor_panel, "sign_floors") as signs:
             out = floors.refresh_sign_floors(lambda: None, lambda *a: None,
                                              lambda _seconds: None)
         self.assertIsNone(out)
-        self.assertEqual(floors._sign_floors, (46,))
-        self.assertEqual(floors._sign_floors_ts, 123.0)
+        self.assertEqual(floors.S._sign_floors, (46,))
+        self.assertEqual(floors.S._sign_floors_ts, 123.0)
         signs.assert_not_called()
 
     def test_off_mine_frame_makes_no_taps_and_keeps_the_list(self):
@@ -81,26 +86,26 @@ class RefreshSignFloorsTest(unittest.TestCase):
         self.assertIsNone(out)
         self.assertEqual(taps, [])
         opened.assert_not_called()
-        self.assertEqual(floors._sign_floors, (46,))
-        self.assertEqual(floors._sign_floors_ts, 123.0)
+        self.assertEqual(floors.S._sign_floors, (46,))
+        self.assertEqual(floors.S._sign_floors_ts, 123.0)
 
     def test_a_drone_pause_mode_no_longer_skips_the_read(self):
         """The paused-rainbow skip that used to precede the screen went with
         Grainbow hunting (PR 1 of docs/COMBO_ROWS_PLAN.md): a mode left on is
-        switched off by `floors._manage_drone_mode`, and the panel is read."""
+        switched off by `floor_drones._manage_drone_mode`, and the panel is read."""
         taps = []
         with mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", "grainbow"), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=5.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[3, 9]), \
+                mock.patch.object(floor_panel, "sign_floors", return_value=[3, 9]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
                 mock.patch.object(floors, "_world_signs", return_value=[]):
             out = floors.refresh_sign_floors(_mine_frame, lambda *xy: taps.append(xy),
                                              lambda _seconds: None)
         self.assertEqual(out, (3, 9))
-        self.assertEqual(floors._sign_floors, (3, 9))
+        self.assertEqual(floors.S._sign_floors, (3, 9))
         self.assertEqual(taps[-1], floors.PANEL_CLOSE)
         opened.assert_called_once()
 
@@ -109,13 +114,13 @@ class StarSignsDueGateTest(unittest.TestCase):
     """Only a star claim or a free floor may read the panel."""
 
     def setUp(self):
-        self._saved = (floors._sign_floors, floors._sign_floors_ts, floors._sign_looked)
-        floors._sign_floors = ()
-        floors._sign_floors_ts = 0.0
-        floors._sign_looked = 0.0
+        self._saved = (floors.S._sign_floors, floors.S._sign_floors_ts, floors.S._sign_looked)
+        floors.S._sign_floors = ()
+        floors.S._sign_floors_ts = 0.0
+        floors.S._sign_looked = 0.0
 
     def tearDown(self):
-        floors._sign_floors, floors._sign_floors_ts, floors._sign_looked = self._saved
+        floors.S._sign_floors, floors.S._sign_floors_ts, floors.S._sign_looked = self._saved
 
     def test_a_non_star_claim_never_opens_the_panel(self):
         for activity in ("grainbow", "target_farm", "delve", "contract", "prestige", "hold"):
@@ -126,29 +131,29 @@ class StarSignsDueGateTest(unittest.TestCase):
 
     def test_a_climb_claim_is_a_free_floor_and_is_due(self):
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
-        with mock.patch.object(floors, "active_priority", return_value="stars"):
+        with legacy_modes.floors_as(floors, "stars"):
             self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
     def test_no_claim_with_an_empty_list_is_due_after_the_interval(self):
-        with mock.patch.object(floors, "active_priority", return_value="stars"):
+        with legacy_modes.floors_as(floors, "stars"):
             self.assertTrue(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
 
     def test_no_claim_with_a_fresh_list_is_not_due(self):
-        floors._sign_floors = (46,)
-        floors._sign_floors_ts = 10000.0 - floors.SIGN_RECHECK_S + 1.0
+        floors.S._sign_floors = (46,)
+        floors.S._sign_floors_ts = 10000.0 - floors.SIGN_RECHECK_S + 1.0
         self.assertFalse(workflows._star_signs_due(mock.Mock(claim=None), 10000.0))
 
     def test_a_failed_look_is_retried_after_a_minute_not_ten(self):
         """2026-12-18: the first look after a restart did not open the panel
         and the next was 600 s away; a star buff ran out meanwhile."""
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
-        floors._sign_looked = 10000.0                      # failed: no read after it
-        with mock.patch.object(floors, "active_priority", return_value="stars"):
+        floors.S._sign_looked = 10000.0                      # failed: no read after it
+        with legacy_modes.floors_as(floors, "stars"):
             self.assertFalse(workflows._star_signs_due(decision, 10000.0 + floors.SIGN_RETRY_S - 1))
             self.assertTrue(workflows._star_signs_due(decision, 10000.0 + floors.SIGN_RETRY_S))
         # A successful look (read after the look started) keeps the long interval.
-        floors._sign_floors = (46,)
-        floors._sign_floors_ts = 10001.0
+        floors.S._sign_floors = (46,)
+        floors.S._sign_floors_ts = 10001.0
         decision = mock.Mock(claim={"activity": "star_follow", "floor": 46})
         with mock.patch.object(workflows, "_sign_rotation_on_park", return_value=False):
             self.assertFalse(workflows._star_signs_due(decision, 10001.0 + floors.SIGN_RETRY_S + 1))
@@ -162,32 +167,32 @@ class StarSignsDueGateTest(unittest.TestCase):
             out = floors.refresh_sign_floors(lambda: img, lambda *a: None, lambda s: None, lines.append)
         self.assertIsNone(out)
         self.assertTrue(any("did not open" in line for line in lines), lines)
-        self.assertGreater(floors._sign_looked, 0.0)
+        self.assertGreater(floors.S._sign_looked, 0.0)
 
     def test_a_non_star_mode_never_reads_a_free_floor(self):
         decision = mock.Mock(claim={"activity": "climb", "floor": activities.FREE})
         for mode in ("leveling", "contracts", "progression", "pets", "happybot"):
             with self.subTest(mode=mode), \
-                    mock.patch.object(floors, "active_priority", return_value=mode), \
+                    legacy_modes.floors_as(floors, mode), \
                     mock.patch.object(floors, "climb_done", return_value=False):
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
-        with mock.patch.object(floors, "active_priority", return_value="progression"), \
+        with legacy_modes.floors_as(floors, "progression"), \
                 mock.patch.object(floors, "climb_done", return_value=True):
             self.assertTrue(workflows._star_signs_due(decision, 10000.0))
 
-    def test_a_star_buff_reads_the_signs_in_pets_even_under_a_vein_spend_claim(self):
+    def test_a_star_buff_reads_the_signs_in_pets_even_under_a_target_claim(self):
         # owner 2026-12-15: pets chases stars while a star buff runs
-        for activity in ("vein_spend", "target_farm", "climb"):
+        for activity in ("target_farm", "climb"):
             decision = mock.Mock(claim={"activity": activity, "floor": 45})
             with self.subTest(activity=activity, buff=True), \
-                    mock.patch.object(floors, "active_priority", return_value="progression"), \
+                    legacy_modes.floors_as(floors, "progression"), \
                     mock.patch.object(floors, "climb_done", return_value=False), \
-                    mock.patch.object(floors, "star_buff_active", return_value=True):
+                    mock.patch.object(floor_buffs, "star_buff_active", return_value=True):
                 self.assertTrue(workflows._star_signs_due(decision, 10000.0))
             with self.subTest(activity=activity, buff=False), \
-                    mock.patch.object(floors, "active_priority", return_value="progression"), \
+                    legacy_modes.floors_as(floors, "progression"), \
                     mock.patch.object(floors, "climb_done", return_value=False), \
-                    mock.patch.object(floors, "star_buff_active", return_value=False):
+                    mock.patch.object(floor_buffs, "star_buff_active", return_value=False):
                 self.assertFalse(workflows._star_signs_due(decision, 10000.0))
 
 
@@ -200,16 +205,16 @@ class OnlyMaxedSignsTest(unittest.TestCase):
         others = frozenset(zodiac.SIGNS) - {"orion"}
         climb = {"activity": "climb", "floor": activities.FREE}
         self.climb = mock.Mock(claim=climb)
-        for patch in (mock.patch.object(floors, "_sign_floors", (2, 9, 17)),
-                      mock.patch.object(floors, "_sign_names", {2: "capricorn", 9: "taurus", 17: "virgo"}),
-                      mock.patch.object(floors, "_sign_floors_ts", 1000.0),
-                      mock.patch.object(floors, "_sign_looked", 999.0),
-                      mock.patch.object(floors, "_max_floor", 80),
+        for patch in (mock.patch.object(floors.S, "_sign_floors", (2, 9, 17)),
+                      mock.patch.object(floors.S, "_sign_names", {2: "capricorn", 9: "taurus", 17: "virgo"}),
+                      mock.patch.object(floors.S, "_sign_floors_ts", 1000.0),
+                      mock.patch.object(floors.S, "_sign_looked", 999.0),
+                      mock.patch.object(floors.S, "_max_floor", 80),
                       mock.patch.object(floors, "star_max_floor", return_value=78),
-                      mock.patch.object(floors, "active_priority", return_value="stars"),
-                      mock.patch.object(floors, "star_buff_active", return_value=True),
+                      legacy_modes.floors_as(floors, "stars"),
+                      mock.patch.object(floor_buffs, "star_buff_active", return_value=True),
                       mock.patch.object(zodiac, "maxed_signs", return_value=others),
-                      mock.patch.object(state, "star_floor_active", False, create=True)):
+                      mock.patch.object(state, "floor_applied", None, create=True)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -222,21 +227,21 @@ class OnlyMaxedSignsTest(unittest.TestCase):
         self.assertTrue(workflows._star_signs_due(target, 5000.0))
 
     def test_no_visit_before_orion_can_show(self):
-        with mock.patch.object(floors, "_max_floor", 64):
+        with mock.patch.object(floors.S, "_max_floor", 64):
             self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
 
     def test_a_maxed_star_is_looked_for_during_a_buff_when_chased(self):
         for on, buff, want in ((True, True, True), (True, False, False), (False, True, False)):
             with self.subTest(on=on, buff=buff), \
-                    mock.patch.object(floors, "_max_floor", 30), \
-                    mock.patch.object(floors, "star_buff_active", return_value=buff), \
+                    mock.patch.object(floors.S, "_max_floor", 30), \
+                    mock.patch.object(floor_buffs, "star_buff_active", return_value=buff), \
                     mock.patch.object(floors.s, "STAR_CHASE_MAXED", on, create=True):
                 self.assertEqual(workflows._star_signs_due(self.climb, 5000.0), want)
 
     def test_the_target_yields_only_once_orion_is_known(self):
         self.assertEqual(floors.target_yield(), "")
-        with mock.patch.object(floors, "_sign_floors", (2, 9, 75)), \
-                mock.patch.object(floors, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
+        with mock.patch.object(floors.S, "_sign_floors", (2, 9, 75)), \
+                mock.patch.object(floors.S, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
             self.assertEqual(floors.star_target(), 75)
             self.assertEqual(floors.target_yield(), "the star buff is on")
             self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
@@ -248,8 +253,8 @@ class OnlyMaxedSignsTest(unittest.TestCase):
         # already off in the strategy, target_upgrade still logged "yielding
         # the floor (the star buff is on)": star_floor_ready() asks whether a
         # star floor could take the miner, not whether anything may move it.
-        with mock.patch.object(floors, "_sign_floors", (2, 9, 75)), \
-                mock.patch.object(floors, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
+        with mock.patch.object(floors.S, "_sign_floors", (2, 9, 75)), \
+                mock.patch.object(floors.S, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
             self.assertEqual(floors.target_yield(), "the star buff is on")
             for acts in (("target_farm", "hold"), ()):
                 with self.subTest(acts=acts), \
@@ -258,8 +263,8 @@ class OnlyMaxedSignsTest(unittest.TestCase):
                     self.assertEqual(floors.target_yield(), "")
 
     def test_either_star_activity_alone_still_yields(self):
-        with mock.patch.object(floors, "_sign_floors", (2, 9, 75)), \
-                mock.patch.object(floors, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
+        with mock.patch.object(floors.S, "_sign_floors", (2, 9, 75)), \
+                mock.patch.object(floors.S, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
             for acts in (("star_park",), ("star_follow",), ("star_park", "star_follow")):
                 with self.subTest(acts=acts), \
                         mock.patch.object(floors.policy, "current",
@@ -274,10 +279,10 @@ class OnlyMaxedSignsTest(unittest.TestCase):
     def test_an_outgrown_maxed_list_is_read_before_it_is_chased(self):
         star = mock.Mock(claim={"activity": "star_park", "floor": 17})
         soon = 1000.0 + floors.SIGN_RETRY_S
-        with mock.patch.object(floors, "_sign_read_max", 20):
+        with mock.patch.object(floors.S, "_sign_read_max", 20):
             self.assertTrue(workflows._star_signs_due(star, soon))
             self.assertFalse(workflows._star_signs_due(star, soon - 1))
-        with mock.patch.object(floors, "_sign_read_max", 80):
+        with mock.patch.object(floors.S, "_sign_read_max", 80):
             self.assertFalse(workflows._star_signs_due(star, soon))
 
 
@@ -290,16 +295,16 @@ class IncompleteSignReadTest(unittest.TestCase):
 
     def setUp(self):
         for name in self.NAMES:
-            self.addCleanup(setattr, floors, name, getattr(floors, name))
-        floors._max_floor, floors._sign_missing = 94, False
-        floors._world1_done = floors._climb_logged = True
+            self.addCleanup(setattr, floors.S, name, getattr(floors.S, name))
+        floors.S._max_floor, floors.S._sign_missing = 94, False
+        floors.S._world1_done = floors.S._climb_logged = True
         levels = {name: 50 for name in floors_zodiac.SIGNS}
         levels["orion"] = 2
         for patch in (mock.patch.object(floors_zodiac, "levels", return_value=levels),
                       mock.patch.object(floors_zodiac, "maxed_signs",
                                         return_value=frozenset(floors_zodiac.SIGNS) - {"orion"}),
-                      mock.patch.object(floors.s, "STAR_MAX_FLOOR", 78, create=True),
-                      mock.patch.object(floors, "active_priority", return_value="stars"),
+                      mock.patch.object(floors.s, "veins_unlocked_to", 78, create=True),
+                      legacy_modes.floors_as(floors, "stars"),
                       mock.patch.object(floors, "_open_panel", return_value=object()),
                       mock.patch.object(floors, "_note_panel")):
             patch.start()
@@ -328,8 +333,8 @@ class IncompleteSignReadTest(unittest.TestCase):
 
         with mock.patch.object(floors, "_show_tab", tab), \
                 mock.patch.object(floors, "settled_sign_frame", side_effect=lambda _sc, _sl, img: img), \
-                mock.patch.object(floors, "sign_floors", side_effect=lambda w: sorted(signs(w))), \
-                mock.patch.object(floors, "sign_map", side_effect=lambda w: signs(w)), \
+                mock.patch.object(floor_panel, "sign_floors", side_effect=lambda w: sorted(signs(w))), \
+                mock.patch.object(floor_panel, "sign_map", side_effect=lambda w: signs(w)), \
                 mock.patch.object(floors, "_world_signs", world_signs), \
                 mock.patch("features.econ.deepest_floor", return_value=econ_floor), \
                 mock.patch.object(floors, "bot_log", lambda m, *a: logged.append(m)):
@@ -337,7 +342,7 @@ class IncompleteSignReadTest(unittest.TestCase):
         return out, shown, logged
 
     def test_a_restart_restores_the_deepest_floor_before_the_read(self):
-        floors._max_floor = None
+        floors.S._max_floor = None
         out, shown, _log = self._read([{4: "libra", 60: "gemini", 73: "orion"}], econ_floor=94)
         self.assertEqual((out, shown), ([4, 60, 73], [1, 2, 3]))
         self.assertEqual(floors.star_target(), 73)
@@ -354,7 +359,7 @@ class IncompleteSignReadTest(unittest.TestCase):
         self.assertEqual(out, [6, 59])
         self.assertEqual(len(shown), 3 * (1 + floors.SIGN_REREADS))      # bounded
         self.assertTrue(floors.signs_incomplete())
-        floors._sign_floors_ts = floors._sign_looked = 1000.0
+        floors.S._sign_floors_ts = floors.S._sign_looked = 1000.0
         soon = 1000.0 + floors.SIGN_RETRY_S
         for activity in ("star_park", "climb"):
             decision = mock.Mock(claim={"activity": activity, "floor": 59})
@@ -364,15 +369,15 @@ class IncompleteSignReadTest(unittest.TestCase):
 
     def test_no_extra_pass_when_the_star_need_not_show(self):
         short = {6: "taurus", 59: "scorpio"}
-        for why, setup in (("shallow run", lambda: setattr(floors, "_max_floor", 74)),
+        for why, setup in (("shallow run", lambda: setattr(floors.S, "_max_floor", 74)),
                            ("an unread glyph on its floor", lambda: short.update({67: None}))):
             with self.subTest(why):
-                floors._max_floor = 94
+                floors.S._max_floor = 94
                 setup()
                 _out, shown, _log = self._read([short])
                 self.assertEqual(shown.count(1), 1)
         short.pop(67)
-        floors._max_floor = 94
+        floors.S._max_floor = 94
         with mock.patch.object(floors_zodiac, "maxed_signs", return_value=frozenset(floors_zodiac.SIGNS)):
             self.assertEqual(self._read([short])[1].count(1), 1)
         with mock.patch.object(floors_zodiac, "levels", return_value={}):
@@ -383,16 +388,16 @@ class StarStepRefreshTest(unittest.TestCase):
     """The workflow refreshes before it decides, then decides again."""
 
     def setUp(self):
-        self._saved = (floors._sign_floors, floors._sign_floors_ts,
-                       floors._sign_looked, getattr(state, "policy_claims", None))
-        floors._sign_floors = (46,)
-        floors._sign_floors_ts = 0.0
-        floors._sign_looked = 0.0
+        self._saved = (floors.S._sign_floors, floors.S._sign_floors_ts,
+                       floors.S._sign_looked, getattr(state, "policy_claims", None))
+        floors.S._sign_floors = (46,)
+        floors.S._sign_floors_ts = 0.0
+        floors.S._sign_looked = 0.0
         state.policy_claims = {}
 
     def tearDown(self):
-        (floors._sign_floors, floors._sign_floors_ts,
-         floors._sign_looked, state.policy_claims) = self._saved
+        (floors.S._sign_floors, floors.S._sign_floors_ts,
+         floors.S._sign_looked, state.policy_claims) = self._saved
 
     @staticmethod
     def _decide(beliefs, now, claim_memory=None):
@@ -402,7 +407,7 @@ class StarStepRefreshTest(unittest.TestCase):
 
     @staticmethod
     def _strategy():
-        return deep({"target_farm", "star_park", "star_follow", "vein_spend"},
+        return deep({"target_farm", "star_park", "star_follow"},
                     floor_mode="stars", prestige="never")
 
     def _beliefs(self, star_floors):
@@ -429,7 +434,7 @@ class StarStepRefreshTest(unittest.TestCase):
         self.assertEqual((seen[0].activity, seen[0].floor), ("star_follow", 55))
 
     def test_a_fresh_sign_list_is_not_read_again(self):
-        floors._sign_floors_ts = time.time()
+        floors.S._sign_floors_ts = time.time()
         pre = self._beliefs((46,))
         with mock.patch.object(workflows, "_game_io",
                                return_value=(lambda: object(), lambda *a: None, lambda s: None)), \
@@ -442,7 +447,7 @@ class StarStepRefreshTest(unittest.TestCase):
         refresh.assert_not_called()
 
     def test_a_floor_claim_with_no_star_floor_makes_no_panel_tap(self):
-        floors._sign_floors = ()
+        floors.S._sign_floors = ()
         pre = self._beliefs(())
         for activity in ("grainbow", "target_farm", "delve", "contract", "prestige"):
             with self.subTest(activity=activity):
@@ -466,28 +471,27 @@ class StarStepRefreshTest(unittest.TestCase):
 
 class StrategySwitchClaimTest(unittest.TestCase):
     """The claims read the strategy's activities, not the old floor-mode
-    string: turning `star_follow` or `vein_spend` off, or leaving `contracts`
-    without an excess Veinmorpher, must remove the claim through the real
-    `_step_star_floor`."""
+    string: turning `star_follow` off, or being in `contracts`, must remove
+    the star claim through the real `_step_star_floor`; a Veinmorpher stock
+    claims nothing."""
 
     def setUp(self):
-        self._saved_floors = (floors._sign_floors, floors._sign_floors_ts,
-                              floors._sign_looked)
+        self._saved_floors = (floors.S._sign_floors, floors.S._sign_floors_ts,
+                              floors.S._sign_looked)
         self._saved_state = {name: getattr(state, name, None) for name in
                              ("policy_claims", "automation_paused",
-                              "smart_craft_trip", "floor_recheck_now")}
+                              "floor_recheck_now")}
         now = time.time()
-        floors._sign_floors = (55, 59)
-        floors._sign_floors_ts = now
-        floors._sign_looked = now
+        floors.S._sign_floors = (55, 59)
+        floors.S._sign_floors_ts = now
+        floors.S._sign_looked = now
         state.policy_claims = {}
         state.automation_paused = False
-        state.smart_craft_trip = None
         state.floor_recheck_now = False
 
     def tearDown(self):
-        (floors._sign_floors, floors._sign_floors_ts,
-         floors._sign_looked) = self._saved_floors
+        (floors.S._sign_floors, floors.S._sign_floors_ts,
+         floors.S._sign_looked) = self._saved_floors
         for name, value in self._saved_state.items():
             if value is None and not hasattr(state, name):
                 continue
@@ -515,26 +519,22 @@ class StrategySwitchClaimTest(unittest.TestCase):
         self.assertEqual(self._run(off)["activity"], "climb")
         self.assertEqual(self._run(on)["activity"], "star_follow")
 
-    def test_vein_spend_off_removes_the_pre_empting_claim(self):
-        kwargs = dict(floor=62, veinmorph=1200,
-                      cfg={"vein_excess": True, "star_max_floor": 60},
-                      delve_live=True)
-        off = deep({"delve", "star_follow"}, floor_mode="contracts")
-        on = deep({"delve", "star_follow", "vein_spend"}, floor_mode="contracts")
-        self.assertEqual(self._run(off, **kwargs)["activity"], "climb")
-        self.assertEqual(self._run(on, **kwargs)["activity"], "vein_spend")
+    def test_a_veinmorpher_stock_does_not_take_the_floor_from_delve(self):
+        strategy = deep({"delve", "star_follow"}, floor_mode="contracts")
+        claim = self._run(strategy, floor=62, veinmorph=1200,
+                          cfg={"star_max_floor": 60}, delve_live=True)
+        self.assertEqual(claim["activity"], "delve")
 
-    def test_contracts_without_an_excess_veinmorpher_makes_no_star_move(self):
-        strategy = deep({"star_park", "star_follow", "vein_spend"},
-                        floor_mode="contracts")
-        claim = self._run(strategy, cfg={"vein_excess": False})
-        self.assertEqual(claim["activity"], "climb")
-        self.assertNotIn(claim["activity"], ("star_park", "star_follow", "vein_spend"))
+    def test_contracts_makes_no_star_move(self):
+        strategy = deep({"star_park", "star_follow"}, floor_mode="contracts")
+        for veinmorph in (0, 1200):
+            claim = self._run(strategy, veinmorph=veinmorph)
+            self.assertEqual(claim["activity"], "climb")
 
 
 class DelveLatchTest(unittest.TestCase):
-    """Live 2026-12-28: with the combo rows on nothing advanced the Deep Delve
-    latch before the claim that needs it, so `delve` never got the floor."""
+    """Live 2026-12-28: nothing advanced the Deep Delve latch before the claim
+    that needs it, so `delve` never got the floor."""
 
     def _claim(self, plenty):
         """The claim of one real floor step after a restart, real snapshot."""
@@ -547,10 +547,9 @@ class DelveLatchTest(unittest.TestCase):
                 mock.patch.object(floors.policy, "current", return_value=strategy), \
                 mock.patch.object(floors.policy, "current_snapshot_context",
                                   return_value=(strategy, section, genuine)), \
-                mock.patch.object(floors.policy, "combo_rows_actuate", return_value=True), \
                 mock.patch.object(floors, "excess", return_value=(10000, 300)), \
-                mock.patch.object(floors, "_last_early", {"plenty": plenty, "transmuter": 5}), \
-                mock.patch.object(floors, "_delve_live", False), \
+                mock.patch.object(floors.S, "_last_early", {"plenty": plenty, "transmuter": 5}), \
+                mock.patch.object(floors.S, "_delve_live", False), \
                 mock.patch.object(targets, "_armed", False), \
                 mock.patch.object(state, "target_hold", "", create=True), \
                 mock.patch.object(state, "policy_claims", {}, create=True), \
@@ -567,7 +566,7 @@ class DelveLatchTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         return seen[0]["activity"]
 
-    def test_excess_stocks_give_delve_the_floor_with_combo_rows_on(self):
+    def test_excess_stocks_give_delve_the_floor(self):
         self.assertEqual(self._claim(34103), "delve")
 
     def test_stocks_below_the_excess_leave_the_floor_free(self):
@@ -583,23 +582,22 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
     def setUp(self):
         isolate_temp(self, "star-resume-")
         self._missing = object()
-        self._saved_floors = {name: getattr(floors, name) for name in
+        self._saved_floors = {name: getattr(floors.S, name) for name in
                               ("_sign_floors", "_sign_floors_ts", "_sign_looked",
-                               "_max_floor", "_parked_floor", "_parked_final")}
+                               "_max_floor")}
         self._saved_state = {name: getattr(state, name, self._missing) for name in
-                             ("star_floor_active", "policy_claims", "current_floor",
+                             ("floor_applied", "floor_star_floor", "policy_claims", "current_floor",
                               "current_floor_stale", "current_floor_stale_since",
                               "current_floor_ts", "current_floor_source",
                               "floor_recheck_now", "floor_claim", "floor_claim_activity",
                               "floor_claim_hold")}
         now = time.time()
-        floors._sign_floors = (60,)
-        floors._sign_floors_ts = now
-        floors._sign_looked = now
-        floors._max_floor = 60
-        floors._parked_floor = 60
-        floors._parked_final = True
-        state.star_floor_active = True
+        floors.S._sign_floors = (60,)
+        floors.S._sign_floors_ts = now
+        floors.S._sign_looked = now
+        floors.S._max_floor = 60
+        state.floor_star_floor = 60
+        state.floor_applied = floor_view.record("star_follow")
         state.policy_claims = {}
         state.current_floor = 60
         state.current_floor_stale = False
@@ -613,7 +611,7 @@ class ResumeAfterExternalMoveTest(unittest.TestCase):
 
     def tearDown(self):
         for name, value in self._saved_floors.items():
-            setattr(floors, name, value)
+            setattr(floors.S, name, value)
         for name, value in self._saved_state.items():
             if value is self._missing:
                 if hasattr(state, name):
@@ -764,13 +762,12 @@ class BlockedMoveReadsThePanelTest(ResumeAfterExternalMoveTest):
         move.assert_called_once()
         self.assertEqual(decide.call_count, 1)
 
-    def test_a_pause_or_a_craft_trip_opens_nothing(self):
-        for name, value in (("automation_paused", True), ("smart_craft_trip", "crafting")):
-            with self.subTest(name), mock.patch.object(state, name, value, create=True):
-                self._stale()
-                _logs, opened, move, _decide = self._pass(42)
-                opened.assert_not_called()
-                move.assert_not_called()
+    def test_a_pause_opens_nothing(self):
+        with mock.patch.object(state, "automation_paused", True, create=True):
+            self._stale()
+            _logs, opened, move, _decide = self._pass(42)
+            opened.assert_not_called()
+            move.assert_not_called()
 
 
 class _ColdStartBase:
@@ -778,18 +775,18 @@ class _ColdStartBase:
 
     def setUp(self):
         self._missing = object()
-        self._saved_floors = {name: getattr(floors, name) for name in
+        self._saved_floors = {name: getattr(floors.S, name) for name in
                               ("_sign_floors", "_sign_floors_ts", "_sign_looked",
-                               "_max_floor", "_parked_floor", "_parked_final")}
+                               "_max_floor")}
         self._saved_state = {name: getattr(state, name, self._missing) for name in
-                             ("star_floor_active", "policy_claims", "current_floor",
+                             ("floor_applied", "floor_star_floor", "policy_claims", "current_floor",
                               "current_floor_stale", "current_floor_ts",
                               "current_floor_source")}
         self._cold()
 
     def tearDown(self):
         for name, value in self._saved_floors.items():
-            setattr(floors, name, value)
+            setattr(floors.S, name, value)
         for name, value in self._saved_state.items():
             if value is self._missing:
                 if hasattr(state, name):
@@ -798,13 +795,12 @@ class _ColdStartBase:
                 setattr(state, name, value)
 
     def _cold(self):
-        floors._sign_floors = ()
-        floors._sign_floors_ts = 0.0
-        floors._sign_looked = 0.0
-        floors._max_floor = 60
-        floors._parked_floor = None
-        floors._parked_final = False
-        state.star_floor_active = False
+        floors.S._sign_floors = ()
+        floors.S._sign_floors_ts = 0.0
+        floors.S._sign_looked = 0.0
+        floors.S._max_floor = 60
+        state.floor_star_floor = None
+        state.floor_applied = None
         state.policy_claims = {}
         state.current_floor = 48
         state.current_floor_stale = False
@@ -832,14 +828,14 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                                              lambda _seconds: None)), \
                 mock.patch.object(beliefs, "strategy_belief",
                                   return_value=Belief(strategy.as_dict(), "test", 0.0, True)), \
-                mock.patch.object(floors, "active_priority", return_value="stars"), \
+                legacy_modes.floors_as(floors, "stars"), \
                 mock.patch.object(arbiter, "shadow_star"), \
                 mock.patch.object(floors, "_open_panel", return_value=object()) as opened, \
                 mock.patch.object(floors, "_note_panel"), \
                 mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(drone_pause, "_last_mode", None), \
                 mock.patch.object(catcher, "rainbow_lasting", return_value=0.0), \
-                mock.patch.object(floors, "sign_floors", return_value=[46, 55]), \
+                mock.patch.object(floor_panel, "sign_floors", return_value=[46, 55]), \
                 mock.patch.object(floors, "_show_tab", side_effect=lambda sc, t, sl, w: sc()), \
                 mock.patch.object(floors, "_world_signs", return_value=[]), \
                 mock.patch("features.actuators.floor.reconcile",
@@ -848,7 +844,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
             # Immediate second pass: the fresh list is trusted for the interval.
             self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
         self.assertEqual(opened.call_count, 1)
-        self.assertEqual(floors._sign_floors, (46, 55))
+        self.assertEqual(floors.S._sign_floors, (46, 55))
         self.assertEqual(seen[0]["activity"], "star_follow")
         self.assertEqual(seen[0]["floor"], 55)
         self.assertIn(floors.PANEL_CLOSE, taps)
@@ -862,7 +858,7 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                         return_value=Belief(deep({"star_park", "star_follow"},
                                                  floor_mode=mode).as_dict(),
                                             "test", 0.0, True)), \
-                        mock.patch.object(floors, "active_priority", return_value=mode), \
+                        legacy_modes.floors_as(floors, mode), \
                         mock.patch.object(floors, "climb_done", return_value=False), \
                         mock.patch.object(arbiter, "shadow_star"), \
                         mock.patch.object(floors, "_open_panel") as opened, \
@@ -878,17 +874,10 @@ class ColdStartStarTest(_ColdStartBase, unittest.TestCase):
                     self.assertTrue(workflows._step_star_floor({"type": "star_floor"}, {}))
                     opened.assert_not_called()
                     self.assertEqual(taps, [])
-                    self.assertEqual(floors._sign_floors, ())
+                    self.assertEqual(floors.S._sign_floors, ())
 
 
 class StarLabelTest(unittest.TestCase):
-    def test_the_replay_maps_both_star_activities_to_the_old_owner(self):
-        """The pre-4b owner names now live in tools/strategy_replay.py, the
-        only reader of old journals (audit 2026-12-13, D6)."""
-        from tools.strategy_replay import _owner_from_guard
-        self.assertEqual(_owner_from_guard("holding the floor for star_park"), "star")
-        self.assertEqual(_owner_from_guard("holding the floor for star_follow"), "star")
-
     def test_a_stars_priority_claim_is_not_a_buff_park(self):
         b = make(floor=46, star_floors=(46, 55), max_floor=60,
                  strategy=deep({"star_park", "star_follow"}, floor_mode="stars"))

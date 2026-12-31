@@ -19,11 +19,13 @@ class _B:
 
 class BuffNoParkLogTest(unittest.TestCase):
     def _run(self, buff, activity, now, floors_ns=None):
-        floors = floors_ns or SimpleNamespace(star_buff_active=lambda *a: buff, _sign_floors=(), _sign_floors_ts=0.0)
+        floors = floors_ns or SimpleNamespace(star_buff_active=lambda *a: buff,
+                                             S=SimpleNamespace(_sign_floors=(), _sign_floors_ts=0.0))
         claim = SimpleNamespace(activity=activity)
         logs = []
         workflows._log_buff_no_park.ts = 0.0
         with patch.object(workflows, "_log_step", lambda m, wf=None: logs.append(m)), \
+                patch.object(workflows.floor_buffs, "star_buff_active", lambda *a: buff), \
                 patch.object(workflows, "_star_signs_due", lambda d, n: True), \
                 patch.object(workflows, "_star_following_now", lambda f: True):
             workflows._log_buff_no_park(claim, {"max_floor": _B(30)}, floors, None, now, {})

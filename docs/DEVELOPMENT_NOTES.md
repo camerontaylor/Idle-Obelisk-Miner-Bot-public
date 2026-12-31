@@ -4,9 +4,20 @@ Working notes for future sessions: game facts verified on the emulator, wiki
 references, the local early-game workflow setup, verification methods and open
 items. Architecture and feature behavior are described in
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md); this file records what was learned
-while building Smart Craft, the obelisk fight, floor trips, surplus-ore selling,
+while building the crafting worker (retired 2026-12-30), the obelisk fight, floor trips, surplus-ore selling,
 auto-prestige and the bomb rotation (2026-11-22 to 2026-11-23). The dated list
-of changes is in [CHANGELOG.md](CHANGELOG.md).
+of changes is in [changelog.d/](changelog.d/README.md) and, before 2026-12-31, [CHANGELOG.md](CHANGELOG.md).
+
+Retired 2026-12-30 (owner decision of that day; docs/SIMPLIFY_PLAN.md
+section 6): the crafting worker, its bar/ore/sell/floor templates and its
+settings are gone. What it owned and the bot still uses moved to
+`features/screen_readers.py` (the pixel-font digit reader, now with
+`images/screen_readers/digits/`, and the floor Auto toggle reader with
+`images/screen_readers/floors/floor_button.png`); the floor Auto guard keeps
+its settings as `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` in the
+registry's `operation` section. Notes below that describe its menus, rows and
+fonts stay as game facts; its templates, floor trips, surplus-ore sale and
+timing knobs no longer exist.
 
 ## Environment of the Reference Setup
 
@@ -58,6 +69,7 @@ licence CC BY-NC-SA 4.0). Pages used so far:
 | [Floors](https://shminer.miraheze.org/wiki/Floors) ("Floor Types", read 2026-12-28 via a subagent) | A Galactic Rainbow floor "ha[s] a chance to spawn when a Rainbow Floor spawns", so every galactic floor should also be a rainbow floor (inferred); Prismatic Rainbow is the next tier on top. No description of how they look. |
 | [Construct](https://shminer.miraheze.org/wiki/Construct) (Statues, "Gilded Statue Costs", read 2026-12-03 via a research summary, page "90% up to date") | Gild costs in order: 1 Stone veins 5.30k + Adamant 283.34m + 1200 gems; 2 Magma 6.88k + Obsidian 410.85m + 1300; 3 Virtual 8.96k + VR-Demonite 595.73m + 1400; 4 Space 11.63k + Meteorite 863.81m + 1500; 5 Cloud 15.12k + Angelite 1.25b + 1600; 6 Atomic 19.66k + Radion-73 1.82b + 1700; 7 Stone 25.55k + Copper 2.63b + 1800; 8 Virtual 33.22k + VR-Tin 3.82b + 1900; 9 Atomic 43.19k + Enemite 5.54b + 2000. Row 3 matches the game's next gild (8960 / 595m / 1400, seen 22:41). Rows 5 and 7 match too (row 7 seen 2026-12-07 14:14: 25592 veins / 2.63e9 Copper / 1800 gems). The row-to-statue names do not match the game (we gilded "Appetite" with row 2's costs). |
 | [Stargazing](https://shminer.miraheze.org/wiki/Stargazing) (read 2026-12-03 in full via a research summary, 261k characters) | Regular star: base 1/50 per floor clear. **Super Star**: 1/100 per regular star spawn, needs no unlock (Star Spawn Rate raises it, Double Star Chance does not); Triple / 10x spawn upgrades. Stars move to one of 5 preset floor sets at xx:00 and xx:30 device time and "slowly travel across the screen". Auto-catch (Taurus, Stargazing upgrades, Lootbugs, Elixir Drone, Starburst drone) covers super stars too. Super stars are the main upgrade currency. **Nothing describes the on-mine look.** Re-read 2026-12-18 (v2.2.64 header, by a fetch agent) for the Stars table: base max levels Aries/Taurus/Gemini/Cancer/Libra/Capricorn 20, Leo 3, Virgo 25, Scorpio 50, Sagittarius 15, Aquarius 10, Pisces 2 (then Ophiuchus ... Hydra, 23 stars); higher effective caps come from super star upgrades ("Star Level Caps +1", "Aries, Gemini, Cancer Cap +2", "Virgo, Aqua, Ophi Cap +1"), skill tree, pets and others. Unlock order: Aries, Taurus, Gemini fixed, Cancer-Aquarius random, then Pisces onward fixed. Used for `zodiac.BASE_CAPS` (maxed stars skipped). The page says nothing about maxed stars on the floors. |
+| [Stargazing](https://shminer.miraheze.org/wiki/Stargazing) (read 2026-12-31, the Stars table and the Draco and Hercules cost tables only) | Every level cost of the sixteen stars for `game/star_costs.py` (the tables already in the repo are an unchanged prefix; seven costs agree with the game that day); base caps and the cap sources per star ("Aries, Gemini, Cancer Cap +2", "Virgo, Aqua, Ophi Cap +1", Archaeology Castor / Atlas / Hyperion, Black Hole levels, Construct statues, Fishing tributes, skill tree, pet skin); the names of the seven stars after Draco. Floors are not on the page: read in game. |
 | [File:Super_Star.png](https://static.wikitide.net/shminerwiki/3/3d/Super_Star.png) (fetched 2026-12-03, 32×32, reuploaded 2026-11-02) | Currency icon only: pale blue star with a violet rim (OpenCV hue ~113). Used as the colour guess for the loose `catcher.SUPER` logger. That the mine sprite looks the same is unverified. |
 | [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) and the 66 "File:<Ore> Bar.png" images (read 2026-12-21 via the MediaWiki API) | Upgrade Pickaxe cost type "varies" (no per-level table). The 32 px bar sprites are committed as `images/workflows/menu/this_prestige/upgrades/bars/<Ore>.png`; drawn at 54 px they match the in-game cost icons (Omeletite, Tricerastone, four World 2 bars), used by `upgrade_rows.pickaxe_cost_bar`. |
 | [Archaeology](https://shminer.miraheze.org/wiki/Archaeology), [Archaeology/Costs](https://shminer.miraheze.org/wiki/Archaeology/Costs), [Archaeology/Stats](https://shminer.miraheze.org/wiki/Archaeology/Stats), [Guides/Archaeology Guide](https://shminer.miraheze.org/wiki/Guides/Archaeology_Guide), [Guides/Gem Spending Guide](https://shminer.miraheze.org/wiki/Guides/Gem_Spending_Guide), [Store](https://shminer.miraheze.org/wiki/Store), [Pets](https://shminer.miraheze.org/wiki/Pets), [External Resources](https://shminer.miraheze.org/wiki/External_Resources) (read 2026-12-08 via the MediaWiki API) | Minos idol (Gem Upgrade cap +1, cap 5, 25 rare idols to unlock, Whale pet level 8 quest), idol cost formula, early block stats, Strength vs Luck builds, pausing banked seconds. Summary and inferences in [ARCHAEOLOGY.md](ARCHAEOLOGY.md); not automated. |
@@ -497,6 +509,8 @@ them. What was learned about the tiles:
 - Buying star levels (in game 2026-12-25): the Stars tab row of a star below its cap has its balance and a red button with the cost of the next level, in stars of that sign only; one tap buys one level, the surplus stays, the level text changes at once and the row flashes for under a second. At the cap the row disappears and the rows below move up (rows are 407 px apart, the list drifts after a swipe and scrolls past its end). The header above the list is fixed and its "Discover New Star" button (3,500 gems that day) is in the same column as the Buy buttons. Costs grow by a fixed factor per level (Aries 1.25, Scorpio 1.15, Aquarius 1.4, Pisces 1.69, Ophiuchus 1.8, Leo 3) and match the wiki's Stars table (read 2026-12-25; `game/star_costs.py`). Above base cap + 2 the wiki's costs jump by orders of magnitude for most signs.
 - A star's level and the bought level caps are **permanent**: a prestige does not reset them, so an export taken before the last prestige still answers for them (`game_data.export_permanent`), while `export()` withholds it by design (owner 2026-12-19). Reading them the run-scoped way is what made star chasing park on maxed stars on 2026-12-26: between a prestige and the next hourly export - most of a 15-30 minute pets run - `maxed_signs()` was empty and `pick_sign()` had nothing to skip. The game-side cross-check is the one above: the Stars tab lists only the stars below their cap, so if the tab shows one star and the bot is parked on another, the bot's level data is missing rather than wrong.
 - Hercules (discovered 2026-12-28, index 14 of `stars_star_level_array`): floors 68, 73, 76, 78, 83; level 2 costs 175e3; Star Supernova Chance +0.15% and Golden Ore Multi +8% per level. The next star needs Telescope 16. A sign template cannot be built from the Currencies icon: enlarged icons of the known signs score as low as 0 to 0.5 against their real panel glyphs (needed: 0.80).
+- Draco (seen 2026-12-31, index 15 of `stars_star_level_array`): floors 82, 84, 86, 88, 90 (82 has the Arcusite bomb recharge penalty); "Lvl 3/22" with two bought cap levels, so base cap 20; level 4 costs 422500 (wiki table: 250e3 times 1.3 per level); Galactic Rainbow Chance +0.25% and Galactic Rainbow Multi +10% per level. The next star needs Telescope 17; the wiki lists Cetus, Phoenix, Eridanus, Lynx, Vulpecula, Corvus and Hydra after it. Until a star is added to `zodiac.SIGNS` its floor reads "?" and the `STAR_PRIORITY` orders (`cheapest`, `most_left`, `least_level`) drop it while another star can be ranked: the owner's `cheapest` list never went to Draco although it was the cheapest. Its glyph template is a crop from `temp/zodiac_unknown` (floor 86); the crops of floors 82 and 90 match it at 0.99.
+- Star caps differ per star beyond the bought "Star Level Caps" (in game 2026-12-31, with that upgrade at 2): Aries 24/28, Gemini 22/28, Cancer 23/38, Capricorn 22/23, Aquarius 12/24, Ophiuchus 4/7, while Orion, Hercules and Draco read N/22. The wiki names the sources per star (Black Hole levels, Archaeology idols, Construct statues, Fishing tributes); the stats export has no cap, and `black_hole_level` was 0. The Stars page row is the only reliable source, so the bot keeps the cap of every row it reads (`zodiac.note_cap`, `temp/star_caps.json`) and reads the whole page every 30 minutes (`caps_read_s` of the `star_levels` step; owner 2026-12-31). Some sources are in the export (`stars_super_star_upgrades_array` 6 "Aries, Gemini, Cancer Cap +2" and 7 "Virgo, Aqua, Ophi Cap +1", `idols_array`, `statue_*`), but their sum gave Ophiuchus 6 where the page shows 7. A level in the export above base cap + 2 (Aries 24) is the sign that a cap was raised.
 - Labelling a new sign glyph needs no capture of your own: the bot saves unmatched glyph crops to `temp/zodiac_unknown/f<floor>_<stamp>.png` in exactly the template format, so copying one into `images/floors/signs/<name>.png` labels it (Ophiuchus done this way 2026-12-24 from a floor-52 crop; it then matched a floor-48 crop at 0.983). A sign is only loaded as a template when it is also in `zodiac.SIGNS`.
 - Sagittarius (purple arrow, floor 46 on 2026-12-18) is at its base cap 15 and stayed there from 04:13 to 18:18 although parked on: maxed. No star reads above its base cap, so no cap bonus is seen yet. `zodiac.maxed_signs()` uses the base caps; a bought cap bonus would need `BASE_CAPS` raised.
 
@@ -743,7 +757,7 @@ exception that says what is relaxed, why it is mostly safe and why it is
 needed. The one exception so far: the inverted hold's phase timing presses
 on the clock, authorised by the last frame that passed every gate within
 0.6 s, with cheap non-frame checks before each press; see
-[INVERTED_HOLD.md](INVERTED_HOLD.md) 12 "Exception: phase pressing".
+[INVERTED_HOLD.md](archive/INVERTED_HOLD.md) 12 "Exception: phase pressing".
 
 ### Bomb marks and hand fire (owner observation 2026-12-12)
 
@@ -805,12 +819,16 @@ on auto-fire, from read-only gRPC grabs (~200 captures/s, monotonic stamps):
   45-50. Plenty's landing alone kills ~78 % of the sets there.
 - Whatever kills a rock set off Plenty's beat shifts every set after it: the next comes a
   fixed R after the death. Time kills from the landing, not from the tag.
-- Open (reactive pulse): a second Fire within ~160 ms, whether a hold strikes repeatedly.
+- Transmuter icons come on the frame on which the Fire button goes dark (36 of 36); a press on the
+  refill's own frame marks nothing (0 of 9). A second Fire tap 40-60 ms after the first tagged 7 of 8
+  sets live (floor 73, 2026-12-29); 100 ms after it, 24 of 24 (floor 90).
+- Open (reactive pulse): whether a hold strikes repeatedly.
 - The Transmuter stock is not a fire counter: it regenerates between ticks,
   craft_and_buy restocks it, and about 1 in 5 fires does not lower it.
 - **Refill (floors 78 and 84): 433 ms after the last rock died**, whatever killed
   it, at a ~546 ms auto-fire period. A set finished late comes back late.
-  That is 1.0 s / game speed, as the older measurements are.
+  Measured on more floors since: 0.819 x period - 18.5 ms, about 1.02 s / speed - 18 ms
+  ([TRANSMUTE_STATS.md](TRANSMUTE_STATS.md), "Period and refill").
 - **Free Cherry charges**: the green number over the Cherry's icon is how many are
   pending (`floors.cherry_stack`). One Fire tap in slow mode spends one, whatever
   bomb is selected; the selection keeps the fire mode. Frogger can add a charge
@@ -885,17 +903,17 @@ analysis by the phase-calibration agent, not an owner observation.
   a clear (sd 0.023). Worker latency on the arrival clock (capture 0.226 s,
   `adb` swipe call blocking 0.216 s): median 226 ms, the 70 prompt clears
   221 +- 22 ms; 12 of 82 presses cleared only later (up to 1.4 s).
-  Analysis and fixes: INVERTED_HOLD.md 12 "Live trial 1".
+  Analysis and fixes: archive/INVERTED_HOLD.md 12 "Live trial 1".
 - **Live phase trial 2** (2026-12-12 ~21:37, same setup, Void drone fuel
   active - the pink spinning-top buff, which changes which ores load):
   period 0.600 s, refill 0.468 s, worker latency from the swipe call 239 ms
   (video); capture 0.236 s median (0.20-0.31), swipe call 0.197 s.
-  INVERTED_HOLD.md 12 "Live trial 2".
+  archive/INVERTED_HOLD.md 12 "Live trial 2".
 
 ### Transmute hold (experiment, owner 2026-12-11)
 
 - Inverted variant (Transmuter on auto, Plenty / Veinmorpher by hand at a
-  sweepable interval): design in [INVERTED_HOLD.md](INVERTED_HOLD.md), not built;
+  sweepable interval): design in [INVERTED_HOLD.md](archive/INVERTED_HOLD.md), not built;
   experiments wait for the Jungle vein upgrade (owner 2026-12-12).
 
 - Idea: Bomb of Plenty on the game's auto-fire, and the Transmuter fired at
@@ -1020,7 +1038,7 @@ analysis by the phase-calibration agent, not an owner observation.
 - Upgrade costs are `have/need` with a bar icon, a coin icon (gold), or both.
   The "Upgrade Pickaxe" row (All Worlds Upgrade) costs Demonite.
 - Per-row **Buy** is bright red when affordable (mean R about 165), dark when not (about 80).
-- **Buy All** arms on the first tap (orange) and buys every affordable upgrade on the second. Smart Craft never taps it.
+- **Buy All** arms on the first tap (orange) and buys every affordable upgrade on the second.
 - Craft page quantity buttons 1x and 5x (green = active); the game keeps the mode. In 5x the ratio column shows the cost of one press (5 bars).
 - Scrolling (2026-11-27, 20 dumped frame pairs): a slow 400 px / 1000 ms drag
   moves the list 782-807 px (the game scrolls about twice the finger travel),
@@ -1042,19 +1060,19 @@ analysis by the phase-calibration agent, not an owner observation.
 
 - Two-cost Upgrades rows exist (2026-11-25 live: Pickaxe Crit Chance tin 0/2 + copper 10/2); their first cost icon starts at x=158, left of the single-cost icon (x=340). The cost-icon search area therefore starts at x=150 (was 180, which missed the tin cost). On 251 saved frames the wider area changed no other read.
 - "Upgrade Pickaxe" (All Worlds Upgrade, first row of the list) changes its bar type with its level: adamant (11-22), Demonite 28/95 (2026-11-23), copper 10/15 at level 2/171 after the prestige (2026-11-25). Upgrades-page "Pickaxe Damage" rows were all Maxed then, so this row is the remaining pickaxe damage source.
-- Free upgrade rows (2026-11-25 22:08, after the 21:51 prestige): "Upgrade Pickaxe - 1 > 3" showed "Free!" instead of a cost icon, with a lit Buy button (user: a prestige upgrade lowers pickaxe costs and, upgraded far enough, makes the first and sometimes the next levels free). Template `smart_craft/free.png`: 1.0 on the row, at most 0.81 on locked "Free Bomb Chance" rows. The row has no level box at level 0. Frame: `tests/data/smart_craft/upgrades_pickaxe_free.png`.
+- Free upgrade rows (2026-11-25 22:08, after the 21:51 prestige): "Upgrade Pickaxe - 1 > 3" showed "Free!" instead of a cost icon, with a lit Buy button (user: a prestige upgrade lowers pickaxe costs and, upgraded far enough, makes the first and sometimes the next levels free). Template `free.png` (removed with the worker): 1.0 on the row, at most 0.81 on locked "Free Bomb Chance" rows. The row has no level box at level 0. Frame: `tests/data/targets/upgrades_pickaxe_free.png`.
 - Pickaxe priority live (2026-11-25, after the 20:49 prestige): Upgrade Pickaxe went from level 0 to 14 in 55 min, bought first in each round.
 - Pickaxe bar sequence seen 2026-11-25 (prestiges at 07:35 and 09:19): tin to level 2, copper 2-4, mithril 4-6, adamant 6-8, runite 8-10, then citrine (inferred from the next costs). Level 9 -> 10 (runite 50) waited 55 min (08:20-09:15) because runite ore was short and the floor trips went for the larger citrine/adamant shortages; level 2 -> 3 (copper 15) waited 17-30 min with 500-900 copper ore in stock because `next` crafted copper for the cheaper rows (2, 4, 8, 10, 12, 14) one purchase per round, and rows were bought in icon order (y=843 before 397). Fixed 2026-11-25 (pickaxe priority).
 - 2026-11-25: the pickaxe was not upgraded for hours: `next` mode took the cheapest copper need (Crit Chance's 2, met with 10) and ignored the pickaxe's 15, and Crit Chance itself waited for the unseen tin. Fixed: unmet needs only, wider cost area.
 - Each Upgrades row costs either bars or gold (coin icon, e.g. Pickaxe Crit Damage 0/60, Free Bomb Chance 0/80); no row with both was seen on 30 saved rows (2026-11-24). Gold rows have the same Buy button (bright red = affordable).
 
-- Level boxes: Upgrades rows show "level/max" (e.g. 5/10, 6/171) above the right end of the row, 82-90 px above the cost icon top, x 690-830; rows at level 0 show no box. Workshop rows always show one (0/1, 2/4), 84-92 px above. Read by the Smart Craft glyph reader (2026-11-24 frames).
+- Level boxes: Upgrades rows show "level/max" (e.g. 5/10, 6/171) above the right end of the row, 82-90 px above the cost icon top, x 690-830; rows at level 0 show no box. Workshop rows always show one (0/1, 2/4), 84-92 px above. Read by the digit reader (`features/screen_readers.py`, 2026-11-24 frames).
 - 2026-11-24 12:51-13:00: every buy step ended at "gold Buy at y=672 had no visible effect -> stop buying" (a lit gold row whose purchase the averaged cost-text check could not see), so no bar upgrade was bought. Fixed: level-box check, polling, skip only that row.
 
 ### Workshop (Permanent -> Workshop)
 - After a prestige (floor 5, 2026-11-24) the Craft page has no rows for adamant/amethyst/citrine/runite/topaz (inferred: their searches failed while mithril's row was read); each search cost 9-14 s per round until such bars were remembered as not craftable for 5 min (30 min at first; the user: new ores unlock often).
 - "Unlock At" rows: `unlock_at.png` scores 0.857-1.0 on locked rows; the label "Bomb Of Plenty Unlocked" scores 0.79, hence the extra rule "below every Buy button".
-- The third cost column renders digits one sub-pixel shifted; its '4' (and, 2026-11-24 13:00, its '3': `digits/3_4.png`, "263/", "39/") matched no reference clearly, so every third-column cost with a 4 (amethyst/runite/citrine "14/", "74/") was unreadable and the row skipped (248 times in one log, 2026-11-24). Added `digits/4_3.png` from a live frame; on 239 saved frames only the failing frame's reads changed (both rows now read). Regression crops: `tests/data/smart_craft/`.
+- The third cost column renders digits one sub-pixel shifted; its '4' (and, 2026-11-24 13:00, its '3': `digits/3_4.png`, "263/", "39/") matched no reference clearly, so every third-column cost with a 4 (amethyst/runite/citrine "14/", "74/") was unreadable and the row skipped (248 times in one log, 2026-11-24). Added `digits/4_3.png` from a live frame; on 239 saved frames only the failing frame's reads changed (both rows now read). Regression crops: `tests/data/screen_readers/`.
 - Header "Spend Bars on Permanent Upgrades!"; rows cost up to three bar types,
   each shown as an icon with `have/` on one line and `need` below (grey text).
 - Rows seen 2026-11-23: Basic & Chain Damage (Mithril 85, Adamant 68, Runite 51),
@@ -1064,7 +1082,7 @@ analysis by the phase-calibration agent, not an owner observation.
 - Upgrades are permanent. Priority chosen by the user: regular Upgrades first,
   Workshop with what is left.
 - Three glyph variants (`1_3`, `1_4`, `2_3`) were added from Workshop text.
-- 2026-11-27 (live frame `tests/data/smart_craft/workshop_cherry.png`):
+- 2026-11-27 (live frame `tests/data/skill_tree/workshop_cherry.png`):
   Chain Bomb Amount 4/4, Infinity Bomb Unlocked 1/1 and Bomb Of Plenty Ore
   Multi 3/3 show a green **Maxed** button instead of Buy; below them
   "Unlock Cherry Bomb" 0/1 (amethyst 600, topaz 500, obsidian 400), then
@@ -1138,7 +1156,7 @@ analysis by the phase-calibration agent, not an owner observation.
   `Lootbug/lootbug_free.png` (ROI 150,780,420,980) and `LOOTBUG_CLOSE_POPUP`
   with `Lootbug/lootbug_popup_close.png`. The paid offer is never tapped.
 
-Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only every 180 s, and when one was seen the feature needed the action lock and retried every 15 s without waiting for it; bombs and Smart Craft kept winning (255 postpones in one log, e.g. 10:33:41-10:35:57). The run itself (bug tap, Free/Buy, X) takes 6-8 s, mostly the fixed waits `LOOTBUG_POST_CLICK_DELAY_S` (2 s) and `LOOTBUG_BUY_RETRY_S` (3 s). Now: scan without the lock every 15 s, wait up to 45 s for the lock when a bug is visible, re-detect on a fresh frame after waiting.
+Timing (2026-11-24): a lootbug could stay on screen for minutes. Scans ran only every 180 s, and when one was seen the feature needed the action lock and retried every 15 s without waiting for it; bombs and other features kept winning (255 postpones in one log, e.g. 10:33:41-10:35:57). The run itself (bug tap, Free/Buy, X) takes 6-8 s, mostly the fixed waits `LOOTBUG_POST_CLICK_DELAY_S` (2 s) and `LOOTBUG_BUY_RETRY_S` (3 s). Now: scan without the lock every 15 s, wait up to 45 s for the lock when a bug is visible, re-detect on a fresh frame after waiting.
 
 ### Freebies (Store -> Freebie Pack)
 - Claim works with the shipped templates. The shipped `close_menu.png` (white X,
@@ -1380,7 +1398,7 @@ screen):
 
 ### Floors
 - HUD button at about (843, 658) opens Floor Select; Auto toggle at about (843, 867): green = on, dark maroon (median BGR about 8,4,41; seen 2026-11-24) = off. The old reader only knew bright red and reported off as "not recognised".
-- Picking a floor in Floor Select appears to switch Auto off (inferred 2026-11-24 from the log: Auto was on before the 19 -> 11 trips and off afterwards; not watched directly). Smart Craft therefore reads Auto before moving.
+- Picking a floor in Floor Select appears to switch Auto off (inferred 2026-11-24 from the log: Auto was on before the 19 -> 11 trips and off afterwards; not watched directly). The floor Auto guard therefore reads Auto before moving.
 - Floor Select shows World 1 as a fixed two-column grid (odd floors left at x 342, even right at x 692, row 0 at y 184, pitch 51.65); current floor is green, unlocked red. 21 rows fit, so World 1 needs no scrolling.
 - The number under the floor button is the clear counter, not the floor. `tests/data/floors/mine_floor6_no_sign.png` is named after that counter; the frame is Magma with Topaz and Obsidian, so floor 15 or 16.
 - Floor-change banner (2026-12-03 sweep, `~/scratch/floor_samples/` on saturn, 44 floors): every floor change shows zone name, a dark box "Floor NN" and the ore split ("80% / 20%" on odd, "50% / 50%" on even floors) at about x 300-600, y 260-450. The word "Floor" sits at (386, 368) for two-digit and (394, 368) for one-digit floors. It is gone 4 s after the change and was missed once at 0.5 s (floor 9, first pass), so it lasts about a second; the Stars worker's three-frame bursts caught it 26 times in 7 h of debug frames, including 30 -> 31 -> 32 within one burst during a climb. Digits are the HUD font's shapes at 8 or 9 px width (`images/digits/floor/`); the HUD font itself misreads two-digit 8s as 0 (18 -> 10, 38 -> 30). The banner fades out: a half-transparent frame read "Floor 39" as 89 (2026-12-04 04:06), so only banners whose box fill is opaque (BGR about 41,40,52) are read.
@@ -1408,7 +1426,7 @@ screen):
   - The 13:41 screenshot showed "3" under the floor button while the banners put the miner between 18 and 26, so it could not be matched to a floor. The owner reads that number as the requirement.
 - Not yet verified: whether a floor tap asks for confirmation; whether leaving a floor resets its clear counter.
 
-- The drone point counter on the Drones page (about x 765-895, y 172-202) uses the same pixel font as Smart Craft; the glyph reader read 6, 5 and 6 correctly on three saved frames (single digits only so far).
+- The drone point counter on the Drones page (about x 765-895, y 172-202) uses the same pixel font as the workshop numbers; the digit reader read 6, 5 and 6 correctly on three saved frames (single digits only so far).
 - The floor Auto toggle is read by colour (green on, dark red off) at a fixed spot below the floor button; workflow template matching cannot do this (grayscale), hence a code feature.
 
 - Deep floors by hand (owner, 2026-12-05 16:20-16:58, user observation): where
@@ -1426,7 +1444,7 @@ screen):
 - The fight needs a **hold** on the obelisk at (450, 800); a fight lasts about 34 s. ADB commands time out at 30 s, so the workflow holds 5 x 8 s.
 - After the fight: Exit, then "Return To Mines".
 - The red "Warning: Pickaxe Damage is lower than Obelisk Armor" box (`damage_warning_tpl`) means a fight deals 0 damage; the workflow closes without fighting, so the 20 min cooldown is not spent.
-- Timing, 2026-11-23: checks ran only every 8-14 min although the interval was 250-300 s, because Smart Craft held the action lock for 5-8 min per cycle (log: `postponed - another feature busy`). Fixed by `SMART_CRAFT_YIELD`.
+- Timing, 2026-11-23: checks ran only every 8-14 min although the interval was 250-300 s, because a long lock holder held the action lock for 5-8 min per cycle (log: `postponed - another feature busy`). It paused for waiting workflows after that.
 - When the obelisk's HP reaches 0, the Fight tab shows an orange **Claim
   Victory** button (about (450, 1230)) instead of Attack, and the main-screen
   timer keeps showing `0:00`. Claiming returns to the mine with "Obelisk Level
@@ -1609,6 +1627,14 @@ permanent features that cannot be had otherwise preferred over buying time
 - Workshop list (maxed rows hidden): World 1 "Transmuter Bomb Multi - 9x > 10x" 8/9 (Beepboopium 32733/4.96m, Radion-73 0/3.86m, Cranium 0/2.75m at level 129 mid-run); World 2 "Bomb Damage +105% > +140%" 3/24 (220k/176k/132k), "Megabomb Damage Mark 1x > 2x" 0/7 (2.00m/1.90m/1.80m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (44.4m/22.2m/11.1m; two-line label); World 3 locked. Owner: the remaining rows are the ones a run's leftovers could not buy; extra levels appeared from a skill.
 - 2026-12-04 10:58 (deep run, level 159): World 1 "All World 1 Upgrades Maxed!"; World 2 "Bomb Damage +315% > +350%" 9/24 (icons blue swirl Lapis 883k/1.06m, pink capsule Quartz 8.87m/848k, blue shard Glacialite 17.5m/636k), "Megabomb Damage Mark - 2x > 3x" 1/7 (pink star Twinklestone 663k/2.60m short, grey Sandcasium 12.1m/2.47m, lavender Clamite 23.6m/2.34m), "Chance for Transmuter to apply a Bomb of Plenty effect +25%" 0/1 (yellow-black, red, white icons: by the floor order Thunderstone, Crabrock, Hailstone? unverified). Icon -> bar names follow the ore order of `features/ore_map.py` (Lapis and Quartz confirmed by the Deepsea unlock, Glacialite + Twinklestone by the Spawn Rate purchase); Sandcasium/Clamite still inferred. Frame: `tests/data/targets/workshop_world2_megabomb_1_7.png`.
 - Cost text colour: grey (128,128,128) when short, white when met (seen on Construct Research: veins 8750/7550 white; not yet seen on a Workshop row). Buy buttons: dark mean BGR about (26,20,83), lit (50,39,164).
+- 2026-12-28 (owner's frame): Construct -> Statues is one list, the World 1 grid
+  first and the World 3 grid with "Build Statue" below it. First World 3 statue:
+  5.5e6 Jurassic veins, 95e12 Infernite, 65e12 Blood-Onyx, 25e12 Omeletite, 10e12
+  Resinite, 4000 gems, equal to row 1 of the wiki
+  ([Construct](https://shminer.miraheze.org/wiki/Construct), World 3 "Normal",
+  read 2026-12-28; the wiki says the statue built is random).
+- Stats export, statues: `statue_<n>_set1` is World 1 (2 gilded, 3 platinized),
+  `statue_<n>_set2` World 3 (0 not built, 1 built; 2026-12-29, after the first build).
 - 2026-12-07 21:02 (bot page image): in World 3 the Construct -> Statues tab shows only "Build World 3 Monument To Unlock (Ob42)"; the World 2 gild row is not shown. Inference (unverified): the Statues tab shows the current world's statues.
 - Gild Statue is a two-tap button: the first tap turns it orange (armed), the second gilds (2026-12-03 21:41, Statue of Appetite: Bomb Cap Multiplier 1.5x, Banked Freebie Cap +2; cost 1300 gems). The next gild shows new costs (another statue).
 - Construct -> Research: "Unlock Deepsea Zone Veins": Atomic veins 8750/7550 (met), Lapis 0/85.2m, Quartz 0/85.2m, Buy at (770,550); below it "Requires Deepsea Vein To Unlock". Construct -> Statues: Gild Statue needs veins 12120/6892 (met), a purple bar 3.25m/410m, gems 1073/1300. Tabs Research (233,1405), Statues, Monuments, Info.
@@ -1686,7 +1712,7 @@ permanent features that cannot be had otherwise preferred over buying time
   icon). The upstream `pins/craft_tpl.png` etc. score only ~0.9 here.
 - Users: the Chain suit swap (`drone_suits._open_suits`, Drones pin) and
   `craft_and_buy` (`_open_page` if-step: pin, else main menu -> tile).
-  Smart Craft (off) and the other menu routes (Contracts, Workshop,
+  The other menu routes (Contracts, Workshop,
   Construct, Store, items) still go through the main menu; a new pin needs
   a template from a live frame.
 
@@ -1763,7 +1789,9 @@ are also a different colour now."
   caps (900+) unless fired.
 - Bomb caps (owner 2026-12-04): every bomb has the same cap (1329-1335 on
   2026-12-04) except the Founders bomb, whose count is the number of
-  founders (about 70k; never Fire All it). The rotation's order is built to
+  founders (about 70k on 2026-12-04, 90,922 on 2026-12-31). It is spent and
+  refills like the others (counts from 0 to 90,922 on saved frames); since
+  2026-12-31 (owner) the rotation fires it from 30,000, before that never. The rotation's order is built to
   grow the caps (Battery bomb). It may also be near-best for gems; owner was
   told that with every D20 upgrade unlocked, Cherry -> D20 instead of
   Battery gives slightly more gems, but cap growth is the priority until
@@ -1788,7 +1816,7 @@ are also a different colour now."
 - Holding **Fire** fires rapidly; a tap fires one charge.
 - The panel shows each bomb's charge count; the Bomb Bear suit (maxed) fires a Basic bomb by itself when Basic is at max capacity, so Basic charges are not wasted.
 - A 5-round rotation took 57 s and held the action lock 63% of the time at a 90 s interval (2026-11-24); one round per run every 30 s takes 10-11 s.
-- Charge counts sit at the bottom right of each panel slot: digits about x 165-174, y 1256-1273 for slot 1 (Basic), slots 90 px apart (Basic, Chain, Plenty, Exp, then a fifth purple bomb, 2026-11-25). White when not full, yellow when full. The Smart Craft glyph reader cannot read this font (it read a "0" as "1"); `bomb_interface/count_zero_tpl` (the white "0") scores 0.98-1.0 on zeros and at most 0.53 on other digits or slots (94 saved frames).
+- Charge counts sit at the bottom right of each panel slot: digits about x 165-174, y 1256-1273 for slot 1 (Basic), slots 90 px apart (Basic, Chain, Plenty, Exp, then a fifth purple bomb, 2026-11-25). White when not full, yellow when full. The digit reader cannot read this font (it read a "0" as "1"); `bomb_interface/count_zero_tpl` (the white "0") scores 0.98-1.0 on zeros and at most 0.53 on other digits or slots (94 saved frames).
 - 2026-11-25 (user report: the first bomb is not used up): Basic stayed at 4-5 charges. It gains about one charge per 30 s and the rotation fired one per run, so a full Basic never drained and its recharge time was wasted. Live after the drain steps: 5 shots on the first run, then 2 and stop at "0".
 - After a Basic bomb the floor turns over (fresh rock set) about **2.6 s** later. Charges fired inside that window hit already broken rocks.
 
@@ -1889,7 +1917,9 @@ are also a different colour now."
 
 ## Local Workflow Setup (not versioned)
 
-`config/user_workflows.json` is git-ignored (all `*.json` are) and fully
+`config/user_workflows.json` is git-ignored (all `*.json` are). Since 2026-12-31
+it holds only the workflows that differ from the shipped ones (`format` 2,
+docs/RELIABILITY.md "Changing a workflow timer"); a file without `format` fully
 replaces the default workflows, except that a missing `founders`, `lootbug`,
 `freebies` or `notices` definition is added back at load. The reference setup uses:
 
@@ -1903,23 +1933,22 @@ replaces the default workflows, except that a missing `founders`, `lootbug`,
 | `prestige` | helper | Open Prestige page, swipe down twice (scroll to top); only if the Prestige button is visible -> close menu, call `prestige_execute`; else close menu. Drone points are therefore bought only right before a prestige. |
 | `prestige_execute` | helper | Sell All (two taps), call `buy_drone_points`, open Prestige page, press Prestige (2 clicks), close. |
 | `buy_drone_points` | helper | Drones -> Upgrades nav, tap the "Drone Upgrades" top tab ([150,112,340,148]), swipe down 3x in area [80,420,820,1350] (scroll to top), click `drones/drone_max_tpl` (optional), `if last_step_failed` -> close menu + re-check Max (fails), click `drones/drone_exchange_tpl` (optional), same check. A miss closes the Drones menu and aborts the chain, so no prestige happens with unspent gold and no menu is left open. Since 2026-11-24 it also reads the drone point counter (`read_number`, ROI [765,172,895,202], key `drone_points`) before Max and after Exchange; unreadable or not increased -> close the menu and abort the prestige. Note: with gold below one point's price the prestige is now postponed until enough gold accrues. |
-| `level_up_early_game` | off | Aborts at the locked Contracts tile and leaves the menu open; competes with Smart Craft. |
-| `craft_upgrades_early_game` | no triggers | Replaced by Smart Craft. |
+| `level_up_early_game` | off | Aborts at the locked Contracts tile and leaves the menu open; competes with crafting workflows. |
+| `craft_upgrades_early_game` | no triggers | Replaced by `craft_and_buy`. |
 
 Templates for these workflows are versioned under `images/workflows/obelisk/`,
 `images/workflows/hud/` and `images/workflows/menu/close_menu_tpl.png`. The
 default `pins/close_pin_tpl.png` scores only about 0.65 on this setup.
 
-Local settings (`config/user_settings.json`): `startup_defaults.SMART_CRAFT_ENABLED = true`, `freebies_enabled` and `lootbug_enabled` true (2026-11-24); `FREEBIES_DIAMONDS_PER_CLAIM` 5 (was 28; this pack gives 5, gem statistics before 2026-11-24 are overcounted about 5.6x); `LOOTBUG_CHECK_INTERVAL_S` 15 (was 180, changed 2026-11-24);
-`SMART_CRAFT_INTERVAL_S` 300, floor trips and surplus-ore selling on (set by the
-user); Lootbug Free/close templates with `LOOTBUG_CLOSE_POPUP`;
+Local settings (`config/user_settings.json`): `freebies_enabled` and `lootbug_enabled` true (2026-11-24); `FREEBIES_DIAMONDS_PER_CLAIM` 5 (was 28; this pack gives 5, gem statistics before 2026-11-24 are overcounted about 5.6x); `LOOTBUG_CHECK_INTERVAL_S` 15 (was 180, changed 2026-11-24);
+Lootbug Free/close templates with `LOOTBUG_CLOSE_POPUP`;
 `FREEBIES_CLOSE_TEMPLATE = workflows/menu/close_menu_tpl.png`. Defaults in
 `config/settings.py` keep floor trips and selling off.
 
 Pitfalls:
 - Two bot processes (seen 2026-11-23: `tray_runner.py` and `main.py` started
   5 s apart) both drove the emulator with separate action locks: menus were
-  closed under Smart Craft and API commands such as workflow reloads reached
+  closed by a feature worker and API commands such as workflow reloads reached
   only the instance owning port 6001. `run_server` now refuses to start a bot
   when the port is taken. Check with the process list if behaviour looks doubled.
 - A WebUI tab opened before a workflow change still holds the old definitions;
@@ -1933,14 +1962,13 @@ Pitfalls:
   before the change. Compare the last `[STARTUP]` log line with the change time.
 - Menu pages keep their scroll position (Prestige, Drones). Scroll to a known
   end before matching or tapping, and prefer templates over fixed coordinates.
-- Features that poll the action lock non-blockingly lose to frequent lock users (lootbug, 2026-11-24). A feature with a time-critical target should detect without the lock and then wait for it (`lock.acquire(timeout=...)`), listing itself in `state.workflows_waiting` so Smart Craft yields.
+- Features that poll the action lock non-blockingly lose to frequent lock users (lootbug, 2026-11-24). A feature with a time-critical target should detect without the lock and then wait for it (`lock.acquire(timeout=...)`), listing itself in `state.workflows_waiting` so a yielding feature pauses.
 - A long lock holder starves time-critical workflows; look for
   `postponed - another feature busy` when timing looks off.
-- An aborted workflow leaves its menu open; every later HUD-based workflow then silently matches nothing (2026-11-24: the Drones menu stayed open after each failed prestige until Smart Craft closed it). Close the menu before a deliberate abort, and let a frequent workflow close leftover menus first.
+- An aborted workflow leaves its menu open; every later HUD-based workflow then silently matches nothing (2026-11-24: the Drones menu stayed open after each failed prestige until a menu-closing workflow closed it). Close the menu before a deliberate abort, and let a frequent workflow close leftover menus first.
 - A deliberate abort without nested `if`: an optional click, then `if last_step_failed` -> close menu + a non-optional click on the same missing template.
 - Before `reload_cfg`, validate an edited `user_workflows.json` with `config.config_workflows.load_workflow_definitions()` (it rejects `if` blocks nested deeper than `WORKFLOWS_MAX_IF_DEPTH`, combinators with an empty list and conditions nested deeper than 6, which the JSON itself allows) and dry-run it through the engine with mocked screens (see Verification Methods).
 - Settings changed in the WebUI apply only after the next restart: on 2026-11-25 `ITEMS_ENABLED` was saved a minute after a restart and stayed off (`[ITEMS] armed (... enabled=False)`, `use_items: ITEMS_ENABLED is off`).
-- Offline scripts that call Smart Craft readers with the real settings must disable `_debug_dump` (`sc._debug_dump = lambda *a, **k: None`); otherwise they write into `temp/smart_craft_debug/` and rotate the real dumps out (happened 2026-11-24 13:13).
 - Workflow matching is grayscale; a step cannot tell a green toggle from a red one (a 1x/5x button matched both states at 0.95+).
 
 ## Dashboard work (verification method)
@@ -1954,7 +1982,7 @@ Pitfalls:
 - Preview's built-in `MINIMAL` state (2026-12-22, PR 6) builds the full shipped
   workflow list (`_preview_workflows`) and watcher diagnostics
   (`_preview_watchers`) with replayed runtime for several rows, including
-  Stars/Smart Craft daily counts and frame age; its mock consumes `wf_run:` by
+  Stars daily counts and frame age; its mock consumes `wf_run:` by
   marking the row running for 3 s. `wf_auto:` and feature switches toggle their
   snapshot fields. Workflow editor Save preserves every shipped definition
   unchanged through validation, including all condition kinds, `star_floor`
@@ -2015,8 +2043,10 @@ Pitfalls:
   `SUIT_SWAP_MIN_INTERVAL_S`. `config/settings_migration.py` moves the
   remaining keys and removes these from the registry and the in-memory load;
   `strategy.ensure_store` calls it after the store read, so the raw document
-  still seeds the store. The file rewrite keeps the old keys for one release
-  so the previous commit can start on it. The old reverse-shadow helpers that
+  still seeds the store. The file rewrite removes the old keys once the store
+  is saved at the current version (2026-12-30, S4; before that it kept them
+  for one release) and leaves a `phase6-<time>.bak` backup, which an older
+  build needs. The old reverse-shadow helpers that
   read these attrs (`floors.drones_wanted()`, `floors.chain_wanted()`,
   `floors.chain_floor()`) were deleted 2026-12-13 (audit B6); the strategy's
   `chain.run_floor` (0 keeps the destruct-floor rule) is the only reader now.
@@ -2059,9 +2089,9 @@ Pitfalls:
   than `normalize_user_settings`, and expect the first save to write the file
   without the dropped key. On rollback the file has to be restored: with the
   key gone, the older build reads the setting's default (`off`).
-- Do not add a second writer of the store. The settings endpoints
-  (`POST /api/config/settings`, `/api/config/settings/patch`) drop any
-  `strategy` section in the request and keep the stored one (review
+- Do not add a second writer of the store. The settings endpoint
+  (`/api/config/settings/patch`; the full replace was removed 2026-12-30)
+  drops any `strategy` section in the request and keeps the stored one (review
   follow-up 3): they existed as a way to arm prestige without `_commit`'s
   confirmation. New code that needs to write the store goes through
   `_commit`. `config/validation.py` mirrors the store's own schema, including
@@ -2128,8 +2158,8 @@ Pitfalls:
   and size, so an in-place edit or a replacing write with a restored mtime is
   read again. If you change what the store reads, keep a change time in the
   key.
-- A present but invalid `prestige.at_level` / `prestige.mode_level` in the
-  file means `never` for that preset (an absent one still inherits); the same
+- A present but invalid `prestige.at_level` / `prestige.after_minutes` /
+  `prestige.at_floor` in the file means `never` for that preset (an absent one still inherits); the same
   applies to a negative legacy level in the migration, which is dropped with a
   `[STRATEGY] migration:` warning rather than blocking the candidate.
 - While the store is unavailable (`store_unavailable()`) the six Auto
@@ -2155,14 +2185,15 @@ Pitfalls:
 Experiment branch `exp/dev-ergonomics` (not deployed). Sections declared in
 `config/registry.py` need one row per setting; everything else is generated.
 Migrated sections: `bombs` (`BOMB_*`), `arbiter` (`ARBITER_AUTOFIRE`) and
-`tuning` (phase 4c: `SUIT_SWAP_MIN_INTERVAL_S`, retired in 4d; plus
-`SUIT_PROTOCOL_ACTUATE` from the 2026-12-12 suit-protocol review - live,
-because its only use is `getattr(s, KEY)` inside
-`drone_suits.protocol_actuate_enabled`).
+`tuning`. (To remove one again, see "Retiring a setting" under "Bombs, pulse
+and suits after PR 5 of the combo rows".)
 
 1. Add `Setting(key, section, default, kind, min=, max=, choices=, hint=, unit=, restart_required=)`
    to `SETTINGS` in `config/registry.py` (kind: `int`, `float`, `bool`,
-   `choice`). A new section also needs a `Section(name, label, note)` in
+   `choice`, `text`, or `tags`: an ordered list of distinct tags from
+   `groups=((label, (tag, ...)), ...)` with a tuple default, shown as the chip
+   list of `web/static/js/dashboard-tags.js`; `STAR_PRIORITY` is the one such
+   setting). A new section also needs a `Section(name, label, note)` in
    `SECTIONS`. Order in the tuple is the dashboard and API key order.
 2. Nothing else. Generated from that row:
    - the default in `config.settings` (`registry.install_defaults`),
@@ -2173,6 +2204,28 @@ because its only use is `getattr(s, KEY)` inside
      (`dashboard-settings.js`: label, note, hint, unit, select for choices).
 3. Do not add the key to `FIELD_HINTS`, `FIELD_UNITS` or the hand-written
    validation and API dicts for a migrated section.
+3b. Where it shows (2026-12-30, docs/SIMPLIFY_PLAN.md S4): a section of tier
+   Account or Strategy is in the Settings tab's default view; any other tier,
+   and every hand-written section, is under the closed Advanced fold. To put a
+   single setting in the default view, add `(section, key, label)` to
+   `registry.TUNING` (keep it short: it is the list the owner changes in
+   practice). `tests/test_settings_layout.py` checks that each entry names a
+   setting the form has; the form draws each setting once.
+3c. Retiring a setting (2026-12-30): remove its default, rule, API row and
+   hint, and add `(section, key)` to `RETIRED` in
+   `config/settings_migration.py` (and to the literal table in
+   `tests/test_settings_migration.py`). Without that entry a saved value is an
+   unknown key and is reported as dropped at every start; with it the value is
+   removed silently at load and from the file at the next start, with a
+   backup. A key that moved has both its old and its new section listed.
+   A workflow condition that read the setting stays registered (a saved
+   workflow must keep loading) and gets a fixed answer.
+3d. Log levels (2026-12-30): one `<COMPONENT>_LOG_LEVEL` per component, a
+   destination (`FULL` file and WebUI, `TXT` file, `UI` WebUI), not a
+   severity. Lootbug, Founders and Freebies run as workflows, and a run logs
+   through the workflow's logger (`WORKFLOWS_LOG_LEVEL`, or the workflow's own
+   `log_level*` fields); their component level only applies to a line written
+   outside a run. Do not add a per-event level.
 3a. Live or restart (2026-12-10): a row needs a restart unless its key is in
    `LIVE_KEYS`. Add it there only when every use is `getattr(s, KEY)` inside a
    function (the dashboard then applies it at once through
@@ -2189,9 +2242,10 @@ because its only use is `getattr(s, KEY)` inside
 
 Row options for the next sections: numeric kinds need an explicit `min`
 (0 for non-negative, a negative number to allow negatives; there is no silent
-default); `attr="SETTINGS_NAME"` maps a JSON key to a differently named
-`config.settings` attribute (for example `screenshot_visible` ->
-`SCREENSHOT_VISIBLE_DEFAULT`); `registry.CROSS_CHECKS[section] = fn(values, path)`
+default); the `config.settings` attribute is the key itself (the `attr=`
+alias was removed on 2026-12-30), and a key with a dot such as
+`stocks.excess` is read with `registry.read(s, "stocks.excess")` inside a
+function; `registry.CROSS_CHECKS[section] = fn(values, path)`
 is the per-section cross-field hook, run by `validate_settings` after the
 per-key rules and raising `ValueError`. Keep the owner rationale for each
 setting as a comment next to its registry row, not only in the hint.
@@ -2745,6 +2799,47 @@ tap jitter is 0, `bot_log` is captured).
 - Limits: only the case's slot is served; state the code reads that is not a
   scalar in `state.json` stays live; `time.monotonic` is not virtual.
 
+## Bombs, pulse and suits after PR 5 of the combo rows (2026-12-30)
+
+The sections below this one ("Arbiter experiment" and the phase notes inside
+it) and many dated notes above describe the old bomb table, the legacy chain,
+the suit protocols and the hold modes. All of that code was deleted on
+2026-12-30 ([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md) section 13). Those notes
+stay as the record of why the rules were what they were; none of them
+describes the running bot. What does:
+
+- One decision: `arbiter.decide` -> the activity claim -> `combos.decide` on
+  that claim's row -> bomb, Transmuter pulse, suits. To change what fires
+  where, edit a row on the Home card "Bombs & drones" (or `PUT
+  /api/combos/<row>`), not the code. A new rule that applies to every row is
+  a fixed rule in `features/policy/combos.py` (there are six) with its test
+  in `tests/test_combos.py`.
+- No fallback. No rows, an invalid row or a table error means no bomb
+  decision: the slot keeps what is firing and the pulse stops until the next
+  good check. The log says why (`[COMBO] decision unavailable: ...`), once per
+  distinct error. Do not add a second rule set "for safety": the owner removed
+  it on purpose.
+- The pulse worker (`features/transmute_hold.py`) reads only the row on the
+  fresh decision (`Decision.combo["row_value"]`). A test or a tool that wants
+  a pulse must give it a decision with a row; setting a `TRANSMUTE_HOLD_*`
+  mode key does nothing (those keys are gone, only timing keys are left).
+- Excess is not a reason to pick a bomb or to move the miner any more.
+  `stocks.excess` and `stocks.band` are read by the bomb rotation and by Deep
+  Delve's liveness only; `stocks.start` only by the pulse.
+- Retiring a setting (what PR 5 did 28 times): delete its row in
+  `config/registry.py` (and from `LIVE_KEYS` / `QUICK`), add `(section, key)`
+  to `RETIRED` in `config/settings_migration.py`, and if `MOVED` carries an
+  older name to it, add that older name to `RETIRED` too (the module filters
+  `MOVED` entries whose target is retired). The loader then drops the key
+  before validation, so an old file never fails to load, and the key leaves
+  the file (with a backup) once the strategy store is saved. A value
+  another setting depended on needs its own carry rule
+  (`_mine_holds_floor` is the example).
+- Retiring a strategy field: delete it from `strategies.FIELDS` and the
+  presets, add the key to `RETIRED_FIELD_KEYS`, bump `STORE_VERSION`. The
+  lenient loader drops the override without a warning and the next start
+  rewrites the store.
+
 ## Arbiter experiment (shadow mode, branch `exp/arbiter`, 2026-12-04)
 
 Not deployed. Goal: one explainable decision for the contested resources
@@ -2941,8 +3036,8 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
   - The mine-hold policy is published on every floor check, also while
     `ARBITER_AUTOFIRE` is off; without that publication the worker would
     never hold (it reads `state.mine_holds_allowed`, missing = never).
-  - The old keys are gone from the settings model since phase 6 (the file
-    keeps them for one release for rollback). `floors.chain_floor()` reads
+  - The old keys are gone from the settings model since phase 6, and from
+    the file once the store is saved (2026-12-30). `floors.chain_floor()` reads
     `strategy.current().chain.run_floor` (destruct-floor fallback for 0), not
     `CHAIN_RUN_FLOOR`. A saved store row wins over the old key on an upgrade.
   - Store version 4: a missing store uses the preset defaults (the drones
@@ -3002,7 +3097,7 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     the inverted-hold row; `f.hold_mode` is the input
     (`floors.transmute_hold_mode(floor)`, today "off" or the configured hold
     kind), so the inverted row is inert until the hold is built
-    (`docs/INVERTED_HOLD.md` section 6); do not build it without the owner.
+    (`docs/archive/INVERTED_HOLD.md` section 6); do not build it without the owner.
     `floors.drones_wanted` takes `applied` for the reverse shadow, and
     `manage_autofire` passes `_applied` to it.
   Tests: `tests/test_policy_chain_drones.py` (one per row and guard, the
@@ -3105,7 +3200,9 @@ if-chains over `floors._applied` / `_parked_floor` / `_max_floor` and loose
     d). The jump stays in `contracts_delve`; removing the branch from
     `_DEFAULT_WORKFLOWS` does not remove the `contract_follow_on` leaf kind,
     because a saved user workflow may still use it.
-  - The old flags stay as views: the actuator's `_sync_legacy()` sets
+  - (Replaced 2026-12-30, SIMPLIFY_PLAN S5c: one applied-claim record in
+    `features/floor_view.py`; the flags and `_sync_legacy()` are gone.)
+    The old flags stay as views: the actuator's `_sync_legacy()` sets
     `star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
     `floor_hold_until` and clears `target_floor` while another activity owns
     the floor. The auto-fire chain and `detect_level` still read them, so
@@ -4374,9 +4471,6 @@ grouped into tracks: tap on the first detection, retap a track still seen
     while statistics count 5 gems per tap, so gem statistics undercount.
   - The event grid and templates are Christmas-specific; recheck them when
     the next event starts (February, wiki: every other month).
-  - Smart Craft is off on saturn (World 1 bar templates only); Craft All +
-    Buy All replaces it. Smart Craft's surplus-ore selling was not the cause
-    of the sold ores: the old `prestige` workflow's Sell All was.
   - Popups not handled: launch Agreement dialog and Offline Gains dialog
     after a game restart (see AUTOPLAY.md).
 
@@ -4392,38 +4486,17 @@ grouped into tracks: tap on the first detection, retap a track still seen
   built: starting BlueStacks when no HD-Player listens on the port at all
   (crashed emulator); the worker only logs that case.
 
-- Smart Craft speed (2026-11-27, needs a restart): check that "list position
-  unknown" is rare, "buy pass skipped (nothing affordable)" appears, rounds
-  are shorter (`round N` timestamps) and purchases are still confirmed.
-  Timing experiment (user request), one restart per step, logs only:
-  1. `SMART_CRAFT_TIMING_LOG` on (local, set), scale 1.0: baseline
-     `timing summary` lines;
-  2. `SMART_CRAFT_TIMING_SCALE` 0.5, then 0.3: compare "not confirmed", "not
-     stable across frames", "page did not open" and "no progress" counts;
-  3. `SMART_CRAFT_CRAFT_TAP_GAP_S` 0.08, then 0.04: watch for dropped presses
-     ("no progress ... retrying", fewer bars per press);
-  4. set the defaults from the measured maximum plus 0.1-0.2 s, record the
-     numbers here, switch the timing log off.
-  The `to-top fling/drag moved N px` lines show whether the fast drag is
-  worth its time.
 
 - Items feature (2026-11-25, `features/items.py`, off by default): built, not yet run live. User policy: pickaxe-related items (Primal Meat, Rock Cake, Juicy Plums, Apple, Pike) only for obelisk fights (via `use_items` in `obelisk_fight`; a damage warning blocks them for 2 h); Bread, Drone Juice, Banana Coffee, Eye of Newt kept running with reserve 2; Strawberries while not Level Capped; Chaos Totem with the bomb rotation (reserve 2); Blue Cow at once; Skill Bits and Charge Magnet manual; chests and relics every 30 min. To verify after switching `ITEMS_ENABLED` on and restarting: `[ITEMS] bag:` lines, `[ITEMS] used ...`, `[ITEMS] chest yield:`, relic opening without any tap left of x 560, `item_record.json`. Unverified: whether item buffs count for the obelisk armor check; Blue Cow template (none held; 0.929 on Drone Juice, resolved by best-template-per-slot); the digit '9'; the 'Tap anywhere' close tap at (450,1300).
 - Drone point check and floor Auto guard (2026-11-24): not yet observed live. Look for `[WF] read_number drone_points=` (two lines per prestige, the second increased) and `[FLOOR_AUTO]` lines.
-- Smart Craft yield policy (2026-11-24): check that bombs now run about once per 45-60 s during a cycle and that cycles pause less often.
-- Restart pending (2026-11-24, all code since `267d269`): floor-trip Auto handling, gold upgrades option, Pause after current, Lootbug lock waiting, craft target `next`, exec-out screenshots, page polling, the new '4' and '3' glyphs, the level-counter purchase check. After the restart check the log for `method=exec_out`, `floor trip ... returning after`, `[LOOTBUG] lootbug visible ... waiting`, Smart Craft cycle length, and `bought upgrade ... (level n -> n+1)` / `not confirmed ... -> skipping this row`. Floor Auto off is now switched back on by the floor Auto guard (`[FLOOR_AUTO]`).
-- Obelisk timer scheduling (not built): the HUD countdown (`m:ss`, about (805-885, 475-505)) uses the pixel font at 17 px height; the Smart Craft glyph set reads only some digits there, and ':' breaks segmentation. It needs its own digit references and a workflow step that sets the next due time. Current cost of polling: one screenshot per 60 s, at most about 60 s late per 20 min cooldown.
-- Smart Craft "list position unknown after scrolling": the two dumped cases (2026-11-24) were the Workshop list scrolled past its last buyable row into near-identical "Unlock At Obelisk Level N" rows (no rows missed). Lists now stop once locked rows show below every Buy button; watch whether the warning still appears. Frames are still dumped to `temp/smart_craft_debug/`.
+- Restart pending (2026-11-24, all code since `267d269`): floor-trip Auto handling, gold upgrades option, Pause after current, Lootbug lock waiting, craft target `next`, exec-out screenshots, page polling, the new '4' and '3' glyphs, the level-counter purchase check. After the restart check the log for `method=exec_out`, `floor trip ... returning after`, `[LOOTBUG] lootbug visible ... waiting`, and `bought upgrade ... (level n -> n+1)` / `not confirmed ... -> skipping this row`. Floor Auto off is now switched back on by the floor Auto guard (`[FLOOR_AUTO]`).
+- Obelisk timer scheduling (not built): the HUD countdown (`m:ss`, about (805-885, 475-505)) uses the pixel font at 17 px height; the digit reader reads only some digits there, and ':' breaks segmentation. It needs its own digit references and a workflow step that sets the next due time. Current cost of polling: one screenshot per 60 s, at most about 60 s late per 20 min cooldown.
 - Screenshots: `exec_out` capture (2026-11-24) not yet observed in the running bot; check `method=exec_out` and `elapsed=` in `[SCREENSHOT]` lines after a restart.
-- Smart Craft page opening polls for the page (2026-11-24); other taps (craft batches, buys, scrolls, closing) still wait a fixed `SMART_CRAFT_UI_DELAY_S`.
 - Free rows (2026-11-25): needs a restart. Watch for `bought upgrade at y=397 (free; ...)` right after a prestige, and check whether consecutive free levels are all bought (the confirmation relies on the level box appearing or going up).
-- `SMART_CRAFT_CRAFT_TARGET = next` (2026-11-24): compare cycle length and purchases per cycle with the old `all` behaviour (2026-11-24 morning: 250-360 s per cycle, 2179 bars for 38 purchases).
-- Floor trips: no trip has run yet (trip start/end now log planned and real duration). Every attempt since at least 2026-11-24 08:00 moved 19 -> 11 and back within 7 s (Auto unreadable) and left Auto off; fixed in code, needs a restart and a live trip.
-- Surplus-ore selling: full sequence not yet run in game.
-- Gold upgrades (`SMART_CRAFT_BUY_GOLD_UPGRADES`, off by default, on locally): confirmed live 2026-11-25 03:04 (about 25 purchases, level 4 -> 9 etc.). They spend all gold (4 left afterwards), so drone points (about 302 gold each) wait; consider whether gold should be kept for drone points.
 - Pickaxe fix and fast scroll-to-top (2026-11-25): needs a restart. Watch for `copper` in `missing:`, a Craft of copper (copper ore comes from floors 1-4: a floor trip), `bought upgrade ... (copper ...)`, and fewer `[SCROLL] down` lines per page opening (2 instead of 3-5).
 - Workshop below maxed rows (2026-11-27): needs a restart. Expect "Workshop: 1 buyable row(s)" (Cherry Bomb) and amethyst/topaz/obsidian in the craft targets. Once Cherry Bomb is bought, the bomb rotation workflow needs a Cherry slot.
 - Workshop buying confirmed live 2026-11-25 (level 0 -> 1 at 03:42, 1 -> 2 at 04:09, confirmed by the level box).
-- `SMART_CRAFT_YIELD` and the Freebies close template: verify after the next restart (`pausing for waiting workflow(s)`, `tap close-menu`).
+- Freebies close template: verify after the next restart (`tap close-menu`).
 - Freebies via the Store (2026-11-27): needs a restart. Expect `tap Store`, `claimed 2 of 2 banked (confirmed)` and gems +5 per claim about every 15 min. Unverified: lit Claim colour, the banked count right after a claim, a possible reward popup (an unconfirmed claim dumps its frame to `temp/freebies_debug/`), and where the Store list opens when reached from the menu.
 - Whether drone upgrades survive prestige: compare before/after the next prestige.
 - Skill Tree (2026-11-27): built, dry run on locally. After a restart expect `[ITEMS] combined 10 Skill Bits` once 10 are held and `[SKILL_TREE] page 1: owned@..., buyable@...` with `dry run: node ... is affordable`; frames in `temp/skill_tree_debug/`. To check before switching `ITEMS_SKILL_TREE_DRY_RUN` off: the lit cost button colour (threshold red > 115), whether buying shows a confirmation, how an owned node looks when selected, whether scrolling with drags in the left margin (x 20-120) moves the tree and stops at its ends, and whether a buyable node's ring stays above 65 when selected.

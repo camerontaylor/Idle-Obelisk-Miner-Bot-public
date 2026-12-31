@@ -8,7 +8,9 @@ decision must not rely on (older than a purchase, a prestige or a failed scan),
 this shows the last value with its age.
 
 Sources:
-  Currencies panel   state.currency_panel, one read time per tab
+  Currencies panel   state.currency_panel, one read time per tab; single
+                     values are newer when the mine's resource panel showed
+                     them since (`live_age_s`: the newest of the tab)
   gold, gems         the level scan and the metrics (features/metrics.py)
   level, XP          state.current_level, features/run_tracker.py
   bomb charges       the bomb panel reads in the metrics
@@ -18,7 +20,7 @@ import time
 
 import config.app_state as state
 
-# Bomb panel order, with the names the game shows. Founders has no charge count.
+# Bomb panel order, with the names the game shows. Founders is not listed.
 BOMBS = (
     ("gem", "Gem Bomb"), ("cherry", "Cherry Bomb"), ("battery", "Battery Bomb"),
     ("d20", "D20 Bomb"), ("veinmorph", "Veinmorpher Bomb"), ("basic", "Basic Bomb"),
@@ -115,8 +117,9 @@ def build_resources(now=None):
     for tab in READABLE:
         ts = float(seen.get(tab) or 0.0)
         group = {"id": tab, "title": TITLES[tab], "rows": _panel_rows(tab, panel.get(tab) or {}),
-                 "read_ts": ts, "age_s": _age(ts, now), "note": None}
-        if group["rows"] and not game_data.after_prestige(ts):
+                 "read_ts": ts, "age_s": _age(ts, now),
+                 "live_age_s": _age(game_data.live_ts(tab), now), "note": None}
+        if group["rows"] and game_data.shows_old_run(tab):
             group["note"] = "read before the last prestige"
         if tab == "stars":
             for row in group["rows"]:

@@ -33,7 +33,6 @@ Scheduling rules:
       (takes the action lock at its start and runs whatever the Auto toggle
       says). Only an unknown slug rejects it (toast).
 """
-import contextlib
 import math
 import os
 import random
@@ -49,12 +48,13 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import registry
+from config import validation as cfg_validation
 import config.config_workflows as cfg_wf
 
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
 from core.vision import find_template
-from core.rotation_cache import find_template_rotating
 from core.tapper import tap
 from core import stuck_guard
 from core.scroll import scroll
@@ -62,6 +62,7 @@ from core.poll import poll_frames
 from core.game_state import is_game_running
 
 from features import prestige_gate
+from features import floor_buffs
 
 
 _thread = None
@@ -98,7 +99,6 @@ _call_stack = []                      # active call_workflow chain (recursion gu
 _run_top = [None]                     # slug of the running top-level workflow (its call chain is _call_stack)
 _queue_executing = [None]             # queue slug currently inside _run_workflow (not merely reserved)
 _defer_until = 0.0                    # set by a 'defer' step; applied to the top-level WF's next run
-_numbers = {}                         # read_number values of the current top-level run (key -> int)
 _run_hits = []                        # what the check steps of the current top-level run found to do
 _run_decided_hit = [False]            # a step in the run recorded its own hit decision
 _run_input = threading.local()        # active: a queue run on this thread; sent: it sent an input
@@ -136,11 +136,11 @@ def _log(msg: str, wf: dict = None):
 
 
 def _log_step(msg: str, wf: dict = None):
-    bot_log(msg, _wf_level(wf or {}, "log_level_step", "WORKFLOWS_LOG_LEVEL_STEP"))
+    bot_log(msg, _wf_level(wf or {}, "log_level_step", "WORKFLOWS_LOG_LEVEL"))
 
 
 def _log_busy(msg: str, wf: dict = None):
-    bot_log(msg, _wf_level(wf or {}, "log_level_busy", "WORKFLOWS_LOG_LEVEL_BUSY"))
+    bot_log(msg, _wf_level(wf or {}, "log_level_busy", "WORKFLOWS_LOG_LEVEL"))
 
 
 # ============================================================
@@ -672,99 +672,6 @@ def _verify_bomb_selected(tpl_name, cx, cy, jitter, wf) -> bool:
     return False
 
 
-def _step_click_rotating(step: dict, wf: dict) -> bool:
-    """Like click_template, but the template is matched against N rotated
-    copies (cached in RAM via core/rotation_cache). Used for in-game
-    elements that spin around their own axis (e.g. star-sign templates
-    under images/workflows/stargazing/).
-
-    Click point = bbox center of the best-scoring rotation, in screen
-    coords; offsets are NOT rotated with the template.
-
-    log_mode (per-step): 'both' | 'hit_only' | 'miss_only' | 'none'
-    Gates whether the hit/miss line is emitted at all. The workflow's
-    log_level_step still controls FULL/TXT/UI routing as usual.
-    """
-    tpl_name = step.get("template", "")
-    if not tpl_name:
-        _log_step("[WF] click_rotating missing template name", wf)
-        return False
-    tpl_path = f"workflows/{tpl_name}" if not tpl_name.startswith("workflows/") else tpl_name
-    if not tpl_path.lower().endswith((".png", ".jpg", ".bmp")):
-        tpl_path += ".png"
-
-    use_prev = bool(step.get("use_prev_screenshot", False))
-    img = _wf_screen(force=not use_prev)
-    if img is None:
-        _log_step("[WF] click_rotating no screenshot", wf)
-        return False
-
-    roi = step.get("roi")
-    roi_t = tuple(int(v) for v in roi) if roi else None
-    thr = float(step.get("threshold", 0.8))
-    _rot = step.get("rotations")
-    rotations = max(1, int(_rot) if _rot not in (None, "") else 24)
-    mask_mode = str(step.get("mask", "circle")).lower()
-    _ds = step.get("downscale")
-    downscale = max(1, int(_ds) if _ds not in (None, "") else 2)
-
-    log_mode = str(step.get("log_mode", "both")).lower()
-    log_hit = log_mode in ("both", "hit_only")
-    log_miss = log_mode in ("both", "miss_only")
-
-    m = find_template_rotating(img, tpl_path, roi=roi_t,
-                                threshold=thr, rotations=rotations,
-                                early_exit=True, mask_mode=mask_mode,
-                                downscale=downscale)
-
-    if not m["found"]:
-        global _last_click_template_missed
-        _last_click_template_missed = True
-        optional = bool(step.get("optional", False))
-        if log_miss:
-            reason = m.get("reason") or ""
-            reason_s = f" reason={reason}" if reason else ""
-            _log_step(
-                f"[WF] click_rotating '{tpl_name}' NOT found "
-                f"(best_score={m['score']:.3f} thr={thr} "
-                f"best_angle={m['angle']:.1f}° rotations={rotations}){reason_s}"
-                + (" [optional]" if optional else " [FAIL]"),
-                wf,
-            )
-        return optional
-
-    ox = int(step.get("offset_x", 0))
-    oy = int(step.get("offset_y", 0))
-    cx = m["cx"] + ox
-    cy = m["cy"] + oy
-    j = int(step.get("jitter", getattr(s, "WORKFLOWS_TAP_JITTER_PX", 4)))
-    _cl = step.get("clicks")
-    clicks = max(1, int(_cl) if _cl not in (None, "") else 1)
-    _ci = step.get("click_interval_s")
-    click_interval = max(0.0, float(_ci) if _ci not in (None, "") else 0.5)
-    _hm = step.get("hold_ms")
-    hold_ms = int(_hm) if _hm not in (None, "") else None
-    hold_note = f" hold={hold_ms}ms" if hold_ms and hold_ms > 0 else ""
-    if log_hit:
-        _log_step(
-            f"[WF] click_rotating '{tpl_name}' hit @angle={m['angle']:.1f}° "
-            f"(score={m['score']:.3f} tried={m['rotations_tried']}/{rotations}) "
-            f"-> tap ({cx},{cy}) offset=({ox},{oy}) jitter=+/-{j}px "
-            f"clicks={clicks} interval={click_interval}s{hold_note}",
-            wf,
-        )
-    for i in range(clicks):
-        if i > 0:
-            _interruptible_sleep(click_interval)
-            if _cancel_evt.is_set() or _stop_evt.is_set():
-                return False
-        if not _step_tap(i, cx, cy, jitter=j, hold_ms=hold_ms, name=tpl_name):
-            _log_step(f"[WF] click_rotating '{tpl_name}' tap failed", wf)
-            return False
-    _settle_after(step, wf)
-    return True
-
-
 def _step_defer(step: dict, wf: dict) -> bool:
     """Postpone the next automatic run of the top-level workflow (also when
     reached inside a call_workflow) to at least `seconds` from now. The current
@@ -777,57 +684,26 @@ def _step_defer(step: dict, wf: dict) -> bool:
     return True
 
 
-def _read_number_in(img_gray, roi):
-    """Digits in roi via the Smart Craft glyph reader (same pixel font), or None."""
-    from features import smart_craft  # lazy: heavy module, glyphs loaded at its start()
-    if not smart_craft._glyphs:
-        smart_craft.load_templates()
-    text = smart_craft.read_text(img_gray, roi)
-    return smart_craft.parse_int(text) if text else None
-
-
-def _step_read_number(step: dict, wf: dict) -> bool:
-    """Read a number inside `roi` and remember it as `key` for this run.
-    expect: "store" (default) | "increased" | "changed" - compare with the value
-    stored earlier in the same run. A failed read or expectation fails the step;
-    with `optional` it is skipped instead (last_step_failed is then true)."""
-    global _last_click_template_missed
-    key = str(step.get("key", "")).strip() or "value"
-    expect = str(step.get("expect", "store"))
-    optional = bool(step.get("optional", False))
-    roi = tuple(int(v) for v in step.get("roi", ()))
-    img = _wf_screen(force=not bool(step.get("use_prev_screenshot", False)))
-    value = None
-    if img is not None and len(roi) == 4:
-        gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        value = _read_number_in(gray, roi)
-    before = _numbers.get(key)
-    if value is None:
-        ok, why = False, "unreadable"
-    elif expect == "store":
-        ok, why = True, "stored"
-    elif before is None:
-        ok, why = False, "nothing stored to compare with"
-    elif expect == "increased":
-        ok, why = value > before, f"{'increased' if value > before else 'did not increase'} from {before}"
-    else:
-        ok, why = value != before, f"{'changed' if value != before else 'unchanged'} from {before}"
-    if value is not None and expect == "store":
-        _numbers[key] = value
-    _log_step(f"[WF] read_number {key}={value} ({why})" + ("" if ok else (" [optional]" if optional else " [FAIL]")), wf)
-    if ok:
-        return True
-    if optional:
-        _last_click_template_missed = True
-        return True
-    return False
+def _step_items_cycle(step: dict, wf: dict) -> bool:
+    """The item bag rules (features/items.tick): keep-running buffs, Blue Cow,
+    chests and relics, Skill Bits and the Skill Tree, each when it is due.
+    Opens the bag only then. Does nothing while ITEMS_ENABLED is off. Never
+    fails the workflow."""
+    from features import items  # lazy: cv2 templates are loaded on first use
+    result = items.tick()
+    if result == "ok":
+        _note_hit("items: " + str(getattr(state, "items_last_status", "") or "ok"))
+    elif result == "error":
+        _log_step(f"[WF] items_cycle: {getattr(state, 'items_last_status', '') or 'stopped'}; "
+                  f"next try in {items.ERROR_RETRY_S / 60:.0f} min", wf)
+    return True
 
 
 def _step_use_items(step: dict, wf: dict) -> bool:
     """Use items from the item bag (features/items.py) while the workflow holds
     the action lock: each listed item that is held above `reserve` and whose
-    buff is not running. Does nothing while ITEMS_ENABLED is off or the
-    `cooldown_key` is blocked; the step flag `ignore_items_enabled` overrides
+    buff is not running. Does nothing while ITEMS_ENABLED is off; the step
+    flag `ignore_items_enabled` overrides
     the master switch and `ignore_throttle` the per-item check wait. Never fails the workflow; when no item was used,
     last_step_failed is true."""
     global _last_click_template_missed
@@ -838,7 +714,6 @@ def _step_use_items(step: dict, wf: dict) -> bool:
         _log_step("[WF] use_items: ITEMS_ENABLED is off -> skipped", wf)
     elif keys:
         used = items.use_items(keys, int(step.get("reserve") or 0), reason=f"workflow {wf.get('name', '?')}",
-                               cooldown_key=str(step.get("cooldown_key") or "") or None,
                                ignore_throttle=bool(step.get("ignore_throttle")))
         _log_step(f"[WF] use_items {', '.join(keys)}: used {', '.join(used) or 'none'}", wf)
     if not used:
@@ -907,16 +782,6 @@ def _step_dismiss_notices(step: dict, wf: dict) -> bool:
     msg = f"notices {outcome} ({clicked} dismissed)"
     _log_step(f"[WF] dismiss_notices: {msg}", wf)
     return outcome in ("dismissed", "none", "more", "unchanged")
-
-
-def _step_item_cooldown(step: dict, wf: dict) -> bool:
-    """Block `use_items` steps with this cooldown_key for `seconds`, when such a
-    step used an item in the last few minutes (the attempt really happened)."""
-    from features import items
-    blocked = items.block(str(step.get("key", "")), float(step.get("seconds", 0.0)))
-    _log_step(f"[WF] item_cooldown {step.get('key')}: "
-              + (f"{float(step.get('seconds', 0.0)):.0f}s" if blocked else "no recent use, not blocked"), wf)
-    return True
 
 
 def _step_wait(step: dict, wf: dict) -> bool:
@@ -989,101 +854,6 @@ def _step_wait_stable(step: dict, wf: dict) -> bool:
         _interruptible_sleep(interval_s)
 
 
-def _step_rainbow_check(step: dict, wf: dict) -> bool:
-    """Detect Rainbow Floor via HSV saturation + hue diversity.
-
-    Required fields:
-        roi                     [x1,y1,x2,y2]
-    Optional:
-        sat_min                 S threshold (0..255, default 180)
-        val_min                 V threshold (0..255, default 150)
-        min_sat_pixels          min. saturated pixel count (default 40000)
-        min_hue_buckets         min. active hue buckets (default 5)
-        min_pixels_per_bucket   pixels for bucket to count (default 200)
-        hue_buckets             number of buckets over 0..180 (default 12)
-        optional                True => miss treated as "ok" (default False: miss => fail => WF aborts)
-        use_prev_screenshot     reuse cached color PNG instead of fresh pull
-    """
-    roi = step.get("roi")
-    if not roi or len(roi) != 4:
-        _log_step("[WF] rainbow_check missing roi", wf)
-        return False
-
-    # Get color from the same validated snapshot; never re-read a stale file
-    # after a failed capture.
-    slot = getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr")
-    age = float(getattr(s, "WORKFLOWS_SCREEN_REUSE_AGE_S", 2.0))
-    use_prev = bool(step.get("use_prev_screenshot", False))
-    img, _, _ = get_screen(slot, max_age=(0.0 if not use_prev else age),
-                           force=not use_prev, color=True)
-    if img is None:
-        _log_step("[WF] rainbow_check no screenshot", wf)
-        return False
-
-    x1, y1, x2, y2 = [int(v) for v in roi]
-    h_img, w_img = img.shape[:2]
-    x1 = max(0, min(x1, w_img)); x2 = max(x1, min(x2, w_img))
-    y1 = max(0, min(y1, h_img)); y2 = max(y1, min(y2, h_img))
-    if x2 <= x1 or y2 <= y1:
-        _log_step(f"[WF] rainbow_check invalid ROI {roi}", wf)
-        return False
-
-    crop = img[y1:y2, x1:x2]
-    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-
-    def _num(key, default, caster=float):
-        v = step.get(key)
-        if v is None or v == "":
-            return caster(default)
-        try:
-            return caster(v)
-        except (TypeError, ValueError):
-            return caster(default)
-
-    sat_min = _num("sat_min", 180, int)
-    val_min = _num("val_min", 150, int)
-    min_sat_pixels = _num("min_sat_pixels", 40000, int)
-    min_hue_buckets = _num("min_hue_buckets", 5, int)
-    min_per_bucket = _num("min_pixels_per_bucket", 200, int)
-    n_buckets = _num("hue_buckets", 12, int)
-    min_hue_entropy = _num("min_hue_entropy", 1.5, float)
-
-    mask = (hsv[..., 1] >= sat_min) & (hsv[..., 2] >= val_min)
-    sat_count = int(mask.sum())
-    hues = hsv[..., 0][mask]
-    edges = np.linspace(0, 180, n_buckets + 1)
-    counts, _ = np.histogram(hues, bins=edges)
-    active = int((counts >= min_per_bucket).sum())
-
-    # Shannon entropy over the hue histogram: rainbows spread across all
-    # buckets (high entropy); colorful-but-concentrated scenes (flowers,
-    # single-color objects) stay low even when total sat_px is high.
-    probs = counts.astype(np.float64)
-    if probs.sum() > 0:
-        probs /= probs.sum()
-        nz = probs[probs > 0]
-        entropy = float(-(nz * np.log2(nz)).sum())
-    else:
-        entropy = 0.0
-
-    found = (
-        sat_count >= min_sat_pixels
-        and active >= min_hue_buckets
-        and entropy >= min_hue_entropy
-    )
-    _log_step(
-        f"[WF] rainbow_check sat_px={sat_count} (thr={min_sat_pixels}) "
-        f"buckets={active} (thr={min_hue_buckets}) "
-        f"entropy={entropy:.3f} (thr={min_hue_entropy:.2f}) "
-        f"-> {'RAINBOW' if found else 'no rainbow'}",
-        wf,
-    )
-    if found:
-        return True
-    optional = bool(step.get("optional", False))
-    return optional  # miss: optional => skip ok, else => fail => abort WF
-
-
 def _step_call_workflow(step: dict, wf: dict) -> bool:
     """Run another workflow inline.
 
@@ -1136,7 +906,7 @@ def _step_trigger_workflow(step: dict, wf: dict) -> bool:
 
     Fields:
         target     slug of the target workflow
-        priority   "normal" (default) or "urgent" (Smart Craft yields for it)
+        priority   "normal" (default) or "urgent" (a long lock holder yields for it)
         expires_s  drop the run when it could not start within this many
                    unpaused seconds (default TRIGGER_EXPIRES_S)
     Fails for a missing or unknown target, and refuses a prestige target
@@ -1155,95 +925,6 @@ def _step_trigger_workflow(step: dict, wf: dict) -> bool:
     if not queue_run(target, priority=step.get("priority") or "normal",
                      expires_s=step.get("expires_s"), source=source):
         _log_step(f"[WF] trigger_workflow '{target}' refused", wf)
-    return True
-
-
-def _step_hold_and_wiggle(step: dict, wf: dict) -> bool:
-    """Chain many short swipes inside ROI to approximate a held-finger wiggle.
-
-    We cannot truly keep the finger down across `adb input swipe` calls, so we
-    chain swipes back-to-back: the endpoint of swipe N becomes the start of
-    swipe N+1, with no gap. Most games treat rapid re-touch as a continuous
-    drag.
-
-    Fields:
-        roi             [x1,y1,x2,y2]
-        duration_s      total wiggle duration (default 5.0)
-        step_ms         per-swipe duration (default 200)
-        max_step_px     max random step size (default 120)
-    """
-    roi = step.get("roi")
-    if not roi or len(roi) != 4:
-        _log_step("[WF] hold_and_wiggle missing roi", wf)
-        return False
-    x1, y1, x2, y2 = [int(v) for v in roi]
-    if x2 <= x1 or y2 <= y1:
-        _log_step(f"[WF] hold_and_wiggle invalid ROI {roi}", wf)
-        return False
-
-    def _n(k, d, cast):
-        v = step.get(k)
-        if v is None or v == "":
-            return cast(d)
-        try:
-            return cast(v)
-        except (TypeError, ValueError):
-            return cast(d)
-    total = max(0.1, _n("duration_s", 5.0, float))
-    step_ms = max(30, _n("step_ms", 200, int))
-    max_step = max(10, _n("max_step_px", 120, int))
-
-    # Start near center of ROI
-    cx = (x1 + x2) // 2 + random.randint(-20, 20)
-    cy = (y1 + y2) // 2 + random.randint(-20, 20)
-    cx = max(x1, min(x2, cx))
-    cy = max(y1, min(y2, cy))
-
-    _log_step(
-        f"[WF] hold_and_wiggle roi=({x1},{y1},{x2},{y2}) duration={total}s "
-        f"step_ms={step_ms} max_step={max_step}px",
-        wf,
-    )
-
-    # Per iteration: pick a uniformly-random target point anywhere in the ROI,
-    # then step toward it at most `max_step_px` — ensures full-ROI coverage
-    # (pure delta-walks bias toward the center because reflecting boundaries).
-    end_ts = time.monotonic() + total
-    swipes = 0
-    tgt_x = random.randint(x1, x2)
-    tgt_y = random.randint(y1, y2)
-    while time.monotonic() < end_ts:
-        if _cancel_evt.is_set() or _stop_evt.is_set():
-            break
-        # Re-pick target if we're close to the current one
-        dx = tgt_x - cx
-        dy = tgt_y - cy
-        dist = (dx * dx + dy * dy) ** 0.5
-        if dist < max_step * 0.5:
-            tgt_x = random.randint(x1, x2)
-            tgt_y = random.randint(y1, y2)
-            dx = tgt_x - cx
-            dy = tgt_y - cy
-            dist = (dx * dx + dy * dy) ** 0.5 or 1.0
-        # Cap step length to max_step_px
-        if dist > max_step:
-            scale = max_step / dist
-            nx = int(cx + dx * scale)
-            ny = int(cy + dy * scale)
-        else:
-            nx = tgt_x
-            ny = tgt_y
-        nx = max(x1, min(x2, nx))
-        ny = max(y1, min(y2, ny))
-        try:
-            from core.tapper import send_input  # shared input gate
-            send_input("swipe", cx, cy, nx, ny, step_ms)
-        except Exception as e:
-            _log_step(f"[WF] hold_and_wiggle adb error: {e}", wf)
-            return False
-        cx, cy = nx, ny
-        swipes += 1
-    _log_step(f"[WF] hold_and_wiggle done ({swipes} swipes)", wf)
     return True
 
 
@@ -1605,7 +1286,8 @@ def _step_arch_crosshairs_fast(step: dict, wf: dict) -> bool:
 def _step_star_levels(step: dict, wf: dict) -> bool:
     """Buy the next level of every star that has collected enough of its stars
     (features/star_levels.py). Calculates from the Currencies panel's balances
-    and the stats export; opens the Stargazing page only for a purchase and
+    and the stats export; opens the Stargazing page for a purchase and every
+    `caps_read_s` to read the caps of its rows (0: never), and
     the panel at the earliest `min_read_s`, at the latest `max_read_s` after
     the last read. Never fails."""
     from features import star_levels
@@ -1617,7 +1299,8 @@ def _step_star_levels(step: dict, wf: dict) -> bool:
 
     bought = star_levels.tick(screen, tap_, sleep, lambda m: _log_step(m, wf),
                               min_read_s=_opt("min_read_s", star_levels.MIN_READ_S),
-                              max_read_s=_opt("max_read_s", star_levels.MAX_READ_S), cancelled=_cancelled)
+                              max_read_s=_opt("max_read_s", star_levels.MAX_READ_S), cancelled=_cancelled,
+                              caps_read_s=_opt("caps_read_s", star_levels.CAPS_READ_S))
     if bought:
         _note_hit("star levels: " + ", ".join(bought))
     return True
@@ -1656,7 +1339,11 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     held = _live_target_hold() or _saved_target_enabled()
     if held:
         _log_step(f"[WF] prestige_check: held - targeted upgrade {held}", wf)
-        _prestige_shadow(False, f"held - targeted upgrade {held}", step, wf, held=held)
+        _last_click_template_missed = True
+        return True
+    pending = _prestige_new_run_pending()
+    if pending:
+        _log_step(f"[WF] prestige_check: not due - {pending}", wf)
         _last_click_template_missed = True
         return True
     ratio, min_stall = _opt("ratio", 0.08), _opt("min_stall_s", 120.0)
@@ -1673,9 +1360,9 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
         min_level=int(_opt("min_level", 50)), ratio=ratio,
         min_run_s=_opt("min_run_s", 600.0), min_stall_s=min_stall,
         max_stall_s=_opt("max_stall_s", 1800.0))
-    due, why = _prestige_hold(due, f"{phase}{why}", wf)
+    due, why = _prestige_limits(due, f"{phase}{why}", _opt("min_run_s", 600.0))
+    due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
-    _prestige_shadow(due, why, step, wf)
     try:  # shadow only (2026-12-07): logged and kept for the run summary, never acts
         _pdue, pwhy = run_tracker.predict_due(ratio=ratio, min_level=int(_opt("min_level", 50)),
                                               min_run_s=_opt("min_run_s", 600.0))
@@ -1687,6 +1374,48 @@ def _step_prestige_check(step: dict, wf: dict) -> bool:
     else:
         _note_hit("prestige due")
     return True
+
+
+def _prestige_new_run_pending():
+    """A reason not to decide now, or "". The run tracker starts a new run
+    only after three level readings confirm a drop; until then its best
+    level, run age and stall still describe the run before a prestige it was
+    not told about (the owner's own). A fresh HUD level far below that best
+    says exactly this, so no rule decides on the old run's numbers (review of
+    PR #300: with the level watcher now active in every preset, an old run at
+    its level could otherwise prestige the new run in its first seconds). An
+    unreadable level changes nothing here. Never raises."""
+    try:
+        from features import detect_level, run_tracker
+        level = detect_level.current_level()
+        if level is not None and run_tracker.drop_pending(level):
+            return (f"level {level} read, far below this run's best "
+                    f"{run_tracker.snapshot()['best_level']}: a new run is not confirmed yet")
+    except Exception:
+        pass
+    return ""
+
+
+def _prestige_limits(due, why, min_run_s, prestige=None):
+    """Plan S2 (owner 2026-12-30): the strategy's two limits, "after minutes"
+    and "at floor" (features/prestige_gate.limits_due). A limit can only make
+    a check that is not due yet due; it runs before `_prestige_hold`, so the
+    buff hold still applies, and after the target hold, which returns first.
+    Both limits are 0 (off) unless the owner set one; an unknown fact is never
+    due. `prestige` is the record the caller already decided on: one decision
+    reads one record, or a preset switch between two reads could pair one
+    preset's hard cap with another's limit (review of PR #300). Returns
+    (due, why)."""
+    try:
+        if prestige is None:
+            from features.policy import strategy
+            prestige = strategy.current().prestige
+        hit, text = prestige_gate.limits_due(prestige, min_run_s=min_run_s)
+    except Exception as exc:   # a limit failure never prestiges
+        return due, f"{why}; limit check failed ({type(exc).__name__}: {exc})"
+    if text:
+        why = f"{why}; {text}"
+    return (due or hit), why
 
 
 def _prestige_hold(due, why, wf, hard=False):
@@ -1706,71 +1435,6 @@ def _prestige_hold(due, why, wf, hard=False):
     if text:
         why = f"{why}; {text}"
     return (False, why) if hold else (due, why)
-
-
-SHADOW_HEARTBEAT_S = 1800.0
-_shadow_state = {"key": None, "journaled": 0.0}
-
-
-def reset_prestige_shadow_for_tests():
-    """Forget the shadow cadence (tests)."""
-    _shadow_state.update(key=None, journaled=0.0)
-
-
-def _prestige_shadow(check_due, check_why, step, wf, held=""):
-    """Phase 5: the prestige table (features/policy/prestige.py) decides the
-    same check in shadow, logs `[PRESTIGE] shadow: <result> (<why>); check:
-    <result>` and journals stage `prestige`. It never changes the step's
-    answer and never raises; phase 5b (after the coordinator compares both
-    over a prestige and a never run) makes the step return this answer.
-
-    Cadence (review P3): auto_prestige runs every 60 s, so a record per check
-    would fill the shared decisions journal and rotate out arbiter records.
-    A record and a log line are written only when the answer changes (shadow
-    result, reason kind or live result), plus one heartbeat per 30 min. A new
-    disagreement changes the answer, so it is logged at once; while it
-    persists every check logs a line (the journal stays on the change and
-    heartbeat cadence)."""
-    try:
-        from features import arbiter
-        from features import prestige_hold
-        from features.policy import prestige as prestige_policy
-        from features.policy import strategy
-
-        record = strategy.current()
-        # Review P3: the live check in this same step has just read the
-        # hold reasons (it captures when it has to). Reuse them instead of
-        # answering "unknown" without a screen, or an XP-bar hold would read
-        # as a disagreement in the 5b comparison.
-        live = prestige_hold.last_reasons()
-        beliefs = prestige_policy.gather(
-            step, target_hold=held, exp_stock_value=_exp_stock(),
-            live_reasons=None if live is None else live[0],
-            live_source="" if live is None else live[1])
-        result, why = prestige_policy.decide(beliefs, record)
-        key = (result, prestige_policy.why_kind(why), bool(check_due))
-        changed = key != _shadow_state["key"]
-        heartbeat = beliefs.now - _shadow_state["journaled"] >= SHADOW_HEARTBEAT_S
-        disagree = (result == prestige_policy.DUE) != bool(check_due)
-        if not (changed or heartbeat or disagree):
-            return
-        try:
-            bot_log(f"[PRESTIGE] shadow: {result} ({why}); "
-                    f"check: {'due' if check_due else 'not due'}", "TXT")
-        except Exception:
-            pass
-        if changed or heartbeat:
-            try:
-                entry = prestige_policy.shadow_record(
-                    check_due, check_why, result, why, beliefs, record, beliefs.now)
-                entry["why_kind"] = key[1]
-                entry["heartbeat"] = bool(heartbeat and not changed)
-                arbiter.write_journal(entry)
-            except Exception:
-                pass
-            _shadow_state.update(key=key, journaled=beliefs.now)
-    except Exception as exc:
-        _log_step(f"[WF] prestige_check (shadow) failed: {type(exc).__name__}: {exc}", wf)
 
 
 PRESTIGE_EXP_OUT = 60        # Exp charges below this count as out (~45 s of auto-fire)
@@ -1820,9 +1484,9 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
                        f"({'unread' if exp is None else exp} charges)")
         if not due and stall is not None and stall >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+        due, why = _prestige_limits(due, why, min_run, prestige)
         due, why = _prestige_hold(due, why, wf, hard=bool(top > target and best >= top))
         _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
-        _prestige_shadow(due, why, step, wf)
         if not due:
             _last_click_template_missed = True
         else:
@@ -1837,9 +1501,9 @@ def _prestige_check_xp(step, wf, ratio, min_stall, _opt):
         snap = run_tracker.snapshot()
         if snap["stall_s"] is not None and snap["stall_s"] >= _opt("max_stall_s", 1800.0):
             due, why = True, f"{why}; stalled longer than {_opt('max_stall_s', 1800.0) / 60:.0f} min"
+    due, why = _prestige_limits(due, why, min_run, prestige)
     due, why = _prestige_hold(due, why, wf)
     _log_step(f"[WF] prestige_check: {'DUE' if due else 'not due'} - {why}", wf)
-    _prestige_shadow(due, why, step, wf)
     if not due:
         _last_click_template_missed = True
     else:
@@ -1962,71 +1626,32 @@ def _game_io():
 
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
-    """Auto-fire slot (features/floors.py): the bomb is the strategy table's
-    pick (features/policy/autofire.py, phase 3c). `tiers`, `resource_bombs`
-    and `resource_min` are the step's parameters for that table; `bomb`
+    """Auto-fire slot (features/floors.py): the bomb is the combo row's
+    (features/policy/combos.py, the Home card "Bombs & drones"). `bomb`
     (exp / plenty / transmuter / veinmorph) forces one bomb; "before_prestige"
-    forces the strategy's prestige bomb (buy.prestige_bomb). Never fails."""
+    forces the strategy's prestige bomb (buy.prestige_bomb). The step's old
+    parameters `exp_floor_tiers`, `resource_bombs` and `resource_min` fed the
+    bomb table that is gone: a saved workflow may still carry them, and they
+    are ignored. Never fails."""
     from features import floors
     from features.policy import strategy
     screen, tap_, sleep = _game_io()
-    tiers = floors.parse_tiers(step.get("exp_floor_tiers")) if step.get("exp_floor_tiers") else floors.EXP_FLOOR_TIERS
-    if strategy.current().bombs.exp.rule == "tiers_happybot":
-        tiers = floors.happybot_tiers()   # owner 2026-12-11: the Exp Bomb from a World 1 floor
-    resource_bombs = step.get("resource_bombs", True) is not False
-    rmin = step.get("resource_min")
-    resource_min = None if rmin in (None, "") else floors.EXCESS if str(rmin).strip() == floors.EXCESS else int(rmin)
     try:  # features/arbiter.py: the beliefs the check started from, so the
         from features import beliefs   # journal can tell a stale memory from a screen read
-        params = {"tiers": tiers, "resource_bombs": resource_bombs, "resource_min": resource_min}
-        pre = beliefs.snapshot(step=params)
+        pre = beliefs.snapshot()
     except Exception:
         pre = None
     force = str(step.get("bomb") or "").strip() or None   # e.g. the prestige's Transmuter
     if force == "before_prestige":   # the strategy's prestige bomb (buy.prestige_bomb, owner 2026-12-14)
         force = (strategy.current().buy.before_prestige or (None,))[0]
-    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), tiers=tiers,
-                                    resource_bombs=resource_bombs, resource_min=resource_min, force=force)
+    # The suits are this check's too: `manage_autofire` settles the decision's
+    # suits once, after its bomb (features/floors._settle_suits).
+    result = floors.manage_autofire(screen, tap_, sleep, lambda m: _log_step(m, wf), force=force)
     _log_step(f"[WF] exp_autofire: {result}", wf)
-    try:  # phase 4d suits: the interim pair switcher (live, SUIT_SWITCH), and
-        # nothing else - see the block below for why the protocol is settled
-        # exactly once, by `manage_autofire`.
-        # The step runs under the workflow's action lock (this module's header):
-        # no re-acquire here, threading.Lock is not reentrant, and the interim's
-        # queued floor_manager run waits its turn like any other run.
-        from features import drone_suits
-        log = lambda m: _log_step(m, wf)
-        blocked = ("paused" if getattr(state, "automation_paused", False)
-                   else "prestige" if force or floors.prestige_runs() else "")
-        # Phase 4d suits: the protocol's ONE decision per step is
-        # `manage_autofire`'s, called just above. It holds the floor and the
-        # hold fact, so its guard 1 (a guessed floor keeps the suits) cannot be
-        # bypassed by a second `settle` with fewer facts - the audit B2 defect:
-        # that second call passed no floor, so once SUIT_PROTOCOL_ACTUATE was
-        # on it would answer and act on a guessed floor (and two calls could
-        # restart the pair's hold clock with different wants).
-        if not drone_suits.protocol_actuate_enabled():
-            # The interim is the live actuator here: it runs first and the
-            # protocol's shadow is journalled by the floor check above, in its
-            # own try, so a surprise in the strategy must never skip the live
-            # switch for this step (Sonnet on PR #13).
-            suits = "off"
-            if drone_suits.switch_enabled():
-                suits = drone_suits.manage_pair(floors._applied, screen, tap_, sleep, log, blocked=blocked)
-                if suits in ("switched", "failed"):
-                    _log_step(f"[WF] suits: interim {suits}", wf)
-                if suits.startswith(("next try", "failed")):
-                    delay = drone_suits.queue_when_due(lambda: queue_run("floor_manager", priority="normal", expires_s=120,
-                                                                          source="suit pair due"))
-                    if delay is not None:
-                        _log_step(f"[WF] suits: interim {suits}; floor manager queued in {delay:.0f} s", wf)
-            _log_step(f"[WF] suits: interim {suits}", wf)
-    except Exception as exc:
-        _log_step(f"[WF] suits: error {exc}", wf)
     if pre is not None:
-        try:  # the step never fails because of the shadow check
+        try:  # the step never fails because of the journal
             from features import arbiter
-            arbiter.shadow_check(pre, params, result, lambda m: _log_step(m, wf))
+            arbiter.shadow_check(pre, result, lambda m: _log_step(m, wf))
         except Exception:
             pass
     if str(result).startswith("switched"):
@@ -2142,21 +1767,21 @@ def _claim_floor(claim):
 
 
 def _star_following_now(floors) -> bool:
-    """The star step's `following` test before it reads the panel: `always`
-    for stars/platinize, `after_world1` only after the climb floor, and the
-    resolved veinmorph/delve_stars modes through `active_priority`. A mode
-    that never follows stars (leveling, contracts without an excess
-    Veinmorpher) must not open the panel on a free floor."""
+    """The star step's `following` test before it reads the panel: always
+    while a buff follows the deepest star ("Keep moving during a buff"), only
+    after the climb floor or on a buff with "Climb first, then stars", and
+    never otherwise: a strategy that does not follow stars must not open the
+    panel on a free floor."""
     try:
-        mode = floors.active_priority()
+        always, after_climb = floors.park_follows(), floors.climbs_first()
     except Exception:
         return False
-    if mode in ("stars", "platinize"):
+    if always:
         return True
-    if mode in ("progression", "pets", "happybot"):
+    if after_climb:
         try:
             # owner 2026-12-15: a running star buff chases stars in pets too
-            return bool(floors.climb_done() or floors.star_buff_active())
+            return bool(floors.climb_done() or floor_buffs.star_buff_active())
         except Exception:
             return False
     return False
@@ -2178,11 +1803,11 @@ def _star_signs_due(decision, now) -> bool:
     claim_activity = _claim_activity(claim)
     star_claim = claim_activity in ("star_park", "star_follow")
     free_claim = claim is None or claim_activity == "climb" or _claim_floor(claim) == FREE
-    if not star_claim and not free_claim and claim_activity in ("vein_spend", "target_farm"):
-        # A star buff outranks these two (activities table order): a claim that
-        # is only there because no star floor is known yet may read the signs.
+    if not star_claim and not free_claim and claim_activity == "target_farm":
+        # A star buff outranks it (activities table order): a claim that is
+        # only there because no star floor is known yet may read the signs.
         try:
-            free_claim = _star_following_now(floors) and bool(floors.star_buff_active())
+            free_claim = _star_following_now(floors) and bool(floor_buffs.star_buff_active())
         except Exception:
             free_claim = False
     if not star_claim:
@@ -2193,7 +1818,7 @@ def _star_signs_due(decision, now) -> bool:
         # signs, exactly like the old step's first pass on a restart.
         if not free_claim:
             return False
-    if not star_claim and getattr(floors, "_sign_floors", ()) \
+    if not star_claim and getattr(floors.S, "_sign_floors", ()) \
             and (floors.star_target() is not None or not floors.star_sign_possible()):
         # Owner 2026-12-27: a list of maxed signs only, read early in the run,
         # is no reason to stop looking: it hid Orion (floors 65-75) for good.
@@ -2205,8 +1830,8 @@ def _star_signs_due(decision, now) -> bool:
         # `_sign_looked` also moves on a failed panel attempt (live set it
         # before opening), so a broken panel is retried on the next interval,
         # not on every step.
-        read = float(getattr(floors, "_sign_floors_ts", 0.0) or 0.0)
-        looked = float(getattr(floors, "_sign_looked", 0.0) or 0.0)
+        read = float(getattr(floors.S, "_sign_floors_ts", 0.0) or 0.0)
+        looked = float(getattr(floors.S, "_sign_looked", 0.0) or 0.0)
         last = max(read, looked)
         age = float(now) - last
     except (TypeError, ValueError):
@@ -2239,7 +1864,8 @@ def _sign_rotation_on_park(floors):
         return False
     try:
         from features import detect_floor
-        parked = getattr(floors, "_parked_floor", None)
+        from features import floor_view
+        parked = floor_view.parked_floor()
         here = detect_floor.known_floor()
         if parked is None or here is None or int(here) != int(parked):
             return False
@@ -2255,18 +1881,18 @@ def _log_buff_no_park(claim, pre, floors, decision, now, wf):
     """Owner 2026-12-15: a running star buff with no star_park claim must say
     why. One line per 60 s; never raises."""
     try:
-        if not floors.star_buff_active() or _claim_activity(claim) in ("star_park", "star_follow"):
+        if not floor_buffs.star_buff_active() or _claim_activity(claim) in ("star_park", "star_follow"):
             return
         last = getattr(_log_buff_no_park, "ts", 0.0)
         if now - last < 60.0:
             return
         _log_buff_no_park.ts = now
         from features.policy import activities
-        signs = tuple(getattr(floors, "_sign_floors", ()) or ())
+        signs = tuple(getattr(floors.S, "_sign_floors", ()) or ())
         max_floor = activities._v(pre, "max_floor")
         _log_step(f"[WF] star buff running but the claim is {_claim_activity(claim) or 'none'}: "
-                  f"known star floors {list(signs)}, signs read {now - float(getattr(floors, '_sign_floors_ts', 0.0) or 0.0):.0f}s ago, "
-                  f"deepest floor {max_floor}, STAR_MAX_FLOOR {getattr(s, 'STAR_MAX_FLOOR', None)}, "
+                  f"known star floors {list(signs)}, signs read {now - float(getattr(floors.S, '_sign_floors_ts', 0.0) or 0.0):.0f}s ago, "
+                  f"deepest floor {max_floor}, veins unlocked to {registry.read(s, 'veins_unlocked_to')}, "
                   f"signs due {_star_signs_due(decision, now)}, star following {_star_following_now(floors)}", wf)
     except Exception:
         pass
@@ -2287,7 +1913,6 @@ def _floor_for_move(claim, pre, screen, tap_, wf) -> bool:
     if floor_actuator.plan(claim).kind != floor_actuator.MOVE \
             or floor_actuator._exact_floor(pre) is not None \
             or getattr(state, "automation_paused", False) \
-            or getattr(state, "smart_craft_trip", None) \
             or getattr(state, "floor_recheck_now", False) \
             or not (callable(screen) and callable(tap_)):
         return False
@@ -2333,8 +1958,8 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         _log_step(f"[WF] floor claim skipped: beliefs unavailable "
                   f"({type(exc).__name__}: {exc})", wf)
         return True
-    shadow = lambda res: arbiter.shadow_star(pre, res, lambda m: _log_step(m, wf))  # noqa: E731
     now = time.time()
+    decision = None      # the one decision this step acts on; decided again only on new observations
     try:
         decision = arbiter.decide(pre, now, claim_memory=activities.memory())
         # Phase 4b parity: the live star step re-read the floor panel every
@@ -2342,7 +1967,6 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
         # a deeper star floor is never learned after the last look.
         if _star_signs_due(decision, now) \
                 and not getattr(state, "automation_paused", False) \
-                and not getattr(state, "smart_craft_trip", None) \
                 and callable(screen) and callable(tap_):
             refreshed = floors.refresh_sign_floors(screen, tap_, sleep,
                                                    lambda m: _log_step(m, wf))
@@ -2372,7 +1996,9 @@ def _step_star_floor(step: dict, wf: dict) -> bool:
     except Exception as exc:
         _log_step(f"[WF] floor claim failed: {type(exc).__name__}: {exc}", wf)
         result = f"error: {type(exc).__name__}"
-    shadow(result)
+    # The journal gets the decision the step acted on, with the beliefs it was
+    # made on, instead of a second decision made after the move.
+    arbiter.shadow_star(pre, result, lambda m: _log_step(m, wf), now, decision=decision)
     # Review follow-up 1 (CR F4): only an actual move is a watch hit; an
     # "on floor" confirmation is not a move.
     if str(result).startswith("moved"):
@@ -2494,7 +2120,16 @@ def _record_row_level(name, img, cy, row_state):
 # Bomb panel slots (centre of the icon) for the counts read by read_metrics.
 _BOMB_SLOTS = {"gem": (139, 1131), "cherry": (231, 1131), "battery": (320, 1131), "d20": (411, 1131),
                "basic": (140, 1231), "chain": (232, 1231), "exp": (412, 1231), "mega": (501, 1231),
-               "infinity": (591, 1231)}
+               "infinity": (591, 1231), "founders": (501, 1131)}
+
+
+def _slot_count(img, name):
+    """Charge count of a _BOMB_SLOTS bomb on an open panel, None when unreadable."""
+    from core.digit_reader import read_int, read_int_cut_top
+    cx, cy = _BOMB_SLOTS[name]
+    if name == "founders":   # its coin covers the digits' top row
+        return read_int_cut_top(img, (cx - 38, cy + 27, cx + 42, cy + 46))
+    return read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
 
 
 # The Contracts page header, "Contract 988": the contract in progress, so 987 are
@@ -2548,8 +2183,8 @@ def _step_read_metrics(step: dict, wf: dict) -> bool:
                     metrics.record("gems_from_bombs", gems - before)
     elif kind == "bombs":
         found = {}
-        for name, (cx, cy) in _BOMB_SLOTS.items():
-            value = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+        for name in _BOMB_SLOTS:
+            value = _slot_count(img, name)
             if value is not None:
                 found[name] = value
                 label = str(step.get("label") or "").strip()
@@ -3120,24 +2755,14 @@ def _step_read_upgrade_rows(step: dict, wf: dict) -> bool:
     # hides at its cap, which is why one scan per run is not optional.
     econ.note_row_scan()
     if isinstance(rows.get("w2_exp_gain"), int):
-        # the Exp Bomb's gate (owner 2026-12-15): with Buy All every pass the
-        # exp_gain step no longer runs, so the scan's reading is the source
+        # with Buy All every pass the exp_gain step no longer runs, so the
+        # scan's reading is the source of this run's Exp Gain level
         econ.note_exp_gain(rows["w2_exp_gain"])
     elif complete and not isinstance(rows.get("w2_exp_gain"), int):
         # review P3 (PR #79): a whole World 2 list without the row (or with it
-        # unreadable) counts as a miss, so EXP_GAIN_GIVE_UP such scans release the gate (a row hidden
-        # at its cap, an icon the library does not know) instead of holding
-        # the Exp Bomb all run
+        # unreadable) counts as a miss, so EXP_GAIN_GIVE_UP such scans release the buying gate (a row
+        # hidden at its cap, an icon the library does not know)
         econ.note_exp_gain(None)
-    try:
-        from features.policy import strategy as _policy
-        gate = int(_policy.current().bombs.exp.after_exp_gain or 0)
-    except Exception:
-        gate = 0
-    if gate > 0:
-        _log_step(f"[UPGRADES] Exp Bomb gate: Exp Gain {econ.exp_gain_level()}/{gate} -> "
-                  f"{'open' if econ.exp_gain_at_least(gate) else 'held'}"
-                  f"{' (released after misses)' if econ.released() else ''}", wf)
     try:
         deepest = econ.deepest_floor()
     except Exception:
@@ -3375,17 +3000,12 @@ _STEP_EXECUTORS = {
     "tap_while_lit": _step_tap_while_lit,
     "swipe": _step_swipe,
     "click_template": _step_click_template,
-    "click_rotating": _step_click_rotating,
     "wait": _step_wait,
     "wait_stable": _step_wait_stable,
     "defer": _step_defer,
-    "read_number": _step_read_number,
     "use_items": _step_use_items,
-    "item_cooldown": _step_item_cooldown,
-    "rainbow_check": _step_rainbow_check,
     "call_workflow": _step_call_workflow,
     "trigger_workflow": _step_trigger_workflow,
-    "hold_and_wiggle": _step_hold_and_wiggle,
     "event_collect": _step_event_collect,
     "stats_export": _step_stats_export,
     "arch_read": _step_arch_read,
@@ -3393,6 +3013,7 @@ _STEP_EXECUTORS = {
     "arch_crosshairs": _step_arch_crosshairs,
     "arch_crosshairs_fast": _step_arch_crosshairs_fast,
     "star_levels": _step_star_levels,
+    "items_cycle": _step_items_cycle,
     "agent_job": _step_agent_job,
     "prestige_check": _step_prestige_check,
     "mark_prestige": _step_mark_prestige,
@@ -3406,7 +3027,7 @@ _STEP_EXECUTORS = {
 _SELF_HIT_STEPS = frozenset({
     "claim_founders", "buy_lootbug", "claim_freebies", "dismiss_notices",
     "prestige_check", "exp_autofire",
-    "build_targets", "star_floor", "star_levels",
+    "build_targets", "star_floor", "star_levels", "items_cycle",
 })
 
 
@@ -3470,26 +3091,17 @@ def condition(*kinds):
     return register
 
 
-def _floor_held() -> bool:
-    # Phase 4b: one value from the floor actuator, not the legacy flags.
-    return bool(getattr(state, "floor_claim_hold", False))
+@condition(*cfg_validation.RETIRED_CONDITION_KINDS)
+def _cond_retired(cond, kind, ctx):
+    """Never true. These kinds were removed with docs/SIMPLIFY_PLAN.md S7 (no
+    shipped workflow used them). A saved workflow that still names one loads
+    (config/validation.py) and skips that branch; the load warns once."""
+    return False, False
 
 
 @condition("last_step_ok", "last_step_failed")
 def _cond_last_step(cond, kind, ctx):
     return (bool(ctx.last_ok) if kind == "last_step_ok" else not bool(ctx.last_ok)), False
-
-
-@condition("star_floor_active", "star_floor_inactive")
-def _cond_star_floor(cond, kind, ctx):
-    active = bool(getattr(state, "star_floor_active", False))
-    return (active if kind == "star_floor_active" else not active), False
-
-
-@condition("target_active", "target_inactive")
-def _cond_target(cond, kind, ctx):
-    active = bool(getattr(state, "target_hold", ""))
-    return (active if kind == "target_active" else not active), False
 
 
 @condition("target_farming")
@@ -3501,69 +3113,11 @@ def _cond_target_farming(cond, kind, ctx):
     return bool(getattr(state, "target_floor", None)) or targets.armed_pickaxe_only(), False
 
 
-@condition("target_collecting")
-def _cond_target_collecting(cond, kind, ctx):
-    # Owner 2026-12-12 ("Disable auto-buy during active target seeking. Not when
-    # they are queued but waiting on gems, when they are actually collecting
-    # resources"): a target is armed (holding a farm floor or yielded to a star
-    # buff / the Veinmorpher, targets.yield_floor) and not waiting for a
-    # veins/gems cost. 2026-12-12 10:04-10:14: Buy All ran while the armed
-    # Jungle target had yielded and spent the Cocore it had collected.
-    from features import targets
-    name = targets.armed_name()
-    return bool(name) and not targets.waiting_nonbar(name), False
-
-
-@condition("target_farming_w2")
-def _cond_target_farming_w2(cond, kind, ctx):
-    # ... on a World 2+ floor (World 1 keeps Buy All), and for a page
-    # `upgrades` target armed on any floor (owner 2026-12-16).
-    from features import targets
-    return (getattr(state, "target_floor", None) or 0) > 42 or targets.armed_pickaxe_only(), False
-
-
-@condition("upgrades_buy_on", "upgrades_buy_off")
-def _cond_upgrades_buy(cond, kind, ctx):
-    # strategy buy.upgrades (was CRAFT_BUY_UPGRADES; owner 2026-12-08): the Buy part of Craft + Buy.
-    from features.policy import strategy
-    on = bool(strategy.current().buy.upgrades)
-    return (on if kind == "upgrades_buy_on" else not on), False
-
-
-@condition("exp_gain_pending")
-def _cond_exp_gain_pending(cond, kind, ctx):
-    # settings EXP_GAIN_TARGET (owner 2026-12-09): World 2 reached, Exp Gain below target.
-    from features import econ
-    return econ.exp_gain_pending(), False
-
-
-@condition("exp_bomb_gate_unmet")
-def _cond_exp_bomb_gate_unmet(cond, kind, ctx):
-    # Owner 2026-12-26: the Exp Bomb waits for the strategy's Exp Gain level.
-    from features import econ
-    return econ.exp_bomb_gate_unmet(), False
-
-
-@condition("w2_rows_unread")
-def _cond_w2_rows_unread(cond, kind, ctx):
-    # 2026-12-26: World 2 reached and no upgrade-row scan yet this run, so the
-    # World 2 total can still account for the rows the game hides at their cap.
-    from features import econ
-    return econ.w2_rows_unread(), False
-
-
 @condition("exp_gain_rush")
 def _cond_exp_gain_rush(cond, kind, ctx):
     # Owner 2026-12-09 21:45: Exp Gain pending and Sandcasium floors reached.
     from features import econ
     return econ.exp_gain_rush(), False
-
-
-@condition("buy_all_spent")
-def _cond_buy_all_spent(cond, kind, ctx):
-    # settings BUY_ALL_PASSES (owner 2026-12-09 21:15): World 2 Buy All passes used up.
-    from features import econ
-    return econ.buy_all_spent(), False
 
 
 @condition("buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all")
@@ -3590,11 +3144,6 @@ def _cond_sell_targets(cond, kind, ctx):
     return econ.sell_mode() == "targets", False
 
 
-@condition("contract_follow_on")
-def _cond_contract_follow(cond, kind, ctx):
-    return bool(getattr(s, "CONTRACT_FLOOR_FOLLOW", True)), False
-
-
 @condition("contract_plan_deep", "contract_plan_fight")
 def _cond_contract_plan(cond, kind, ctx):
     # strategy buy.contracts (was CONTRACT_PLAN, owner 2026-12-11): the Contracts buy order;
@@ -3611,17 +3160,9 @@ def _cond_prestige_transmuter(cond, kind, ctx):
 
 @condition("pets_mode")
 def _cond_pets_mode(cond, kind, ctx):
-    # settings FLOOR_PRIORITY "pets" (owner 2026-12-10): Buy All once more before the prestige.
+    # "Buy All every pass" (the old pets floor mode, owner 2026-12-10): Buy All once more before the prestige.
     from features.policy import strategy
     return strategy.current().buy.craft_buy_before_prestige, False
-
-
-@condition("delve_on")
-def _cond_delve_on(cond, kind, ctx):
-    # Deep Delve on and Plenty/Transmuter past the excess count (hysteresis
-    # in features/floors.py), regardless of floor holds.
-    from features import floors
-    return bool(floors.delve_on()), False
 
 
 @condition("delve_active")
@@ -3659,19 +3200,12 @@ def _cond_delve_active(cond, kind, ctx):
 
 _delve_waiter = ""
 
-@condition("floor_free")
-def _cond_floor_free(cond, kind, ctx):
-    # No star-floor or targeted-upgrade floor hold;
-    # same as not(any[star_floor_active, target_farming]).
-    return (not _floor_held()), False
-
 
 @condition("bomb_count_gt")
 def _cond_bomb_count_gt(cond, kind, ctx):
     # Charge count of one bomb panel slot (panel open) on a fresh frame;
     # unreadable counts as not above (the next run tries again).
-    from core.digit_reader import read_int
-    slot = _BOMB_SLOTS.get(str(cond.get("bomb") or "").strip().lower())
+    bomb = str(cond.get("bomb") or "").strip().lower()
     # No value: the excess count, only with BOMB_EXCESS_CLEAR on (the rotation's
     # excess clearing, off by setting, owner 2026-12-04). value "excess": the
     # same count without that switch (owner 2026-12-06: Chain back in the rotation).
@@ -3679,17 +3213,16 @@ def _cond_bomb_count_gt(cond, kind, ctx):
     if raw == "" and not getattr(s, "BOMB_EXCESS_CLEAR", False):
         _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} excess clearing off (settings BOMB_EXCESS_CLEAR)")
         return False, False
-    try:  # the owner's "we have excess" count (settings.BOMB_EXCESS)
-        v = int(getattr(s, "BOMB_EXCESS", 1050)) if raw in ("", "excess") else int(raw)
+    try:  # the owner's "we have excess" count (setting stocks.excess)
+        v = int(registry.read(s, "stocks.excess")) if raw in ("", "excess") else int(raw)
     except (TypeError, ValueError):
         return False, False
-    if slot is None:
+    if bomb not in _BOMB_SLOTS:
         return False, False
     img, _, _ = get_screen(getattr(s, "WORKFLOWS_OWN_SCREEN_SLOT", "wf_scr"), max_age=0.0, force=True, color=True)
     if img is None:
         return False, False
-    cx, cy = slot
-    count = read_int(img, (cx - 38, cy + 22, cx + 42, cy + 46), "cnt")
+    count = _slot_count(img, bomb)
     _log_step(f"[WF] if bomb_count_gt: {cond.get('bomb')} = {count} (> {v}?)")
     return (count is not None and count > v), False
 
@@ -4048,10 +3581,8 @@ _lazy = threading.local()   # .run: the lock-free run of this thread (dict) or N
 
 def _lock_at_input(sent: bool = True):
     """core.tapper lock hook: a no-op except in the thread of a lock-free
-    workflow run that has not taken the lock yet. Takes it (named for the
-    run's workflow, so the floors acquire hook tells floor_manager apart)
-    or raises _LockAtInput. Runs before the floors input hook, so a restore
-    the acquire hook marks due still goes out before this first input.
+    workflow run that has not taken the lock yet. Takes it or raises
+    _LockAtInput.
     `sent` is false when take_lock() called this before knowing whether a
     tap follows."""
     run = getattr(_lazy, "run", None)
@@ -4059,10 +3590,7 @@ def _lock_at_input(sent: bool = True):
         if getattr(state, "automation_paused", False):
             raise _LockAtInput("paused")
         lock = run["lock"]
-        acquiring = getattr(state, "acquiring_for", None)
-        with (acquiring(run["slug"]) if acquiring else contextlib.nullcontext()):
-            taken = lock.acquire(blocking=False)
-        if not taken:
+        if not lock.acquire(blocking=False):
             raise _LockAtInput("busy")
         run["held"] = True
         state.workflow_lock_holder = run["slug"]
@@ -4099,6 +3627,27 @@ _install_lock_hook()
 
 def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
                   needs_auto: bool = False, origin: str = None) -> str:
+    """`_run_workflow_body`, with the top-level run counted by
+    features/leave_stats.py (does it leave the mine, with paused drones?
+    A shadow for SIMPLIFY_PLAN S6; nothing acts on it)."""
+    if _call_stack:
+        return _run_workflow_body(slug, wf, manual, triggered, needs_auto, origin)
+    from features import leave_stats
+    try:
+        leave_stats.begin(slug)
+    except Exception:
+        pass
+    try:
+        return _run_workflow_body(slug, wf, manual, triggered, needs_auto, origin)
+    finally:
+        try:
+            leave_stats.end()
+        except Exception:
+            pass
+
+
+def _run_workflow_body(slug: str, wf: dict, manual: bool = False, triggered: bool = False,
+                       needs_auto: bool = False, origin: str = None) -> str:
     """Execute all enabled steps of `wf`. Holds the action lock for the
     entire workflow so another workflow or feature action cannot interleave between steps.
     Nested call_workflow runs under the same held lock (no re-acquire).
@@ -4135,11 +3684,15 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
         if all(st.get("type") == "build_targets" for st in top_steps):
             from features import target_queue
             idle = target_queue.idle()
+        elif all(st.get("type") == "items_cycle" for st in top_steps):
+            # Seen live 2026-12-31: "starting / completed" every minute with
+            # the master switch off.
+            idle = "" if getattr(s, "ITEMS_ENABLED", False) else "ITEMS_ENABLED is off"
         if idle:
             # no lock, no "starting": nothing in this run would touch the game
             if _idle_logged.get(slug) != idle:
                 _idle_logged[slug] = idle
-                _log(f"[WF:{slug}] skipped without the action lock: every target idle ({idle})", wf)
+                _log(f"[WF:{slug}] skipped without the action lock: nothing to do ({idle})", wf)
             return "ok"
         _idle_logged.pop(slug, None)
 
@@ -4148,7 +3701,7 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     # thread, so we must not try to acquire it again (threading.Lock is not
     # reentrant). Detect nesting via _call_stack.
     # `ignore_action_lock` (per-WF override): bypass acquire entirely so this
-    # WF can run concurrently with feature daemon threads (Smart Craft, Floor Auto, items).
+    # WF can run concurrently with feature daemon threads (Floor Auto, items).
     # Intended for tiny defensive WFs only — see WF editor tooltip.
     owns_lock = False
     lazy = None
@@ -4156,10 +3709,8 @@ def _run_workflow(slug: str, wf: dict, manual: bool = False, triggered: bool = F
     if ignore_lock:
         _log(f"[WF:{slug}] override: ignoring action lock", wf)
     elif lock is not None and not _call_stack:
-        acquiring = getattr(state, "acquiring_for", None)
-        with (acquiring(slug) if acquiring else contextlib.nullcontext()):   # the lock hook tells floor_manager apart (PR #11)
-            taken = (((manual and not triggered) or lock.locked())
-                     and lock.acquire(blocking=False))
+        taken = (((manual and not triggered) or lock.locked())
+                 and lock.acquire(blocking=False))
         if taken:
             owns_lock = True
             state.workflow_lock_holder = slug
@@ -4483,7 +4034,6 @@ def _reset_defer():
     no hits."""
     global _defer_until
     _defer_until = 0.0
-    _numbers.clear()
     _run_hits.clear()
     _run_decided_hit[0] = False
 
@@ -4517,7 +4067,7 @@ def _hits_path():
 
 _HIT_KEYS = ("last_hit_ts", "last_hit", "hits_day", "hits_today")
 # Reserved hit-record keys that no workflow slug can produce.
-_FEATURE_HIT_KEYS = {"star_catcher": "@stars", "smart_craft": "@smart_craft"}
+_FEATURE_HIT_KEYS = {"star_catcher": "@stars"}
 _FEATURE_HITS = frozenset(_FEATURE_HIT_KEYS.values())
 STAR_HIT_SAVE_INTERVAL_S = 5.0
 _hits_last_save_ts = 0.0
@@ -4564,8 +4114,8 @@ def _record_hits(slug: str, wf: dict, rt: dict, reasons=None):
 
 
 def record_watch_hit(name: str, count: int = 1, reason: str = "", min_interval_s: float = 0.0) -> bool:
-    """Record a hit for a non-workflow row (Stars, Smart Craft) in the same
-    persistent record as workflow hits. Returns True when the file was written."""
+    """Record a hit for a non-workflow row (Stars) in the same persistent
+    record as workflow hits. Returns True when the file was written."""
     n = int(count)
     if n <= 0:
         return False
@@ -4824,10 +4374,9 @@ def _note_trigger(slug: str, **fields):
 def _sync_waiting():
     """List urgent triggers, queued manual clicks and normal triggers that
     wait in workflows_waiting after a busy attempt or a yielded pass waiting
-    to retry (refreshed every tick, Smart Craft ignores entries older than
-    30 s), and remove the entries of every listed run that is no longer
-    waiting: ran, expired, dropped, reload. A normal trigger is not listed
-    before an attempt came back busy or yielded. Busy
+    to retry (refreshed every tick), and remove the entries of every listed
+    run that is no longer waiting: ran, expired, dropped, reload. A normal
+    trigger is not listed before an attempt came back busy or yielded. Busy
     auto runs are listed by the scheduler tick itself. A watcher entry whose
     workflow Auto is off is not listed, nor in workflows_waiting_urgent."""
     global _urgent_listed, _manual_listed, _busy_listed
@@ -5199,7 +4748,7 @@ def _scheduler_tick():
     _cancel_evt.clear()
     _apply_pending_reload()
     _track_pause(time.time())
-    _sync_waiting()                       # keep urgent triggers fresh for Smart Craft
+    _sync_waiting()                       # keep urgent triggers fresh for long lock holders
     try:
         from features import agent_jobs    # a waiting job needs a queue entry of its own
         agent_jobs.pump()
@@ -5385,7 +4934,7 @@ def on_watcher_hit(name: str, hit=None):
 def retry_waiting_now():
     """Make the auto workflows and queued runs (triggers and manual clicks)
     that wait for the action lock due at once. Called by a long lock holder
-    (Smart Craft) right after it paused for them."""
+    right after it paused for them."""
     now = time.time()
     with state.workflows_lock:
         for slug in list(state.workflows_waiting):

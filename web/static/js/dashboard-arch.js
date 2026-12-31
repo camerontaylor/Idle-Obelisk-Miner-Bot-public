@@ -51,12 +51,21 @@ function _archRate(value){
 
 function renderArchBuilds(data){
   const plan=data.plan||{}, builds=data.builds||{}, live=plan.split;
+  /* The plan's two switches (docs/SIMPLIFY_PLAN.md S3c): they were fields of
+     config/arch_plan.json with no control anywhere. */
+  const switches=document.getElementById('arch-plan-switches');
+  if(switches){
+    const row=(field,name,desc,on)=>`<div class="run-row strat-row" data-arch-plan="${field}">
+        <div class="run-label"><span class="run-name">${name}</span><span class="run-desc">${desc}</span></div>
+        <div class="run-ctl"><button class="switch ${on?'on':'off'}" id="arch-plan-${field}" type="button" role="switch" aria-checked="${on?'true':'false'}" aria-label="${name}" onclick="archPlanSet(${jsArg(field)},${on?'false':'true'})">${on?'On':'Off'}</button></div>
+      </div>`;
+    switches.innerHTML=row('enabled','Archaeology plan','Set the stat split and buy the upgrade rows the plan names.',!!plan.enabled)
+      +row('dry_run','Dry run','Decide and log what the plan would do; tap nothing.',!!plan.dry_run);
+  }
   const state=document.getElementById('arch-plan-state');
   if(state){
     const due=data.due?`due: ${esc(data.due_reason||'yes')}`:`waiting: ${esc(data.due_reason||'')}`;
-    state.innerHTML=`<span>Plan <b>${plan.enabled?'on':'off'}</b></span>`
-      +(plan.dry_run?'<span><b>dry run</b>: nothing is tapped</span>':'')
-      +`<span>Split in the plan <b>${esc(_archSplit(live)||'not set')}</b></span>`
+    state.innerHTML=`<span>Split in the plan <b>${esc(_archSplit(live)||'not set')}</b></span>`
       +`<span>Spare points to <b>${esc(plan.remainder||'nowhere')}</b></span>`
       +`<span>${due}</span>`;
   }
@@ -101,6 +110,17 @@ function archSetBuild(name){
       showToast(`${label} build set`);
       renderArchBuilds(r);
     }).catch(error=>showToast(`${label} build not set: ${error.message||error}`,true));
+}
+
+/* One of the plan's switches, with the explicit value the button showed. */
+function archPlanSet(field,value){
+  return fetch('/api/arch/plan',{method:'PATCH',headers:{'Content-Type':'application/json'},
+                                body:JSON.stringify({[field]:!!value})})
+    .then(r=>r.json()).then(r=>{
+      if(!r.ok&&r.error) throw new Error(r.error);
+      showToast(field==='enabled'?`Archaeology plan ${value?'on':'off'}`:`Dry run ${value?'on':'off'}`);
+      renderArchBuilds(r);
+    }).catch(error=>showToast(`Not changed: ${error.message||error}`,true));
 }
 
 function archRunApply(){

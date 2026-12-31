@@ -1,6 +1,7 @@
-# features/drone_suits.py - swap the drone suits the strategy's protocol names
-"""Main menu -> Drones -> Suits tab: read the suit grid and wear the pair the
-strategy's protocol names (phase 4d, docs/DRONE_SUIT_PROTOCOL.md).
+# features/drone_suits.py - wear the drone suits the combo row names
+"""Main menu -> Drones -> Suits tab: read the suit grid and wear the suits the
+decision's combo row names (docs/COMBO_ROWS_PLAN.md; the grid reader and the
+retry rules are from phase 4d, docs/DRONE_SUIT_PROTOCOL.md).
 
 Live frames in tests/data/drones/. Two suits can be equipped at a time, three
 with the third drone (owner 2026-12-22; "Drone Slots Available: N/2" or N/3).
@@ -15,15 +16,13 @@ a white border (about 560 px on its ring, 0 on any other tile). Tapping an
 equipped suit frees its slot; tapping another owned suit fills a free slot.
 With all slots full every other owned tile shows "Capped!" and ignores taps.
 
-Before 4d the reader found only row 1 and one suit was swapped by name. The
-reader is now the whole grid anchored on the panel's top border (the live
-interim since 2026-12-12 ~20:07); the protocol's pair replaces the single
-suit, so Elixir in row 2 can no longer be mistaken for a free slot.
+The reader is the whole grid anchored on the panel's top border, so Elixir in
+row 2 cannot be mistaken for a free slot.
 
-Two actuators, never both on one pass: the live interim pair switcher
-(`manage_pair` / `queue_when_due`, SUIT_SWITCH) acts while
-SUIT_PROTOCOL_ACTUATE is off, and `settle` (the strategy's protocol) acts
-with it on. See "interim suit pairs (live)" below.
+One actuator: `settle`, called once per auto-fire check with the suits of
+that check's decision. The suit protocols, the interim pair switcher that
+chose suits from the bomb in the slot, and their switches SUIT_SWITCH and
+SUIT_PROTOCOL_ACTUATE went with PR 5 of the plan.
 
 Callers hold the action lock (this navigates).
 """
@@ -32,12 +31,10 @@ import time
 
 import numpy as np
 
-import config.app_state as state
-import config.settings as s
 from config import strategies
 from features import floors, pins, ui_nav
 
-SUITS = strategies.SUITS   # grid order (five per row); shared with the protocol rows
+SUITS = strategies.SUITS   # grid order (five per row); shared with the combo rows
 MAX_SUITS = strategies.MAX_SUITS
 # The panel's height on the page varies (2026-12-06: row top y 398 until
 # ~18:00, then 197 with the panel drawn higher), so the grid is anchored per
@@ -244,199 +241,36 @@ def _open_suits(screen, tap, sleep, log):
     return img if ok else None
 
 
-# ------------------------------------------------- interim suit pairs (live)
-# LIVE on saturn-autoplay since 6108d3e / 79ae57f, restored unchanged in phase
-# 4d (`docs/DRONE_SUIT_PROTOCOL.md` section 8): SUIT_SWITCH (Floors, default
-# off) swaps the suits to the pair of the bomb in the auto-fire slot, and a
-# failed visit queues `floor_manager` for when its retry wait ends.
-#
-# The two actuators are mutually exclusive and never both act on one call:
-# SUIT_PROTOCOL_ACTUATE off -> this path is the only one that opens the
-# Drones menu, and the protocol's settle() only journals its decision;
-# SUIT_PROTOCOL_ACTUATE on -> settle() acts and every caller skips this path.
-# Each keeps its own clock on purpose: the interim's is live and must not be
-# reset by a shadowed protocol decision (and vice versa after a cutover).
-# Owner 2026-12-16: Midas only with Plenty; every bomb that is not Plenty
-# wears Elixir + Starburst (was Void + Elixir for the Veinmorpher). The
-# protocol's stars_gold rows (config/strategies.py) say the same. Owner
-# 2026-12-16: "I want the swap triggered and enacted immediately" - no hold
-# before a swap and no wait after a successful one; only a failed visit waits
-# (PAIR_RETRY_S, doubling to PAIR_BACKOFF_MAX_S).
-# Owner 2026-12-20: Starburst only on a star park (the protocol's star_parked
-# row); this bomb-only interim cannot see a park, so it names the other pair.
-# Third suits (2026-12-22): as in the protocol rows.
-PAIRS = {"plenty": ("chain", "midas", "elixir"), "veinmorph": ("elixir", "void", "veinseeker")}
-PAIR_OTHER = ("elixir", "void", "veinseeker")   # every other known slot (exp, transmuter, off, ...)
-PAIR_RETRY_S = 120.0         # after a failed visit only
-PAIR_BACKOFF_MAX_S = 1800.0  # repeated failures back off to 30 min
-PAIR_RECHECK_S = 1800.0      # a pair in place is checked again after this
-_pair = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0,
-         "done": None, "done_ts": 0.0, "queued_at": 0.0}
-
-
-def switching_allowed():
-    """The strategy's `drones.switching` (owner toggle 2026-12-13): off means no
-    suit changes from either actuator. The protocol reads it through the suit
-    policy; the interim reads it here. An unreadable strategy allows (the
-    interim keeps its own SUIT_SWITCH)."""
-    try:
-        from features.policy import strategy
-        return strategy.current().drones.switching is not False
-    except Exception:
-        return True
-
-
-def switch_enabled():
-    """settings SUIT_SWITCH (Floors, live, default off) and the strategy's
-    `drones.switching`: the interim pair switcher acts. Live key: read here at
-    call time, never at import time."""
-    return (str(getattr(s, "SUIT_SWITCH", "off")).strip().lower() == "on"
-            and switching_allowed())
-
-
-def pair_status():
-    return dict(_pair)
-
-
-def reset_pairs():
-    _pair.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0, queued_at=0.0)
-
-
-def interim_pair(applied):
-    """The interim's pair for the slot: Plenty's, else the non-Plenty pair
-    for any known slot (CodeRabbit on PR #96: Exp after Plenty must not keep
-    Chain + Midas); None (an unknown slot) leaves the suits."""
-    if applied is None:
-        return None
-    return PAIRS.get(applied, PAIR_OTHER)
-
-
-def manage_pair(applied, screen, tap, sleep, log, now=None, blocked=""):
-    """Interim (live): suits for the bomb in use (`applied`: the auto-fire
-    slot after the floor manager's check). Returns a short status for the log.
-    `blocked` names why the menu must not open (paused, prestige)."""
-    now = time.time() if now is None else now
-    if not switch_enabled():
-        return "off"
-    want = interim_pair(applied)
-    if want is None:
-        return "leave"                  # does not restart the pair clock
-    if _pair["want"] != want:
-        _pair.update(want=want, since=now)
-    if _pair["done"] == want and now - _pair["done_ts"] < PAIR_RECHECK_S:
-        return "in place"
-    if now < _pair["next_ts"]:
-        return f"next try in {_pair['next_ts'] - now:.0f} s"
-    if blocked:
-        return f"blocked ({blocked})"
-    ok, note = _apply_pair(want, screen, tap, sleep, log)
-    if ok:
-        _pair.update(done=want, done_ts=now, fails=0, next_ts=0.0)
-        log(f"[SUITS] {'+'.join(want)} for {applied}" + (f" ({note})" if note else ""))
-        return "switched"
-    _pair["fails"] += 1
-    wait = PAIR_RETRY_S if _pair["fails"] < 3 else min(
-        PAIR_BACKOFF_MAX_S, PAIR_RETRY_S * 2 ** (_pair["fails"] - 2))
-    _pair.update(next_ts=now + wait, done=None)
-    log(f"[SUITS] {'+'.join(want)} for {applied} failed ({note}); next try in {wait:.0f} s"
-        + (" - notice: backed off to 30 min" if wait >= PAIR_BACKOFF_MAX_S else ""))
-    return "failed"
-
-
-def pair_due_at():
-    """When the interim's wanted pair may be swapped next (a failed visit's retry wait),
-    or None (no want, or the pair in place). The live branch calls this
-    `due_at`; 4d names both clocks explicitly."""
-    if _pair["want"] is None or (_pair["done"] == _pair["want"]):
-        return None
-    return _pair["next_ts"]
-
-
-def queue_when_due(queue, now=None, timer=None):
-    """Owner 2026-12-12 (interim): a bomb change queues the swap. One timer
-    per due time calls `queue()` (a floor manager run) when the retry wait
-    ends. Returns the delay or None."""
-    import threading
-    now = time.time() if now is None else now
-    due = pair_due_at()
-    if due is None or due <= now or abs(_pair["queued_at"] - due) < 1.0:
-        return None
-    _pair["queued_at"] = due
-    t = (timer or threading.Timer)(due - now + 1.0, queue)
-    t.daemon = True
-    t.start()
-    return due - now + 1.0
-
-
-# ------------------------------------------------------------- the protocol
-"""The protocol actuator (phase 4d, docs/DRONE_SUIT_PROTOCOL.md). The
-strategy's protocol row names the wanted pair (features/policy/drones.suit);
-this module only applies it. Owner 2026-12-16: a changed pair is swapped at
-once, in the same floor check (no hold before a swap, no wait after a
-successful one). Only a failed visit waits RETRY_S, and repeated failures
-back off to BACKOFF_MAX_S, so a broken menu is not reopened on every floor
-check. A pair already in place is checked again after RECHECK_S. The golden
-clear that passed urgent=True (to skip the failure wait) went with Grainbow
-(PR 1 of docs/COMBO_ROWS_PLAN.md), so no caller is urgent today.
-
-The actuator is a shadow until SUIT_PROTOCOL_ACTUATE (Tuning, default off) is
-on: the decision is journaled, the menu stays closed, and the interim pair
-switcher above (SUIT_SWITCH) does the switching. With SUIT_PROTOCOL_ACTUATE
-on this one acts and every caller skips the interim."""
+# ------------------------------------------------------------- the actuator
+# Owner 2026-12-16: a changed set of suits is swapped at once, in the same
+# floor check (no hold before a swap, no wait after a successful one). Only a
+# failed visit waits RETRY_S, and repeated failures back off to BACKOFF_MAX_S,
+# so a broken menu is not reopened on every floor check. Suits already in
+# place are checked again after RECHECK_S.
 
 RETRY_S = 120.0              # after a failed visit only
 BACKOFF_MAX_S = 1800.0       # repeated failures back off to 30 min
 RECHECK_S = 1800.0           # a pair in place is checked again after this
 _state = {"want": None, "since": 0.0, "next_ts": 0.0, "fails": 0,
-          "done": None, "done_ts": 0.0, "shadow_key": "unset"}
-
-
-def protocol_actuate_enabled():
-    """SUIT_PROTOCOL_ACTUATE (Tuning, default off): the protocol acts and the
-    interim pair switcher (SUIT_SWITCH) is skipped. Off, the protocol is a
-    shadow and the interim path above remains the only actuator.
-
-    Off is deliberate (shadow before control, ARCHITECTURE_IMPLEMENTATION_PLAN
-    section 1): the interim is what runs on saturn, and this actuator differs in
-    how it holds and retries. Live key: read here at call time, never at import
-    time."""
-    if bool(getattr(s, "SUIT_PROTOCOL_ACTUATE", False)):
-        return True
-    # PR 3 of docs/COMBO_ROWS_PLAN.md: with COMBO_ROWS_ACTUATE on the combo
-    # row's suits are applied by this one actuator and the interim pair
-    # switcher is skipped.
-    try:
-        from features.policy import strategy
-        return bool(strategy.combo_rows_actuate())
-    except Exception:
-        return False
+          "done": None, "done_ts": 0.0}
 
 
 def status():
     return dict(_state)
 
 
-def reset_protocol():
-    """Forget the retry clock and the pair in place (tests, restarts)."""
-    _state.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0,
-                  shadow_key="unset")
+def reset():
+    """Forget the retry clock and the suits in place (tests, restarts)."""
+    _state.update(want=None, since=0.0, next_ts=0.0, fails=0, done=None, done_ts=0.0)
 
 
-def resume_protocol(now=None):
+def resume(now=None):
     """Owner pause -> running (bot_app's resume command, the auto-resume included):
-    forget the pair the actuator wore, so a manual suit change during the
+    forget the suits the actuator wore, so a manual suit change during the
     pause is re-read instead of trusted for RECHECK_S (CodeRabbit F5 on PR
     #13). The failure back-off stays: a pause is no reason to hammer a
-    rejected tap. The interim's clock is left alone."""
-    _state.update(done=None, done_ts=0.0, since=time.time() if now is None else now, shadow_key="unset")
-
-
-def protocol_due_at():
-    """When the protocol's wanted pair may be swapped next (a failed visit's retry wait),
-    or None (no want, or the pair is in place)."""
-    if _state["want"] is None or _state["done"] == _state["want"]:
-        return None
-    return _state["next_ts"]
+    rejected tap."""
+    _state.update(done=None, done_ts=0.0, since=time.time() if now is None else now)
 
 
 SETTLE_S = 1.5        # a grid read right after a tap can be mid-redraw
@@ -587,16 +421,14 @@ def _apply_pair(want, screen, tap, sleep, log):
     return ok, note
 
 
-def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
+def settle(screen, tap, sleep, log, want, now=None, blocked=""):
     """Apply the wanted suits (a tuple of one to MAX_SUITS names, or None to
     leave the suits as they are) and return the record for the journal:
     {"status", "want", "hold_s", "fails", "why"}.
 
-    `urgent` skips the failure back-off check; no caller passes it.
-    `blocked` names why the menu must not open (paused, prestige); the pair
-    keeps its clock meanwhile, and it is honoured for an urgent call too. An
-    exception inside the visit is a failure like
-    any other: the back-off is stamped and nothing propagates."""
+    `blocked` names why the menu must not open (paused, prestige); the suits
+    keep their clock meanwhile. An exception inside the visit is a failure
+    like any other: the back-off is stamped and nothing propagates."""
     now = time.time() if now is None else now
     if want is not None:
         want = tuple(name for name in want if name in SUITS)
@@ -608,24 +440,17 @@ def settle(screen, tap, sleep, log, want, now=None, urgent=False, blocked=""):
         _state.update(want=want, since=now)
     rec = {"status": "", "want": want, "fails": _state["fails"], "why": "",
            "hold_s": round(now - _state["since"], 1) if _state["want"] else 0.0}
-    if not protocol_actuate_enabled():
-        rec["status"] = "shadow"
-        if _state.get("shadow_key") != want:   # once per decision, not on every floor check
-            _state["shadow_key"] = want
-            log("[SUITS] SUIT_PROTOCOL_ACTUATE off: shadow only, no Drones menu"
-                + (f" (would wear {'+'.join(want)})" if want else " (leave)"))
-        return rec
     if want is None:
-        rec["status"] = "leave"               # does not restart the pair clock
+        rec["status"] = "leave"               # does not restart the clock
         return rec
     if _state["done"] == want and now - _state["done_ts"] < RECHECK_S:
-        rec["status"] = "in place"            # also an urgent call: no needless menu visit
+        rec["status"] = "in place"
         return rec
-    if not urgent and now < _state["next_ts"]:   # set only by a failed visit
+    if now < _state["next_ts"]:               # set only by a failed visit
         rec["status"] = "wait"
         rec["hold_s"] = round(_state["next_ts"] - now, 1)
         return rec
-    if blocked:                              # also for an urgent call
+    if blocked:
         rec["status"] = f"blocked ({blocked})"
         return rec
     try:

@@ -63,11 +63,9 @@ class WorkflowSafetyTests(unittest.TestCase):
         hit = {"found": True, "score": 1, "cx": 10, "cy": 20, "angle": 0, "rotations_tried": 1}
         self.w.get_screen.return_value = (object(), 900, 1600)
         self.w.find_template.return_value = hit
-        self.w.find_template_rotating.return_value = hit
         for step in ({"type": "tap_roi", "roi": [0, 0, 20, 30], "count": 3},
                      {"type": "tap_xy", "x": 10, "y": 20, "count": 3},
-                     {"type": "click_template", "template": "x", "clicks": 3, "optional": True},
-                     {"type": "click_rotating", "template": "x", "clicks": 3, "optional": True}):
+                     {"type": "click_template", "template": "x", "clicks": 3, "optional": True}):
             with self.subTest(kind=step["type"]):
                 self.w.tap.reset_mock()
                 self.w.tap.return_value = False
@@ -221,28 +219,6 @@ class WorkflowSafetyTests(unittest.TestCase):
                     self.assertEqual(self.w._run_workflow("bomb_fire_mode_all", {"steps": steps}), "ok")
                     self.assertEqual(mode[0], "fireall")
                     self.assertLessEqual(len(taps), 2)
-
-    def test_read_number_stores_and_checks_increase_within_one_run(self):
-        import numpy as np
-        self.w.get_screen.return_value = (np.zeros((20, 20), np.uint8), 20, 20)
-        readings = iter([6, 6, 5, 7, None])   # store, check, no-stored-value run, 6 -> 7, unreadable
-        self.w._read_number_in = lambda gray, roi: next(readings)
-        store = {"type": "read_number", "roi": [0, 0, 10, 10], "key": "dp", "expect": "store"}
-        check = {"type": "read_number", "roi": [0, 0, 10, 10], "key": "dp", "expect": "increased", "optional": True}
-        steps = [store, check, {"type": "if", "branches": [{"condition": {"kind": "last_step_failed"},
-                 "steps": [{"type": "tap_xy", "x": 1, "y": 2}]}]}]
-        self.assertEqual(self.w._run_workflow("wf", {"steps": steps}), "ok")
-        self.w.tap.assert_called_once()                      # 6 -> 6: not increased, branch ran
-        self.w.tap.reset_mock()
-        self.w._reset_defer()                                # next top-level run
-        self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(check, optional=False)]}), "error")  # nothing stored
-        self.w._numbers["dp"] = 6
-        self.assertEqual(self.w._run_workflow("wf", {"steps": [dict(check, optional=False)]}), "ok")     # 6 -> 7
-        self.assertEqual(self.w._run_workflow("wf", {"steps": [store]}), "error")                       # unreadable
-        from config.validation import validate_workflows
-        validate_workflows({"wf": {"steps": [store, check]}})
-        with self.assertRaises(ValueError):
-            validate_workflows({"wf": {"steps": [dict(store, expect="bigger")]}})
 
     def test_auto_off_during_last_step_is_cancelled_and_does_not_count(self):
         def turn_off(*args, **kwargs):

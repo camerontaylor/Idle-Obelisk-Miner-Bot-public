@@ -49,7 +49,6 @@ def settings_defaults():
         "startup_defaults": {
             "gem_statistics_enabled": s.GEM_STATISTICS_ENABLED_DEFAULT,
             "screenshot_visible": s.SCREENSHOT_VISIBLE_DEFAULT,
-            "SMART_CRAFT_ENABLED": s.SMART_CRAFT_ENABLED,
             "detect_level_enabled": getattr(s, "DETECT_LEVEL_ENABLED", True),
             "detect_floor_enabled": getattr(s, "DETECT_FLOOR_ENABLED", True),
             "STAR_CATCHER_ENABLED": s.STAR_CATCHER_ENABLED,
@@ -75,8 +74,6 @@ def settings_defaults():
             "WORKFLOWS_BUSY_RETRY_S": getattr(s, "WORKFLOWS_BUSY_RETRY_S", 10.0),
             "WORKFLOWS_MAX_IF_DEPTH": getattr(s, "WORKFLOWS_MAX_IF_DEPTH", 3),
             "WORKFLOWS_LOG_LEVEL": getattr(s, "WORKFLOWS_LOG_LEVEL", "FULL"),
-            "WORKFLOWS_LOG_LEVEL_STEP": getattr(s, "WORKFLOWS_LOG_LEVEL_STEP", "FULL"),
-            "WORKFLOWS_LOG_LEVEL_BUSY": getattr(s, "WORKFLOWS_LOG_LEVEL_BUSY", "FULL"),
         },
         "running_detection": {
             "RUNNING_ROI": list(s.RUNNING_ROI),
@@ -93,7 +90,6 @@ def settings_defaults():
             "FREEBIES_TAP_JITTER_PX": s.FREEBIES_TAP_JITTER_PX,
             "FREEBIES_DIAMONDS_PER_CLAIM": s.FREEBIES_DIAMONDS_PER_CLAIM,
             "FREEBIES_LOG_LEVEL": s.FREEBIES_LOG_LEVEL,
-            "FREEBIES_LOG_LEVEL_CLAIMED": s.FREEBIES_LOG_LEVEL_CLAIMED,
             "FREEBIES_CLOSE_ROI": list(s.FREEBIES_CLOSE_ROI),
             "FREEBIES_CLOSE_TEMPLATE": s.FREEBIES_CLOSE_TEMPLATE,
             "FREEBIES_POST_CLAIM_DELAY_S": s.FREEBIES_POST_CLAIM_DELAY_S,
@@ -104,7 +100,6 @@ def settings_defaults():
             "FOUNDERS_DETECT_ROI": list(s.FOUNDERS_DETECT_ROI),
             "FOUNDERS_TAP_JITTER_PX": s.FOUNDERS_TAP_JITTER_PX,
             "FOUNDERS_LOG_LEVEL": s.FOUNDERS_LOG_LEVEL,
-            "FOUNDERS_LOG_LEVEL_CLICK": s.FOUNDERS_LOG_LEVEL_CLICK,
         },
         "bombs": {},   # generated from config/registry.py below (keeps the section position)
         "flight_recorder": {
@@ -139,7 +134,6 @@ def settings_defaults():
         },
         "items": {
             "ITEMS_ENABLED": s.ITEMS_ENABLED,
-            "ITEMS_CHECK_INTERVAL_S": s.ITEMS_CHECK_INTERVAL_S,
             "ITEMS_KEEP_RUNNING": s.ITEMS_KEEP_RUNNING,
             "ITEMS_RESERVE": s.ITEMS_RESERVE,
             "ITEMS_STRAWBERRIES_WHEN_UNCAPPED": s.ITEMS_STRAWBERRIES_WHEN_UNCAPPED,
@@ -151,41 +145,6 @@ def settings_defaults():
             "ITEMS_SKILL_TREE": s.ITEMS_SKILL_TREE,
             "ITEMS_SKILL_TREE_INTERVAL_S": s.ITEMS_SKILL_TREE_INTERVAL_S,
             "ITEMS_SKILL_TREE_DRY_RUN": s.ITEMS_SKILL_TREE_DRY_RUN,
-        },
-        "smart_craft": {
-            "SMART_CRAFT_INTERVAL_S": s.SMART_CRAFT_INTERVAL_S,
-            "SMART_CRAFT_BUSY_RETRY_S": s.SMART_CRAFT_BUSY_RETRY_S,
-            "SMART_CRAFT_BUY_UPGRADES": s.SMART_CRAFT_BUY_UPGRADES,
-            "SMART_CRAFT_BUY_GOLD_UPGRADES": s.SMART_CRAFT_BUY_GOLD_UPGRADES,
-            "SMART_CRAFT_MAX_BUYS": s.SMART_CRAFT_MAX_BUYS,
-            "SMART_CRAFT_MAX_ROUNDS": s.SMART_CRAFT_MAX_ROUNDS,
-            "SMART_CRAFT_USE_5X": s.SMART_CRAFT_USE_5X,
-            "SMART_CRAFT_CRAFT_TARGET": s.SMART_CRAFT_CRAFT_TARGET,
-            "SMART_CRAFT_WORKSHOP": s.SMART_CRAFT_WORKSHOP,
-            "SMART_CRAFT_YIELD": s.SMART_CRAFT_YIELD,
-            "SMART_CRAFT_YIELD_PRIORITY": s.SMART_CRAFT_YIELD_PRIORITY,
-            "SMART_CRAFT_YIELD_MIN_WAIT_S": s.SMART_CRAFT_YIELD_MIN_WAIT_S,
-            "SMART_CRAFT_FLOOR_TRIPS": s.SMART_CRAFT_FLOOR_TRIPS,
-            "SMART_CRAFT_FLOOR_TRIP_S": s.SMART_CRAFT_FLOOR_TRIP_S,
-            "FLOOR_AUTO_GUARD": s.FLOOR_AUTO_GUARD,
-            "FLOOR_AUTO_CHECK_INTERVAL_S": s.FLOOR_AUTO_CHECK_INTERVAL_S,
-            "SMART_CRAFT_SELL_SURPLUS_ORE": s.SMART_CRAFT_SELL_SURPLUS_ORE,
-            "SMART_CRAFT_MAX_PRESSES_PER_BAR": s.SMART_CRAFT_MAX_PRESSES_PER_BAR,
-            "SMART_CRAFT_MAX_BATCH": s.SMART_CRAFT_MAX_BATCH,
-            "SMART_CRAFT_MAX_SCROLL_PAGES": s.SMART_CRAFT_MAX_SCROLL_PAGES,
-            "SMART_CRAFT_SCROLL_PX": s.SMART_CRAFT_SCROLL_PX,
-            "SMART_CRAFT_SCROLL_MS": s.SMART_CRAFT_SCROLL_MS,
-            "SMART_CRAFT_UI_DELAY_S": s.SMART_CRAFT_UI_DELAY_S,
-            "SMART_CRAFT_SCROLL_SETTLE_S": s.SMART_CRAFT_SCROLL_SETTLE_S,
-            "SMART_CRAFT_CRAFT_TAP_GAP_S": s.SMART_CRAFT_CRAFT_TAP_GAP_S,
-            "SMART_CRAFT_TIMING_SCALE": s.SMART_CRAFT_TIMING_SCALE,
-            "SMART_CRAFT_TIMING_LOG": s.SMART_CRAFT_TIMING_LOG,
-            "SMART_CRAFT_LIST_ROI": list(s.SMART_CRAFT_LIST_ROI),
-            "SMART_CRAFT_ICON_THRESHOLD": s.SMART_CRAFT_ICON_THRESHOLD,
-            "SMART_CRAFT_BUTTON_THRESHOLD": s.SMART_CRAFT_BUTTON_THRESHOLD,
-            "SMART_CRAFT_GLYPH_MAX_RATIO": s.SMART_CRAFT_GLYPH_MAX_RATIO,
-            "SMART_CRAFT_TAP_JITTER_PX": s.SMART_CRAFT_TAP_JITTER_PX,
-            "SMART_CRAFT_LOG_LEVEL": s.SMART_CRAFT_LOG_LEVEL,
         },
         "lootbug": {
             "LOOTBUG_DETECT_ROI": list(s.LOOTBUG_DETECT_ROI),
@@ -204,10 +163,6 @@ def settings_defaults():
             "LOOTBUG_BANK_ROI": list(s.LOOTBUG_BANK_ROI),
             "LOOTBUG_BANK_THRESHOLD": s.LOOTBUG_BANK_THRESHOLD,
             "LOOTBUG_LOG_LEVEL": s.LOOTBUG_LOG_LEVEL,
-            "LOOTBUG_LOG_LEVEL_DETECT": s.LOOTBUG_LOG_LEVEL_DETECT,
-            "LOOTBUG_LOG_LEVEL_CLICK": s.LOOTBUG_LOG_LEVEL_CLICK,
-            "LOOTBUG_LOG_LEVEL_BUSY": s.LOOTBUG_LOG_LEVEL_BUSY,
-            "LOOTBUG_LOG_LEVEL_BONUS": getattr(s, "LOOTBUG_LOG_LEVEL_BONUS", "FULL"),
         },
         "screenshot_viewer": {
             "SCREENSHOT_VIEWER_FILES": getattr(s, "SCREENSHOT_VIEWER_FILES", ["star_stream_scr.png", "wf_scr.png"]),
@@ -302,9 +257,21 @@ def settings_schema():
     return jsonify(registry.schema())
 
 
+@config_bp.route("/api/config/layout", methods=["GET"])
+def settings_layout():
+    """Settings tab layout: the tiers shown by default and the short Tuning list;
+    everything else is under the Advanced fold."""
+    return jsonify(registry.layout())
+
+
 def _log_ignored_strategy():
     """A settings body carried a strategy section: the store is the Strategy
-    card's only (review follow-up 3, CR F5). Never raises."""
+    card's only (review follow-up 3, CR F5). Never raises.
+
+    The settings routes are GET /api/config/settings (read) and POST
+    /api/config/settings/patch (merge). The full-replace POST is gone
+    (docs/SIMPLIFY_PLAN.md S4): its body became the whole file, so a partial
+    body wiped every other saved setting (2026-12-10)."""
     try:
         from core.file_logger import bot_log
         bot_log("[STRATEGY] settings save: strategy section in the request ignored "
@@ -335,44 +302,6 @@ def _translate_legacy_patch(patch):
             new_section, new_key = MOVED.get((section, key), (section, key))
             translated.setdefault(new_section, {})[new_key] = value
     return translated
-
-
-@config_bp.route("/api/config/settings", methods=["POST"])
-def settings_save():
-    """Replace user_settings.json with the posted document (nothing is applied live;
-    the dashboard form uses /api/config/settings/patch).
-
-    The strategy section always comes from the store, never from the request,
-    so these routes cannot become a second way to arm prestige without
-    `_commit`'s confirmation (review follow-up 3, CR F5): a posted section is
-    ignored and the stored one is kept. An unreadable current file aborts
-    without writing, and once the bot has initialized the store a document
-    without a section gets the deep/never one instead of none (review
-    follow-up 2, Muse M2 / CR F4)."""
-    try:
-        data = _drop_posted_strategy(request.json)
-        data = normalize_user_settings(data)
-        with _settings_file_lock, document_lock():
-            from config import strategies as strategy_schema
-            from config.user_overrides import load_strategy_section
-            from features.policy import strategy as policy
-            try:
-                kept = load_strategy_section(BASE_DIR)
-            except (OSError, ValueError) as exc:
-                raise RuntimeError(
-                    f"settings: cannot read the current strategy store "
-                    f"({type(exc).__name__}: {exc}); nothing was written")
-            if kept:
-                data["strategy"] = kept[0]
-            elif policy.store_initialized():
-                data["strategy"] = dict(strategy_schema.EMPTY_SECTION)
-            atomic_write_json(_settings_path(), data)
-        _push_log("[CONFIG] Settings saved - Restart the bot to apply")
-        return jsonify({"ok": True, "apply": "restart"})
-    except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 # ============ PATCH + LIVE SETTINGS ============
@@ -430,6 +359,17 @@ def patch_settings(patch, source="dashboard"):
         atomic_write_json(_settings_path(), merged)
         for change in live:
             setattr(s, change.pop("name"), change["new"])
+    if any(change["key"] == "EXP_GAIN_TARGET" for change in live):
+        # The target is the Exp Gain rush's switch: mirror the workflow now.
+        try:
+            from features.policy import strategy
+            # While the store is unavailable the bot runs on the conservative
+            # fallback record: mirror it into the runtime entries only, never
+            # into the saved switches (as at startup; review of PR #319).
+            strategy.sync_policy_switches(persist=not strategy.store_unavailable())
+        except Exception as exc:
+            _push_log(f"[CONFIG] could not mirror the Exp Gain rush switch: "
+                      f"{type(exc).__name__}: {exc}")
     if changes:
         # bot.log, not only the dashboard (inv. 5.16): a run review can see when a mode changed.
         from core.file_logger import bot_log
@@ -482,44 +422,6 @@ def settings_live():
         return jsonify({"fields": registry.quick(s)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-
-# ============ FLOOR PRIORITY (kept for scripts; the dashboard uses the patch route) ============
-
-def _floor_priority_setting():
-    """The legacy drop-down's choices and hint. FLOOR_PRIORITY itself was a
-    settings key until phase 6; the choices are the strategy's floor modes now."""
-    from config import strategies
-    return {"choices": strategies.FLOOR_MODE_CHOICES,
-            "hint": "Who decides the floor mode (the Home Strategy card's field)."}
-
-
-@config_bp.route("/api/floor_priority", methods=["GET"])
-def floor_priority_get():
-    """Current floor priority mode and the choices (owner 2026-12-06: a mode drop-down)."""
-    from features.policy import strategy
-    setting = _floor_priority_setting()
-    return jsonify({"mode": strategy.current().floor_mode, "choices": list(setting["choices"]),
-                    "hint": setting["hint"]})
-
-
-@config_bp.route("/api/floor_priority", methods=["POST"])
-def floor_priority_set():
-    """Set the floor mode through the strategy store (phase 2: FLOOR_PRIORITY is
-    no longer read), and keep the old key in sync for a rollback."""
-    try:
-        body = request.get_json(silent=True) or {}
-        mode = str(body.get("mode", "")).strip().lower()
-        choices = _floor_priority_setting()["choices"]
-        if mode not in choices:
-            return jsonify({"ok": False, "error": f"mode must be one of {', '.join(choices)}"}), 400
-        from features.policy import strategy
-        strategy.set_field("floor_mode", mode)
-        return jsonify({"ok": True, "mode": mode, "apply": "live"})
-    except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 # ============ STRATEGY (the Strategy card and its selector) ============
@@ -584,20 +486,44 @@ def _strategy_needs_confirm(result):
                              + (f" at {level}" if rule == "level" else "") + ")"}), 409
 
 
+def _set_sell_mode(strategy, mode, kwargs):
+    """The Sell control: off / surplus / targets. The strategy holds whether
+    the run sells (`buy.sell_surplus`); the setting SELL_MODE holds how
+    (`pass` or `targets`). The setting is saved first: with it wrong the
+    switch would sell by the other rule."""
+    from config import strategies as strategy_schema
+    if mode not in strategy_schema.SELL_MODES:
+        raise ValueError(f"sell.mode: expected one of {', '.join(strategy_schema.SELL_MODES)}")
+    if mode != "off":
+        patch_settings({"selling": {"SELL_MODE": "targets" if mode == "targets" else "pass"}})
+    result = strategy.set_sell(mode != "off", **kwargs)
+    # The payload was built inside the commit; a no-op commit still answers it.
+    return result if result.get("needs_confirm") else strategy.payload()
+
+
 @config_bp.route("/api/strategy/field", methods=["POST"])
 def strategy_field():
     """Save one strategy field on the active preset ({"key", "value", "preset",
-    "confirm"}). `preset` is the active preset the card was showing; a stale
-    edit is refused instead of landing on another preset."""
+    "confirm"}), or one of the three controls (strategies.CONTROL_KEYS; the
+    Chain control also takes "floor"). `preset` is the active preset the card
+    was showing; a stale edit is refused instead of landing on another preset."""
+    from config import strategies as strategy_schema
     from features.policy import strategy
     try:
         body = _strategy_body()
         if body is None:
             return jsonify({"ok": False, "error": "expected a JSON object"}), 400
         confirm, expect = _strategy_confirmation(body)
-        result = strategy.set_field(body.get("key"), body.get("value"),
-                                    preset=body.get("preset"),
-                                    confirm=confirm, expect=expect)
+        key, value = body.get("key"), body.get("value")
+        kwargs = {"preset": body.get("preset"), "confirm": confirm, "expect": expect}
+        if key == strategy_schema.CONTROL_PRESTIGE:
+            result = strategy.set_prestige(value, **kwargs)
+        elif key == strategy_schema.CONTROL_CHAIN:
+            result = strategy.set_chain(value, body.get("floor") or 0, **kwargs)
+        elif key == strategy_schema.CONTROL_SELL:
+            result = _set_sell_mode(strategy, value, kwargs)
+        else:
+            result = strategy.set_field(key, value, **kwargs)
         if result.get("needs_confirm"):
             return _strategy_needs_confirm(result)
         return jsonify({"ok": True, **result})
@@ -658,13 +584,15 @@ def workflows_get():
 
 @config_bp.route("/api/config/workflows/full", methods=["POST"])
 def workflows_save():
-    """Save workflow definitions to user_workflows.json."""
+    """Save the workflows that differ from the shipped ones to user_workflows.json."""
     try:
-        from config.config_workflows import max_if_depth, check_watcher_names
+        from config.config_workflows import max_if_depth, check_watcher_names, saved_form
         data = validate_workflows(request.json, max_if_depth=max_if_depth())
         check_watcher_names(data)
         override_path = BASE_DIR / "config" / "user_workflows.json"
-        atomic_write_json(override_path, data)
+        # Only what differs from the shipped workflows is written, so a shipped
+        # change keeps reaching this install (docs/SIMPLIFY_PLAN.md S7).
+        atomic_write_json(override_path, saved_form(data))
         _push_log("[CONFIG] Workflows saved - Use Reload to apply")
         return jsonify({"ok": True, "apply": "reload"})
     except (TypeError, ValueError, BadRequest, UnsupportedMediaType) as e:

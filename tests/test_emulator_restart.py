@@ -150,7 +150,7 @@ class CheckTests(Base):
         lock.acquire.side_effect = acquire
         self.state.ingame_action_lock = lock
         self.assertEqual(self.m.check_once(), "busy")
-        self.assertIn("emulator_restart", seen[0])              # Smart Craft sees it waiting
+        self.assertIn("emulator_restart", seen[0])              # long lock holders see it waiting
         self.assertEqual(self.state.workflows_waiting, {})
         self.m.restart.assert_not_called()
         lock.release.assert_not_called()

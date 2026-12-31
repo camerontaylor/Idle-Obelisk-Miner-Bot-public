@@ -234,7 +234,7 @@ test('Home runtime line shows what runs now, the next scheduled run and warnings
   h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:0.4,
     workflows:[{slug:'craft',name:'Craft All',running:false,enabled:true,
       triggers:[{every_s:60}],next_remaining:120,next_due_ts:now+120}],
-    smart_craft:{enabled:true,next_check_remaining:300}});
+  });
   let el=h.elements.get('home-runtime');
   assert.equal(el.textContent,'Now: idle · Next: Craft All in 2m00s');
   assert.equal(el.classList.contains('has-warning'),false);
@@ -343,7 +343,7 @@ test('workflow rows show server trigger_text, next timer, hit result and running
   assert.ok(html.indexOf('Queued One')<html.indexOf('Disabled One'));
 });
 
-test('the unified list joins Stars and Smart Craft, sorts active rows first and folds no-trigger rows under On demand',()=>{
+test('the unified list joins Stars, sorts active rows first and folds no-trigger rows under On demand',()=>{
   const {elements,context}=workflowHarness();
   const now=Date.now()/1000;
   const list=[
@@ -356,7 +356,7 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
     {slug:'no_triggers',name:'On Demand Row',trigger_text:'on demand',triggers:[],enabled:false},
   ];
   context.updateWorkflows({workflows:list,star_catcher:{enabled:true,hits_today:212,last_hit_ts:now-40,taps:500,skipped:1,status:'watching'},
-    smart_craft:{enabled:false,interval_s:600,last_hit_ts:now-120,status:'ok: crafted 3',hits_today:4,crafted:10,bought:2}});
+    });
   const active=elements.get('wf-rows').innerHTML;
   assert.match(active,/Running Row/);
   assert.match(active,/Queued Row/);
@@ -368,20 +368,16 @@ test('the unified list joins Stars and Smart Craft, sorts active rows first and 
   assert.ok(active.indexOf('Queued Row')<active.indexOf('Running Row'));
   assert.ok(active.indexOf('Running Row')<active.indexOf('Stars'));
   assert.ok(active.indexOf('Stars')<active.indexOf('Off Row'));
-  assert.ok(active.indexOf('Off Row')<active.indexOf('Smart Craft'));
   assert.match(active,/Stars[\s\S]*on every frame[\s\S]*last tap 40 s ago · 212 today/);
-  assert.match(active,/Smart Craft[\s\S]*every 10 min[\s\S]*last: ok: crafted 3, 2 min ago · 4 today/);
   assert.match(active,/star_catcher_toggle/);
-  assert.match(active,/smart_craft_toggle/);
   assert.match(active,/aria-checked="true"/);                          // Stars on
-  assert.match(active,/aria-checked="false"/);                         // Smart Craft off
   const demand=elements.get('wf-demand');
   assert.equal(demand.hidden,false);
   assert.equal(elements.get('wf-demand-count').textContent,'On demand (1)');
   const folded=elements.get('wf-demand-rows').innerHTML;
   assert.match(folded,/On Demand Row[\s\S]*on demand/);
   assert.ok(!folded.includes('wf_auto:no_triggers'));                  // no switch without triggers
-  context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false},smart_craft:{enabled:false}});
+  context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false}});
   assert.equal(elements.get('wf-demand').hidden,true);
 });
 
@@ -430,7 +426,7 @@ test('workflow list holds the touched row while state arrives and renders the ne
     {slug:'lootbugs',name:'Lootbug Auto',trigger_text:'when a Lootbug is visible',
      triggers:[{watcher:'lootbug_visible'}],enabled:false},
   ];
-  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const features={star_catcher:{enabled:false}};
   h.context.updateWorkflows({workflows:list,...features});
   const rows=h.elements.get('wf-rows'), first=rows.innerHTML;
   assert.equal(rows.writes,1);
@@ -454,7 +450,7 @@ test('workflow list holds the touched row while state arrives and renders the ne
 
 test('workflow list hold tracks only list pointers and ends after the last one lifts',()=>{
   const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const features={star_catcher:{enabled:false}};
   const list=[
     {slug:'auto_prestige',name:'Auto Prestige',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
     {slug:'lootbugs',name:'Lootbug Auto',trigger_text:'when a Lootbug is visible',
@@ -484,7 +480,7 @@ test('workflow list hold tracks only list pointers and ends after the last one l
 
 test('pointercancel from a scrolling finger releases the workflow list hold',()=>{
   const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const features={star_catcher:{enabled:false}};
   const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
   h.context.updateWorkflows({workflows:list,...features});
   const rows=h.elements.get('wf-rows'), before=rows.writes;
@@ -500,7 +496,7 @@ test('pointercancel from a scrolling finger releases the workflow list hold',()=
 
 test('a lost pointerup is cleared by the 10 s event-free watchdog',()=>{
   const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const features={star_catcher:{enabled:false}};
   const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
   h.context.updateWorkflows({workflows:list,...features});
   const rows=h.elements.get('wf-rows'), before=rows.writes;
@@ -520,7 +516,7 @@ test('a lost pointerup is cleared by the 10 s event-free watchdog',()=>{
 test('page hidden, window blur and tab change clear stuck workflow list pointers',()=>{
   for(const trigger of ['hidden','blur','view']){
     const h=workflowPointerHarness();
-    const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+    const features={star_catcher:{enabled:false}};
     const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
     h.context.updateWorkflows({workflows:list,...features});
     const rows=h.elements.get('wf-rows'), before=rows.writes;
@@ -543,7 +539,7 @@ test('page hidden, window blur and tab change clear stuck workflow list pointers
 
 test('workflow list order is snapshotted until the view opens or row membership changes',()=>{
   const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false},smart_craft:{enabled:false}};
+  const features={star_catcher:{enabled:false}};
   const make=(alpha,beta)=>[
     {slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:alpha},
     {slug:'beta',name:'Beta',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:beta},
@@ -607,11 +603,11 @@ for slug, wf in W.items():
                  "trigger_text": sb._trigger_text(triggers, says),
                  "enabled": bool(wf.get("enabled_default", False))})
 print(json.dumps(rows))`));
-  assert.ok(rows.length>=30);
+  assert.ok(rows.length>=25);
   const craft=rows.find(row=>row.slug==='craft_and_buy');
   assert.ok(craft && craft.triggers.length>0);
   const {elements,context}=workflowHarness();
-  context.updateWorkflows({workflows:rows,star_catcher:{enabled:false},smart_craft:{enabled:false}});
+  context.updateWorkflows({workflows:rows,star_catcher:{enabled:false}});
   const active=elements.get('wf-rows').innerHTML;
   const demand=elements.get('wf-demand-rows').innerHTML;
   const main=rows.filter(row=>row.triggers.length>0);
@@ -636,9 +632,7 @@ test('workflow, feature and watcher text is escaped before reaching HTML',()=>{
     {slug:'evil"',name:'Name '+evil,description:'Desc '+evil,
      trigger_text:'when '+evil,triggers:[{watcher:'x'}],enabled:true,
      last_hit_ts:now-5,last_hit:'hit '+evil,hits_today:1},
-  ],star_catcher:{enabled:true,hits_today:1,last_hit_ts:now-5,status:evil},
-    smart_craft:{enabled:true,interval_s:60,next_check_remaining:30,last_hit_ts:now-50,
-      status:evil,hits_today:2,crafted:1,bought:1}});
+  ],star_catcher:{enabled:true,hits_today:1,last_hit_ts:now-5,status:evil}});
   for(const html of [elements.get('wf-rows').innerHTML,elements.get('wf-demand-rows').innerHTML]){
     assert.ok(!html.includes('<img'));
     assert.ok(!html.includes('<script'));

@@ -29,9 +29,13 @@ def read_json(path: Path):
         return json.loads(path.read_text(encoding="utf-8"))
 
 
-def atomic_write_json(path: Path, data):
-    # Serialize before touching disk, including rejection of NaN and Infinity.
-    atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+def atomic_write_json(path: Path, data, *, indent=2, sort_keys=False, ensure_ascii=False,
+                      trailing_newline=True, allow_nan=False):
+    # Serialize before touching disk, including rejection of NaN and Infinity
+    # unless a caller keeps json.dump's default (allow_nan=True).
+    payload = json.dumps(data, indent=indent, sort_keys=sort_keys,
+                         ensure_ascii=ensure_ascii, allow_nan=allow_nan)
+    atomic_write_text(path, payload + ("\n" if trailing_newline else ""))
 
 
 def atomic_write_text(path: Path, payload: str):

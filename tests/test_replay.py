@@ -281,7 +281,8 @@ class RecorderSettingsTests(unittest.TestCase):
             with mock.patch.object(api, "BASE_DIR", root), mock.patch.object(api, "_push_log"):
                 client = app.test_client()
                 self.assertFalse(client.get("/api/config/settings").json["flight_recorder"]["FLIGHT_RECORDER_ENABLED"])
-                response = client.post("/api/config/settings", json={"flight_recorder": self.VALUES})
+                response = client.post("/api/config/settings/patch",
+                                       json={"flight_recorder": self.VALUES})
                 self.assertEqual(response.status_code, 200, response.json)
                 self.assertEqual(client.get("/api/config/settings").json["flight_recorder"], self.VALUES)
         runtime = {}

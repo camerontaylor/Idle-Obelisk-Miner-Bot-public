@@ -9,7 +9,6 @@ import re
 from pathlib import PurePosixPath
 
 from config import registry, strategies
-from game.bombs import STOCKED_BOMBS
 
 
 def _error(path, message):
@@ -156,36 +155,6 @@ def _schema(**groups):
     return result
 
 
-def hold_bands(value, path):
-    """TRANSMUTE_HOLD_BANDS: "from:mode,..." (features/policy/hold_bands.py);
-    empty means the legacy TRANSMUTE_HOLD / TRANSMUTE_HOLD_MIN_FLOOR pair."""
-    text(value, path)
-    from features.policy import hold_bands as bands   # pure module, no side effects
-    try:
-        bands.parse(value)
-    except ValueError as exc:
-        _error(path, str(exc))
-
-
-def stock_overrides(value, path):
-    """stocks.excess_overrides: "bomb=count,..." or empty (optional per-bomb
-    excess). Rejects an unknown bomb and a non-numeric count."""
-    text(value, path)
-    for part in str(value).split(","):
-        part = part.strip()
-        if not part:
-            continue
-        name, sep, count = part.partition("=")
-        name = name.strip().lower()
-        if not sep or name not in STOCKED_BOMBS:
-            _error(path, f"{part!r}: expected bomb=count with bomb one of "
-                         f"{', '.join(STOCKED_BOMBS)}")
-        try:
-            number(0, 100000, integer=True)(int(count), path)
-        except ValueError:
-            _error(path, f"{part!r}: the count must be 0 to 100000")
-
-
 def sell_bar_targets(value, path):
     """SELL_BAR_TARGETS: "ore=bars,..." over World 2 ores, or empty
     (features/policy/sell_targets.py)."""
@@ -198,9 +167,29 @@ def sell_bar_targets(value, path):
 
 
 # Registry text settings with a format of their own (default: any string).
-TEXT_RULES = {"TRANSMUTE_HOLD_BANDS": hold_bands,
-              "stocks.excess_overrides": stock_overrides,
-              "SELL_BAR_TARGETS": sell_bar_targets}
+TEXT_RULES = {"SELL_BAR_TARGETS": sell_bar_targets}
+
+
+def tags(*known):
+    """An ordered list of tags from `known`, each at most once (registry kind
+    "tags": STAR_PRIORITY)."""
+    def validate(value, path):
+        problem = tags_problem(value, known)
+        if problem:
+            _error(path, problem)
+    return validate
+
+
+def tags_problem(value, known):
+    """Why `value` is not a list of distinct tags from `known`, or ""."""
+    if not isinstance(value, list) or not all(isinstance(tag, str) for tag in value):
+        return "expected a list of tags"
+    unknown = [tag for tag in value if tag not in known]
+    if unknown:
+        return f"unknown tag {unknown[0]!r}; expected any of {', '.join(known)}"
+    if len(set(value)) != len(value):
+        return "each tag at most once"
+    return ""
 
 
 def rule_for(setting):
@@ -211,6 +200,8 @@ def rule_for(setting):
         return TEXT_RULES.get(setting.key, text)
     if setting.kind == "choice":
         return choice(*setting.choices)
+    if setting.kind == "tags":
+        return tags(*setting.tags)
     return number(setting.min, setting.max, integer=setting.kind == "int")
 
 
@@ -270,7 +261,6 @@ SETTINGS = {
             "ADB_MAX_RETRIES": number(1, integer=True), "ADB_SCAN_PORTS": ports,
             "EMULATOR_GRPC_DISCOVERY_FILE": discovery_file},
     "startup_defaults": {key: boolean for key in (
-        "SMART_CRAFT_ENABLED",
         "workflows_enabled",
         "detect_level_enabled", "detect_floor_enabled", "gem_statistics_enabled", "screenshot_visible",
         "STAR_CATCHER_ENABLED")},
@@ -279,7 +269,7 @@ SETTINGS = {
     "freebies": _schema(N="FREEBIES_POST_OPEN_DELAY_S FREEBIES_POST_CLAIM_DELAY_S",
         I="FREEBIES_SCROLL_ATTEMPTS FREEBIES_SCROLL_TO_TOP_COUNT FREEBIES_TAP_JITTER_PX FREEBIES_DIAMONDS_PER_CLAIM",
         roi="FREEBIES_CLAIM_ROI FREEBIES_CLOSE_ROI",
-        UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL FREEBIES_LOG_LEVEL_CLAIMED",
+        UNIT="FREEBIES_MATCH_THRESHOLD FREEBIES_GAUGE_TRIGGER", LOG="FREEBIES_LOG_LEVEL",
         relative_path="FREEBIES_CLOSE_TEMPLATE"),
     "lootbug": _schema(POS="LOOTBUG_BUY_RETRY_S",
         N="LOOTBUG_POST_CLICK_DELAY_S",
@@ -287,18 +277,17 @@ SETTINGS = {
         roi="LOOTBUG_DETECT_ROI LOOTBUG_BONUS_BUY_ROI LOOTBUG_POPUP_CLOSE_ROI LOOTBUG_BANK_ROI",
         UNIT="LOOTBUG_MATCH_THRESHOLD LOOTBUG_BANK_THRESHOLD",
         relative_path="LOOTBUG_BONUS_BUY_TEMPLATE LOOTBUG_POPUP_CLOSE_TEMPLATE LOOTBUG_BANK_TEMPLATE",
-        LOG="LOOTBUG_LOG_LEVEL LOOTBUG_LOG_LEVEL_DETECT LOOTBUG_LOG_LEVEL_CLICK LOOTBUG_LOG_LEVEL_BUSY LOOTBUG_LOG_LEVEL_BONUS")
+        LOG="LOOTBUG_LOG_LEVEL")
         | {"LOOTBUG_BUY_MAX_ATTEMPTS": number(1, 100, integer=True),
            "LOOTBUG_CLOSE_POPUP": boolean},
     "founders": _schema(I="FOUNDERS_TAP_JITTER_PX", roi="FOUNDERS_DETECT_ROI",
-        LOG="FOUNDERS_LOG_LEVEL FOUNDERS_LOG_LEVEL_CLICK")
+        LOG="FOUNDERS_LOG_LEVEL")
         | {"FOUNDERS_MAX_CLAIMS_PER_CYCLE": number(1, 100, integer=True)},
     "bombs": registry_rules("bombs"),   # generated from config/registry.py
     "account": registry_rules("account"),
     "stocks": registry_rules("stocks"),
     "stars": registry_rules("stars"),
     "prestige": registry_rules("prestige"),
-    "contracts": registry_rules("contracts"),
     "mine_holds": registry_rules("mine_holds"),
     "transmute_hold": registry_rules("transmute_hold"),
     "operation": registry_rules("operation"),
@@ -332,41 +321,13 @@ SETTINGS = {
                  "EMULATOR_INSTANCE": pattern(r"[A-Za-z0-9_]{1,40}"),
                  "EMULATOR_GAME_PACKAGE": pattern(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+"),
                  "EMULATOR_BOOT_TIMEOUT_S": number(60, 900)},
-    "items": {"ITEMS_ENABLED": boolean, "ITEMS_CHECK_INTERVAL_S": number(10, 3600),
+    "items": {"ITEMS_ENABLED": boolean,
               "ITEMS_KEEP_RUNNING": item_list, "ITEMS_RESERVE": number(0, 100000, integer=True),
               "ITEMS_STRAWBERRIES_WHEN_UNCAPPED": boolean, "ITEMS_USE_BLUE_COW": boolean,
               "ITEMS_OPEN_CHESTS": boolean, "ITEMS_OPEN_RELICS": boolean,
               "ITEMS_CHESTS_INTERVAL_S": number(300, 86400),
               "ITEMS_COMBINE_SKILL_BITS": boolean, "ITEMS_SKILL_TREE": boolean,
               "ITEMS_SKILL_TREE_INTERVAL_S": number(300, 86400), "ITEMS_SKILL_TREE_DRY_RUN": boolean},
-    "smart_craft": _schema(POS="SMART_CRAFT_INTERVAL_S SMART_CRAFT_BUSY_RETRY_S",
-        N="SMART_CRAFT_UI_DELAY_S", roi="SMART_CRAFT_LIST_ROI", I="SMART_CRAFT_TAP_JITTER_PX",
-        UNIT="SMART_CRAFT_ICON_THRESHOLD SMART_CRAFT_BUTTON_THRESHOLD", LOG="SMART_CRAFT_LOG_LEVEL")
-        | {"SMART_CRAFT_BUY_UPGRADES": boolean,
-           "SMART_CRAFT_BUY_GOLD_UPGRADES": boolean,
-           "SMART_CRAFT_MAX_BUYS": number(1, 200, integer=True),
-           "SMART_CRAFT_MAX_ROUNDS": number(1, 20, integer=True),
-           "SMART_CRAFT_USE_5X": boolean,
-           "SMART_CRAFT_CRAFT_TARGET": choice("next", "all"),
-           "SMART_CRAFT_WORKSHOP": boolean,
-           "SMART_CRAFT_YIELD": boolean,
-           "SMART_CRAFT_YIELD_PRIORITY": text,
-           "SMART_CRAFT_YIELD_MIN_WAIT_S": number(0, 3600),
-           "SMART_CRAFT_FLOOR_TRIPS": boolean,
-           "SMART_CRAFT_FLOOR_TRIP_S": number(60, 7200),
-           "FLOOR_AUTO_GUARD": boolean,
-           "FLOOR_AUTO_CHECK_INTERVAL_S": number(5, 3600),
-           "SMART_CRAFT_SELL_SURPLUS_ORE": boolean,
-           "SMART_CRAFT_MAX_PRESSES_PER_BAR": number(1, 1000, integer=True),
-           "SMART_CRAFT_MAX_BATCH": number(1, 100, integer=True),
-           "SMART_CRAFT_MAX_SCROLL_PAGES": number(0, 50, integer=True),
-           "SMART_CRAFT_SCROLL_PX": number(50, 1600, integer=True),
-           "SMART_CRAFT_SCROLL_MS": number(100, 5000, integer=True),
-           "SMART_CRAFT_SCROLL_SETTLE_S": number(0, 3),
-           "SMART_CRAFT_CRAFT_TAP_GAP_S": number(0, 2),
-           "SMART_CRAFT_TIMING_SCALE": number(0.1, 2),
-           "SMART_CRAFT_TIMING_LOG": boolean,
-           "SMART_CRAFT_GLYPH_MAX_RATIO": number(0.1, 1)},
     "notices": _schema(N="NOTICES_SCREEN_REUSE_AGE_S NOTICES_POST_CLICK_DELAY_S",
         roi="NOTICES_DETECT_ROI", relative_path="NOTICES_TEMPLATE_GLOB",
         UNIT="NOTICES_MATCH_THRESHOLD", I="NOTICES_TAP_X NOTICES_TAP_Y NOTICES_TAP_JITTER_PX",
@@ -379,7 +340,7 @@ SETTINGS = {
         boolean="DETECT_FLOOR_LEARN", LOG="DETECT_FLOOR_LOG_LEVEL"),
     "workflows": _schema(PERCENT="WF_INTERVAL_VARIANCE_PCT", I="WORKFLOWS_TAP_JITTER_PX",
         N="WORKFLOWS_SCREEN_REUSE_AGE_S", POS="WORKFLOWS_BUSY_RETRY_S",
-        LOG="WORKFLOWS_LOG_LEVEL WORKFLOWS_LOG_LEVEL_STEP WORKFLOWS_LOG_LEVEL_BUSY")
+        LOG="WORKFLOWS_LOG_LEVEL")
         | {"WORKFLOWS_MAX_IF_DEPTH": number(1, 6, integer=True)},
     "screenshot_viewer": {"SCREENSHOT_VIEWER_FILES": filenames},
     "screenshot_capture": {"SCREENSHOT_CAPTURE_ATTEMPTS": number(1, 5, integer=True),
@@ -432,7 +393,9 @@ MATCH = {"template": text, "roi": optional_roi, "threshold": UNIT,
          "optional": boolean, "use_prev_screenshot": boolean, "verify_selected": boolean, "hold_floor_s": number(0, 3600),
          "clicks": optional(number(1, 10000, integer=True)), "click_interval_s": optional(N), **TAP}
 def _resource_min(value, path):
-    """exp_autofire resource_min: "excess" (settings BOMB_EXCESS) or a count."""
+    """exp_autofire resource_min: "excess" (setting stocks.excess) or a count.
+    Retired with the old bomb table: the step ignores it, and it is only
+    still accepted so a saved workflow that carries it keeps validating."""
     if value == "excess" or (isinstance(value, str) and value.strip().isdigit()):
         return
     number(0, 100000, integer=True)(value, path)
@@ -455,6 +418,8 @@ def check_live_settings(value, path):
                 _error(where, f"expected one of {', '.join(map(str, setting.choices))}")
             if setting.kind == "bool" and not isinstance(val, bool):
                 _error(where, "expected true or false")
+            if setting.kind == "tags" and tags_problem(val, setting.tags):
+                _error(where, tags_problem(val, setting.tags))
             if setting.kind in ("int", "float"):
                 if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
                     _error(where, "expected a number")
@@ -477,24 +442,14 @@ STEPS = {
               "area": optional_roi, "duration_ms": optional(number(1, integer=True)),
               "distance_px": optional(number(1, integer=True)), **REPEAT, **SETTLE},
     "click_template": {**MATCH, **EXPECT, **SETTLE},
-    "click_rotating": {**MATCH, "rotations": optional(number(1, 3600, integer=True)),
-                       "mask": choice("circle", "none"), "downscale": optional(number(1, integer=True)),
-                       "log_mode": choice("both", "hit_only", "miss_only", "none"), **SETTLE},
     "wait": {"seconds": N},
     "wait_stable": {"roi": optional_roi, "threshold": optional(number(0, 255)),
                     "stable_s": optional(number(0, 60)), "timeout_s": optional(number(0, 600)),
                     "interval_s": optional(number(0.02, 10)), "required": boolean},
     "defer": {"seconds": POS},
     "use_items": {"items": item_list, "reserve": optional(number(0, 100000, integer=True)),
-                  "cooldown_key": text, "ignore_items_enabled": boolean, "ignore_throttle": boolean},
-    "item_cooldown": {"key": text, "seconds": POS},
-    "read_number": {"roi": roi, "key": text, "expect": choice("store", "increased", "changed"),
-                    "optional": boolean, "use_prev_screenshot": boolean},
-    "rainbow_check": {"roi": roi, "sat_min": optional(number(0, 255, integer=True)),
-        "val_min": optional(number(0, 255, integer=True)), "min_sat_pixels": optional(I),
-        "min_hue_buckets": optional(number(1, 180, integer=True)),
-        "min_pixels_per_bucket": optional(I), "hue_buckets": optional(number(1, 180, integer=True)),
-        "min_hue_entropy": optional(N), "optional": boolean, "use_prev_screenshot": boolean},
+                  "cooldown_key": text,   # no effect since the item_cooldown step went (S7); saved steps keep loading
+                  "ignore_items_enabled": boolean, "ignore_throttle": boolean},
     "call_workflow": {"target": text},
     "trigger_workflow": {"target": text, "priority": optional(choice("normal", "urgent")),
                          "expires_s": optional(number(1, 86400))},
@@ -514,7 +469,9 @@ STEPS = {
     "arch_apply": {"optional": boolean, "accrual": optional(boolean)},
     "arch_crosshairs": {"minutes": optional(number(0.5, 15))},
     "arch_crosshairs_fast": {"minutes": optional(number(0.5, 15))},
-    "star_levels": {"min_read_s": optional(number(60, 86400)), "max_read_s": optional(number(60, 86400))},
+    "items_cycle": {},
+    "star_levels": {"min_read_s": optional(number(60, 86400)), "max_read_s": optional(number(60, 86400)),
+                    "caps_read_s": optional(number(0, 86400))},
     "read_currency_panel": {"tabs": text, "optional": boolean, "max_age_s": optional(number(0, 86400))},
     "prestige_check": {"min_level": optional(number(20, 999, integer=True)), "ratio": optional(N),
                        "min_run_s": optional(N), "min_stall_s": optional(N), "max_stall_s": optional(POS),
@@ -549,8 +506,6 @@ STEPS = {
     "sell_surplus": {},
     "exp_gain": {},
     "read_upgrade_rows": {"frames": optional(number(1, 10, integer=True)), "label": optional(text)},
-    "hold_and_wiggle": {"roi": roi, "duration_s": optional(POS),
-        "step_ms": optional(number(30, integer=True)), "max_step_px": optional(number(10, integer=True))},
     "if": {"on_missing_template": choice("false", "fail_wf"),
            "branches": lambda v, p: None, "else_steps": lambda v, p: None},
 }
@@ -590,17 +545,24 @@ WF = {"name": text, "description": text, "order": number(-100000, integer=True),
 # so validation does not import the engine, tests/test_workflow_engine.py
 # checks both lists are equal).
 CONDITION_LEAF_KINDS = ("template_visible", "template_not_visible", "level_eq", "level_gte",
-    "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed", "star_floor_active",
-    "star_floor_inactive", "target_active", "target_inactive", "target_farming", "target_farming_w2", "target_collecting",
-    "floor_free", "delve_on", "delve_active", "bomb_count_gt", "upgrades_buy_on", "upgrades_buy_off",
+    "level_lte", "floor_eq", "floor_gte", "floor_lte", "last_step_ok", "last_step_failed",
+    "target_farming", "delve_active", "bomb_count_gt",
     "buy_action_none", "buy_action_pickaxe", "buy_action_exp_gain", "buy_action_buy_all",
-    "exp_gain_pending", "exp_bomb_gate_unmet", "w2_rows_unread", "exp_gain_rush", "buy_all_spent", "sell_surplus_on", "sell_targets_on", "contract_follow_on", "prestige_transmuter_on",
+    "exp_gain_rush", "sell_surplus_on", "sell_targets_on", "prestige_transmuter_on",
     "pets_mode", "contract_plan_deep", "contract_plan_fight")
+# Removed with docs/SIMPLIFY_PLAN.md S7: no shipped workflow used them. A saved
+# workflow that names one still validates; the engine answers "never true" and
+# config_workflows.load_workflow_definitions warns. The editor does not offer them.
+RETIRED_CONDITION_KINDS = ("star_floor_active", "star_floor_inactive", "target_active",
+    "target_inactive", "target_farming_w2", "target_collecting", "floor_free", "delve_on",
+    "upgrades_buy_on", "upgrades_buy_off", "exp_gain_pending", "exp_bomb_gate_unmet",
+    "w2_rows_unread", "buy_all_spent", "contract_follow_on")
 CONDITION_COMBINATORS = ("all", "any", "not")
 MAX_CONDITION_DEPTH = 6          # combinator nesting (features/workflows.py has the same bound)
 MAX_IF_DEPTH = 3                 # default of settings.WORKFLOWS_MAX_IF_DEPTH
-CONDITION = {"kind": choice(*CONDITION_LEAF_KINDS), "template": text,
-    "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity")),
+CONDITION = {"kind": choice(*CONDITION_LEAF_KINDS, *RETIRED_CONDITION_KINDS), "template": text,
+    "bomb": optional(choice("gem", "cherry", "battery", "d20", "basic", "chain", "exp", "mega", "infinity",
+                            "founders")),
     "roi": optional_roi, "threshold": UNIT,
     # bomb_count_gt also takes "excess" (settings.BOMB_EXCESS without the BOMB_EXCESS_CLEAR switch)
     "value": optional(lambda v, p: None if v == "excess" else number(0, 100000, integer=True)(v, p)),
@@ -631,7 +593,7 @@ def _validate_condition(cond, path, enabled, depth=1):
             _error(f"{path}.condition", "'not' needs one condition object")
         _validate_condition(cond["condition"], f"{path}.condition", enabled, depth + 1)
         return
-    if not isinstance(kind, str) or kind not in CONDITION_LEAF_KINDS:
+    if not isinstance(kind, str) or kind not in CONDITION_LEAF_KINDS + RETIRED_CONDITION_KINDS:
         _error(f"{path}.kind", "expected " + "/".join(CONDITION_LEAF_KINDS + CONDITION_COMBINATORS))
     fields(cond, CONDITION, path)
     if enabled:
@@ -692,27 +654,20 @@ def _validate_steps(steps, path, definitions, depth=0, disabled=False, max_if_de
         step_disabled = disabled or step.get("_disabled", False)
         if not step_disabled:
             for key in {"tap_roi": ("roi",), "tap_xy": ("x", "y"), "tap_while_lit": ("x", "y"),
-                        "rainbow_check": ("roi",), "hold_and_wiggle": ("roi",),
                         "call_workflow": ("target",), "trigger_workflow": ("target",),
                         "use_items": ("items",),
-                        "item_cooldown": ("key",),
-                        "click_template": ("template",), "click_rotating": ("template",)}.get(kind, ()):
+                        "click_template": ("template",)}.get(kind, ()):
                 if step.get(key) is None or step.get(key) == "":
                     _error(f"{sp}.{key}", "required for enabled step")
             if kind in ("call_workflow", "trigger_workflow") and step["target"] not in definitions:
                 _error(f"{sp}.target", "unknown workflow")
-        if kind in ("click_template", "click_rotating") and step.get("template"):
+        if kind == "click_template" and step.get("template"):
             relative_path(step["template"], f"{sp}.template")
         if kind in ("click_template", "tap_xy") and step.get("expect") not in (None, ""):
             _validate_expect(step["expect"], f"{sp}.expect", not step_disabled)
-        if kind in ("click_template", "click_rotating", "tap_xy", "tap_roi", "swipe") \
+        if kind in ("click_template", "tap_xy", "tap_roi", "swipe") \
                 and step.get("settle") not in (None, ""):
             _validate_settle(step["settle"], f"{sp}.settle", not step_disabled)
-        if kind == "rainbow_check":
-            buckets = step.get("hue_buckets") or 12
-            minimum = step.get("min_hue_buckets") if step.get("min_hue_buckets") not in (None, "") else 5
-            if minimum > buckets:
-                _error(f"{sp}.min_hue_buckets", "must not exceed hue_buckets")
         if kind == "if":
             if depth >= max_if_depth:
                 _error(sp, f"if blocks nested deeper than {max_if_depth} levels "

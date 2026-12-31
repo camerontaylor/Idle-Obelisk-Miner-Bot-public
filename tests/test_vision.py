@@ -4,7 +4,7 @@ import unittest
 import cv2
 import numpy as np
 
-from core import rotation_cache, vision
+from core import vision
 
 
 class ColorInputTest(unittest.TestCase):
@@ -25,16 +25,6 @@ class ColorInputTest(unittest.TestCase):
         gray_match = vision.find_template(gray, "game_running.png", roi=(0, 0, 80, 80), threshold=0.8)
         self.assertTrue(bgr_match["found"], bgr_match)
         self.assertEqual(bgr_match, gray_match)
-
-    def test_find_template_rotating_same_score_for_bgr_and_gray(self):
-        bgr, gray = self._images()
-        kwargs = dict(roi=(0, 0, 80, 80), threshold=0.8, rotations=4, early_exit=False,
-                      mask_mode="none", downscale=1)
-        bgr_match = rotation_cache.find_template_rotating(bgr, "game_running.png", **kwargs)
-        gray_match = rotation_cache.find_template_rotating(gray, "game_running.png", **kwargs)
-        self.assertTrue(bgr_match["found"], bgr_match)
-        self.assertEqual(bgr_match["score"], gray_match["score"])
-        self.assertEqual((bgr_match["x"], bgr_match["y"]), (8, 3))
 
 
 if __name__ == "__main__":

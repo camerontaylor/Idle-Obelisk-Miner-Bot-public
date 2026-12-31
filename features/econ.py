@@ -155,10 +155,9 @@ def exp_gain_ready():
 
 def exp_gain_at_least(level):
     """True when this run's Exp Gain reached `level` (0 or less: no gate), or
-    the gate was released. The Exp Bomb's gate names its own level, the
-    strategy's bombs.exp.after_exp_gain, so it no longer follows the buying
-    target EXP_GAIN_TARGET (owner 2026-12-15: hold the Exp Bomb until Exp Gain
-    is bought, so a resource bomb fires first, while Buy All runs every pass)."""
+    the gate was released. It gates buying only (EXP_GAIN_TARGET): the Exp
+    Bomb's own Exp Gain gate went with the old bomb table (PR 5 of
+    docs/COMBO_ROWS_PLAN.md)."""
     try:
         n = int(level or 0)
     except (TypeError, ValueError):
@@ -167,16 +166,6 @@ def exp_gain_at_least(level):
     if n <= 0 or _released:
         return True
     return _exp_gain_level is not None and _exp_gain_level >= n
-
-
-def exp_bomb_gate_unmet():
-    """World 2 reached and this run's Exp Gain not yet known to be at the
-    strategy's bombs.exp.after_exp_gain: Craft + Buy then reads the upgrade
-    rows after buying, the only reading that opens the Exp Bomb's gate while
-    EXP_GAIN_TARGET is 0. World 1 is excluded: the row is often not listed
-    there, and EXP_GAIN_GIVE_UP such scans would release the gate."""
-    from features.policy import strategy
-    return in_world2() and not exp_gain_at_least(strategy.current().bombs.exp.after_exp_gain)
 
 
 def note_floor(floor):
@@ -202,8 +191,8 @@ def deepest_floor():
     _ensure_loaded()
     if getattr(state, "current_floor", None) is not None and not getattr(state, "current_floor_stale", False):
         note_floor(state.current_floor)
-    if getattr(floors, "_max_floor", None):
-        note_floor(floors._max_floor)     # saved with the run (the panel read is memory only)
+    if getattr(floors.S, "_max_floor", None):
+        note_floor(floors.S._max_floor)     # saved with the run (the panel read is memory only)
     return _run_deepest
 
 

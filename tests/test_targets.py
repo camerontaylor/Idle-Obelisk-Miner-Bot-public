@@ -9,6 +9,7 @@ import numpy as np
 
 import config.app_state as state
 from features import floor_auto, floors, ore_map, target_queue, targets, workflows
+from features import floor_panel
 from tests.frame_helpers import isolate_temp
 from tests.target_helpers import make_cfg, queue_patch
 
@@ -125,6 +126,33 @@ class TargetPageTest(unittest.TestCase):
         self.assertFalse(row["lit"])
         self.assertLess(abs(row["buy"][1] - 665), 6)
 
+    def test_build_w3_statue_row(self):
+        # 2026-12-28: Jurassic veins 1.838e6/5.500e6 (read as 5.500e8 from the
+        # narrowest box), Infernite and Blood-Onyx met, Omeletite short, Resinite met
+        tpl = "workflows/targets/statues_gem_icon_tpl.png"
+        img = _img("statues_build_w3_unmet.png")
+        row = targets.read_row(img, tpl, "construct_platinize")
+        self.assertEqual((row["met"], row["buy"], bool(row["lit"])),
+                         ([False, True, True, False, True, False], (708, 800), False))
+        self.assertEqual([float(f"{v:.4g}") for v in targets.read_needs(img, row, "construct_platinize")],
+                         [5.5e6, 95e12, 65e12, 25e12, 10e12, 4000.0])
+
+    def test_statue_list_scrolls_from_the_top_to_the_build_panel(self):
+        tpl = "workflows/targets/statues_gem_icon_tpl.png"
+        panel = _img("statues_build_w3_unmet.png")
+        blank, top = panel.copy(), panel.copy()
+        blank[690:940, 60:840] = 0                 # scrolled, no panel in view
+        top[690:940, 60:840] = 0
+        top[104:1360, 886:900] = 0
+        top[105:549, 886:900] = 90                 # the thumb at the top of the list
+        for start, want in ((panel, []), (blank, ["down", "up", "up"])):
+            frames, drags = [top, blank, panel], []
+            with mock.patch.object(targets, "scroll", side_effect=lambda d, **k: drags.append(d)):
+                img, missing = targets._list_view(lambda: frames.pop(0) if len(frames) > 1 else frames[0],
+                                                  lambda s: None, start, tpl, "construct_platinize")
+            self.assertEqual((missing, drags), ("", want))
+            self.assertIs(img, panel)
+
     def test_restore_skips_a_disabled_step(self):
         # 2026-12-11: the Jungle step was switched off while armed; a restart must not
         # restore its floor hold (now with the Platinize step, which is buy-only and
@@ -225,8 +253,32 @@ class TargetPageTest(unittest.TestCase):
         self.assertEqual(check(itertools.chain(itertools.repeat(blank, 11), [None])),
                          ("Buy tapped, no frame to confirm the row is gone", 0))
 
+    def test_a_lit_buy_counts_when_the_panel_asks_for_the_next_amounts(self):
+        """CodeRabbit, PR #279: with resources for two statues Buy stays lit after
+        a build; it went uncounted and the next check built again."""
+        first, second = _img("statues_build_w3_unmet.png"), _img("statues_platinize_1_unmet.png")
+        row = {"cy": 665, "lit": True, "buy": (708, 591)}
+
+        def check(needs_after):
+            bought = mock.Mock(return_value=1)
+            reads = {id(first): [5.0, 7.0, None], id(second): needs_after}
+            with mock.patch.object(targets, "read_row", return_value=row), \
+                    mock.patch.object(targets, "read_needs", side_effect=lambda im, r, pg: reads[id(im)]), \
+                    mock.patch.object(targets, "_open_page", return_value=first), \
+                    mock.patch.object(targets, "_close_page"), mock.patch.object(targets, "_save_crop"), \
+                    mock.patch.object(targets, "_note_needs"), \
+                    mock.patch.object(targets, "buy_armed", return_value=False), \
+                    mock.patch.object(targets, "_add_bought", bought):
+                r = targets.check_page(lambda: second, lambda *a: None, lambda s: None, lambda m: None,
+                                       make_cfg(page="construct_platinize", name="g", row_template=TPL))
+            return r[0], bought.call_count
+
+        self.assertEqual(check([5.0, 9.0, None]), ("bought", 1))             # the next statue's cost
+        self.assertEqual(check([5.0, 7.0, 3.0]), ("Buy tapped, no visible change", 0))
+        self.assertEqual(check([None, None, 3.0]), ("Buy tapped, no visible change", 0))   # nothing read twice
+
     def test_lit_buy(self):
-        pickaxe = cv2.imread(str(DATA.parent / "smart_craft/upgrades_pickaxe_free.png"))
+        pickaxe = cv2.imread(str(DATA / "upgrades_pickaxe_free.png"))
         self.assertTrue(targets.buy_lit(pickaxe, 752, 400))
         self.assertFalse(targets.buy_lit(_img("workshop_page.png"), 770, 413))
 
@@ -236,14 +288,14 @@ class TargetPageTest(unittest.TestCase):
         self.assertTrue(floors._found(gray, targets.TILES["workshop"], targets.TILE_ROI, 0.85)["found"])
 
     def test_panel_current_floor(self):
-        self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_29.png")), 29)
-        self.assertEqual(floors.panel_current_floor(_img("floor_panel_on_9.png")), 9)
+        self.assertEqual(floor_panel.panel_current_floor(_img("floor_panel_on_29.png")), 29)
+        self.assertEqual(floor_panel.panel_current_floor(_img("floor_panel_on_9.png")), 9)
 
     def test_panel_world(self):
-        self.assertEqual(floors.panel_world(_img("floor_panel_on_29.png")), 1)
-        self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_current_44.png")), 2)
-        self.assertEqual(floors.panel_world(_floor_img("floor_panel_world2_locked.png")), 2)
-        self.assertIsNone(floors.panel_world(_img("main_menu.png")))
+        self.assertEqual(floor_panel.panel_world(_img("floor_panel_on_29.png")), 1)
+        self.assertEqual(floor_panel.panel_world(_floor_img("floor_panel_world2_current_44.png")), 2)
+        self.assertEqual(floor_panel.panel_world(_floor_img("floor_panel_world2_locked.png")), 2)
+        self.assertIsNone(floor_panel.panel_world(_img("main_menu.png")))
 
 class MoveToWorldTests(unittest.TestCase):
     """move_to waits for the *requested* world tab (review 2026-12-14): on the
@@ -279,18 +331,18 @@ class MoveToWorldTests(unittest.TestCase):
         mine = _floor_img("mine_deepest_floor.png")
         result, taps = self.run_move(73, [world3] * 3 + [mine] * 3)
         self.assertEqual(result, "moved to floor 73 (was None)")
-        self.assertIn(floors.WORLD3_TAB, taps)
-        self.assertIn(floors.floor_button(1), taps)
+        self.assertIn(floor_panel.WORLD3_TAB, taps)
+        self.assertIn(floor_panel.floor_button(1), taps)
 
     def test_world3_panel_reads(self):
         world3 = _floor_img("floor_panel_world3_73_74.png")
         world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
-        self.assertEqual(floors.panel_world(world3), 3)
-        self.assertEqual(floors.panel_max_floor(world3), 74)      # was 86 ("42 per world")
-        self.assertIsNone(floors.panel_current_floor(world3))     # the miner is on 55
-        self.assertEqual((floors.panel_world(world2), floors.panel_current_floor(world2),
-                          floors.panel_max_floor(world2)), (2, 55, 72))
-        self.assertEqual([floors.tab_open(world2, w) for w in (1, 2, 3, 4)], [True, True, True, False])
+        self.assertEqual(floor_panel.panel_world(world3), 3)
+        self.assertEqual(floor_panel.panel_max_floor(world3), 74)      # was 86 ("42 per world")
+        self.assertIsNone(floor_panel.panel_current_floor(world3))     # the miner is on 55
+        self.assertEqual((floor_panel.panel_world(world2), floor_panel.panel_current_floor(world2),
+                          floor_panel.panel_max_floor(world2)), (2, 55, 72))
+        self.assertEqual([floor_panel.tab_open(world2, w) for w in (1, 2, 3, 4)], [True, True, True, False])
 
     def test_the_deepest_floor_read_follows_a_full_tab_to_the_next_world(self):
         world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
@@ -298,19 +350,19 @@ class MoveToWorldTests(unittest.TestCase):
         mine = _floor_img("mine_deepest_floor.png")
         shots = iter([world3, world3, mine, mine, mine])
         taps = []
-        old = floors._max_floor
+        old = floors.S._max_floor
         try:
-            floors._max_floor = None
+            floors.S._max_floor = None
             with mock.patch.object(floors, "_open_panel", return_value=world2), \
                     mock.patch.object(floors, "_note_panel"), \
                     mock.patch.object(floors, "close_floor_select"):
                 value = floors._read_max_floor(lambda: next(shots, None), lambda *xy: taps.append(xy),
                                                lambda _s: None)
             self.assertEqual(value, 74)
-            self.assertEqual(floors._max_floor, 74)
-            self.assertIn(floors.WORLD3_TAB, taps)
+            self.assertEqual(floors.S._max_floor, 74)
+            self.assertIn(floor_panel.WORLD3_TAB, taps)
         finally:
-            floors._max_floor = old
+            floors.S._max_floor = old
 
     def test_the_sign_read_waits_for_its_own_tab(self):
         # owner 2026-12-20: "Star chasing might be confused with w3 tab": the
@@ -319,18 +371,18 @@ class MoveToWorldTests(unittest.TestCase):
         world2 = _floor_img("floor_panel_world2_current_55_w3_open.png")
         taps = []
         self.assertIsNone(floors._show_tab(lambda: world3, lambda *xy: taps.append(xy), lambda _s: None, 1))
-        self.assertEqual(taps, [floors.WORLD1_TAB, floors.WORLD1_TAB])     # one more tap, then give up
+        self.assertEqual(taps, [floor_panel.WORLD1_TAB, floor_panel.WORLD1_TAB])     # one more tap, then give up
         self.assertIs(floors._show_tab(lambda: world2, lambda *xy: None, lambda _s: None, 2), world2)
-        old = (floors._sign_floors, floors._max_floor)
+        old = (floors.S._sign_floors, floors.S._max_floor)
         try:
-            floors._sign_floors, floors._max_floor = (47, 53), 75
+            floors.S._sign_floors, floors.S._max_floor = (47, 53), 75
             with mock.patch.object(floors, "_open_panel", return_value=world3), \
                     mock.patch.object(floors, "_note_panel"):
                 out = floors._read_sign_panel(lambda: world3, lambda *xy: None, lambda _s: None)
             self.assertEqual(out, (None, 1))
-            self.assertEqual(floors._sign_floors, (47, 53))      # the remembered list stays
+            self.assertEqual(floors.S._sign_floors, (47, 53))      # the remembered list stays
         finally:
-            floors._sign_floors, floors._max_floor = old
+            floors.S._sign_floors, floors.S._max_floor = old
 
     def test_a_locked_target_world_keeps_the_old_wait(self):
         # A locked world draws no floor buttons: the poll runs to the old 0.8 s
@@ -339,7 +391,7 @@ class MoveToWorldTests(unittest.TestCase):
         mine = _floor_img("mine_deepest_floor.png")
         result, taps = self.run_move(50, [locked] * 3 + [mine] * 3)
         self.assertEqual(result, "moved to floor 50 (was None)")
-        self.assertIn(floors.floor_button(50 - floors.WORLD1_LAST), taps)
+        self.assertIn(floor_panel.floor_button(50 - floors.WORLD1_LAST), taps)
 
 
 class PickaxeOnlyBuyingTest(unittest.TestCase):
@@ -431,13 +483,13 @@ class TargetFlowTest(unittest.TestCase):
         logs, moves = [], []
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                 mock.patch.object(targets, "move_to", side_effect=lambda s, t, sl, f: moves.append(f) or f"moved to floor {f}"):
-            floors._max_floor = 31
+            floors.S._max_floor = 31
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
             self.assertIn("climbing", r)
             self.assertEqual(state.target_hold, "t")                 # prestige held already
             self.assertIsNone(state.target_floor)                    # floor Auto still climbs
             self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (False, False))
-            floors._max_floor = 42
+            floors.S._max_floor = 42
             r = targets.tick(lambda: mine, lambda *a: None, lambda s: None, logs.append, self.CFG)
         # Owner 2026-12-19: the LAST missing cost (Cranium) is farmed, not the
         # floor with the most unmet bars (40).
@@ -445,16 +497,12 @@ class TargetFlowTest(unittest.TestCase):
         self.assertEqual(moves, [])                              # the floor actuator moves
         self.assertEqual(state.target_floor, 42)
         self.assertEqual(floor_auto._blocked(), "holding the floor for target_farm")
-        self.assertEqual(workflows._eval_condition({"kind": "floor_free"}, {}, True, "false"), (False, False))
-        self.assertEqual(workflows._eval_condition({"kind": "target_active"}, {}, True, "false"), (True, False))
         self.assertEqual(workflows._eval_condition({"kind": "target_farming"}, {}, True, "false"), (True, False))
-        self.assertEqual(workflows._eval_condition({"kind": "target_farming_w2"}, {}, True, "false"), (False, False))  # floor 42: Buy All
-        self.assertEqual(workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false"), (True, False))  # no buying
 
     def test_next_floor_when_a_cost_is_met(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         mine = _img("mine_bombs_1029.png")
-        floors._max_floor = 42
+        floors.S._max_floor = 42
         page = {"met": [True, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                 mock.patch.object(targets, "move_to", return_value="moved to floor 42"):
@@ -463,7 +511,7 @@ class TargetFlowTest(unittest.TestCase):
 
     def test_climbs_when_the_farm_floor_is_not_reached(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
-        floors._max_floor = 40
+        floors.S._max_floor = 40
         page = {"met": [True, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
@@ -496,7 +544,7 @@ class TargetFlowTest(unittest.TestCase):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [True, False, True, True, False, False], "lit": False, "cy": 469, "buy": (708, 395)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
-                mock.patch.object(floors, "_max_floor", 72):
+                mock.patch.object(floors.S, "_max_floor", 72):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              lambda m: None, cfg)
         self.assertNotIn("waiting", r)
@@ -525,7 +573,7 @@ class TargetFlowTest(unittest.TestCase):
         page = {"met": [None, True, True], "lit": False, "cy": 469, "buy": (770, 550)}   # gems unknown (data)
         with mock.patch.object(targets, "check_page", return_value=("short by the data", page, False)), \
                 mock.patch.object(floors, "target_yield", return_value=""), \
-                mock.patch.object(floors, "_max_floor", 72):
+                mock.patch.object(floors.S, "_max_floor", 72):
             r = targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None,
                              logs.append, cfg)
         self.assertIn("collected (", r)
@@ -606,7 +654,7 @@ class TargetFlowTest(unittest.TestCase):
         cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, True, False], "lit": False, "cy": 469, "buy": (708, 400)}
-        floors._max_floor = 72
+        floors.S._max_floor = 72
         moves, logs = [], []
         try:
             with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
@@ -642,7 +690,7 @@ class TargetFlowTest(unittest.TestCase):
         cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
         page = {"met": [False, False, True], "lit": False, "cy": 469, "buy": (708, 400)}
-        floors._max_floor = 72
+        floors.S._max_floor = 72
         try:
             with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)), \
                     mock.patch.object(targets, "move_to", return_value="moved to floor 19"):
@@ -669,7 +717,7 @@ class TargetFlowTest(unittest.TestCase):
 
     def test_armed_survives_a_restart(self):
         targets._charges.update({"plenty": 1029, "transmuter": 1029})
-        floors._max_floor = 30
+        floors.S._max_floor = 30
         page = {"met": [False, False, False], "lit": False, "cy": 371, "buy": (770, 413)}
         with mock.patch.object(targets, "check_page", return_value=("not affordable yet", page, False)):
             targets.tick(lambda: _img("mine_bombs_1029.png"), lambda *a: None, lambda s: None, lambda m: None, self.CFG)
@@ -850,7 +898,7 @@ class TargetFlowTest(unittest.TestCase):
     CHALLENGE = make_cfg(name="Challenge: mine floor 61", page="challenge", costs=["Macawrock"], min_charges=300)
 
     def test_a_restart_does_not_leave_the_challenge_climbing(self):
-        """2026-12-18: after a restart floors._max_floor is None; the challenge
+        """2026-12-18: after a restart floors.S._max_floor is None; the challenge
         takes the run's deepest floor from econ (floors.sync_max_floor) instead
         of waiting for a climb that star following never makes."""
         import numpy as np
@@ -858,7 +906,7 @@ class TargetFlowTest(unittest.TestCase):
         img = np.zeros((1600, 900, 3), np.uint8)
         saved = getattr(state, "target_floor", None)
         self.addCleanup(lambda: setattr(state, "target_floor", saved))
-        self.assertIsNone(floors._max_floor)
+        self.assertIsNone(floors.S._max_floor)
         with mock.patch.object(floors, "on_mine", return_value=True), \
                 mock.patch.object(challenges, "dot_pixels", return_value=0), \
                 mock.patch.object(targets, "_read_charges",
@@ -886,30 +934,6 @@ class ResearchAfterDeepseaTest(unittest.TestCase):
         self.assertEqual(ore_map.best_floor(["Glacialite", "Twinklestone"]), 48)
 
 
-class FarmBombTest(unittest.TestCase):
-    def test_capped_plenty_takes_over_until_excess_minus_range(self):
-        floors._last_early.clear()
-        floors._applied = None
-        try:
-            with mock.patch.object(floors.s, "BOMB_EXCESS", 1050, create=True), \
-                    mock.patch.object(floors.s, "BOMB_EXCESS_RANGE", 100, create=True):
-                floors._last_early.update(plenty=900, transmuter=800)
-                self.assertEqual(floors.farm_bomb(), "transmuter")
-                floors._last_early["plenty"] = 1340                     # capped
-                self.assertEqual(floors.farm_bomb(), "plenty")
-                floors._applied = "plenty"
-                floors._last_early["plenty"] = 960
-                self.assertEqual(floors.farm_bomb(), "plenty")          # down to 950
-                floors._last_early["plenty"] = 940
-                self.assertEqual(floors.farm_bomb(), "transmuter")
-                floors._applied = "transmuter"
-                floors._last_early.update(plenty=500, transmuter=0)
-                self.assertEqual(floors.farm_bomb(), "plenty")          # Transmuter empty
-        finally:
-            floors._last_early.clear()
-            floors._applied = None
-
-
 class CropPruneTest(unittest.TestCase):
     def test_oldest_crops_go_first_whatever_their_name(self):
         import os
@@ -925,32 +949,6 @@ class CropPruneTest(unittest.TestCase):
             targets._save_crop("Zeta", img, 500, "workshop")
             names = sorted(p.name.split("_")[0] for p in Path(tmp).glob("*.png"))
             self.assertEqual(names, ["Gild", "Zeta"])          # the old Unlock crop went
-
-
-class SavingTest(unittest.TestCase):
-    """targets.saving(): Plenty/Transmuter banked while a target needs them."""
-
-    def test_saving_follows_the_workflow_switch_and_progress(self):
-        from features import targets
-        import config.app_state as st
-        old = getattr(st, "workflows", None)
-        try:
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "_load", return_value={}):
-                st.workflows = {"target_upgrade": {"enabled": False}}
-                self.assertEqual(targets.saving(), "")
-                st.workflows = {"target_upgrade": {"enabled": True}}
-                self.assertIn("saving for", targets.saving())
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    mock.patch.object(targets, "target_done", return_value=True):
-                self.assertEqual(targets.saving(), "")                      # everything bought
-            with mock.patch.object(targets, "armed_name", return_value=""), \
-                    queue_patch(make_cfg(farm=False)):
-                self.assertEqual(targets.saving(), "")                      # buy only: banks nothing
-            with mock.patch.object(targets, "armed_name", return_value="Gild"):
-                self.assertIn("armed", targets.saving())
-        finally:
-            st.workflows = old
 
 
 class WorkflowAutoPersistTest(unittest.TestCase):
@@ -1010,7 +1008,9 @@ class TargetCollectingTest(unittest.TestCase):
 
     def ev(self):
         from features import workflows
-        return workflows._eval_condition({"kind": "target_collecting"}, {}, True, "false")[0]
+        # The buy table's `none` row is this rule since the condition kind went (S7).
+        name = targets.armed_name()
+        return bool(name) and not targets.waiting_nonbar(name)
 
     def test_states(self):
         import time as _t
@@ -1141,7 +1141,7 @@ class BuyOnlyTest(unittest.TestCase):
 
     CFG = make_cfg(name="Plat 1", page="construct_platinize", farm=False, check_every_s=900,
                    costs=["Stone veins", "Tin", "Copper", "Mithril", "Adamant", "gems"],
-                   on_done={"stars": {"STAR_PREFER_ZONE": "deepest"}, "bombs": {"PLENTY_FIRST": "off"}})
+                   on_done={"stars": {"STAR_PRIORITY": ["deepest"]}, "bombs": {"BOMB_EXCESS_CLEAR": True}})
     ROW = {"met": [True, False, True, True, True, False], "lit": False, "cy": 739, "buy": (708, 665)}
 
     def setUp(self):
@@ -1223,7 +1223,7 @@ class BuyOnlyTest(unittest.TestCase):
 
         def patch_settings(p):
             calls.append(p)
-            return {"live": [{"key": "STAR_PREFER_ZONE", "old": "stone_2_7", "new": "deepest"}], "restart": []}
+            return {"live": [{"key": "STAR_PRIORITY", "old": ["stone"], "new": ["deepest"]}], "restart": []}
 
         with mock.patch("web.config_api.patch_settings", side_effect=patch_settings):
             def buy(*a):
@@ -1234,7 +1234,7 @@ class BuyOnlyTest(unittest.TestCase):
                 r = targets.tick(lambda: self.mine, lambda *a: None, lambda s: None, self.logs.append, self.cfg)
             self.assertEqual(r, "done (Plat 1)")
             self.assertEqual(calls, [self.CFG["on_done"]])
-            self.assertIn("on_done applied (STAR_PREFER_ZONE stone_2_7 -> deepest)", self.logs[-1])
+            self.assertIn("on_done applied (STAR_PRIORITY ['stone'] -> ['deepest'])", self.logs[-1])
             self.assertFalse(targets.on_done_pending(self.cfg))
             self.assertEqual(targets.idle_reason(self.cfg), "done (Plat 1)")
             self.assertEqual(targets.tick(lambda: self.mine, None, None, self.logs.append, self.cfg), "done (Plat 1)")
@@ -1263,7 +1263,8 @@ class BuyOnlyTest(unittest.TestCase):
     def test_on_done_validation(self):
         from config.validation import check_live_settings
         check_live_settings(self.CFG["on_done"], "p")
-        for bad in ([], {"stars": {"STAR_PREFER_ZONE": "nope"}}, {"bombs": {"STAR_PREFER_ZONE": "deepest"}},
+        for bad in ([], {"stars": {"STAR_PRIORITY": ["nope"]}}, {"bombs": {"STAR_PRIORITY": ["deepest"]}},
+                    {"stars": {"STAR_PRIORITY": "deepest"}}, {"stars": {"STAR_PRIORITY": ["w1", "w1"]}},
                     {"tapping": {"TAP_HOLD_MS": 5}}, {"stars": {}}, {"stars": {"NOPE": 1}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check_live_settings(bad, "p")
@@ -1388,7 +1389,7 @@ class LastMissingResourceTest(unittest.TestCase):
                 mock.patch.object(targets, "_read_charges",
                                   side_effect=lambda _i: targets._charges.update(plenty=0, transmuter=0)), \
                 mock.patch.object(floors, "target_yield", return_value=""), \
-                mock.patch.object(floors, "_max_floor", 72):
+                mock.patch.object(floors.S, "_max_floor", 72):
             self.assertEqual(targets.vein_farm_floor("Volcano"), 70)
             self.assertEqual(targets.vein_farm_floor("Jungle"), 66)
             try:

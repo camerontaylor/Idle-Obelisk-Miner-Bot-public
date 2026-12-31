@@ -1,6 +1,7 @@
 """The one watch list (features/watch_list.py, PR 3): table values, order,
 shipped trigger names, real-list wiring and the new gating (stars off,
 paused, game off, gap)."""
+from features import floor_view
 import contextlib
 import inspect
 import unittest
@@ -17,17 +18,19 @@ TABLE = {
     "floor_banner": ("features.detect_floor", "offer_frame", 0.0, False),
     "sign_rotation": ("features.floors", "sign_rotation_check", 0.0, True),
     "floor_look": ("features.detect_floor", "floor_look", 1.0, True),
-    "level": ("features.detect_level", "level_detect", 5.0, True),
+    "level": ("features.detect_level", "level_detect", 1.0, True),
+    "hud_balances": ("features.game_data", "hud_detect", 1.0, True),
     "prestige_level": ("features.detect_level", "prestige_level_detect", 5.0, True),
     "star_buff_start": ("features.buff_zone", "star_buff_start_detect", 0.0, True),
     "star_buff_over": ("features.buff_zone", "star_buff_over_detect", 0.0, True),
-    "star_buff_end": ("features.floors", "star_buff_end_detect", 0.0, True),
+    "star_buff_end": ("features.floor_buffs", "star_buff_end_detect", 0.0, True),
     "exp_buff": ("features.buff_zone", "exp_buff_detect", 0.0, True),
     "buff_bomb_recharge": ("features.buff_zone", "recharge_detect", 0.0, True),
     "starburst_buff": ("features.buff_zone", "starburst_detect", 0.0, True),
     "resource_panel": ("features.resource_panel", "log_detect", 0.0, True),
     "buff_zone_capture": ("features.buff_zone", "capture_detect", 1.0, True),
     "drone_pause": ("features.drone_pause", "detect", 2.0, True),
+    "hud_record": ("features.hud_record", "detect", 2.0, True),
     "super_star_log": ("features.catcher", "super_star_detect", 2.0, True),
     "rainbow": ("features.catcher", "rainbow_detect", 2.0, True),
     "galactic_rainbow": ("features.catcher", "galactic_detect", 0.0, True),
@@ -274,6 +277,7 @@ class RealWatchListFrameTest(unittest.TestCase):
         from core import frames, game_state
         from features import (buff_zone, detect_floor, detect_level, floors, founders,
                               freebies, lootbug, stars, workflows)
+        from features import floor_buffs
 
         saved_state = {k: v for k, v in vars(state).items() if not k.startswith("__")}
 
@@ -314,12 +318,12 @@ class RealWatchListFrameTest(unittest.TestCase):
 
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         self.assertTrue(game_state._match(gray)[0]["found"])
-        self.assertTrue(floors.star_buff(gray))
+        self.assertTrue(floor_buffs.star_buff(gray))
         self.assertIsNotNone(floors.hud_sign_crop(img, gray))
 
         with contextlib.ExitStack() as stack:
             tmp = stack.enter_context(tempfile.TemporaryDirectory())
-            stack.enter_context(patch.object(state, "star_floor_active", True, create=True))
+            stack.enter_context(patch.object(state, "floor_applied", floor_view.record("star_park"), create=True))
             for target, name, value in (
                     (s, "TEMP_DIR", Path(tmp)),
                     (state, "game_running", False),
@@ -355,15 +359,15 @@ class RealWatchListFrameTest(unittest.TestCase):
                     (detect_floor, "bot_log", lambda *a, **k: None),
                     (detect_level, "bot_log", lambda *a, **k: None),
                     (buff_zone, "bot_log", lambda *a, **k: None),
-                    (floors, "_parked_floor", 17),
-                    (floors, "_parked_final", False),
-                    (floors, "_hud_sign", {
+                    (state, "floor_star_floor", 17),
+                    (floors.S, "_hud_sign", {
                         "floor": None, "ref": None, "cand": None,
                         "misses": 0, "frame_ts": 0.0, "rotated": False}),
-                    (floors, "_buff_misses", 0),
-                    (floors, "_buff_miss_since", 0.0),
-                    (floors, "_buff_eval_ts", 0.0),
+                    (floors.S, "_buff_misses", 0),
+                    (floors.S, "_buff_miss_since", 0.0),
+                    (floors.S, "_buff_eval_ts", 0.0),
                     (floors, "bot_log", lambda *a, **k: None),
+                    (floor_buffs, "bot_log", lambda *a, **k: None),
                     (freebies, "_gauge_failures", 0),
                     (freebies, "_gauge_fail_log_ts", 0.0),
                     (freebies, "_gauge_full_episode", False),
@@ -385,10 +389,10 @@ class RealWatchListFrameTest(unittest.TestCase):
                 buff_zone.reset()
 
             self.assertTrue(state.game_running)
-            self.assertTrue(floors._hud_sign["ref"] is not None)
-            self.assertFalse(floors._hud_sign["rotated"])
-            self.assertEqual(floors._buff_eval_ts, times[-1])
-            self.assertTrue(state.star_floor_active)
+            self.assertTrue(floors.S._hud_sign["ref"] is not None)
+            self.assertFalse(floors.S._hud_sign["rotated"])
+            self.assertEqual(floors.S._buff_eval_ts, times[-1])
+            self.assertTrue(floor_view.star_active())
             hit_names = {c.args[0] for c in workflows.on_watcher_hit.call_args_list}
             for name in ("lootbug_visible", "founders_crate",
                          "freebie_gauge", "notice_visible"):

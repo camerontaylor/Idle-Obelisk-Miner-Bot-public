@@ -52,7 +52,7 @@ class EconStateTest(unittest.TestCase):
         self.state_file = scratch_state(self)
         econ.reset_after_prestige()
         self.addCleanup(econ.reset_after_prestige)
-        patcher = mock.patch.object(floors, "_max_floor", None)
+        patcher = mock.patch.object(floors.S, "_max_floor", None)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -98,9 +98,9 @@ class EconStateTest(unittest.TestCase):
 
     def test_surplus_is_what_the_previous_pass_reached(self):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
-            floors._max_floor = 44
+            floors.S._max_floor = 44
             self.assertEqual(econ.surplus_for_pass(), [])          # first pass: craft
-            floors._max_floor = 50
+            floors.S._max_floor = 50
             self.assertEqual(econ.surplus_for_pass(), ["Lapis", "Quartz"])
             # Sandcasium kept while Exp Gain is below target
             self.assertNotIn("Sandcasium", econ.surplus_for_pass())
@@ -113,10 +113,10 @@ class EconStateTest(unittest.TestCase):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
             self.assertTrue(econ.exp_gain_ready())
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
-            floors._max_floor = 40
+            floors.S._max_floor = 40
             self.assertFalse(econ.exp_gain_ready())
             self.assertFalse(econ.exp_gain_pending())                # World 1: Buy All
-            floors._max_floor = 43
+            floors.S._max_floor = 43
             self.assertTrue(econ.exp_gain_pending())
             econ.note_exp_gain(23)
             self.assertTrue(econ.exp_gain_pending())
@@ -148,8 +148,8 @@ class EconStateTest(unittest.TestCase):
             self.assertTrue(econ.exp_gain_at_least(24))            # released, not held all run
 
     def test_deepest_floor_follows_exact_floor_readings(self):
-        # the floor panel stops reading the deepest floor after World 1 (floors._max_floor)
-        floors._max_floor = 43
+        # the floor panel stops reading the deepest floor after World 1 (floors.S._max_floor)
+        floors.S._max_floor = 43
         with mock.patch("config.app_state.current_floor", 52, create=True), \
                 mock.patch("config.app_state.current_floor_stale", False, create=True):
             self.assertEqual(econ.deepest_floor(), 52)
@@ -157,14 +157,14 @@ class EconStateTest(unittest.TestCase):
                 mock.patch("config.app_state.current_floor_stale", False, create=True):
             self.assertEqual(econ.deepest_floor(), 52)          # a trip up keeps the deepest
         econ.reset_after_prestige()
-        floors._max_floor = None
+        floors.S._max_floor = None
         with mock.patch("config.app_state.current_floor", 52, create=True), \
                 mock.patch("config.app_state.current_floor_stale", True, create=True):
             self.assertEqual(econ.deepest_floor(), 0)           # stale readings do not count
 
     def test_surplus_with_a_live_floor_reading(self):
         # regression: surplus_for_pass must not hold the lock while deepest_floor() notes a floor
-        floors._max_floor = 43
+        floors.S._max_floor = 43
         with mock.patch("config.app_state.current_floor", 50, create=True), \
                 mock.patch("config.app_state.current_floor_stale", False, create=True):
             self.assertEqual(econ.surplus_for_pass(), [])
@@ -174,12 +174,12 @@ class EconStateTest(unittest.TestCase):
         with mock.patch("features.run_tracker.run_start_ts", return_value=1000.0), \
                 mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
             econ.reset_after_prestige()
-            floors._max_floor = 50
+            floors.S._max_floor = 50
             econ.note_exp_gain(24)
             econ.surplus_for_pass()
             # a restart: memory cleared, the file is read again for the same run
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
-            floors._max_floor = None
+            floors.S._max_floor = None
             self.assertTrue(econ.exp_gain_ready())
             self.assertEqual(econ.exp_gain_level(), 24)
             self.assertEqual(econ.deepest_floor(), 50)
@@ -190,47 +190,29 @@ class EconStateTest(unittest.TestCase):
             econ._exp_gain_level, econ._prev_pass_floor, econ._run_deepest, econ._loaded = None, 0, 0, False
             self.assertIsNone(econ.exp_gain_level())
 
-    def test_the_exp_bomb_gate_is_unmet_in_world2_until_its_level(self):
-        # owner 2026-12-26: the Exp Bomb fired before the Exp Gain upgrades
-        from types import SimpleNamespace
-        from config import strategies
+    def test_the_exp_bomb_gate_condition_is_always_false(self):
+        """The condition kind stays valid for saved workflows and never holds,
+        whatever the floor and the Exp Gain level read this run."""
+        from config import validation
         from features import workflows
 
         def unmet():
             return workflows._eval_condition({"kind": "exp_bomb_gate_unmet"}, {}, True, "false")[0]
 
-        def record(after):
-            return SimpleNamespace(bombs=SimpleNamespace(exp=SimpleNamespace(after_exp_gain=after)))
-        # owner 2026-12-26: the prestige preset's Exp Gain gate is off (its
-        # floor tiers gate instead). `pets` extends prestige without overriding
-        # bombs.exp, so it inherits the gate-off; the independent presets keep
-        # the gate at 24.
-        for name in ("prestige", "pets", "happybot"):
-            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 0, name)
-        for name in ("deep", "platinize", "leveling"):
-            self.assertEqual(strategies.preset(name)["bombs.exp"]["after_exp_gain"], 24, name)
-        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True), \
-                mock.patch("features.policy.strategy.current", return_value=record(24)) as current:
-            floors._max_floor = 42
-            self.assertFalse(unmet())        # World 1: the row may not be listed, no scan
-            floors._max_floor = 43
-            self.assertTrue(unmet())         # not read yet
+        self.assertIn("exp_bomb_gate_unmet", validation.RETIRED_CONDITION_KINDS)
+        with mock.patch.object(s, "EXP_GAIN_TARGET", 0, create=True):
+            for floor in (42, 43, 80):
+                floors.S._max_floor = floor
+                self.assertFalse(unmet(), floor)
             econ.note_exp_gain(23)
-            self.assertTrue(unmet())
-            econ.note_exp_gain(24)
-            self.assertFalse(unmet())        # met: no more scans this run
-            econ.reset_after_prestige()
-            floors._max_floor = 43
-            self.assertTrue(unmet())
-            current.return_value = record(0)
-            self.assertFalse(unmet())        # no gate (Happy-Bot)
+            self.assertFalse(unmet())
 
     def test_exp_gain_rush_from_the_sandcasium_floors(self):
         # owner 2026-12-09 21:45: Craft + Buy every 2 min from floor 49 until the target
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
-            floors._max_floor = 47
+            floors.S._max_floor = 47
             self.assertFalse(econ.exp_gain_rush())
-            floors._max_floor = 49
+            floors.S._max_floor = 49
             self.assertTrue(econ.exp_gain_rush())
             econ.note_exp_gain(24)
             self.assertFalse(econ.exp_gain_rush())
@@ -238,26 +220,6 @@ class EconStateTest(unittest.TestCase):
         wf = W["exp_gain_rush"]
         self.assertEqual(wf["triggers"], [{"every_s": 120, "variance_pct": 0}])
         self.assertEqual(wf["steps"][0]["branches"][0]["steps"][0]["target"], "craft_and_buy")
-
-    def test_world2_craft_buy_every_2_minutes_from_the_first_world2_floor(self):
-        # owner 2026-12-14: "Increase the craft/buy timer to once per 2m when in W2"
-        # Off by default since 2026-12-26: craft_and_buy's own cadence became
-        # 120 s and then 60 s, so this workflow would only duplicate it on
-        # World 2 floors.
-        # The steps stay pinned so re-enabling it from the dashboard still works.
-        from config.config_workflows import WORKFLOWS as W
-        from game.zones import WORLD2_FIRST
-        from features import workflows
-        wf = W["world2_craft_buy"]
-        self.assertFalse(wf["enabled_default"])
-        self.assertEqual(W["craft_and_buy"]["triggers"], [{"every_s": 60}])
-        self.assertEqual(wf["triggers"], [{"every_s": 120, "variance_pct": 0}])
-        branch = wf["steps"][0]["branches"][0]
-        self.assertEqual(branch["condition"], {"kind": "floor_gte", "value": WORLD2_FIRST})
-        self.assertEqual(branch["steps"][0], {"type": "call_workflow", "target": "craft_and_buy"})
-        for floor, due in ((None, False), (42, False), (43, True), (51, True)):
-            with mock.patch("features.detect_floor.known_floor", return_value=floor):
-                self.assertEqual(workflows._cond_floor(branch["condition"], "floor_gte", {})[0], due, floor)
 
     def test_one_record_decides_the_limit_and_the_unlimited_flag(self):
         """A preset switch between the two reads must not combine (CR F9):
@@ -272,7 +234,7 @@ class EconStateTest(unittest.TestCase):
             return dataclasses.replace(base, buy=buy)
 
         with mock.patch.object(strategy, "current", record):
-            floors._max_floor = 50
+            floors.S._max_floor = 50
             econ.note_buy_all()
             econ.note_buy_all()
             econ.note_buy_all()
@@ -283,10 +245,10 @@ class EconStateTest(unittest.TestCase):
     def test_buy_all_passes_limit(self):
         # owner 2026-12-09 21:15: "Set the buy all to 2 passes" (World 2 passes only)
         with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True):
-            floors._max_floor = 30
+            floors.S._max_floor = 30
             econ.note_buy_all()                       # World 1 passes do not count
             self.assertEqual(econ.buy_all_passes(), 0)
-            floors._max_floor = 50
+            floors.S._max_floor = 50
             econ.note_buy_all()
             self.assertFalse(econ.buy_all_spent())
             econ.note_buy_all()
@@ -300,12 +262,12 @@ class EconStateTest(unittest.TestCase):
         # owner 2026-12-10: "I think we skip the later ones" (passes ran on 49-53)
         with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True), \
                 mock.patch.object(s, "STAR_CHASE_FROM_FLOOR", 60, create=True):
-            floors._max_floor = 49
+            floors.S._max_floor = 49
             self.assertFalse(econ.buy_all_spent())     # first pass: at once
             econ.note_buy_all()
-            floors._max_floor = 53
+            floors.S._max_floor = 53
             self.assertTrue(econ.buy_all_spent())      # last pass held back
-            floors._max_floor = 60
+            floors.S._max_floor = 60
             self.assertFalse(econ.buy_all_spent())     # hold floor: last pass
             econ.note_buy_all()
             self.assertTrue(econ.buy_all_spent())
@@ -316,7 +278,7 @@ class EconStateTest(unittest.TestCase):
         with mock.patch.object(s, "BUY_ALL_PASSES", 2, create=True), \
                 mock.patch.object(s, "STAR_CHASE_FROM_FLOOR", 60, create=True), \
                 mock.patch.object(s, "FLOOR_PRIORITY", "pets", create=True):
-            floors._max_floor = 60
+            floors.S._max_floor = 60
             econ.note_buy_all()
             econ.note_buy_all()
             self.assertFalse(econ.buy_all_spent())
@@ -351,7 +313,8 @@ class EconStateTest(unittest.TestCase):
         for mode, want in (("pets", True), ("progression", False)):
             with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
                 self.assertEqual(workflows._cond_pets_mode({}, "pets_mode", None), (want, False))
-                self.assertEqual(floors.active_priority(), "progression")
+                # Both modes climb first ("progression").
+                self.assertEqual((floors.climbs_first(), floors.park_follows()), (True, False))
 
     def test_buy_all_spend_metrics(self):
         from features import metrics, workflows
@@ -367,7 +330,7 @@ class EconStateTest(unittest.TestCase):
 
     def test_gate_released_when_the_row_is_never_found(self):
         with mock.patch.object(s, "EXP_GAIN_TARGET", 24, create=True):
-            floors._max_floor = 50
+            floors.S._max_floor = 50
             for _ in range(econ.EXP_GAIN_GIVE_UP - 1):
                 econ.note_exp_gain(None)
             self.assertTrue(econ.exp_gain_pending())
@@ -521,7 +484,7 @@ class PassiveMaxFloorTest(unittest.TestCase):
         self.addCleanup(econ.reset_after_prestige)
         for name, value in (("_max_floor", None), ("_world1_done", False), ("_climb_logged", False),
                             ("_floor_checked", 0.0)):
-            p = mock.patch.object(floors, name, value)
+            p = mock.patch.object(floors.S, name, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -531,11 +494,11 @@ class PassiveMaxFloorTest(unittest.TestCase):
                 mock.patch("features.metrics.record"):
             econ.note_floor(30)
             self.assertEqual(floors.sync_max_floor(logs.append), 30)
-            self.assertFalse(floors._world1_done)
+            self.assertFalse(floors.S._world1_done)
             econ.note_floor(43)
             econ.note_floor(41)                                   # a contract jump back up: still 43
             self.assertEqual(floors.sync_max_floor(logs.append), 43)
-        self.assertTrue(floors._world1_done)
+        self.assertTrue(floors.S._world1_done)
         self.assertTrue(any("World 1 floor 42 reached" in m for m in logs))
 
     def test_manage_autofire_does_not_open_floor_select(self):

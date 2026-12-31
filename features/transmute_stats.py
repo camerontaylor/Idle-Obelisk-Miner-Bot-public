@@ -37,12 +37,13 @@ from collections import Counter, deque
 import cv2
 import numpy as np
 
+from core.rotate import rotate
 from features import bomb_select, hold_phase, resource_panel, transmute_marks
 
 FIRE_ROI = (605, 1385, 715, 1450)     # the bomb panel's Fire button
 FIRE_IDLE_R, FIRE_DOWN_R = 157, 115   # its mean red, up and pressed (a press shows ~160 ms)
 FIRE_TOL = 15
-TRANSMUTER_SLOT = (681, 1231)         # floors.AF_BOMBS
+TRANSMUTER_SLOT = (681, 1231)         # floor_slot.AF_BOMBS
 
 DARK_ROI = (125, 240, 705, 1000)      # rock field below the Modifiers box, left of the resource panel
 DARK_STEP = 3                         # every third pixel each way
@@ -281,8 +282,7 @@ def path():
 def append(rec, target=None):
     target = target or path()
     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
-    if os.path.exists(target) and os.path.getsize(target) >= MAX_BYTES:
-        os.replace(target, target + ".1")
+    rotate(target, MAX_BYTES, 1)
     with open(target, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec) + "\n")
 

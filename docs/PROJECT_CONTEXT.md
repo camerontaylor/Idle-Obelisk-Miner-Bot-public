@@ -32,16 +32,16 @@ templates; Rainbow Floors are detected using HSV values and hue distribution.
 | `config/config_workflows.py` | Default workflows, logging configuration and loading of local workflow definitions. |
 | `core/adb_helper.py` | ADB discovery, connection, emulator port scanning and reconnection for certain errors; used by screenshot and input helpers. |
 | `core/screen_cache.py`, `game_state.py` | Isolated full-device Android captures, atomic per-slot screenshot files in `temp/`, validated cache and serialized game detection. `core/screenshot.py` uses the same capture pipeline as a compatibility helper. |
-| `core/vision.py`, `rotation_cache.py` | Grayscale image matching, cached rotated templates, masking and downscaled matching. Templates reside in `images/`. |
+| `core/vision.py` | Grayscale image matching, masking and downscaled matching. Templates reside in `images/`. (`rotation_cache.py` went with the `click_rotating` step, 2026-12-31.) |
 | `core/flight_recorder.py`, `replay.py` | Experiment (branch `exp/flight-recorder`): optional in-memory rings of captures, inputs and log lines, incident bundles in `temp/incidents/`, and a frame-source/input-sink seam in `screen_cache`/`tapper` for `tools/replay.py`. See DEVELOPMENT_NOTES.md "Flight recorder & replay". |
 | `core/stuck_guard.py` | Experiment (branch `exp/stuck-guard`): click-loop and stuck detection after AzurLaneAutoScript from named taps, frame signatures, workflow steps and a mine-HUD monitor thread; observe (log + incident bundle) or act (abort the workflow, `ui_nav.back_to_mine`). See RELIABILITY.md "Stuck Guard". |
 | `core/tapper.py`, `scroll.py` | Central click and scroll primitives with configurable timing, coordinate jitter and drag gestures. `INPUT_METHOD` picks the backend below them: `adb` (default) or `grpc`. |
 | `core/poll.py` | Read-only waits on fresh frames (`poll_frames(screen, predicate, timeout_s, step_s, sleep, now)`): a failed capture is skipped, the poll count and the wall clock are bounded by the timeout, so a timeout costs the old fixed sleep. Used by the workflow `settle` field and the menu, floor, auto-fire and purchase waits. See [WORKFLOW_TIMING_AUDIT.md](WORKFLOW_TIMING_AUDIT.md). |
 | `features/rock_frame.py`, `pulse_react.py`, `pulse_record.py` | The reactive Transmuter pulse (`TRANSMUTE_HOLD_PULSE_TIMING` react, from floor `TRANSMUTE_REACT_FROM`, gRPC only): a detector on every pushed frame, a pure decision with a thin loop called from `transmute_hold._pulse_react`, and the record `temp/pulse_react.jsonl`. Falls back to `phase` for 60 s. See TRANSMUTE_REACT_PLAN.md. |
 | `core/emu_grpc.py` | Opt-in Android Studio emulator gRPC client (optional package `grpcio`): discovery-file endpoint and token, loopback only, frames and touches for `SCREENSHOT_CAPTURE_METHOD=grpc` and `INPUT_METHOD=grpc`; blocked by `OBELISK_NO_DEVICE`. See GRPC_MODE.md. |
-| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside Smart Craft, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py`, `autofire.py` and `guards.py` are the phase 3a auto-fire bomb table (shadow only, see "Auto-fire Bomb Table"); `combos.py` is the PR 2 combo-row decision (shadow only, see "Combo Rows (PR 2 shadow)"), `combos_legacy.py` derives those rows from the old settings and preset, and `combo_diffs.py` holds the shared expected-difference predicates; `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); `prestige.py` is the phase 5 prestige table, in shadow of `prestige_check` (the step still decides; phase 5b waits for a prestige run's journal), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
+| `features/` | Workflow operations for Freebies, Lootbugs, Founders and Notices (`check(frame)` watchers and bounded action steps) beside the screen readers, level detection and workflow scheduling; gem statistics with JSON persistence. `features/policy/` is the policy layer of the redesign: `strategy.py` builds one frozen `Strategy` record per call from the strategy store (phase 2; presets in `config/strategies.py`) and answers every "which mode?" question; `facts.py` is the named facts the tables read; `combos.py` is the combo-row decision for the auto-fire bomb, the Transmuter pulse and the suits (see "Combo Rows"); `chain.py`, `drones.py` and `mine_holds.py` are the phase 4c tables that `features/floors.py` actuates (see "Chain, Drone and Mine-hold Tables"); `activities.py` is the phase 4a floor activity claims, applied by `features/actuators/floor.py` in phase 4b (see "Activity Claims and the Floor Actuator"); the phase 5 prestige shadow table `prestige.py` was deleted on 2026-12-30 (docs/SIMPLIFY_PLAN.md S2: the `prestige_check` step, `features/prestige_gate.py` and `features/prestige_hold.py` are the one prestige mechanism), and `buy.py` is the phase 5 buy table that the four `craft_and_buy` `buy_action_*` conditions ask, with today's expression kept as a reverse shadow. |
 | `web/config_api.py`, `state_builder.py`, `security.py` | Configuration/statistics API, dashboard state construction and LAN/origin access checks. |
-| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
+| `config/registry.py` | Declarative settings registry in four tiers (`account`, `stocks`, `stars`, `prestige`, `contracts`, `mine_holds`, `transmute_hold`, `bombs`, `tuning`, `operation`, `star_stream`, `buff_zone`, `resource_panel`): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form (grouped by tier). `config/settings_migration.py` moves the pre-phase-6 keys and retires the strategy-owned ones. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `TUNING` and `DEFAULT_TIERS` are the Settings tab's default view (served by `/api/config/layout`): the Account and Strategy sections and that short list are shown, every other setting is under one closed Advanced fold, and a `TUNING` key is drawn in the list instead of in its own section; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain, drone pause mode, suits and mine holds, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) next to the actuated bomb and the phase 4c answers (`chain_table`, `drone_table`, `suit_table`, `right_table`, `mine_holds`) next to the legacy path's (`legacy_chain`, `legacy_drone`, `legacy_suit`, `legacy_right`). Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4c: the Chain and drone tables live". |
 | `config/registry.py` | Declarative settings registry (`floors`, `bombs`, `arbiter`, `star_stream` sections): generates defaults, validation, API defaults, `/api/config/schema` and the dashboard form. `LIVE_KEYS` names the settings applied without a restart, `QUICK` those on the Home card "Run settings"; `retired` rows stay saved and validated but are set on the Strategy card and hidden from the form. |
 | `features/arbiter.py`, `beliefs.py`, `bomb_policy.py` | Arbiter experiment: one pure decision for floor owner, auto-fire, Chain and drone pause mode, run in shadow beside the legacy code (`temp/decisions.jsonl`); the record also carries the phase 3a bomb table's answer (`table`) and the phase 4a activity claim (`claim`, `claims`) next to the actuated bomb and floor owner. Setting `ARBITER_AUTOFIRE` (default `off`; branch `exp/arbiter-cutover`) lets the auto-fire slot follow the arbiter's legacy-chain answer, not the table. See DEVELOPMENT_NOTES.md "Arbiter experiment", "Phase 3a: the bomb table in shadow" and "Phase 4a: activity claims in shadow". |
@@ -92,8 +92,8 @@ conditions read these values.
   without the action lock; the workflow's `buy_lootbug` step takes a fresh
   workflow frame and uses the Lootbug action helpers for the bounded Buy
   search, fresh-frame verification, optional `LOOTBUG_CLOSE_POPUP`, and
-  `Lootbug/lootbug_free.png` for the Free layout. Smart Craft yields while the
-  workflow waits for the lock.
+  `Lootbug/lootbug_free.png` for the Free layout. A long lock holder yields while
+  the workflow waits for the lock.
   Before Buy, `LOOTBUG_REWARD_*` (section `lootbug_rewards`, live) sets the
   popup's checkbox per gem reward: `ignore` (default), `check` or `uncheck`.
   Each toggle follows a fresh frame; a reward that stays ticked (or whose
@@ -167,12 +167,16 @@ conditions read these values.
   back to the mine: a screen left on the Digsite cannot hold the bot for
   good. A bot workflow that visits the Digsite holds the lock, so it does not
   start the mode. Not checked in game yet.
-- **Star levels** (2026-12-25): workflow "Star Levels" (step `star_levels`,
+- **Star levels** (2026-12-25; since 2026-12-31 a star total on the mine's
+  resource panel is a balance too and can open the page by itself): workflow "Star Levels" (step `star_levels`,
   `features/star_levels.py`) buys a star's next level once its collected stars
   cover the cost. It calculates from the stats export (level, cap), the
   Currencies panel's stars tab (balance, read every 5 to 30 min depending on
-  the income) and `game/star_costs.py`; the Stargazing page is opened only to
-  buy. The page's own numbers decide each tap.
+  the income) and `game/star_costs.py`; the Stargazing page is opened to buy,
+  and every `caps_read_s` (30 min, a step field; 2026-12-31) to read the level
+  cap of every row, because the export has no caps and other sources raise
+  single stars (`zodiac.note_cap`, kept in `temp/star_caps.json`). The page's
+  own numbers decide each tap.
 - **Shared game data** (2026-12-19, `features/game_data.py`): the one reader
   of the latest stats export and of the Currencies panel balances (one
   timestamp per tab), so one grab serves every user: the targets (cost
@@ -183,170 +187,39 @@ conditions read these values.
   HUD gold and gems (read with each level scan), runs the stats export on
   demand (`ensure_export`, step `stats_export` `max_age_s`) and treats every
   read from before the last prestige (`run_tracker.prestiged_at`) as missing.
-- **Smart Craft:** independent worker in `features/smart_craft.py` with its
-  own switch (`smart_craft_toggle`), status tile (verified bars crafted and
-  upgrades bought; last cycle result as tooltip) and countdown. Settings live
-  in the `smart_craft` section (`SMART_CRAFT_*`); `SMART_CRAFT_ENABLED` belongs
-  to **Startup Defaults**. Page navigation polls fresh frames every 0.25 s
-  until the page is recognised (up to 3 x `SMART_CRAFT_UI_DELAY_S`; the Craft
-  page needs a 1x/5x button and no Workshop header). Every Smart Craft tap is
-  logged to the file (TXT). A cycle that only sold ore returns `sold_only`.
-  One cycle holds `state.ingame_action_lock`
-  throughout: open main menu -> Upgrades, scroll from the top through the
-  list and read every row that has a Buy button and a bar cost (bar icon +
-  `have/need`), stopping at the locked "Unlock At Level" section (no further
-  scroll once `unlock_at.png` is visible below every Buy button). Per bar
-  type the target depends on `SMART_CRAFT_CRAFT_TARGET` (bars whose icon is on
-  no Craft page, e.g. not unlocked after a prestige, are skipped for 5 min): `next` (default) =
-  the cheapest need that is not met yet (enough for the next purchase that
-  still lacks this bar; met needs are ignored, since 2026-11-25, so a cheap row
-  waiting for another bar cannot hide a dearer one; the following round
-  crafts for the next one; since 2026-11-25 the Upgrade Pickaxe row, the only
-  row above y 480 with the list at the top, raises its bar's target to its own
-  need, that bar is crafted first, rows are bought top-down so the pickaxe
-  goes first, and a floor trip mines only the pickaxe's ore while it lacks
-  one; rows whose cost reads "Free!" (no cost icon, e.g. pickaxe levels made
-  free by a prestige upgrade) are bought too, in the same top-down order), `all` = the sum of all needs (before 2026-11-24
-  the only mode; it usually turns all ore into bars). Rows with two costs (two bars, or
-  bar + gold per the game wiki) are read up to the next cost icon (bar
-  templates plus `images/smart_craft/coin.png`). Craft page: switch to 5x
-  (`SMART_CRAFT_USE_5X`, `qty_5x.png`; green = active, the game keeps the
-  mode), locate each bar's row (scrolling if needed), press its Craft button in batches
-  (`SMART_CRAFT_MAX_BATCH`, capped by `SMART_CRAFT_MAX_PRESSES_PER_BAR` and by
-  the presses the shown ore covers) and
-  re-read the row after every batch. When the ore no longer covers one 5x
-  press, the rest is crafted in 1x (`qty_1x.png`; the switch counts only if the
-  row's ore cost drops) and 5x is selected again afterwards; in `next` mode
-  only when those 1x presses can still reach the target, otherwise the ore is
-  kept. One batch without
-  progress is retried
-  once (the game occasionally drops a press). Then (`SMART_CRAFT_BUY_UPGRADES`) tap
-  Buy on each affordable bar-cost row (bright button and `have >= need`), up
-  to `SMART_CRAFT_MAX_BUYS`. Buying raises the next level's cost, so the
-  read -> craft -> buy round repeats while purchases happen, up to
-  `SMART_CRAFT_MAX_ROUNDS` (default 3); then the menu is closed. Bars are never sold.
-  Purchase check (2026-11-24): before a Buy tap the row's level box ("5/10"
-  above the right end of the row, `read_level`, x 690-830, about 86 px above
-  the cost icon) is read; after the tap fresh frames are checked every 0.3 s
-  (up to 5). A purchase counts when the level went up or the box appeared
-  (level 0 rows on the Upgrades page have no box). Without a readable level
-  the row check decides (bar/Workshop: the same affordable have/need row is
-  gone; gold: Buy no longer lit or more than 1% of the cost-text pixels changed
-  clearly). An unconfirmed row is skipped for the rest of that page; the
-  other rows are still bought (before, one unconfirmed tap ended the whole
-  buy step).
-  Gold (`SMART_CRAFT_BUY_GOLD_UPGRADES`, default off): in game an upgrade costs
-  either bars or gold. Off, no row with a gold cost is read or bought, so gold
-  stays for drone points. On, after the bar rows of each list page, every
-  gold-cost row with a lit (affordable) Buy button is bought (`read_gold_rows`:
-  coin icon and no bar icon in the row). The gold amount is not parsed; a
-  purchase counts when a fresh frame shows the row no longer affordable or its
-  cost text changed, otherwise buying stops.
-  Yield policy (2026-11-24): Smart Craft pauses at once for the slugs in
-  `SMART_CRAFT_YIELD_PRIORITY` (default `obelisk_fight,auto_prestige,lootbug`);
-  other waiting workflows (bombs) only once they have waited
-  `SMART_CRAFT_YIELD_MIN_WAIT_S` (45 s; first busy attempt in
-  `state.workflows_waiting_since`). Urgent triggered runs
-  (`state.workflows_waiting_urgent`, see Workflows below) count as priority.
-  During a pause every waiting workflow runs.
-  Pausing (`SMART_CRAFT_YIELD`, default on): a cycle holds the action lock for
-  minutes. Auto workflows that find the lock busy are recorded in
-  `state.workflows_waiting` (slug -> time, entries older than 30 s are ignored).
-  Before each page it opens and between bars, Smart Craft checks that list; when
-  a workflow waits, it closes the menu (only if the X is gone afterwards),
-  releases the lock, calls `workflows.retry_waiting_now()` so they run at the
-  next tick, waits until none waits (max 300 s), takes the lock back and
-  reopens its page. Scan results stay in memory, so the cycle continues
-  instead of rescanning. A cancel during the pause ends the cycle without taps.
-  Workshop (`SMART_CRAFT_WORKSHOP`, default on): each round also opens
-  Permanent -> Workshop (`workshop_header.png`) and reads the buyable rows
-  (up to three bar costs, "have/" above "need"; icons grouped per row). Their
-  costs join the Upgrades rows (in `all` mode the crafting target per bar is
-  the sum of both; in `next` mode the cheapest unmet one). Buying keeps the user-chosen priority: regular Upgrades first, then
-  every Workshop row whose costs are all met and whose Buy button is bright,
-  verified on a fresh frame. Workshop upgrades are permanent (survive prestige).
-  Maxed rows (green "Maxed", no Buy) are scrolled past: list scans end only at
-  the locked section, the list end or the page limit, never because one page
-  has no Buy button.
-  Surplus ore (`SMART_CRAFT_SELL_SURPLUS_ORE`, default off): only when the
-  last round bought nothing (so its upgrade scan is current), the Sell page is
-  opened (`sell_all_label.png`). Rows are found by their red Sell button
-  (dark = locked) and identified by colour template matching of the small ore
-  icon (`images/smart_craft/ores/`, best >= 0.8 and 0.15 ahead of the next).
-  Ores of bar types some buyable upgrade costs, and ores without a bar
-  template, are locked; an unrecognised row aborts before selling. Sell All is
-  tapped twice (first tap arms it, verified in game 2026-11-23; a row's own
-  Sell button sells only one ore). The rows locked by the bot are unlocked
-  again; rows the player locked are never touched. A sale counts if a sold
-  row's count box changes. Gold is not spent here.
-  Floor trips (`SMART_CRAFT_FLOOR_TRIPS`, default off): when crafting stopped
-  for lack of ore, the missing ore per bar is estimated and, unless the current
-  floor drops one of those ores, Smart Craft opens Floor Select (HUD button,
-  `images/smart_craft/floors/`), reads the World 1 buttons by colour (fixed
-  two-column grid, 21 rows; red = unlocked, green = current), moves to the lower
-  floor with the best weighted ore share (`FLOOR_ORE_SHARES`: floors 1-20,
-  first floor of a pair 80/20, second 50/50 per the wiki), confirms the new
-  green floor, and switches the floor Auto toggle (below the HUD button, green =
-  on, dark red = off) off. Auto is read before the move, because picking a
-  floor can switch it off by itself. If Auto cannot be read, nothing moves; if
-  it cannot be switched off, it moves back at once and switches Auto on again
-  when it was on. After
-  `SMART_CRAFT_FLOOR_TRIP_S` the next cycle crafts and buys first, then returns
-  to the origin floor and restores Auto. Switching Smart Craft off also returns.
-  The trip is stored in `smart_craft_trip.json` (project root, git-ignored) so
-  a restart still returns. Only World 1 without a scrolled panel is supported;
-  the first live floor change has not been verified yet (a confirmation dialog
-  after the floor tap would abort the trip with "floor change not confirmed"). The in-game **Buy All** button is not used:
-  its first tap only arms it (orange), a second tap buys every affordable
-  upgrade.
-  Recognition (900x1600 portrait, English): `images/smart_craft/bars/*.png`
-  are the large bar icons (Craft output icon = Upgrades cost icon). All bars
-  share one sprite in different colours, so a shape match finds an icon and
-  the mean colour picks the bar; icons farther than 20 from every known
-  colour (dimmed/locked icons, bar types without a template) are ignored.
-  Adding a PNG adds a bar type. Numbers: the game renders text at roughly
-  1/1.8 scale and upscales it, so glyph pixels vary with position. Glyphs are
-  segmented as connected components with a relative brightness threshold
-  (core strokes only, excluding the grey drop shadow), described by 3x5 ink
-  zones and matched against reference variants in
-  `images/smart_craft/digits/<char>_<n>.png`. A glyph is accepted only if its
-  nearest reference is within 0.7 and clearly closer than any other character
-  (`SMART_CRAFT_GLYPH_MAX_RATIO`, default 0.75); unknown glyphs or stray blobs
-  (e.g. "1.2k") make the whole number unreadable, and that row is skipped.
-  Safeguards: Upgrades rows and Craft bar counts must read identically on two
-  consecutive frames (numbers animate after changes); the Craft bar count must
-  equal the Upgrades `have` value before crafting; a batch without progress or
-  with an implausible change (> 50 bars per press) stops crafting; purchases
-  count only if a fresh frame shows the row changed. The game keeps each
-  list's scroll position, so reaching the top starts with one fast 1100 px
-  drag (momentum) and normal drags only confirm it (2026-11-25); the first
-  page of each list is kept per page tile, and a frame matching it at shift 0
-  counts as the top without a confirming drag (2026-11-27). After a drag the
-  list is read once two frames in a row show it standing still
-  (`SMART_CRAFT_SCROLL_SETTLE_S` first). Speed (2026-11-27): a buy pass runs
-  only if the scan (plus the bars just crafted) shows a row it could buy
-  (`buy_candidates`: every bar cost met, or a lit free/gold row) and reads no
-  page below the lowest such row; rounds 2-3 reuse the Workshop scan with
-  refreshed bar counts unless a Workshop row was bought. Waits can be scaled
-  for experiments (`SMART_CRAFT_TIMING_SCALE`, `SMART_CRAFT_CRAFT_TAP_GAP_S`)
-  and measured (`SMART_CRAFT_TIMING_LOG`: per-action times and a summary per
-  cycle). The buy step
-  logs rows whose bar cost is met but whose Buy is dark. List scrolling measures
-  the real content shift (drags overshoot by momentum) from a textured band
-  (two rows, 240 px, then one row) and treats repetitive matches as unknown, ending the scan with the rows read
-  so far. Verified on the emulator (2026-11-22, level 37-42, World 1 with
-  seven bar types; 2026-11-23 offline on saved frames for Topaz, Obsidian,
-  Demonite, VR-Tin and VR-Amethyst, e.g. the Demonite cost of Upgrade
-  Pickaxe). Bar types without a template are invisible to the scan; other worlds, larger numbers with suffixes and other
-  resolutions are not supported yet.
+- **Crafting numbers and the floor Auto guard** (`features/screen_readers.py`,
+  2026-12-30): what is left of the retired crafting worker (owner 2026-12-30,
+  docs/SIMPLIFY_PLAN.md section 6). Two readers:
+  - the pixel-font number reader (`read_text`, `parse_int`): glyphs are
+    segmented as connected components with a relative brightness threshold
+    (core strokes only, excluding the grey drop shadow), described by 3x5 ink
+    zones and matched against reference variants in
+    `images/screen_readers/digits/<char>_<n>.png`. A glyph is accepted only if
+    its nearest reference is within `_GLYPH_MAX_RATIO` (0.75) and clearly
+    closer than any other character; unknown glyphs or stray blobs (e.g.
+    "1.2k") make the whole number unreadable, and the caller skips that row.
+    Used by the Skill Tree reader
+    (`features/skill_tree.py`, skill points) and the Freebies banked counter
+    (`features/freebies.py`).
+  - the floor Auto toggle reader (`floor_auto_state`, `patch_kind`, `auto_kind`):
+    the toggle below the HUD floor button (`images/screen_readers/floors/
+    floor_button.png`) is matched at 0.8 and read by colour (green = on, dark
+    red = off). `features/floor_auto.py` uses it; its settings are
+    `FLOOR_AUTO_GUARD` and `FLOOR_AUTO_CHECK_INTERVAL_S` in the registry's
+    `operation` section.
 - **Level detection** (`features/detect_level.py`): the `level` watcher scans
-  the HUD from each frame-loop Frame every 5 s (digit templates loaded at
+  the HUD from each frame-loop Frame every second (digit templates loaded at
   startup, digit assembly for levels 1-999, filtering of horizontally
   overlapping matches). It is the only level reader and feeds
-  `state.current_level` and `run_tracker.note_level` once per reading; a
+  `state.current_level` with each reading and `run_tracker.note_level` with
+  one every 5 s (the tracker counts readings: three low ones are a prestige); a
   failed read keeps the last good level, which becomes unknown after 120 s.
-  The 60 s XP metrics sample is unchanged. `prestige_level` runs after it on
-  the same Frame and never parses digits. There is no level worker or
+  The 60 s XP metrics sample is unchanged. The `hud_balances` watcher
+  (`game_data.hud_detect`) reads gold, gems and XP every second, in memory only;
+  a value needs two reads that agree. `prestige_level` runs every 5 s and never parses digits: it compares the run's best level
+  with `prestige_gate.early_check_level` (the level rule's `prestige.at_level`,
+  or `prestige.latest_level` when that is higher) and only queues the
+  `auto_prestige` check. There is no level worker or
   screenshot cache; display and manual scan still work.
 - **Floor tracking** (`features/detect_floor.py`, 2026-12-03): publishes
   `state.current_floor` (plus `_source`, `_stale`, `_ts`) without opening
@@ -358,7 +231,7 @@ conditions read these values.
   floor needs a second frame; on the mine at the centre, over menus and the
   Event screen top-left, also for about a second: `BANNER_SITES`), every Floor
   Select read (`floors._read_max_floor`, `_move_to_deepest_sign`,
-  `targets.move_to`, `smart_craft._open_floor_panel` call
+  `targets.move_to` call
   `detect_floor.note_panel` / `note`) and the prestige step (floor 1).
   Between banners, the `floor_look` watcher runs every second and every
   `DETECT_FLOOR_INTERVAL_S` (10 s) compares a hue/saturation histogram of
@@ -390,9 +263,14 @@ conditions read these values.
 - **Workflows:** per-workflow `triggers` (watcher hits and at most one timer
   with optional random variance), automatic/manual execution, per-workflow
   Auto and activation, status and counters. There is no master switch.
-  Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `click_rotating`, `wait`,
-  `rainbow_check`, `call_workflow`, `trigger_workflow`, `hold_and_wiggle` and
-  `if` (plus the game-specific steps of this fork).
+  Steps: `tap_roi`, `tap_xy`, `swipe`, `click_template`, `wait`, `wait_stable`,
+  `call_workflow`, `trigger_workflow` and `if` (plus the game-specific steps of
+  this fork). Removed 2026-12-31 (docs/SIMPLIFY_PLAN.md S7; no shipped workflow
+  used them): `rainbow_check`, `item_cooldown`, `click_rotating`,
+  `hold_and_wiggle`, `read_number`; a saved workflow loses only such a step at
+  load, with a warning. Fifteen condition kinds went the same day
+  (`config/validation.RETIRED_CONDITION_KINDS`): a saved workflow that names
+  one still loads, the kind is never true, and the editor shows it as removed.
   Supports repeats, long presses, optional image matches and If/ElseIf/Else
   branches based on image visibility, level or the previous step result.
   Experiment branch `exp/workflow-engine` (not deployed): condition kinds in a
@@ -404,8 +282,8 @@ conditions read these values.
   re-tapped, then the step fails with an incident bundle; see RELIABILITY
   "Verified Taps".
   `settle` (2026-12-14): a
-  read-only post-step wait on `tap_roi`, `tap_xy`, `swipe`, `click_template`
-  and `click_rotating`: one condition polled on fresh frames up to
+  read-only post-step wait on `tap_roi`, `tap_xy`, `swipe` and
+  `click_template`: one condition polled on fresh frames up to
   `settle_timeout_s` (default 1.0, normally the fixed `sleep_after` it
   replaces); it never taps again and never fails the step. `core/poll.py`
   (`poll_frames`) is the shared read-only poll it uses; see
@@ -441,10 +319,10 @@ conditions read these values.
   triggers, yielded urgent retries, dashboard clicks, then normal triggers,
   at the start of a tick and again between due workflows. `urgent` triggers
   are listed in `state.workflows_waiting` /
-  `_since` and `state.workflows_waiting_urgent` while they wait (Smart Craft
-  yields at once); queued manual clicks are listed in `state.workflows_waiting`
+  `_since` and `state.workflows_waiting_urgent` while they wait (a yielding
+  feature pauses at once); queued manual clicks are listed in `state.workflows_waiting`
   / `_since` only, and every listed run is removed on run, expiry, drop or
-  reload. The Smart Craft `retry_waiting_now()` also wakes busy
+  reload. A long lock holder's `retry_waiting_now()` also wakes busy
   triggers and clicks. A manual click keeps manual semantics (takes the action
   lock at its start, runs regardless of the Auto switch) and
   is only rejected (toast) for an unknown slug. No payload: the target checks
@@ -503,8 +381,8 @@ conditions read these values.
   **Unified Workflows list (PR 6):** `/api/state` adds `trigger_text` (built
   from `watch_list.watchers().says` plus `_fmt_trigger_interval`, joining
   phrases with commas and one final "or") and `frame_age_s` from
-  `core.frames.age()`. The Workflows view joins workflows with triggers,
-  Stars and Smart Craft rows. The order is snapshotted on page load, when the
+  `core.frames.age()`. The Workflows view joins workflows with triggers and
+  the Stars row. The order is snapshotted on page load, when the
   Workflows tab opens, or when row membership changes: on rows first, then off
   rows, saved order within each group. Running/queued only changes the badge
   and border, and state updates do not reorder or replace the list while a
@@ -515,10 +393,9 @@ conditions read these values.
   demand**, while a helper with triggers stays in the main list. The fold uses
   the shared card toggle, starts closed and remembers its state as
   `cardStates['wf-demand']`. Rows show the server `trigger_text`, next timer,
-  and the shared hit record's last hit and today's count. Stars taps and Smart
-  Craft started cycles record into that same `state.watch_hits` map under
-  reserved keys `@stars` and `@smart_craft` (workflow validation rejects a
-  slug that starts with `@`), and persist in
+  and the shared hit record's last hit and today's count. Stars taps record into that
+  same `state.watch_hits` map under the reserved key `@stars` (workflow
+  validation rejects a slug that starts with `@`), and persist in
   `temp/watch_hits.json` with the workflow hits (same day and count reset
   rules, star saves throttled to 5 s), so today's numbers survive restarts.
   Home gains one line with what runs now, the next scheduled work and
@@ -531,7 +408,7 @@ conditions read these values.
   locking are unchanged. A hit is a run in which a check step found something
   to do (`prestige_check` due, `star_floor` moved, `exp_autofire` switched,
   `target_upgrade` armed / moved / bought) or a top-level `if` matched a
-  branch (not inside a called helper), and a Stars tap or Smart Craft cycle
+  branch (not inside a called helper); a Stars tap counts as a
   hit; logged as `[WATCH] <slug>: hit (...)` and kept in
   `temp/watch_hits.json` across restarts.
 - **Workflow editor:** creation, duplication, deletion, sorting, drag-and-drop,
@@ -599,7 +476,7 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   below 1100 px (`body[data-view]`, kept in `localStorage` and the URL hash);
   from 1100 px Home, Workflows and Log are a three-column grid and their tabs
   collapse into Home. Card collapse states use `obeliskbot_card_states_v2`.
-  Views: **Home** (status tiles and runtime line, Strategy, Run settings,
+  Views: **Home** (status tiles and runtime line, Activities and its sections, Run settings,
   Game screen), **Targets** (the build target list, [BUILD_TARGETS.md](BUILD_TARGETS.md)),
   **Arch** (the stat build buttons, the last Archaeology read, the crosshair
   workflows and the optimizer, [ARCH_PLAN.md](ARCH_PLAN.md)),
@@ -619,6 +496,10 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   as *Starting...* with the bot's error or "Waiting for the bot". It sends
   `automation_pause` / `automation_resume`, never the toggle, and ignores taps
   until the pushed state confirms the change (6 s limit, then a toast).
+- **Amounts** (`dashboard-format.js`, `fmtGame`): the Resources and Targets views
+  write amounts in the game's engineering notation (plain integer below 1e5,
+  otherwise three digits and an exponent that is a multiple of 3: `13.6e12`).
+  `features/targets.py` `_fmt_amount` writes status and log text the same way.
 - **Resources** (`dashboard-resources.js`, `web/resources.py`,
   `GET /api/resources`): gold, gems, level and XP, bomb charges, chests, points
   and veins, ores and bars per world, stars (with their level from the stats
@@ -635,8 +516,8 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   the bomb icons and the drone suit icons (`suit_<id>.png`, `SUIT_FRAMES`) of the
   Bombs & drones card; `/api/combos` names a suit icon only when its file exists,
   and Angler, Prism and Minotaur have none yet (never seen worn).
-- **Workflows list** (`dashboard-status.js`): workflows with triggers, Stars
-  and Smart Craft use one fixed on-then-off order computed at page load, when
+- **Workflows list** (`dashboard-status.js`): workflows with triggers and Stars
+  use one fixed on-then-off order computed at page load, when
   the Workflows tab opens, or when row membership changes; running and queued
   only change the badge and border. State updates wait while a pointer that
   went down on the list is held and for 400 ms after the last one lifts or
@@ -653,7 +534,28 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   change, steppers 0.7 s after the last tap, through
   `POST /api/config/settings/patch`; a failed save restores the control. The
   card refreshes every 30 s unless a number is being edited.
-- **Strategy** (`dashboard-strategy.js`, `GET /api/strategy`, phase 2 of the
+- **Activities and sections** (`dashboard-strategy.js`, `GET /api/strategy`;
+  docs/SIMPLIFY_PLAN.md section 3, 2026-12-31): one stored value per switch,
+  drawn wherever a mount names it. A mount is an element with an id and
+  `data-strat-section="Stars"` (the rows of that section of
+  `config/strategies.LAYOUT`) or `data-strat-rows="key, key"`. Home has the
+  Activities card (preset selector and the main switches) and the sections
+  Stars, Contracts, Prestige, Buying, Chain and drones (closed, with a
+  summary in the header); the Targets tab repeats Build targets. Every copy
+  of a row is re-drawn from the response of each save, so two copies cannot
+  disagree. Three rows are controls over stored fields
+  (`strategies.CONTROL_KEYS`, in the payload's `controls`): `prestige.on`
+  (`strategy.set_prestige`), `sell.mode` (off / surplus / targets over
+  `buy.sell_surplus` and the setting `SELL_MODE`) and `chain.mode` (running /
+  paused / running from a floor over the three `chain.*` fields,
+  `strategy.set_chain`); all post to `POST /api/strategy/field`. A workflow
+  row whose switch is an activity (`STRAT_WORKFLOW_ROWS`: Build Targets,
+  Deep Delve, Contracts, Auto-Prestige) shows On/Off and leads to the
+  control; it has no switch. The live settings of a section
+  (`registry.QUICK_PLACE`) are drawn in it by `dashboard-run.js`
+  (`data-run-place`). The Stars switch is saved in
+  `temp/workflow_auto.json` under `stars` (`stars.startup_enabled`).
+- **Strategy store actions** (phase 2 of the
   redesign): the preset selector and the active preset's fields generated
   from `config/strategies.FIELDS`. Each field changed from the preset shows a
   `not preset` mark, its preset value and a reset; the header shows the
@@ -695,7 +597,7 @@ live, pending routes; live keys are never read at import time).
 
 ## Dashboard Scan Countdowns
 
-The floor, Smart Craft and Emulator status tiles use a fixed,
+The floor and Emulator status tiles use a fixed,
 single-line footer: a slim progress track and compact `m:ss` / `h:mm:ss`
 countdown. The Level tile is a passive watcher (every 5 s) with no countdown;
 it shows the last detection age and errors in a plain line. Disabled scans hide the entire progress/countdown footer; due scans show `Ready`.
@@ -725,8 +627,9 @@ disabled states, compact times and tooltip details without game access.
 ## Technologies, Startup and Configuration
 
 - Python 3.10+ according to the type annotation syntax used.
-  The README retains 3.10-3.13 as the existing setup recommendation. Windows CI
-  runs Python 3.13 (the live bot's version); 3.10 and 3.14 run only on request:
+  The README retains 3.10-3.13 as the existing setup recommendation. CI
+  runs Python 3.13 (the live bot's version) on Ubuntu, and on Windows nightly;
+  3.10 and 3.14 run only on request:
   `gh workflow run tests.yml --ref BRANCH -f all_pythons=true`. Configured coverage alone does not confirm
   successful CI runs or real-game compatibility. The initial inventory did not
   verify installed interpreter/package versions; subsequent automated checks
@@ -745,11 +648,15 @@ disabled states, compact times and tooltip details without game access.
   `config/user_settings.json`. Overrides mutate the settings module's globals
   at import time. Later assignments would not update values already copied
   through `from ... import ...`.
-- Workflows: after validation, `config/user_workflows.json` replaces the Python
-  defaults completely, without a deep merge, except that a saved collection
-  missing `founders`, `lootbug`, `freebies` or `notices` gets those shipped
-  definitions restored at load (a saved definition for the slug is kept) with
-  one warning. A missing file selects built-in defaults.
+- Workflows: `config/user_workflows.json` holds only the workflows that differ
+  from the shipped ones and the shipped slugs the user deleted (`format` 2,
+  written by `config_workflows.saved_form` since 2026-12-31); loading lays them
+  over the Python defaults per workflow, without a deep merge inside one
+  (`full_collection`). A file without `format` is the complete collection as
+  saved before, and replaces the defaults completely. In both forms a
+  collection missing `founders`, `lootbug`, `freebies`, `notices` or another
+  restored workflow gets the shipped definition back at load (a saved
+  definition for the slug is kept). A missing file selects built-in defaults.
 - **Reload only reloads workflows. General settings require a process restart.**
   The API initially saves only the JSON files.
 - Persistent statistics: `gem_statistics.json`; screenshots: `temp/`; file log:
@@ -817,28 +724,28 @@ rationale is not documented:
   `lootbug_visible`, `freebie_gauge`, `founders_crate` and `notice_visible`
   watchers scan without the lock; when a hit queues a workflow that needs the
   lock, the engine lists it in `state.workflows_waiting` while it waits, so
-  Smart Craft yields. The step takes a fresh workflow frame under the lock.
+  a yielding feature pauses. The step takes a fresh workflow frame under the lock.
 - Global pause ("Pause after current", commands `automation_pause` and
   `automation_resume` from the dashboard, `automation_pause_toggle` for scripts;
   runtime flag `state.automation_paused`, not persisted): every feature checks
   the flag right before it takes `state.ingame_action_lock` for new work and
   takes its postpone path instead (Workflows: the scheduler starts nothing and
-  keeps queued manual runs on the trigger queue; Smart Craft returns `paused`).
-  Work already holding the lock finishes: nested `call_workflow`,
-  Smart Craft's re-lock after a yield (it stops yielding while paused) and the
-  floor-trip return when Smart Craft is switched off are not gated. The
+  keeps queued manual runs on the trigger queue).
+  Work already holding the lock finishes: a nested `call_workflow` is not
+  gated. The
   dashboard derives *Pausing…* from `action_lock.locked`. A new feature that
   takes the action lock must check the flag too.
 - Workflow `if` conditions accept `use_prev_screenshot` (reuse the workflow's
   last frame if it is at most `WORKFLOWS_SCREEN_REUSE_AGE_S` old) like click steps.
-- Workflow step `read_number` (`roi`, `key`, `expect`: store | increased |
-  changed, `optional`): reads digits with the Smart Craft glyph reader and
-  remembers them for the current top-level run; increased/changed compare with
-  the stored value. A failed read or comparison fails the step (with
-  `optional`: `last_step_failed` is true). Used for the drone point counter.
+- Workflow step `read_number`: removed on 2026-12-31 (no shipped workflow used
+  it); the screen reader it called stays for the readers below.
 - Items (`features/items.py`, Settings section `items`, `ITEMS_ENABLED` default
-  off; 2026-11-25). Every `ITEMS_CHECK_INTERVAL_S` (60 s) the worker takes the
-  action lock only when something is due. Its Level Capped check reads the
+  off; 2026-11-25). The workflow `items` ("Items", `every_s` 60, step
+  `items_cycle` -> `items.tick`; a thread of its own with the setting
+  `ITEMS_CHECK_INTERVAL_S` until 2026-12-31) checks every minute and opens
+  the bag only when something is due; a cycle that stopped leaves the bag
+  alone for 5 minutes. `ITEMS_ENABLED` stays the master switch for it and
+  for every `use_items` step; the workflow's own Auto switch is on by default. Its Level Capped check reads the
   newest frame-loop frame within 120 s and treats no frame as capped (no
   screenshot capture). It opens the item bag (backpack
   button; open = open-button template AND the Use button, because the dimmed
@@ -868,13 +775,13 @@ rationale is not documented:
   `state.emulator_restarting` makes `is_game_running()` return False without
   a capture. One retry; a second failure switches the feature off until the
   next start. Pause after current postpones it. Windows only.
-- Skill Bits and Skill Tree (items worker, same lock): with
+- Skill Bits and Skill Tree (the `items` workflow, same run): with
   `ITEMS_COMBINE_SKILL_BITS` (default on) the bag pass uses Skill Bit (combine
   10 into a Skill Point) while 10 or more are held, checked at most every
   10 min. With `ITEMS_SKILL_TREE` (default off) `features/skill_tree.py`
   visits the tree after a combine and every `ITEMS_SKILL_TREE_INTERVAL_S`
   (1800 s): main menu -> Skill-Tree (`skill_tree/header.png`), Skill Points
-  read with Smart Craft's `read_text` (0 -> close), fast drags in the left
+  read with `screen_readers.read_text` (0 -> close), fast drags in the left
   margin to the top, then page by page (600 px drags) down. Nodes are
   components of non-background pixels (connecting lines removed by an
   opening) classified by their frame ring: gold share >= 0.25 owned, stone
@@ -887,10 +794,10 @@ rationale is not documented:
   `ITEMS_SKILL_TREE_DRY_RUN` (default on) selects nodes and logs affordable
   ones without pressing the cost button. Item count digits may have variants
   (`images/items/digits/4_2.png` etc.).
-- Workflow steps `use_items` (`items` comma-separated, `reserve`,
-  `cooldown_key`) and `item_cooldown` (`key`, `seconds`): use items inside a
-  workflow (its lock); skipped while `ITEMS_ENABLED` is off or the key is
-  blocked; never fail the workflow (no use -> `last_step_failed`).
+- Workflow step `use_items` (`items` comma-separated, `reserve`): use items
+  inside a workflow (its lock); skipped while `ITEMS_ENABLED` is off; never
+  fails the workflow (no use -> `last_step_failed`). The `item_cooldown` step
+  was removed on 2026-12-31; a saved `cooldown_key` loads and has no effect.
 - Frame loop and stars (`features/watch_loop.py`, `core/frames.py`,
   `features/stars.py`, `features/watch_list.py`, `features/watchers.py`): one
   daemon thread captures the mine every
@@ -943,8 +850,10 @@ rationale is not documented:
 - Resource panel (`features/resource_panel.py`, registry section "Resource
   panel": `RESOURCE_PANEL_LOG` on/off, `RESOURCE_PANEL_INTERVAL_S`, both live):
   a watcher on the frame loop's frames reads the top-right collected-resources
-  panel (gain, stock, icon per row) and appends it to
-  `temp/resource_panel.csv`; read only. Analysis `tools/resource_rates.py`;
+  panel (gain, stock, icon per row) once a second, records the stocks of the
+  top six rows as balances (`game_data.note_totals`, one timestamp per value;
+  `panel_value` and `balance` use the newer of it and the tab's scan) and, with
+  the log on, appends the rows to `temp/resource_panel.csv`; read only. Analysis `tools/resource_rates.py`;
   panel semantics in AUTOPLAY.md "Resource panel".
 - Screen navigation (`features/ui_nav.py`, experiment branch `exp/watchers`):
   `where(img)` names the screen (mine, floor_panel, currency_panel,
@@ -984,10 +893,19 @@ rationale is not documented:
   every `FLOOR_AUTO_CHECK_INTERVAL_S` = 5 s): reads the toggle on the newest
   `core.frames.Frame` within the interval (no lock, no fallback capture); only
   if it is dark red (off) it takes the action
-  lock, confirms on a fresh frame, taps it and verifies green. After `wake()`
+  lock, confirms on a fresh frame, taps it and verifies green. Shadow of
+  SIMPLIFY_PLAN S5d (2026-12-31): once per "Auto is off" episode it journals
+  whether an urgent `floor_manager` run could have been requested instead
+  (stage `floor_auto`, event `off` with `would_request`, then event `on` with
+  `after_s` and `by` tap / request / other, in `temp/decisions.jsonl`;
+  counters `state.floor_auto_would_request` / `floor_auto_requested`). With
+  the live setting `FLOOR_AUTO_GUARD_REQUEST` (default off, a trial) it
+  queues that run (`queue_run`, urgent, origin `watcher`, expires after 20 s)
+  and takes no lock and no capture; it still taps when `floor_manager`'s Auto
+  is off, the queue refuses, or Auto is not on 20 s after the request
+  (`REQUEST_GRACE_S`). A hold or pause ends the episode. After `wake()`
   it waits for a frame captured after the wake so an old floor cannot trigger
-  it. Skipped during a
-  Smart Craft floor trip, while paused, when the button is not visible, and
+  it. Skipped while paused, when the button is not visible, and
   while the floor actuator's claimant holds the floor
   (`state.floor_claim_hold`, phase 4b).
 - Prestige interlock (`features/prestige_gate.py`, phases 1-2 of the
@@ -1009,9 +927,7 @@ rationale is not documented:
   strategy record (`prestige.rule`); the old `floors.deep_run()` helper that
   also encoded it was deleted with the 2026-12-13 audit cleanup. Tests:
   `tests/test_prestige_safety.py` and `tests/test_strategy_adapter.py`;
-  rules in
-  [ARCHITECTURE_IMPLEMENTATION_PLAN.md](ARCHITECTURE_IMPLEMENTATION_PLAN.md)
-  section 2.
+  rules in [STANDING_RULES.md](STANDING_RULES.md) section 1.
 - Workflow step `defer` (`seconds`): the next automatic run of the top-level
   workflow (also when reached inside a called helper) is not before now +
   seconds; the current run continues. Used to back off when a check cannot
@@ -1026,6 +942,10 @@ rationale is not documented:
     median-filters three readings, starts a new run on `mark_prestige` or a
     confirmed level drop, and persists to `temp/run_tracker.json`. A reading
     older than 120 s blocks the decision.
+    While a fresh level reading is more than 5 levels below the tracked run's
+    best (`run_tracker.drop_pending`: a prestige by hand that the tracker
+    has not confirmed yet), the step answers not due before any rule and the
+    `prestige_level` watcher stays silent.
     A due prestige is then offered to `features/prestige_hold.py` (owner
     2026-12-11): held while the Elixir 3x Experience buff or a star buff
     shows (latest frame loop frame under 10 s old, else one fresh
@@ -1034,6 +954,20 @@ rationale is not documented:
     XP, `run_tracker.level_fraction`), at most `PRESTIGE_HOLD_MAX_MIN` per run
     (clock keyed on `run_tracker.run_start_ts`); never at
     `PRESTIGE_MAX_LEVEL`.
+    Two limits can make the check due besides the level (2026-12-30, Strategy
+    card, group Prestige; `features/prestige_gate.limits_due`):
+    `prestige.after_minutes` (the run is this old) and `prestige.at_floor`
+    (the deepest floor reached in this run is this floor). Both are 0 (off)
+    in every preset. They apply only while the rule is `level` or `xp`, after
+    the target hold and before the buff hold, and a missing fact is never
+    due: both need a level reading no older than 30 s that can belong to
+    the tracker's run (`run_tracker.level_in_run`; a manual prestige the
+    tracker has not confirmed yet reads as a level far below the run's
+    best), the time limit then needs the run age, the floor limit
+    `econ.deepest_floor()`, an exact current floor and a run at least
+    `min_run_s` old. The log line names every set
+    limit: `prestige_check: DUE - ...; limit after 240 min: run 241.3 min,
+    reached`.
   - `mark_prestige`: starts a new run in the tracker (the prestige workflow
     calls it right after Confirm, so the next check does not see the old
     run's stall).
@@ -1090,26 +1024,26 @@ rationale is not documented:
     `econ.BAR_COUNTS_MAX_AGE_S` 120 s old and no `currency_panel_last_error`; unknown keeps the ore); the
     `craft_and_buy` sell branch reads that tab first under condition
     `sell_targets_on`. Conditions `exp_gain_pending`, `sell_surplus_on`, `sell_targets_on`,
-    `contract_follow_on`, `prestige_transmuter_on`, `contract_plan_deep` /
+    `contract_follow_on` (kept so a saved workflow loads; never true since its
+    setting `CONTRACT_FLOOR_FOLLOW` was retired on 2026-12-30),
+    `prestige_transmuter_on`, `contract_plan_deep` /
     `contract_plan_fight` (settings `CONTRACT_PLAN`, the `contracts_buy`
     order; docs/CONTRACTS.md). `exp_autofire` takes
-    `bomb` to force a bomb (the prestige's Transmuter); `floors.econ_override`
-    holds the Exp Bomb until Exp Gain reached the target and keeps the
-    Transmuter on World 1 floors with `PRESTIGE_TRANSMUTER`. The 3x Experience
+    `bomb` to force a bomb (the prestige's Transmuter); without it the bomb is
+    the combo row's. The 3x Experience
     buff (`floors.exp_buff`, state `exp_buff_seen_ts` from the `exp_buff`
-    watcher on frame loop frames and from the check's own frame) puts the
-    Exp Bomb on auto-fire as the last override (`bomb_policy.exp_buff_fire`,
-    also in `arbiter.decide` via the `exp_buff` belief; setting
-    `EXP_BUFF_AUTOFIRE`). `buy_rows`
+    watcher on frame loop frames and from the check's own frame) is read by
+    the prestige hold only; it no longer changes the bomb (the
+    `EXP_BUFF_AUTOFIRE` rule went with the old bomb table). `buy_rows`
     entries ending in `@N` stop at level N. Per-run state (Exp Gain level,
     deepest floor from the exact floor readings, the previous sell pass's
     floor) resets with the prestige.
-  - `exp_autofire` (`exp_floor_tiers` with an "excess" tier, `resource_bombs`,
-    `resource_min` a count or "excess", with `targets.saving()`; settings
-    `BOMB_EXCESS` / `BOMB_EXCESS_RANGE`, also the default of
-    `bomb_count_gt`), `star_floor` (`mode` immediate / after_world1 /
+  - `exp_autofire` (the old step parameters `exp_floor_tiers`,
+    `resource_bombs` and `resource_min` are still accepted from a saved
+    workflow and ignored; settings `stocks.excess` / `stocks.band` are the
+    default of `bomb_count_gt` and Deep Delve's threshold), `star_floor` (`mode` immediate / after_world1 /
     buff_only, `min_sign_floor`); `buy_rows` also takes `hidden_maxed`: `features/floors.py`; the floor Auto guard is blocked
-    while `state.star_floor_active` and the HUD shows the zodiac telescope;
+    while a star claim is applied (`features/floor_view.star_active()`) and the HUD shows the zodiac telescope;
     `floors.reset_after_prestige()` (from `mark_prestige`) clears the hold.
     if-conditions `star_floor_active` / `star_floor_inactive` read the hold.
   - `build_targets` (no fields; the only step of the workflow
@@ -1186,10 +1120,10 @@ Phase 2 of the redesign (plan section 5). The owner's mode is one record:
 `features/policy/strategy.current()` returns a frozen `Strategy` from the
 store below on every call (the parsed store is cached by the file's identity,
 inode change time, mtime and size, so a dashboard change, an in-place edit and
-a replacing write all apply at once). One decision reads one record: the floor
-bomb override (`floors.econ_override`, `exp_gate_open(floor, record)`) and
-`econ.buy_all_spent()` take a single record, so a preset switch inside a
-decision cannot combine two presets.
+a replacing write all apply at once). One decision reads one record
+(`strategy.current_snapshot_context()` for a beliefs snapshot,
+`econ.buy_all_spent()` for a buy pass), so a preset switch inside a decision
+cannot combine two presets.
 
 - **Presets** (`config/strategies.py`, pure data): `deep`, `leveling`,
   `prestige`, `pets` (extends `prestige`), `happybot` (extends `pets`) and
@@ -1200,15 +1134,25 @@ decision cannot combine two presets.
   jump and no Exp row. `FIELDS` declares every stored field
   (dotted key, group, kind, limits) and which are editable; the dashboard
   form is generated from it. `challenge` is not built (open).
-- **Floor modes**: `config/strategies.FLOOR_MODE_CHOICES` is the one list
-  (`setting`, `progression`, `stars`, `contracts`, `leveling`, `veinmorph`,
-  `pets`, `happybot`, `delve_stars`, `platinize`); `features/policy/strategy` derives its
-  own from it without the `setting` sentinel, and
-  `tests/test_strategy_store.FloorModeChoicesTest` compares both with
-  `features/floors.FLOOR_PRIORITY_MODES` and the registry's retired
-  `FLOOR_PRIORITY` choices. A mode missing from the stored list reads as
-  `contracts`, so a new mode must be added here in the same commit (the
-  live `delve_stars` mode, 2026-12-12, was added by follow-up 6).
+- **No floor modes** (store version 9, 2026-12-31, docs/SIMPLIFY_PLAN.md
+  S3b): the old `floor_mode` (setting `FLOOR_PRIORITY`) is dissolved into
+  stored parameters, and nothing at runtime reads a mode.
+  `activities.star_follow.after_climb` ("Climb first, then stars"),
+  `activities.star_park.follow` ("Keep moving during a buff"; off is a kept
+  park on floor 19 or deeper), `stars.lowest_stone`, `activities.hold.floor`
+  (the old setting `DEEP_HOLD_FLOOR`) and `buy.every_pass` (Buy All on every
+  pass, the old pets rule) are fields of each preset; star following and Deep
+  Delve are plain switches (the modes' vetoes are written into them). The
+  record carries them as `Strategy.star_after_climb`, `star_park_follow`,
+  `lowest_stone`, `hold_floor`; `floors.climbs_first()` and
+  `floors.park_follows()` are the floor code's two readers. A store older
+  than version 9 is translated on the read by
+  `config.strategies.dissolve_floor_mode` (the `LEGACY_*` tables beside it
+  are its only data) and written at version 9 by `strategy.ensure_store`,
+  which also copies a saved `DEEP_HOLD_FLOOR` into every preset's hold floor.
+  `tests/test_floor_mode_parity.py` compares the floor owner over 3,432
+  store cells times 96 belief cells with golden answers written by the
+  mode-based code.
 - **Store**: the `strategy` section of `config/user_settings.json`:
   `{"active": "<preset>", "overrides": {"<preset>": {"<dotted.field>":
   value}}}`. Overrides stay with their preset, so tuning one does not touch
@@ -1222,56 +1166,38 @@ decision cannot combine two presets.
   owner had selected and reject the edit if the active preset changed in the
   meantime: `strategy.StalePreset` answers 409 `stale: true` and the card
   reloads, so a stale click does not land on another preset.
-- **Combo rows (PR 3)**: the same section holds `rows`, `rows_previous`,
-  `saved_combos` and `combo_defaults` beside `overrides`; `strategy.rows_stored()` treats a present
-  `rows` object (even `{}`) as set up and an absent key as never written. While
-  `COMBO_ROWS_ACTUATE` (live Tuning bool, default off) is on, only the floor
-  check's own `beliefs.snapshot(..., carry_rows=True)` derives every preset's
-  four rows from the old settings through `features/policy/combos_legacy.rows_from_legacy`
-  and stores them once (`strategy.store_rows`, defaults omitted, no prestige
-  fields touched); every other snapshot defaults to read-only. Carry-over runs
-  only from a genuinely read store: a missing store, the conservative fallback
-  or an unreadable file yields no `combo_rows` belief and no write. A first
-  card edit (`set_row`, `reset_row`, `reset_rows`) before that check carries
-  every preset into the same commit and records the carried value in
-  `rows_previous` (a derivation failure refuses the edit). The arbiter then
-  takes the bomb, hand and suits from `features/policy/combos.py` on
-  `Decision.combo` (`actuated: true`); a pulse hand requires the shared
-  `combos.pulse_stocked()` rule (known Transmuter stock at/above `stocks.start`,
-  or any while a hold runs); failures fall back to the old rules for that
-  check and log one line per distinct error. The hold worker and `floors`
-  readers (`transmute_hold_mode`, `transmute_hold_on`, `transmute_hold_here`,
-  `hold_fact`) read pulse from the fresh decision row, resolving floor steps
-  on their own floor; an actuated forced/paused decision has no row, sends
-  nothing and reports "no combo row in charge now" (not a malformed row, no
-  log). The one suit actuator is
-  `drone_suits.settle` and the interim `manage_pair` path is skipped. With the
-  switch off all of those return to the old settings at the next decision;
-  stored rows stay and win again when it is switched on, while old controls
-  edited meanwhile are not merged into stored rows. Legacy derivation is
-  cached once and shared by beliefs and the API/card. Saved-combo routes are
-  refused with 409 while the switch is off; `save_combo` and `delete_combo`
-  require a real saved section, leaving a missing or unreadable file untouched
+- **Combo rows**: the same section holds `rows`, `rows_previous`,
+  `saved_combos` and `combo_defaults` beside `overrides`. A row that is not
+  stored is the preset's default (`config.strategies.COMBO_ROWS`), also for a
+  store that never had a `rows` key: nothing is derived from old settings any
+  more. `beliefs.combo_rows_belief()` gives the active preset's four rows,
+  each with the card's clicks default written in, only from a genuinely read
+  store; a missing store, the conservative fallback or an invalid row yields
+  no `combo_rows` belief (one log line per distinct error). The arbiter takes
+  the bomb, the hand and the suits from `features/policy/combos.py` on
+  `Decision.combo`; a pulse hand requires `combos.pulse_stocked()` (a known
+  Transmuter stock at or above `stocks.start`, or any while the pulse runs).
+  Without rows or after a row error there is no second rule set: the decision
+  has no bomb, so the slot keeps what is firing, no pulse goes out and the
+  suits stay (`[COMBO] decision unavailable: ...`, `[DECIDE] no bomb decision,
+  slot kept: ...`). The hold worker reads the row from the fresh decision and
+  resolves floor steps on its own floor; a forced or paused decision has no
+  row, sends nothing and reports "no combo row in charge now". The one suit
+  actuator is `drone_suits.settle`. `save_combo` and `delete_combo` require a
+  real saved section, leaving a missing or unreadable file untouched
   (`StoreReadError`). A write on an unreadable store answers 500 with "The
   saved strategy file cannot be read, so nothing was changed." and logs the
   parser detail; a GET failure returns a JSON error the card shows while it
-  retries. The arbiter's `Decision.because` drops the retired bomb-table/hand
-  lines while a row is actuated and keeps the floor, Chain, drone-pause and
-  suit lines plus the combo row reason (a forced no-row decision keeps its
-  answer). The Bombs & drones card preserves focus and selection across
+  retries. The Bombs & drones card preserves focus and selection across
   changed redraws, skips unchanged answers, keeps a typed saved-combo name
   until saved or closed and gives every control 44 px touch height. It shows
   `now` on the row in use, keeps unsaved drafts through refreshes and closed
-  rows, and offers Undo after a save or a reset (COMBO_ROWS_PLAN.md section 5). With the
-  switch on,
-  floor modes `veinmorph` and `delve_stars` follow stars regardless of the
-  Veinmorpher stock, the old excess pre-emption of `contracts` and the excess
-  floor waiter are retired, and `vein_spend` claims stay retired. The Home Run
-  settings hide `PLENTY_FIRST`, `BOMB_DESTRUCT_ON`, `BOMB_DESTRUCT_FLOOR` and
-  `TRANSMUTE_HOLD`, and the Strategy card hides `drones.protocol`, while the
-  switch is on (the API still accepts them). When `rows` is absent,
-  `effective_rows()` and the read-only Bombs & drones card show the legacy
-  carry-over; `payload_rows()` reports `changed` only once rows are stored.
+  rows, and offers Undo after a save or a reset (COMBO_ROWS_PLAN.md section 5).
+  Store version 7 drops the override keys the rows replaced
+  (`strategies.RETIRED_FIELD_KEYS`: `drones.protocol`, the 4c suit rows,
+  `activities.vein_spend`): they load quietly and the next start writes the
+  file without them. One value is carried: a protocol of "off" on a store
+  whose rows were never set up becomes `drones.switching` false.
 - **The card's own settings (owner 2026-12-28)**: `strategy.combo_defaults`
   (store version 6) holds the clicks every row without its own `extra` takes
   (`clicks` 4 from `clicks_from` 43) and `vein_swap` (Plenty), the bomb that
@@ -1302,17 +1228,24 @@ decision cannot combine two presets.
   Since phase 6 the old keys are moved to their tier sections and the
   retired ones leave the registry and the in-memory load
   (`config/settings_migration`, after the store has read them: one timestamped
-  backup, then one rewrite). The rewrite keeps the old keys in the file for
-  one release, so the previous commit starts on the migrated file and reads
-  the same values. `config/settings.py` keeps the old attribute names for one
-  release (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`,
-  `BOMB_EXCESS_RANGE`, `BOMB_EXCESS_OVERRIDES`). A save from the new WebUI
+  backup, then one rewrite). Since 2026-12-30 (S4 of SIMPLIFY_PLAN.md, old
+  R12) the rewrite removes the moved and retired keys from the file once the
+  strategy store is saved at the current version; a build from before that
+  change needs the backup (`user_settings.json.phase6-<time>.bak`) to start
+  on the old values. While the store could not be saved the new names are
+  added and the old keys stay. The settings module holds every registered
+  setting under its key since 2026-12-30: the old attribute names
+  (`STAR_MAX_FLOOR`, `BOMB_EXCESS`, `BOMB_EXCESS_START`, `BOMB_EXCESS_RANGE`)
+  are gone, and a key that is not an identifier (`stocks.excess`) is read with
+  `registry.read(settings, key)`. A save from the new WebUI
   writes the new names only, so a rollback after a settings change restores
   the backup file.
-- **Policy switches**: `auto_prestige`, `contracts_delve`, `target_upgrade`,
-  `contracts_buy` and `exp_gain_rush` are views of strategy fields
-  (`grainbow_fire` went with Grainbow hunting, PR 1 of
-  `docs/COMBO_ROWS_PLAN.md`). Scheduling reads the strategy (fail closed); their Auto button in
+- **Policy switches**: `auto_prestige`, `contracts_delve`, `target_upgrade`
+  and `contracts_buy` are views of strategy fields, and `exp_gain_rush` is on
+  exactly while the setting `EXP_GAIN_TARGET` is above 0 (it has no switch
+  since 2026-12-31; `grainbow_fire` went with Grainbow hunting, PR 1 of
+  `docs/COMBO_ROWS_PLAN.md`). On the dashboard these rows show On/Off and
+  lead to the one control (Activities and its sections) instead of a switch. Scheduling reads the strategy (fail closed); their Auto button in
   the Workflows card writes the field and logs `[STRATEGY] owner: ...`. Every
   change also mirrors the derived on/off into `temp/workflow_auto.json` and
   the runtime entries (the rollback mirror). The Auto-Prestige switch on a
@@ -1343,9 +1276,11 @@ decision cannot combine two presets.
   preset's own arming marker dropped (an unknown name is not a permission).
   The normalized section keeps `prestige.rule: never` for the fallback so a
   later save cannot rediscover the preset's default. A present but invalid
-  `prestige.at_level` or `prestige.mode_level` does the same for that preset:
-  the unreadable threshold means never, not the preset's own level (an absent
-  threshold still inherits). If the file cannot be
+  `prestige.at_level`, `prestige.after_minutes` or `prestige.at_floor` does
+  the same for that preset: the unreadable threshold means never, not the
+  preset's own value (an absent threshold still inherits). A
+  `prestige.mode_level` left in a store from before version 8 is dropped on
+  the read whatever its value (it merged into `prestige.at_level`). If the file cannot be
   read at all, `ensure_store()` runs on the conservative record
   (`Strategy()`: prestige never, no activities, contracts off, upgrades on),
   logs it, and mirrors the switches in memory only: `temp/workflow_auto.json`
@@ -1401,9 +1336,10 @@ decision cannot combine two presets.
   still allows a prestige only for `level` / `xp`, and the engine interlocks
   are unchanged (safety cases 10-16 cover the migration, the arming marker and
   the fallback).
-- **The settings endpoints never write the store**: a full replace
-  (`POST /api/config/settings`) and a patch (`/api/config/settings/patch`) drop
-  any `strategy` section in the request, log
+- **The settings endpoints never write the store**: a patch
+  (`/api/config/settings/patch`; the full replace `POST /api/config/settings`
+  was removed on 2026-12-30) drops
+  any `strategy` section in the request, logs
   `[STRATEGY] settings save: strategy section in the request ignored`, and
   carry the stored section over; if it cannot be read the save aborts and
   writes nothing (no strategyless document, no silent reset to `deep`). The
@@ -1428,104 +1364,72 @@ decision cannot combine two presets.
   Tests point `strategy.BASE_DIR` at a temporary root: a local
   `config/user_settings.json` must not decide a test's answer.
 
-## Auto-fire Bomb Table (phase 3a, shadow)
+## Facts and the Decision
 
-Phase 3a of the redesign (plan section 6) builds the one table for the
-auto-fire slot and runs it in shadow: `arbiter.decide()` computes it on the
-same beliefs as the legacy-chain answer and journals `table` and
-`table_because` next to `actuated` in `temp/decisions.jsonl`. Nothing actuates
-from it; the cutover is phase 3c. There is no behaviour change and no new
-setting.
+`features/arbiter.decide(beliefs, now, claim_memory)` is one decision per
+check: first the activity claim, then the Chain, the drone pause mode, the
+fixed toggles, the right toggle and the mine-hold field from their tables,
+and then the combo row that claim selects for the bomb, the Transmuter pulse
+and the suits. It is pure. `floors.manage_autofire` actuates its bomb, hand
+and suits, and since 2026-12-31 (S5b) also its Chain, pause mode, toggles and
+mine-hold field: the floor check reads, decides once and then switches, and
+asks no table itself. What a decision could not decide is
+counted in `state.policy_errors` and shown on the Why? card. The bomb table
+of phases 3a to 3c (`features/policy/autofire.py`), its guards
+(`guards.py`) and the legacy chain kept beside it as a reverse shadow
+(`legacy_autofire.py`) were deleted with PR 5 of `docs/COMBO_ROWS_PLAN.md`;
+git history has them.
 
-- **`features/policy/facts.py`**: the named facts the rows read (floor and
-  its exactness, applied bomb, counts, the 3x Experience buff, crit floor,
-  the claiming activity, the strategy's bomb data) and the
-  four stock levels `unknown` / `empty` / `available` / `excess`. The levels
-  come from `stocks.excess`, `stocks.start` and `stocks.band` (read through
-  the `BOMB_EXCESS*` attributes for one release; `stocks.excess_overrides`
-  optionally gives one bomb its own count); `unknown` is never `empty`, and the excess
-  hysteresis starts from the bomb firing in the slot (guard 4). The hold
-  claims read `deep_hold_floor` and `climb_floor`, which
-  `features/beliefs.config_belief()` supplies (0 = off, the current
-  `DEEP_HOLD_FLOOR` since the owner turned the floor 65 hold off on
-  2026-12-12); a malformed strategy's `bombs`/`exp` reads as empty and a
-  non-numeric parked floor skips only that claim, so the table still answers.
-  `config_belief` also carries `vein_yield` (`floors.vein_yield()`,
-  `delve_stars` only): while it is set, a target has released its farm floor
-  for an excess Veinmorpher, so the claims skip `target_farm` and the vein
-  spend fires (saturn `305fa2a`). The belief uses the pure
-  `vein_yield(peek=True)` / `floors.vein_excess_peek()`: `_last_vein`,
-  `excess()` and the current latch are read, but the latch is not moved and
-  no `[FLOORS]` line is logged; the live callers keep the mutating path.
-- **`features/policy/autofire.py`**: eligibility per bomb (Exp start floor
-  and Exp Gain gate, Veinmorpher floor/cap/preference, the resource bombs
-  and mine holds, destructive bombs from `BOMB_DESTRUCT_FLOOR`), then one
-  ordered table: prestige forced bomb (an input, not an actuation), target
-  farming, the 3x buff, the contract floor (Deep Delve next), a star floor's
-  park order, the strategy's value order, else `off`. The Grainbow hunting
-  rows and the farm pulse went in PR 1 of `docs/COMBO_ROWS_PLAN.md`.
-  The adopted `TRANSMUTE_HOLD=long` rule is an input after the rows: a
-  resource pick with both stocks charged puts Plenty on auto-fire and holds
-  the Transmuter. The trial variants (`pulse`, `alternate`) and
-  `TRANSMUTE_HOLD_FORCE` are not owner rules and are not modelled. Floor
-  modes never branch here: `floors.active_priority` resolves `delve_stars`
-  to Contracts (the `delve` activity) while Deep Delve is live and to Stars
-  otherwise, and the table only follows those claims.
-- **`features/policy/guards.py`**: guards 1-4 and 6 of design 7.8 (guard 5
-  is drones, phase 4). A guessed floor keeps the applied bomb (switching off
-  is not safer, owner 2026-12-12), destructive bombs need an exact floor, an
-  `unknown` stock is never started, and a paused bot keeps the slot. Founders
-  has no tracked stock, so guard 3 never rejects it.
-- **Preset data**: `config/strategies.py` gains `bombs.order`, `bombs.park`
-  and `bombs.exp` per preset (`bomb_data()`, `bomb_entries()`). They are
-  internal preset data, not stored fields: `resolve()` and `field_names()`
-  do not expose them and the dashboard has no editor (phase 6 grouped the
-  settings; it did not add an order editor). Owner
-  decisions a and b are the prestige order/park and Exp rule; decision h is
-  the deep order (excess first) with no park; decision g is the buff row.
-- **Replay**: `python tools/strategy_replay.py temp/decisions.jsonl` rebuilds
-  each `exp_autofire` record's beliefs and strategy, recomputes the table,
-  and compares it with `actuated` and the arbiter's `autofire`, grouped by
-  table/actuated pair. It skips trial `TRANSMUTE_HOLD` records in a separate
-  count (FORCE on, or a mode other than `long`/`off`); `long` is replayed
-  because it is the owner's adopted rule. The command runs from the repo root
-  and exits 2 only when no input file could be opened; a readable empty
-  journal succeeds.
-- **Tests**: `tests/test_policy_facts.py`, `tests/test_policy_autofire.py`
-  (one per row, guard and owner decision a/b/c/g/h),
-  `tests/test_policy_journal.py` (the journal fields and a table error
-  journaled, never raised) and `tests/test_strategy_replay.py` (trial skip,
-  grouping, no strategy, a table error). All pure: no ADB, no store.
+- **`features/policy/facts.py`**: the named facts the tables read: the floor
+  and its exactness, the applied bomb, the last fresh count per bomb (an
+  unread count is None, never 0), `stocks.start`, the crit floor, the owner's
+  pause, whether a target farms its veins, whether a workflow is leaving the
+  mine, whether the pulse already runs, and whether the floor claim climbs or
+  delves. `build(beliefs, strategy)` makes them from a snapshot; `live(...)`
+  from values an actuator already observed. Who claims the miner is not a
+  fact: `activities.py` decides it. The stock levels (`unknown`, `empty`,
+  `available`, `excess`), the bomb order and the old claim list are gone.
+- **`features/beliefs.config_belief()`**: the settings the policy reads:
+  `stocks_start`, `destruct_min`, the mine-hold switch and floor, the star
+  cap, zone and chase switch, the last vein floor, the card's `vein_swap`,
+  the Deep Delve hold length and the two hold floors (`deep_hold_floor`,
+  `climb_floor`; 0 = off).
+- **The journal** (`temp/decisions.jsonl`, `arbiter.shadow_check` after the
+  `exp_autofire` step and `shadow_star` after `star_floor`): the decision, its
+  `because` lines, the claim, the combo answer (the rows themselves only when
+  they change), the beliefs, and `differs` when the slot the check ended with
+  is not the decided bomb. `tools/arbiter_journal.py` summarises it. The old
+  table's replay tool (`tools/strategy_replay.py`) went with the table.
+- **Tests**: `tests/test_policy_facts.py`, `tests/test_arbiter.py`,
+  `tests/test_arbiter_cutover.py` (the check actuating a decision),
+  `tests/test_policy_journal.py`. All pure: no ADB, no store.
 
-## Combo Rows (PR 2 shadow)
+## Combo Rows
 
-PR 2 of `docs/COMBO_ROWS_PLAN.md` adds the combo-row policy in shadow:
-`features/policy/combos.py` is the pure decision for a claim, the facts and the
-rows (`row_for`, `resolve`, `decide`, plus validation and the six fixed
-rules); `features/policy/combos_legacy.py` derives the same rows from the old
-settings, store and preset (`rows_from_legacy`, `rows_from_cfg`,
-`legacy_cfg`, probe counts) for the shadow journal and replays, and
-`features/policy/combo_diffs.py` holds the named expected-difference
-predicates shared by the grid test and the replay. `beliefs.combo_rows_belief()`
-is the cached rows belief; `arbiter` journals the row answer in
-`decision.combo` (without `row_value`) and the rows themselves as
-`combo_rows` only when they change, rewriting them after a journal rotation or
-a failed write. The rows are not actuated: the old tables still decide and
-`features/floors.py` is unchanged (PR 3 adds the switch). `tools/strategy_replay.py --combos`
-replays the rows, compares `auto`, `pulse`, `clicks` and `drones` against the
-old decision, reports `older_build` as a JSON-safe list, and compares clicks
-from the record's journaled click settings (or `--settings` for old records;
-records with neither are reported as not compared, not silently equal). Tests:
-`tests/test_combos.py`, `tests/test_combos_grid.py`,
-`tests/test_combo_shadow.py`.
+`docs/COMBO_ROWS_PLAN.md` (all of it built except the skipped trial and PR 6)
+replaced the bomb rules, the suit protocols and the hold modes with one
+editable row per situation on the Home card "Bombs & drones": `star`,
+`target_ore`, `target_veins` and `other`. `features/policy/combos.py` is the
+pure model: a row has an auto-fire bomb, the Transmuter pulse (on or off),
+clicks and drones, each optionally changed from a floor (`steps`);
+`row_for(claim, facts)` picks the row, `resolve(row, floor, exact)` its parts
+on a floor, and `decide(facts, claim, rows, forced, paused)` applies the six
+fixed rules (backup bomb, Mega and Infinity by name, unknown stock keeps what
+is applied, a guessed floor uses only what is the same on every floor, no
+pulse while the slot shows the Transmuter or its stock is short, clicks need
+the pulse). The store, the API (`/api/combos`) and the card are described
+under the strategy store above. There is no switch and no fallback: the rows
+are the only bomb, pulse and suit decision. Tests: `tests/test_combos.py`,
+`tests/test_combos_store.py`, `tests/test_combos_api.py`,
+`tests/test_combo_cutover.py`, `tests/test_combo_shadow.py`,
+`tests/test_combo_worker.py`, `tests/test_dashboard_combos.cjs`.
 
 ## Chain, Drone and Mine-hold Tables (phase 4c)
 
-Phase 4c (plan section 7) moves the Chain bomb, the drone pause mode, the
-drone suits, the right "Drones Paused" toggle and the mine-hold floor rule
-into pure tables. Their answers actuate today; the old code path stays in
-`floors.last_trace` and the arbiter journal as `legacy_chain`,
-`legacy_drone`, `legacy_suit` and `legacy_right` (the reverse shadow).
+Phase 4c (plan section 7) moved the Chain bomb, the drone pause mode, the
+right "Drones Paused" toggle and the mine-hold floor rule into pure tables.
+Their answers actuate. The drone suits were a table here too (the suit
+protocols of phase 4d); they are the combo row's `drones` now.
 
 - **`features/policy/chain.py`**: guard 6 (paused), guard 2 (uncertain
   floor), the crit floor (`facts.crit_floor`, a game fact), then the strategy
@@ -1538,10 +1442,9 @@ into pure tables. Their answers actuate today; the old code path stays in
   the right
   toggle rows: "leaving the mine" first (a workflow is about to leave the
   mine screen -> running; owner 2026-12-12, the Transmuter only wastes
-  charges away from the mine), then the inverted-hold row (paused, because
-  hand-fired Plenty clears; `facts.hold_mode` is "off" or the configured kind
-  today, so it is inert) and the Transmuter-on-auto row (running: it does no
-  damage, so paused drones would clear nothing), then
+  charges away from the mine), then the Transmuter-on-auto row (running: it
+  does no damage, so paused drones would clear nothing), the floor-Auto row
+  (running while the claim climbs or delves, owner 2026-12-20), then
   `drones.pause_below_floor` (paused on an exact floor below it, running
   from it, left alone on a guessed floor; 0 keeps the old always-running
   rule). The away input comes from `core.tapper`'s leave hook through
@@ -1551,102 +1454,101 @@ into pure tables. Their answers actuate today; the old code path stays in
   guard 5 (`cherry` paused; the right toggle belongs to its row; the owner,
   2026-12-12: "Cherry should always be paused. There is no reason for that
   feature to even exist." It is a constant, not a strategy field, setting or
-  dashboard control, and the next active tick re-enforces it) and the
-  suit protocol rows (phase 4d, `docs/DRONE_SUIT_PROTOCOL.md`): `vein_farm`
-  -> Veinseeker + Void +
-  Elixir; `plenty_in_use` -> Chain Bomber + Midas + Elixir (`stars_gold`) or
-  Chain Bomber + Void + Elixir (`stars_bars`); `star_parked` -> Elixir +
-  Starburst + Void; `always` -> Elixir + Void + Veinseeker for every other
-  known slot (Veinmorpher, Exp, Transmuter, destructive, off), with Frogger
-  for Veinseeker below the deepest minable vein floor
-  (`cfg["veins_last_floor"]`, owner 2026-12-22). Rows name two
-  or three suits in priority order (third drone, 2026-12-22); with two slots
-  the first two are worn. `veinmorph_in_use` and
-  `transmuter_in_use` remain conditions for other protocols; no row holding
-  (an unknown slot) leaves the suits as they are. The protocol is the strategy row `drones.protocol`
-  (`stars_gold` default; `el_bear_plus`, owner 2026-12-23: Elixir + Bomb Bear
-  plus Starburst star parked, Veinseeker on a vein farm, else Frogger, no
-  Plenty row; `el_bear_void`, owner 2026-12-27: the same with Void instead of
-  Frogger; `off` = no rows at all). Guards: the owner's pause, suit switching
-  off, a guessed floor and a protocol with no rows answer "leave".
-  The failure retry (120 s after a failed visit, doubling to 30 min)
-  belongs to `features/drone_suits.settle`, not the table; there is no hold
-  before a swap and no wait after a successful one (owner 2026-12-16).
-  Suit actuation itself is gated by `SUIT_PROTOCOL_ACTUATE` (Tuning, default
-  off, live): with it off the decision is journaled as
-  `suit_table`/`suit_urgent`/`suit_because` plus `suit_actuate` and nothing
-  opens the Drones menu. Off is deliberate
-  (shadow before control): the live bot's interim pair switcher
-  (`SUIT_SWITCH`, `manage_pair`/`queue_when_due`) is then the only actuator,
-  and the two never act on the same pass; with the switch on, `settle` acts
-  and every caller skips the interim. Each keeps its own clock.
+  dashboard control, and the next active tick re-enforces it). The suits
+  are not decided here: the combo row names them (`Decision.suit`), the
+  strategy's `drones.switching` turns every suit change off, and a guessed
+  floor, the owner's pause and a forced prestige bomb leave them alone.
 - **`features/policy/mine_holds.py`**: the one `mine_holds` field. It is
-  allowed only with the setting on and an exact floor at or under
-  `MINE_HOLDS_MIN_FLOOR` (or the destruct floor); the Grainbow range that used
-  to block a hold went with Grainbow hunting (PR 1 of `docs/COMBO_ROWS_PLAN.md`).
+  allowed only with the setting on and an exact floor at or above
+  `MINE_HOLDS_MIN_FLOOR` (default 90; the old 0 meant "from
+  `BOMB_DESTRUCT_FLOOR`", and the settings migration wrote that floor into a
+  file that still had 0). The holds choose no bomb.
   `floors.manage_autofire` publishes it on
   `state.mine_holds_allowed`, with the floor it judged on
   `state.mine_holds_floor`; no shadow or pre-step decision publishes it.
   `features/mine_holds.py` reads only that plus its operational guards
   (lock, waiting workflow, pause, game, rainbow) and denies a hold when
   `state.current_floor` differs from the judged floor.
-- **`features/drone_suits.py`**: `settle(want, urgent, blocked)` applies the
-  protocol's pair at once (owner 2026-12-16: no hold, no interval); only a
-  failed visit waits 120 s, repeated failures double to a 30 min cap, a
-  pair in place is checked again after 30 min; `urgent=True` skips the failure
-  wait, and no caller sets it. Two or three slots: the count comes from the
+  Its picture of the mine is a capture of its own per round, or with the
+  live setting `MINE_HOLDS_FRAMES` = `shared` (trial, 2026-12-31) the frame
+  loop's newest frame (`core.frames.latest`, at most 1 s old); in `own` mode
+  the five-minute summary says how often the shared frame was fresh and agreed.
+- **One evaluation per floor check** (S5b, 2026-12-31): `_manage_autofire`
+  switches the Chain, the toggles and the pause mode from its Decision
+  (`floors._decision_controls`), also when no row names a bomb. Without a
+  usable Decision the old fallback applies: `_table_fallback` keeps the
+  Chain by the strategy's run-floor rule, the pause mode is off, Cherry
+  stays paused, the right toggle is left as it is and mine holds are denied.
+- **The `floors` modules** (S7, 2026-12-31): `features/floors.py` is the
+  floor check and the panel visits; its state is the one object
+  `floor_base.S`. `floor_base.py` (state, `_found`, shared constants,
+  `on_mine`), `floor_buffs.py` (buff reads), `floor_drones.py` (drone pause
+  mode, leave hook), `floor_panel.py` (Floor Select readers), `floor_slot.py`
+  (auto-fire slot and charge readers). `tools/floors_state_rewrite.py` and
+  `tools/floors_split.py` bring an older branch across.
+- **`features/hud_record.py`** (2026-12-31, shadow): the watcher `hud_record`
+  keeps a passive record of the auto-fire slot, five bomb counts and the
+  drone toggles from the frame loop's frame (every 2 s, at most 6 s old).
+  Nothing acts on it; the floor check compares its own slot and counts with
+  it and journals differences (stage `hud_record`).
+- **`features/drone_suits.py`**: `settle(want, blocked)` wears the decision's
+  suits at once (owner 2026-12-16: no hold, no interval); only a
+  failed visit waits 120 s, repeated failures double to a 30 min cap, suits
+  in place are checked again after 30 min. It is the only suit actuator: the
+  interim pair switcher and the switches `SUIT_SWITCH` and
+  `SUIT_PROTOCOL_ACTUATE` are gone. Two or three slots: the count comes from the
   grid ("Capped!" on
   the other owned tiles = all full, `slots_full`), not from the header. One
   slot changes at a time, a failed equip puts the freed suit back once, and an owned-but-
   locked target is skipped with a notice. The reader is the whole grid
   anchored on the panel's top border (`read_grid`: equipped ring, padlock,
   "Capped!"), so a row-2 suit is never mistaken for a free slot.
-- **Strategy rows and store version 4**: `chain.run_floor`,
-  `chain.default`, `chain.always_running`, `drones.protocol` and
-  `drones.pause_below_floor` (`drones.chain_clear` went with Grainbow hunting,
-  PR 1 of `docs/COMBO_ROWS_PLAN.md`). A missing store uses
-  the new preset defaults (the drones row 55, owner 2026-12-12); a migration
-  or an older store seeds explicit old keys (`CHAIN_RUN_FLOOR` 0 -> destruct
-  floor with paused above, `GRAINBOW_CHAIN_SUIT` off -> protocol off,
-  `DRONE_PAUSE_BELOW_FLOOR`), `CRAFT_BUY_UPGRADES` false ->
-  `chain.always_running`. Version 4 maps a 4c store's `drones.suit` to
-  `drones.protocol` and drops `drones.plenty_suit` / `drones.chain_restore`
-  (`config.strategies.map_retired_suit_rows`, with a warning). A saved store
-  value wins over the old settings.
+- **Strategy rows**: `chain.run_floor`, `chain.default`,
+  `chain.always_running`, `drones.switching` and `drones.pause_below_floor`.
+  A missing store uses the preset defaults (the drones row 55, owner
+  2026-12-12); a migration or an older store seeds explicit old keys
+  (`CHAIN_RUN_FLOOR` 0 -> the destruct floor that file saved, else 60, with
+  paused above; `GRAINBOW_CHAIN_SUIT` off -> `drones.switching` false;
+  `DRONE_PAUSE_BELOW_FLOOR`; `CRAFT_BUY_UPGRADES` false ->
+  `chain.always_running`). A saved store value wins over the old settings.
   Since phase 6 the old keys are retired by the migration (hidden from the
   settings form) and the seeding reads them from the raw document, because
   the in-memory normalization drops them before the settings module loads.
+
 ## Activity Claims and the Floor Actuator (phases 4a and 4b)
 
-Phase 4a (proposal section 6) asks "who owns the miner?" as eight pure
+Phase 4a (proposal section 6) asks "who owns the miner?" as seven pure
 activities in one fixed order: `prestige`, `star_park`,
-`target_farm`, `vein_spend`, `star_follow`, `delve`, `hold`, `climb`.
+`target_farm`, `star_follow`, `delve`, `hold`, `climb`. (`vein_spend`, which
+moved the miner to a vein floor while the Veinmorpher was in excess, went
+with the excess rules in PR 5 of `docs/COMBO_ROWS_PLAN.md`.)
 `features/policy/activities.py` returns a `Claim(activity, floor, expires,
 why)` for each; `arbiter.decide()` runs them on the same beliefs as the
-table and journals the winner as `claim` and the order as `claims`, next to
-the arbiter's own floor owner. An error is journaled as `claim_error` and
+tables, journals the winner as `claim` and the order as `claims`, and picks
+the combo row from the winner. An error is journaled as `claim_error` and
 never raised. Phase 4b applies the winning claim through
-`features/actuators/floor.py`; the arbiter's own floor owner stays in the
-journal as the legacy reverse-shadow value.
+`features/actuators/floor.py`.
 
 - **Order and owner rules**: a star buff outranks target farming in every
   floor mode (owner 2026-12-12; `features/targets.yield_floor()` clears the
-  farm floor while keeping the target armed for the prestige hold). An
-  excess Veinmorpher pre-empts `delve` and moves the miner only where the
-  current or held floor cannot spend it (decision i). A target that yielded
+  farm floor while keeping the target armed for the prestige hold). A target that yielded
   its floor has no `target_farm` claim; its prestige hold is the separate
   `target_prestige_hold` journal field.
 - **Activity switches are the control**: the claims read
-  `Strategy.activities`, not a floor-mode string. Turning `star_follow` or
-  `vein_spend` off removes that claim (with an excess Veinmorpher, `delve`
-  still refuses and nothing pre-empts), and `contracts` follows stars only
-  through an excess Veinmorpher. `StrategySwitchClaimTest` drives the real
-  `_step_star_floor` for both switches and the plain `contracts` case.
+  `Strategy.activities`, not a floor-mode string. Turning `star_follow` off
+  removes that claim, and `contracts` never follows stars. The floor modes
+  `veinmorph` and `delve_stars` used to follow stars only while the
+  Veinmorpher was in excess; they follow stars now, and Deep Delve starts
+  whenever its switch is on and the resource bombs are in excess.
+  `StrategySwitchClaimTest` drives the real `_step_star_floor`.
 - **Floors come from the live pickers**: `floors.pick_sign` over
-  `floors.star_prefer(...)[0]` for `star_park` / `star_follow`, and
-  `floors.vein_prefer()` for `vein_spend` (every floor in happybot). The
-  activities do not parse `STAR_PREFER_ZONE`; the belief carries the ranges,
-  including the several-range forms (`virtual+cloud`, `valley+stone`). The
+  `floors.star_priority()` for `star_park` / `star_follow`. The setting
+  `STAR_PRIORITY` (owner 2026-12-30; it replaced `STAR_PREFER_ZONE` and
+  `STAR_SIGN`) is one ordered list of tags (vein zones, worlds, stars, and
+  the orders `cheapest`, `most_left`, `least_level`, `deepest`, `shallowest`):
+  an earlier tag decides and a later one chooses among the floors it left;
+  [STAR_PRIORITY.md](STAR_PRIORITY.md) has the rule. The activities do not
+  parse the tags; the belief carries the list (`cfg["star_priority"]`). The
   star floors are the ones remembered from the last floor-panel look
   (`floors._sign_floors`), so the claim can be based on a stale list. Phase 4b
   refreshes that list through `floors.refresh_sign_floors()`: while a
@@ -1665,17 +1567,16 @@ journal as the legacy reverse-shadow value.
   delve, contract, prestige, hold) never refreshes; `climb` is the free-floor
   fallback, not an owner, so a cold start with no signs reads on the first
   pass and claims `star_follow` in `stars` mode, but only while the resolved
-  mode follows stars (`floors.active_priority()` stars/platinize, or
-  progression/pets/happybot after the climb floor; leveling and plain
-  contracts never visit). This restores live `stars` following to the deepest
+  strategy follows stars (`floors.park_follows()`, or `floors.climbs_first()`
+  after the climb floor or on a buff; otherwise never). This restores live `stars` following to the deepest
   usable star floor on each re-check, buff or not, without tapping over
   another activity.
 - **`star_park` is also a label**: in `stars`/`platinize` the claim carries
   `buff_park=False`; it is the priority label that lets a star buff outrank
   target farming, not a park. In the `_buff_only` modes
-  (progression/pets/happybot/contracts and the no-excess Veinmorpher modes)
+  (progression/pets/happybot/contracts)
   `buff_park=True` and an existing park holds even when a deeper star floor is
-  known. The actuator uses the flag for the legacy `_buff_parked` view; old
+  known. The actuator notes the flag with the applied claim (`features/floor_view.py`, `buff_parked()`); old
   journal claims without the field keep the previous park reading.
 - **No star floor known, remembered park**: while the star activity is
   latched (`star_floor_active`) and `parked_floor` is set but the last panel
@@ -1696,17 +1597,24 @@ journal as the legacy reverse-shadow value.
   (Auto off), `move` (Auto off and `targets.move_to()`), `delve` (Auto off and
   `contracts_delve` queued once per hold). An active contract hold is not
   cut: the `delve` claim stays at the top of the order (below `prestige`)
-  until its 45 s expiry, and no next hold starts while a `star_park`,
-  `target_farm` or `vein_spend` claim waits (owner C1, 2026-12-12). An armed
+  until its 45 s expiry, and no next hold starts while a `star_park` or
+  `target_farm` claim waits (owner C1, 2026-12-12). An armed
   target waits only while `target_farm` is switched on, and a star buff only
   while `star_park` or `star_follow` is (2026-12-28). The floor step advances
   the Deep Delve latch (`floors.delve_on()`) before the snapshot.
   `reconcile()` runs inside the
   `floor_manager` workflow under the action lock, publishes
   `state.floor_claim` / `floor_claim_activity` / `floor_claim_hold`, and
-  syncs the legacy views the rest of the bot still reads
-  (`star_floor_active`, `floors._parked_final`, `floors._buff_parked`,
-  `floor_hold_until`, `target_floor`). The `star_floor` step is now only a
+  once the action succeeded, notes the claim as applied in
+  `features/floor_view.py` (`state.floor_applied`, `state.floor_star_floor`).
+  The questions the rest of the bot asks are views of that one record
+  (`star_active()`, `buff_parked()`, `parked_final()`, `parked_floor()`);
+  the four flags they replace (`state.star_floor_active`,
+  `floors._buff_parked`, `_parked_final`, `_parked_floor`) and the
+  actuator's `_sync_legacy` are gone since 2026-12-30 (SIMPLIFY_PLAN S5c).
+  The record is memory only, so after a restart nothing is parked until
+  the first claim is applied, as before. The actuator still clears
+  `target_floor` while another activity holds the floor. The `star_floor` step is now only a
   call to the claim and the actuator; its old `mode`/`prefer_floors` fields
   remain valid JSON but decide nothing.
   A resume marks the floor stale and asks `floor_confirm` to read at once
@@ -1722,24 +1630,21 @@ journal as the legacy reverse-shadow value.
   `_farm_floor` mark only after a move succeeds. `contracts_buy` no longer
   taps the contract floor button (owner decision d); only the `delve` claim
   and the `contracts_delve` workflow move the miner for a contract.
-- **Conditions**: `floor_free` and `delve_active` remain leaf kinds so saved
-  user workflows keep validating, but they read the claim now. `floor_free`
-  is `not state.floor_claim_hold`; `delve_active` is the `delve` claim while
+- **Conditions**: `delve_active` remains a leaf kind and reads the claim
+  (`floor_free` was retired on 2026-12-31: it validates and is never true).
+  `delve_active` is the `delve` claim while
   Deep Delve is live and either the claim-owned run (`state.delve_claim_run`)
   or the elapsed contract hold allows it. A refusal logs its reason once
   (`[WF] delve_active: no contract jump (...)`); the Run button does not
   bypass it.
-- **Presets**: `config/strategies.py` gains `activities` per preset, derived
-  from the transitional `floor_mode`; a saved `floor_mode` override becomes
-  matching activity overrides in the store migration.
-- **Replay**: `tools/strategy_replay.py` recomputes each record's claim and
-  reports claim vs legacy owner (`CLAIM_LEGACY_OWNER`) and claim recompute
-  agreement, in addition to the table groups.
+- **Presets**: `config/strategies.py` gains `activities` per preset (until
+  store version 9 derived from the transitional `floor_mode`, since then
+  plain switches of the preset).
 - **Tests**: `tests/test_policy_activities.py` (one per activity, the owner
   priorities, the fixed order, the live picker parity, purity and claim
   memory), `tests/test_floor_actuator.py` (plan, Auto on/off, move, delve
-  queue and hold, pause, legacy views, guard); the journal and replay tests
-  carry the new fields.
+  queue and hold, pause, legacy views, guard); the journal tests carry the
+  claim fields.
 
 ## Guidance for Future Development and Verification
 
@@ -1791,9 +1696,9 @@ Settings, logging and verification details: [Screenshots](SCREENSHOTS.md).
   `tests/test_lootbug.py`, `tests/test_freebies.py` and `tests/test_notices.py`
   cover the `check(frame)` watchers, bounded steps, fresh-frame verification,
   locking, cancellation, settings migration and retired timing keys without
-  real game access. Smart Craft (number reading from the shipped glyphs,
-  list-shift measurement, craft and purchase verification, locking, settings):
-  `tests/test_smart_craft.py`; editor controls:
+  real game access. The screen readers (number reading from the shipped glyphs,
+  floor Auto toggle) and the floor Auto guard: `tests/test_screen_readers.py`
+  and `tests/test_floor_auto.py`; editor controls:
   `tests/test_dashboard_editors.cjs`. Run `python -B -m unittest discover -s
   tests -v`. There is no complete end-to-end suite for all real game flows.
   Windows CI runs Python and JavaScript regression tests.

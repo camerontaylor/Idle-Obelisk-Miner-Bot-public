@@ -1,19 +1,19 @@
 # features/policy/mine_holds.py - one decision field for the background holds
 """Design 7.5: mine holds stay a background reflex, but the arbiter owns the
 one policy field they read. `allowed(f)` answers whether a hold may go out on
-this exact floor and activity; features/mine_holds.py publishes it on
+this exact floor; features/mine_holds.py publishes it on
 `state.mine_holds_allowed` and reads only that (plus its operational guards:
-the action lock, a waiting workflow, a paused game, a rainbow floor).
-
-The floor rule is today's MINE_HOLDS setting without the Grainbow range
-accident (inv. 2.2 item 8): the Grainbow range no longer blocks a hold, since
-Grainbow hunting is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
+the action lock, a waiting workflow, a paused game).
 
 - setting off                       -> never
 - floor unknown or a guess          -> never
-- below the hold floor              -> never (MINE_HOLDS_MIN_FLOOR when set,
-                                       else the destruct floor)
+- below MINE_HOLDS_MIN_FLOOR        -> never
 - otherwise                         -> allowed
+
+MINE_HOLDS_MIN_FLOOR is the whole floor rule. Until PR 5 of
+docs/COMBO_ROWS_PLAN.md a 0 there meant "from BOMB_DESTRUCT_FLOOR"; that
+setting went with the old bomb rules, and the settings migration wrote its
+value into MINE_HOLDS_MIN_FLOOR for a file that still had 0.
 """
 from features.policy import facts
 
@@ -26,13 +26,5 @@ def allowed(f):
         return False
     if not f.floor_exact or f.floor is None:
         return False
-    floor = int(f.floor)
-    lowest = facts._int(f.cfg.get("mine_holds_min_floor"), 0)
-    if lowest <= 0:
-        # `deep_floor`, not `destruct_floor`: BOMB_DESTRUCT_ON off means depth
-        # no longer switches the bomb, and it must not also stop the holds
-        # (owner 2026-12-27)
-        lowest = f.deep_floor
-    if floor < lowest:
-        return False
-    return True
+    lowest = max(1, facts._int(f.cfg.get("mine_holds_min_floor"), 1))
+    return int(f.floor) >= lowest

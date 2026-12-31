@@ -158,6 +158,9 @@ function renderConditionEditor(cond, condPath){
   h += `<div class="wfe-cond-row">`;
   h += `<label>Condition</label>`;
     h += `<select data-cond-field="kind" data-wfe-default="template_visible" data-prev-kind="${esc(kind)}" onchange="onConditionKindChange(this)">`;
+  if(!wfeKnownConditionKind(kind)){
+    h += `<option value="${esc(kind)}" selected>(removed, never true) ${esc(kind)}</option>`;
+  }
   CONDITION_KINDS.forEach(k=>{
     const disabled = k.needsLevel && !lvlEnabled ? 'disabled' : '';
     const tip = (k.needsLevel && !lvlEnabled) ? ' title="Detect Level feature is disabled — enable it in Settings"' : '';
@@ -169,11 +172,11 @@ function renderConditionEditor(cond, condPath){
   if(CONDITION_COMBINATORS.includes(kind)){
     /* Combinator children are edited as JSON; any depth up to 6 levels. */
     const key = kind === 'not' ? 'condition' : 'conditions';
-    const val = cond[key] != null ? cond[key] : (kind === 'not' ? {kind:'floor_free'} : []);
+    const val = cond[key] != null ? cond[key] : (kind === 'not' ? {kind:'last_step_ok'} : []);
     const json = JSON.stringify(val, null, 1);
     const rows = Math.min(14, Math.max(3, json.split('\n').length));
     const what = kind === 'not' ? 'one condition object' : 'a list of condition objects';
-    if(kind !== 'not') h += `<div class="wfe-cond-warn">Checked in order, stops early: list stateful kinds (delve_on) first.</div>`;
+    if(kind !== 'not') h += `<div class="wfe-cond-warn">Checked in order, stops early: list stateful kinds (delve_active) first.</div>`;
     h += `<div class="wfe-cond-row" style="align-items:flex-start"><label title="${esc(what)}, e.g. {&quot;kind&quot;:&quot;floor_gte&quot;,&quot;value&quot;:30}; combinators nest. Children are checked in order and stop early (ALL at the first false, ANY at the first true): list stateful kinds such as delve_on FIRST or they skip updates">${kind==='not'?'Condition':'Conditions'} (JSON)</label>`;
     h += `<textarea data-cond-json="${key}" rows="${rows}" spellcheck="false" style="flex:1;font-family:monospace;font-size:.6rem">${esc(json)}</textarea></div>`;
   } else if(kind === 'template_visible' || kind === 'template_not_visible'){
@@ -186,7 +189,7 @@ function renderConditionEditor(cond, condPath){
     const prev = !!cond.use_prev_screenshot;
     h += `<div class="wfe-cond-row" title="Reuse the last workflow screenshot (a few seconds old at most) instead of capturing a new one"><label>Use Prev Screenshot</label><select data-cond-field="use_prev_screenshot" data-wfe-default="false"><option value="false"${prev?'':' selected'}>false</option><option value="true"${prev?' selected':''}>true</option></select></div>`;
   } else if(kind === 'bomb_count_gt'){
-    const bombs = ['gem','cherry','battery','d20','basic','chain','exp','mega','infinity'];
+    const bombs = ['gem','cherry','battery','d20','basic','chain','exp','mega','infinity','founders'];
     const bomb = cond.bomb != null ? String(cond.bomb) : '';
     h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb" data-wfe-default=""><option value=""${bomb===''?' selected':''}>(unset)</option>${bombs.map(b=>`<option value="${b}"${bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
     h += `<div class="wfe-cond-row"><label>Value</label><input type="text" inputmode="decimal" data-cond-field="value" data-ftype="bombvalue" value="${esc(cond.value!=null?cond.value:'')}" placeholder="excess (Bomb Stock setting)"></div>`;

@@ -6,16 +6,16 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
-from features import bomb_policy as bp
 from features import mine_holds as mh
+from features.policy import facts
+from features.policy import mine_holds as policy_holds
 
 
 class _Env:
     """Settings and state for a deep floor with MINE_HOLDS on."""
 
     def __init__(self, **over):
-        self.over = {"MINE_HOLDS": "on", "MINE_HOLDS_MS": 500, "BOMB_GRAINBOW_MAX_FLOOR": 60,
-                     "BOMB_DESTRUCT_FLOOR": 60, **over}
+        self.over = {"MINE_HOLDS": "on", "MINE_HOLDS_MS": 500, **over}
         self.allowed = self.over.pop("mine_holds_allowed", True)
         self.floor = self.over.pop("floor", 70)
 
@@ -131,22 +131,107 @@ class BlockedTest(unittest.TestCase):
         self.assertEqual(logs, ["[MINE_HOLDS] stopped: not on the mine"])
 
 
-class DeepEarlyPolicyTest(unittest.TestCase):
-    KW = dict(tiers=bp.EXP_FLOOR_TIERS, resource_bombs=True, resource_min="excess", saving="",
-              delve=lambda: False, prefer=False, parked=False, ex=1050, ex_range=100, destruct_floor=60)
+class FrameSourceTest(unittest.TestCase):
+    """SIMPLIFY_PLAN S6: the round's own capture by default, the frame loop's
+    newest frame with MINE_HOLDS_FRAMES "shared"; "own" notes what the shared
+    frame would have said."""
 
-    def test_threshold_with_hysteresis(self):
-        self.assertTrue(bp.deep_early(True, "mega", {"plenty": 400, "transmuter": 10}, 300))
-        self.assertFalse(bp.deep_early(True, "mega", {"plenty": 200, "transmuter": 10}, 300))
-        self.assertTrue(bp.deep_early(True, "plenty", {"plenty": 200, "transmuter": 10}, 300))
-        self.assertFalse(bp.deep_early(True, "plenty", {"plenty": 100, "transmuter": 10}, 300))
-        self.assertFalse(bp.deep_early(False, "mega", {"plenty": 2000}, 300))
+    IMG = np.zeros((4, 4, 3), np.uint8)
 
-    def test_resource_bomb_replaces_destruct_on_deep_floors_only(self):
-        early = {"plenty": 400, "transmuter": 400}
-        self.assertEqual(bp.wanted(70, 500, "mega", early, deep_resource=True, **self.KW), "early")
-        self.assertEqual(bp.wanted(70, 500, "mega", early, deep_resource=False, **self.KW), "destruct")
-        self.assertNotEqual(bp.wanted(30, 500, "mega", early, deep_resource=True, **self.KW), "destruct")
+    def _step(self, host=None, latest=None, **settings):
+        from core import frames
+        host = host or mh._Host()
+        sent, logs = [], []
+        own = mock.Mock(return_value=(self.IMG, 5.0))
+        with _Env(**settings), mock.patch.object(mh, "_frame", own), \
+                mock.patch.object(frames, "latest", return_value=latest) as shared:
+            mh.step(host, hold=lambda x, y, since, ms: sent.append(since) or "tapped", log=logs.append)
+        return host, sent, own, shared, logs
+
+    @staticmethod
+    def _shared(on_mine=True, before=7.0):
+        from core.frames import Frame
+        return Frame(img=FrameSourceTest.IMG, gray=None, on_mine=on_mine, before=before, ts=before + 0.01)
+
+    def test_the_default_captures_its_own_frame_and_aims_from_it(self):
+        host, sent, own, shared, _ = self._step(latest=self._shared())
+        own.assert_called_once_with()
+        self.assertEqual(sent, [5.0])
+        shared.assert_called_once_with(max_age=mh.SHARED_MAX_AGE_S)       # the shadow's look only
+        self.assertEqual((host.rounds, host.shared_fresh, host.shared_same), (1, 1, 1))
+
+    def test_the_shadow_counts_a_missing_and_a_disagreeing_shared_frame(self):
+        host = self._step(latest=None)[0]
+        self.assertEqual((host.rounds, host.shared_fresh, host.shared_same), (1, 0, 0))
+        host = self._step(host, latest=self._shared(on_mine=False))[0]
+        self.assertEqual((host.rounds, host.shared_fresh, host.shared_same), (2, 1, 0))
+
+    def test_the_summary_reports_the_shadow_and_starts_over(self):
+        host = self._step(latest=self._shared())[0]
+        host.summary_ts -= mh.SUMMARY_EVERY_S
+        logs = self._step(host, latest=self._shared())[4]
+        self.assertIn("shared frame fresh in 1 of 1 round(s), same answer in 1", logs[0])
+        self.assertEqual(host.rounds, 1)                                   # this round, after the reset
+
+    def test_shared_takes_no_capture_and_aims_from_the_shared_frame(self):
+        host, sent, own, shared, _ = self._step(latest=self._shared(before=7.0), MINE_HOLDS_FRAMES="shared")
+        own.assert_not_called()
+        shared.assert_called_once_with(max_age=mh.SHARED_MAX_AGE_S)
+        self.assertEqual(sent, [7.0])
+        self.assertEqual(host.rounds, 0)                                   # nothing to compare with
+
+    def test_shared_without_a_fresh_frame_holds_nothing(self):
+        from core import frames
+        sent, logs = [], []
+        with _Env(MINE_HOLDS_FRAMES="shared") as env, mock.patch.object(frames, "latest", return_value=None):
+            env.patches[-1].stop()                                         # the real _on_mine: None -> "no frame"
+            try:
+                wait = mh.step(mh._Host(), hold=lambda *a: sent.append(a) or "tapped", log=logs.append)
+            finally:
+                env.patches[-1].start()
+        self.assertEqual((sent, wait), ([], mh.IDLE_S))
+
+    def test_an_unknown_value_reads_as_own(self):
+        for value in ("", "Shared ", "frames", None):
+            with mock.patch.object(s, "MINE_HOLDS_FRAMES", value, create=True):
+                self.assertEqual(mh.shared_frames(), value == "Shared ")
+
+
+class AllowedTest(unittest.TestCase):
+    """policy/mine_holds.allowed: the one field the worker reads."""
+
+    @staticmethod
+    def _facts(floor=95, exact=True, paused=False, **cfg):
+        return facts.live(floor=floor, exact=exact, paused=paused,
+                          cfg={"mine_holds": True, "mine_holds_min_floor": 90, **cfg})
+
+    def test_allowed_from_the_minimum_floor_on(self):
+        self.assertFalse(policy_holds.allowed(self._facts(floor=89)))
+        self.assertTrue(policy_holds.allowed(self._facts(floor=90)))
+        self.assertTrue(policy_holds.allowed(self._facts(floor=120)))
+
+    def test_the_minimum_floor_is_the_whole_floor_rule(self):
+        self.assertTrue(policy_holds.allowed(self._facts(floor=20, mine_holds_min_floor=20)))
+        self.assertFalse(policy_holds.allowed(self._facts(floor=19, mine_holds_min_floor=20)))
+
+    def test_a_missing_or_zero_minimum_floor_reads_as_floor_1(self):
+        for value in (0, None, "", -5):
+            with self.subTest(value=value):
+                self.assertTrue(policy_holds.allowed(self._facts(floor=1, mine_holds_min_floor=value)))
+        f = facts.live(floor=1, exact=True, cfg={"mine_holds": True})
+        self.assertTrue(policy_holds.allowed(f))
+
+    def test_never_with_the_setting_off(self):
+        self.assertFalse(policy_holds.allowed(self._facts(mine_holds=False)))
+        self.assertFalse(policy_holds.allowed(facts.live(floor=95, exact=True, cfg={"mine_holds_min_floor": 90})))
+
+    def test_never_on_a_guessed_or_unknown_floor(self):
+        self.assertFalse(policy_holds.allowed(self._facts(floor=95, exact=False)))
+        self.assertFalse(policy_holds.allowed(self._facts(floor=None, exact=False)))
+        self.assertFalse(policy_holds.allowed(self._facts(floor=None, exact=True)))
+
+    def test_never_while_paused(self):
+        self.assertFalse(policy_holds.allowed(self._facts(paused=True)))
 
 
 if __name__ == "__main__":

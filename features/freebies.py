@@ -35,6 +35,7 @@ import time
 
 import config.app_state as state
 import config.settings as s
+from config import screens
 
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
@@ -83,7 +84,7 @@ _MAX_CLAIM_TAPS = 20               # one tap normally takes the whole bank (13 -
 _SHOP_FILL_STRIP = (717, 1474, 732, 1552)
 _SHOP_FILL_MIN_ROWS = 40            # coloured rows needed (the button spans ~58)
 _SHOP_FILL_FULL = 0.95
-_CLOSE_FALLBACK_TPL = "workflows/menu/close_menu_tpl.png"   # 0.98 on every menu page (2026-12-02)
+_CLOSE_FALLBACK_TPL = screens.CLOSE_TPL   # 0.98 on every menu page (2026-12-02)
 _PAGE_WAIT_S = 3.0
 
 
@@ -171,8 +172,8 @@ def _scroll_to_top():
 # ============================================================
 
 def _read_banked(gray, roi):
-    """'N/2' -> N, or None if unreadable (Smart Craft's pixel-font reader)."""
-    from features import smart_craft as sc
+    """'N/2' -> N, or None if unreadable (the pixel-font reader)."""
+    from features import screen_readers as sc
     if not sc._glyphs:
         sc.load_templates()
     text = sc.read_text(gray, roi) or ""
@@ -431,11 +432,10 @@ def _run_claim_cycle() -> str:
     banked = "?" if banked_at_start is None else banked_at_start
     if claimed:
         outcome = "claimed"
-        claimed_level = getattr(s, "FREEBIES_LOG_LEVEL_CLAIMED", getattr(s, "FREEBIES_LOG_LEVEL", "FULL"))
-        bot_log(f"[FREEBIES] claimed {claimed} of {banked} banked in {taps} tap(s) (confirmed); "
-                f"estimated +{claimed * amount} "
-                f"Diamonds (totals: {state.freebies_diamonds_total} estimated gems / "
-                f"{state.freebies_claimed_count}x)", claimed_level)
+        _log(f"[FREEBIES] claimed {claimed} of {banked} banked in {taps} tap(s) (confirmed); "
+             f"estimated +{claimed * amount} "
+             f"Diamonds (totals: {state.freebies_diamonds_total} estimated gems / "
+             f"{state.freebies_claimed_count}x)")
     else:
         outcome = "visited"
         _log(f"[FREEBIES] nothing claimed ({banked} banked)")

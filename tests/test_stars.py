@@ -447,11 +447,13 @@ class PassiveTapTests(unittest.TestCase):
         self.assertEqual(result, "skipped")   # the hold may have changed the screen
         self.assertEqual(len(spans), 1)
 
-    def test_tap_and_scroll_and_wiggle_share_the_gate(self):
+    def test_tap_and_scroll_share_the_gate(self):
         for path in ("core/scroll.py", "features/workflows.py"):
             source = (Path(ROOT) / path).read_text(encoding="utf-8")
             self.assertNotIn('adb("shell", "input"', source, path)
-            self.assertIn("send_input(", source, path)
+        # The engine's own swipes went with the hold_and_wiggle step (S7): its
+        # taps and scrolls go through core.tapper and core.scroll.
+        self.assertIn("send_input(", (Path(ROOT) / "core/scroll.py").read_text(encoding="utf-8"))
 
 
 class CatcherObserveTests(unittest.TestCase):
@@ -525,9 +527,10 @@ class SettingTest(unittest.TestCase):
                 defaults = client.get("/api/config/settings").json
                 self.assertNotIn("star_catcher", defaults)
                 self.assertTrue(defaults["startup_defaults"]["STAR_CATCHER_ENABLED"])
-                response = client.post("/api/config/settings", json={
+                response = client.post("/api/config/settings/patch", json={
                     "startup_defaults": {"STAR_CATCHER_ENABLED": False}})
                 self.assertEqual(response.status_code, 200, response.json)
+                self.assertEqual(response.json["restart"], ["STAR_CATCHER_ENABLED"])
                 body = client.get("/api/config/settings").json
                 self.assertFalse(body["startup_defaults"]["STAR_CATCHER_ENABLED"])
         runtime = {}

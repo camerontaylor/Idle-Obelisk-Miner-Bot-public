@@ -454,7 +454,6 @@ def send_input(*args, gap_ms=None) -> None:
     `gap_ms` replaces INPUT_MIN_GAP_MS before it, as in passive_tap."""
     global _last_active_input_ts, _active_inputs
     _lock_for_input()
-    _before_input()
     with _gate():
         result = "failed"
         _pace(gap_ms)
@@ -525,7 +524,7 @@ _lock_hook = None
 
 def set_lock_hook(fn):
     """fn() runs first before every active input (tap, send_input, path) of
-    any thread, before the input hook (features/workflows.py: a workflow that
+    any thread (features/workflows.py: a workflow that
     runs its checks without the action lock takes it at its first input).
     Unlike the other hooks its exceptions propagate: it may stop the input
     (a BaseException, so `tap()`'s own `except Exception` lets it through)."""
@@ -543,35 +542,6 @@ def active_inputs() -> int:
     """How many active inputs any thread has sent (a workflow compares it
     before and after its lock-free checks)."""
     return _active_inputs
-
-
-_input_hook = None
-_in_input_hook = threading.local()
-
-
-def set_input_hook(fn):
-    """fn() runs before every active input (send_input, path) of any thread,
-    outside the input gate (features/floors.py: a restore the action-lock
-    acquire hook marked due runs before the holder's first input); its own
-    inputs do not re-enter it. Passive taps and holds do not call it."""
-    global _input_hook
-    _input_hook = fn
-
-
-def _before_input():
-    hook = _input_hook
-    # not inside the leave-mine hook either: its routine is the same restore,
-    # and a second one would read the toggle before the first tap went out
-    # and tap it back (review P2, PR #32)
-    if hook is None or getattr(_in_input_hook, "on", False) or getattr(_in_leave_hook, "on", False):
-        return
-    _in_input_hook.on = True
-    try:
-        hook()
-    except Exception:
-        pass
-    finally:
-        _in_input_hook.on = False
 
 
 def leaves_mine(x, y) -> bool:
@@ -599,12 +569,10 @@ def tap(x: int, y: int, jitter: int = None, hold_ms: int = None, name: str = Non
     `name` (template, button or feature label) identifies the target for the
     stuck guard (core/stuck_guard.py); unnamed taps are keyed by scope and
     position there. A tap that leaves the mine screen runs the leave hook
-    first (paused drones go back on). The input hook runs before it, so a
-    restore due from the action lock happens once, first (review P2, PR #32).
+    first (paused drones go back on).
     A workflow that runs without the lock takes it here first (the lock
     hook); its exception is not caught here."""
     _lock_for_input()
-    _before_input()
     _before_tap(x, y)
     try:
         send_input(*_tap_args(x, y, jitter, hold_ms), **({} if gap_ms is None else {"gap_ms": gap_ms}))
@@ -632,7 +600,6 @@ def path(points, jitter: int = 4) -> bool:
         cmds.append(f"sleep {ms / 1000:.3f}")
     cmds.append(f"input motionevent UP {pts[-1][0]} {pts[-1][1]}")
     _lock_for_input()
-    _before_input()
     with _gate():
         _active_inputs += 1     # counted before it goes out: a failed path may have landed
         _pace()

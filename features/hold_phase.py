@@ -3,7 +3,7 @@
 hand bomb lands a set time after the auto bomb? Pure functions and one small
 state object (no capture, no taps), used by the inverted hold's "phase"
 timing (features/transmute_hold.py, TRANSMUTE_HOLD_HAND_TIMING phase;
-docs/INVERTED_HOLD.md section 12).
+docs/archive/INVERTED_HOLD.md section 12).
 
 Owner 2026-12-12: timing a hand bomb against the auto-fire bomb by reacting
 to a detected mark is too slow; tapping at the auto period worked by hand.
@@ -55,6 +55,14 @@ RAMP0 = 0.019 / PERIOD_S
 RAMP = 0.514 / PERIOD_S
 FULL_PHASE = RAMP0 + RAMP            # the bar is full from here to the reset
 REFILL = 0.450 / PERIOD_S            # field refill after a clear, in periods
+
+
+def refill_s(period):
+    """Last rock death to the next set, for this auto-fire period, both in seconds: the
+    line through the means of floors 39/41, 78-87 at two game speeds, and 90 (2026-12-29;
+    docs/TRANSMUTE_STATS.md, "Period and refill"). About 1.02 s / speed - 18 ms."""
+    return 0.819 * period - 0.0185
+
 
 # The rock field (transmute_marks.ROI) and its dark share: cleared rocks go
 # dark with the game's mining indication on. Stone zone, floor 2: a fresh set

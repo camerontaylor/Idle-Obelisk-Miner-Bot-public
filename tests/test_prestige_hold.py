@@ -53,7 +53,7 @@ class HoldTest(unittest.TestCase):
         self.patches = [
             mock.patch.object(s, "PRESTIGE_HOLD_MAX_MIN", 8, create=True),
             mock.patch.object(ph, "buff_reasons",
-                              side_effect=lambda now, screen=None, capture=True:
+                              side_effect=lambda now, screen=None:
                               (list(self.buffs), "test")),
             mock.patch.object(ph, "xp_reason", side_effect=lambda now, **k: self.xp),
             mock.patch.object(run_tracker, "run_start_ts", side_effect=lambda: self.run),

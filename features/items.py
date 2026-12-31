@@ -23,7 +23,7 @@ Policy (user, 2026-11-25), all switchable in the WebUI:
 - Blue Cow (2x game speed) as soon as one is held.
 - Pickaxe items (Primal Meat, Rock Cake, Juicy Plums, Apple, Pike) and Chaos
   Totem are used by workflows through the `use_items` step (obelisk fight,
-  bomb rotation); `item_cooldown` blocks a step's items for a while.
+  bomb rotation).
 - Every ITEMS_CHESTS_INTERVAL_S item chests and relic chests are opened. The
   bag is read before and after, and the difference is recorded as the chest
   yield in item_record.json (next to gem_statistics.json).
@@ -33,9 +33,9 @@ Policy (user, 2026-11-25), all switchable in the WebUI:
   the Skill Tree is visited and Skill Points are spent (features/skill_tree.py;
   ITEMS_SKILL_TREE_DRY_RUN only selects and logs nodes).
 
-Every action holds state.ingame_action_lock; new work waits while
-state.automation_paused is set. The workflow step runs inside the workflow's
-own lock.
+The bag rules run in the `items` workflow (every 60 s, step `items_cycle`,
+`tick`) and the `use_items` step in whichever workflow has it: always inside
+that workflow's action lock, so the engine's pause and queue rules apply.
 """
 import os
 import threading
@@ -47,10 +47,10 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config import screens
 from config.json_store import atomic_write_json, read_json
 from core import frames
 from core.file_logger import bot_log
-from core.game_state import is_game_running
 from core.image_io import read_image
 from core.screen_cache import get_screen
 from core import stuck_guard
@@ -87,7 +87,7 @@ _BAG_BUTTON_ROI = (735, 1289, 890, 1491)
 _SELECTED_ICON_ROI = (100, 1295, 195, 1385)
 _USE_ROI = (600, 1375, 725, 1455)
 _MENU_ROI = (10, 769, 890, 1579)
-_CLOSE_MENU_ROI = (405, 1471, 658, 1546)
+_CLOSE_MENU_ROI = screens.CLOSE_ROI
 _HUD_CAPPED_ROI = (100, 30, 380, 95)
 _CHEST_BUTTON = (300, 1090, 600, 1140)          # color sample inside "Open All N Chests"
 _CHEST_BUTTON_TAP = (450, 1150)
@@ -100,7 +100,7 @@ _RELIC_MIN_TAP_X = 560
 _BAG_OPEN_TPL = f"{_IT}/nav/item_interface_opened_tpl.png"
 _BAG_CLOSED_TPL = f"{_IT}/nav/item_interface_closed_tpl.png"
 _MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
-_CLOSE_MENU_TPL = "workflows/menu/close_menu_tpl.png"
+_CLOSE_MENU_TPL = screens.CLOSE_TPL
 _MENU_READY_TPL = "workflows/menu/this_prestige/craft_tpl.png"
 _CHESTS_TILE = "workflows/menu/permanent/chests_tpl.png"
 _RELICS_TILE = "workflows/menu/permanent/relics_tpl.png"
@@ -125,16 +125,12 @@ _RECORD_KEEP = 1000
 _templates = {}        # key -> gray template
 _digits = {}           # "0".."9" -> [gray reference cells (19 x 11)]; variants: digit_n.png
 _next_check = {}       # key -> earliest time worth opening the bag for it again
-_blocked_until = {}    # item_cooldown key -> time
-_key_used_ts = {}      # cooldown_key -> last time use_items used an item for it
-_BLOCK_WINDOW_S = 300.0  # item_cooldown only blocks after a real use this recently
 _last_chests_ts = 0.0
 _next_tree_ts = 0.0
 _SKILL_BITS_PER_POINT = 10
 _SKILL_BIT_RECHECK_S = 600.0
 _record_lock = threading.Lock()
-_thread = None
-_stop_evt = threading.Event()
+_armed = False
 
 
 class _Abort(Exception):
@@ -496,16 +492,12 @@ def _run_uses(keys, reserve, reason, img, gray):
     return used, bag
 
 
-def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_throttle=False) -> list:
+def use_items(keys, reserve=0, reason="workflow", ignore_throttle=False) -> list:
     """For the `use_items` workflow step (the workflow holds the action lock).
     Opens the bag only when one of the items may need it (`ignore_throttle`
     skips the per-item _next_check wait; a running buff is still not reused).
     Returns used keys."""
     keys = [k for k in keys if k in ITEMS]
-    if cooldown_key and time.time() < _blocked_until.get(cooldown_key, 0.0):
-        _log(f"[ITEMS] {reason}: items blocked ({cooldown_key}) until "
-             f"{time.strftime('%H:%M:%S', time.localtime(_blocked_until[cooldown_key]))}")
-        return []
     if not _templates:
         load_templates()
     if not ignore_throttle and not _due(keys, time.time()):
@@ -513,8 +505,6 @@ def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_thro
     try:
         img, gray = _open_bag()
         used, bag = _run_uses(keys, int(reserve), reason, img, gray)
-        if used and cooldown_key:
-            _key_used_ts[cooldown_key] = time.time()
         _record_snapshot(bag)
         return used
     except _Abort as exc:
@@ -522,20 +512,6 @@ def use_items(keys, reserve=0, reason="workflow", cooldown_key=None, ignore_thro
         return []
     finally:
         _close_bag()
-
-
-def block(key, seconds) -> bool:
-    """item_cooldown step: no use_items with this cooldown_key for `seconds`,
-    but only when that key's items were really used just before (the attempt
-    happened). Without a recent use (items off, none held, still running from
-    an earlier use) nothing is blocked. Returns True when blocked."""
-    key = str(key)
-    if time.time() - _key_used_ts.get(key, -1e18) > _BLOCK_WINDOW_S:
-        _log(f"[ITEMS] no items used for '{key}' just before -> not blocked")
-        return False
-    _blocked_until[key] = time.time() + max(0.0, float(seconds))
-    _log(f"[ITEMS] items for '{key}' blocked for {float(seconds):.0f}s")
-    return True
 
 
 # ============================================================
@@ -769,47 +745,39 @@ def _close_menu_if_open():
         pass
 
 
-def _try_run_with_lock() -> str:
-    if not is_game_running():
-        return "no_game"
-    if getattr(state, "automation_paused", False):
-        return "paused"
-    lock = state.ingame_action_lock
-    if not lock.acquire(blocking=False):
-        return "busy"
+ERROR_RETRY_S = 300.0      # after a cycle that stopped or raised: leave the bag alone this long
+_retry_at = 0.0
+
+
+def tick(now=None) -> str:
+    """One check of the bag rules, for the `items` workflow's step (the
+    workflow holds the action lock; the engine already skips a paused bot and
+    a game that is not running). Returns off | waiting | nothing | ok | error.
+    Until 2026-12-31 a thread of this module did this every
+    ITEMS_CHECK_INTERVAL_S with its own lock attempt."""
+    global _retry_at
+    if not getattr(s, "ITEMS_ENABLED", False):
+        return "off"
+    now = time.time() if now is None else float(now)
+    if now < _retry_at:
+        return "waiting"
     try:
-        if getattr(state, "automation_paused", False):
-            return "paused"
-        return run_cycle()
-    finally:
-        lock.release()
-
-
-def _worker():
-    _log("[ITEMS] worker thread started")
-    _stop_evt.wait(20.0)
-    while not _stop_evt.is_set():
-        interval = float(getattr(s, "ITEMS_CHECK_INTERVAL_S", 60.0))
-        try:
-            if getattr(s, "ITEMS_ENABLED", False):
-                result = _try_run_with_lock()
-                if result == "busy":
-                    interval = min(interval, 10.0)
-                elif result == "error":
-                    interval = max(interval, 300.0)
-        except Exception as exc:
-            _log(f"[ITEMS] worker error: {type(exc).__name__}: {exc}", "FULL")
-            interval = max(interval, 300.0)
-        _stop_evt.wait(interval)
+        result = run_cycle()
+    except Exception as exc:
+        _log(f"[ITEMS] cycle error: {type(exc).__name__}: {exc}", "FULL")
+        result = "error"
+    if result == "error":
+        _retry_at = now + ERROR_RETRY_S
+    return result
 
 
 def start():
-    """Load templates and start the worker (idempotent)."""
-    global _thread
-    if _thread is not None:
+    """Load the templates once (idempotent). The checks run in the `items`
+    workflow (config/config_workflows.py), not in a thread of their own."""
+    global _armed
+    if _armed:
         return
+    _armed = True
     items, digits = load_templates()
     _log(f"[ITEMS] armed ({items} item templates, {digits} count digits; "
          f"enabled={getattr(s, 'ITEMS_ENABLED', False)})")
-    _thread = threading.Thread(target=_worker, daemon=True, name="items-worker")
-    _thread.start()

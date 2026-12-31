@@ -43,6 +43,7 @@ import numpy as np
 from config.json_store import atomic_write_json
 from core import mono_text
 from core.image_io import read_image
+from core.poll import poll_frames
 from features import floors, ui_nav
 
 TPL = "workflows/archaeology/"
@@ -845,15 +846,8 @@ def engine_upgrades(rows, highest_stage, arch_level=None):
 # ---------------------------------------------------------------- the run
 
 def _poll(screen, sleep, pred, timeout_s, step_s=0.2, cancelled=None):
-    deadline = time.monotonic() + timeout_s
-    img = None
-    while True:
-        img = screen()
-        if img is not None and pred(img):
-            return img, True
-        if time.monotonic() >= deadline or (cancelled and cancelled()):
-            return img, False
-        sleep(step_s)
+    return poll_frames(screen, pred, timeout_s, step_s=step_s, sleep=sleep,
+                       cancelled=cancelled, check_first=True)
 
 
 def _on_arch(img):

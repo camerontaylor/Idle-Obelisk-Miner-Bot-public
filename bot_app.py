@@ -54,12 +54,15 @@ def run():
 
     # Apply startup defaults to runtime state
     import config.settings as _settings_mod
-    state.smart_craft_enabled = bool(getattr(_settings_mod, "SMART_CRAFT_ENABLED", False))
     from features import auto_resume
     start_paused = auto_resume.startup_pause_requested(_settings_mod.BASE_DIR)
     state.detect_level_enabled = bool(getattr(_settings_mod, "DETECT_LEVEL_ENABLED", True))
     state.detect_floor_enabled = bool(getattr(_settings_mod, "DETECT_FLOOR_ENABLED", True))
-    state.star_catcher_enabled = bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True))
+    # The dashboard's Stars switch is saved; the startup setting is only the
+    # default for an account that never switched it.
+    from features import stars as _stars_startup
+    state.star_catcher_enabled = _stars_startup.startup_enabled(
+        bool(getattr(_settings_mod, "STAR_CATCHER_ENABLED", True)))
     state.gem_statistics_enabled = _settings_mod.GEM_STATISTICS_ENABLED_DEFAULT
     state.screenshot_visible = _settings_mod.SCREENSHOT_VISIBLE_DEFAULT
 
@@ -67,7 +70,6 @@ def run():
     from features import workflows as workflows_feature
     from features import detect_level as detect_level_feature
     from features import detect_floor as detect_floor_feature
-    from features import smart_craft as smart_craft_feature
     from features import floor_auto as floor_auto_feature
     from features import items as items_feature
     from features import emulator_restart as emulator_restart_feature
@@ -82,7 +84,6 @@ def run():
     workflows_feature.start()
     detect_level_feature.start()
     detect_floor_feature.start()
-    smart_craft_feature.start()
     floor_auto_feature.start()
     items_feature.start()
     emulator_restart_feature.start()
@@ -109,8 +110,6 @@ def run():
         bot_log(f"[CMD] {c} ({source})")
         if c == "star_catcher_toggle":
             stars_feature.toggle()
-        elif c == "smart_craft_toggle":
-            smart_craft_feature.toggle()
         elif c == "detect_level_toggle":
             detect_level_feature.toggle()
         elif c == "detect_level_now":
@@ -137,9 +136,9 @@ def run():
                     + f" - requested by {source}")
             if not state.automation_paused:
                 from features import drone_suits
-                # Owner pause -> running: the protocol forgets the pair it wore and
-                # restarts its hold (a manual suit change during the pause is re-read).
-                drone_suits.resume_protocol()
+                # Owner pause -> running: the suit actuator forgets the suits it wore
+                # (a manual suit change during the pause is re-read).
+                drone_suits.resume()
                 from features import detect_floor
                 detect_floor.recheck_after_pause()   # the floor may have changed by hand
                 workflows_feature.wake()

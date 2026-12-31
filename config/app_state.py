@@ -15,41 +15,27 @@ cfg = None
 # Features should prefer non-blocking acquire and reschedule themselves if
 # the lock is held by another feature.
 class ActionLock:
-    """threading.Lock with an acquire-side hook (coordinator 2026-12-12, PR
-    #11: "unpause prior to another workflow getting the lock"). Same API as
-    threading.Lock: acquire(blocking=True, timeout=-1), release(), locked(),
-    `with`. After a successful acquire the hook (set by features/floors.py)
-    runs in the acquiring thread, before the caller's own body: it puts back
-    what the inverted transmute hold paused. It costs a flag check when
-    nothing is held, never raises into the caller, does not re-enter itself,
-    and is skipped inside `action_lock_hook_suppressed()` (the hold's own lock
-    takes)."""
+    """threading.Lock that knows its holder. Same API as threading.Lock:
+    acquire(blocking=True, timeout=-1), release(), locked(), `with`.
+
+    The acquire, release and input hooks it carried (coordinator 2026-12-12,
+    PR #11) existed for the transmute+pulse hold, which paused the drones and
+    the Chain and had to put them back before another feature's first input.
+    That hold mode is gone (PR 5 of docs/COMBO_ROWS_PLAN.md) and so are they."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._hook = None
-        self._release_hook = None
         self._holder = None             # (thread, monotonic acquire time) while held
-
-    def set_acquire_hook(self, fn):
-        self._hook = fn
-
-    def set_release_hook(self, fn):
-        """Runs in the releasing thread right after the release (the lock is
-        free again; the hook must not tap). Same guards as the acquire hook."""
-        self._release_hook = fn
 
     def acquire(self, blocking=True, timeout=-1):
         ok = self._lock.acquire(blocking, timeout)
         if ok:
             self._holder = (threading.current_thread(), time.monotonic())
-            _run_acquire_hook(self._hook)
         return ok
 
     def release(self):
         self._holder = None
         self._lock.release()
-        _run_acquire_hook(self._release_hook)
 
     def holder(self):
         """(thread, monotonic time it took the lock) while held, else None
@@ -66,59 +52,6 @@ class ActionLock:
     def __exit__(self, *exc):
         self.release()
         return False
-
-
-_hook_local = threading.local()
-
-
-def _run_acquire_hook(hook):
-    if hook is None or getattr(_hook_local, "depth", 0):
-        return
-    _hook_local.depth = 1
-    try:
-        hook()
-    except Exception:
-        pass
-    finally:
-        _hook_local.depth = 0
-
-
-class action_lock_hook_suppressed:
-    """`with action_lock_hook_suppressed(): lock.acquire(...)`: this thread's
-    acquires skip the acquire hook (the inverted hold's own setup and
-    restore). Works with any lock object (tests patch a plain Lock)."""
-
-    def __enter__(self):
-        self._before = getattr(_hook_local, "depth", 0)
-        _hook_local.depth = 1
-        return self
-
-    def __exit__(self, *exc):
-        _hook_local.depth = self._before
-        return False
-
-
-class acquiring_for:
-    """`with acquiring_for(slug): lock.acquire(...)`: names the workflow this
-    thread takes the lock for, so the acquire hook can tell the inverted
-    hold's own auto-fire check (floor_manager) from any other workflow."""
-
-    def __init__(self, slug):
-        self.slug = slug
-
-    def __enter__(self):
-        self._before = getattr(_hook_local, "slug", None)
-        _hook_local.slug = self.slug
-        return self
-
-    def __exit__(self, *exc):
-        _hook_local.slug = self._before
-        return False
-
-
-def acquiring_slug():
-    """The workflow this thread is taking the action lock for, or None."""
-    return getattr(_hook_local, "slug", None)
 
 
 ingame_action_lock = ActionLock()
@@ -159,6 +92,13 @@ floor_claim = None
 floor_claim_activity = ""
 floor_claim_hold = False
 floor_claim_published = False      # the actuator published a claim (or none) since the start
+# The claim the actuator last applied successfully, and the last star floor
+# such a claim named (features/floor_view.py derives every "parked?" answer).
+floor_applied = None
+floor_star_floor = None
+# Decision errors since the start, by kind (features/arbiter.note_errors):
+# {"tables" | "claim" | "rows": {"count", "last", "ts"}}. Shown on the Why? card.
+policy_errors = {}
 # Per-WF runtime state, populated dynamically by features/workflows.py.
 # Keyed by WF slug. Each entry:
 #   {"enabled": bool, "next_due_ts": float, "last_run_ts": float,
@@ -171,11 +111,11 @@ workflows_running = None
 # workflows_running alone no longer says who holds the lock.
 workflow_lock_holder = None
 # Auto workflows whose last attempt found the action lock busy:
-# slug -> time of that attempt. Long lock holders (Smart Craft) pause for them.
+# slug -> time of that attempt. Long lock holders pause for them.
 workflows_waiting = {}
-workflows_waiting_since = {}   # slug -> first busy attempt of the current wait (Smart Craft yield policy)
-# Urgent triggered runs (trigger queue) that wait: Smart Craft yields for them
-# at once, like SMART_CRAFT_YIELD_PRIORITY. Replaced as a whole (frozenset).
+workflows_waiting_since = {}   # slug -> first busy attempt of the current wait
+# Urgent triggered runs (trigger queue) that wait: a long lock holder yields to
+# them at once. Replaced as a whole (frozenset).
 workflows_waiting_urgent = frozenset()
 
 # ========= Feature flags =========
@@ -202,6 +142,10 @@ currency_panel_tabs = []             # the tabs that scan read
 currency_panel_last_error = ""       # last failure reason
 currency_panel_tab_ts = {}           # {tab: unix ts of its last good read}; tabs merge across scans
                                      # (features/game_data.py: shared reads, per-tab freshness)
+currency_panel_value_ts = {}         # {(tab, slug, field): unix ts}: single values read off the mine since that
+                                     # tab's last scan (features/resource_panel.py)
+currency_panel_spent_ts = {}         # {tab: unix ts of the last purchase from it}: older frames say nothing
+currency_panel_lock = threading.RLock()   # every read-modify-write of the currency_panel fields
 currency_panel_seen_ts = {}          # {tab: unix ts its shown rows were read}; kept when a purchase or a
                                      # failed scan drops the stamp above (web/resources.py, display only)
 
@@ -222,17 +166,15 @@ detect_floor_last_error = ""
 detect_floor_checks = {}             # panel-read audit since start: {"agree": n, "wrong": n, ...}
 floor_banner_unusual = None          # {"floor", "ts", "diff", "file"}: a banner unlike the floor's usual one
 
-# ========= Smart Craft feature =========
-smart_craft_enabled = False
-smart_craft_bars_crafted = 0         # verified bar-count increases only
-smart_craft_upgrades_bought = 0      # purchases verified on a fresh frame
-smart_craft_next_check_ts = 0.0
-smart_craft_last_status = ""
 items_last_status = ""               # features/items.py: last cycle result
 items_used = 0                       # confirmed item uses
 items_chest_batches = 0              # item chest openings
 items_relic_batches = 0              # relic chest openings
+workflow_leaves = {}                 # features/leave_stats.py: per workflow, runs that left the mine / started with paused drones
+hud_record_shadow = None             # features/hud_record.py: {checks, no_record, differing} of the floor check's comparison
 floor_auto_restored = 0               # floor Auto switched back on by features/floor_auto.py
+floor_auto_would_request = 0          # ... times it found Auto off and a floor_manager request was possible (S5d shadow)
+floor_auto_requested = 0              # ... times it requested the run instead of tapping (FLOOR_AUTO_GUARD_REQUEST)
 
 # ========= Stars (features/stars.py) =========
 star_catcher_enabled = False
@@ -240,14 +182,13 @@ star_catcher_taps = 0                # passive taps sent on moving stars
 star_catcher_skipped = 0             # taps dropped because other input may have changed the screen
 star_catcher_status = ""             # last check: watching / not on the mine / paused / ...
 watcher_status = []                  # features/watchers.py: per watcher runs, hits, last hit, last error
-watch_hits = {}                      # features/workflows.py: Stars/Smart Craft hits in the shared record
-# Left buff column (features/floors.note_buffs, owner 2026-12-11): fed by the star
+watch_hits = {}                      # features/workflows.py: Stars hits in the shared record
+# Left buff column (features/floor_buffs.note_buffs, owner 2026-12-11): fed by the star
 # stream frames (buff_zone watcher) and the floor manager's own frame.
 buff_frame_ts = 0.0                  # last mine frame whose buff column was looked at
 starburst_buff_on = False           # Starburst drone fuel buff on (buff_zone.starburst_detect): star logic skipped
 exp_buff_seen_ts = 0.0               # last frame that showed the Elixir 3x Experience buff
 star_buff_seen_ts = 0.0              # last frame that showed a star buff (telescope 2x or 3x Super Star)
-smart_craft_trip = None              # {"origin", "floor", "until", "auto_was_on"} during a floor trip
 
 # ========= Notices feature =========
 # Emulator restart (features/emulator_restart.py)

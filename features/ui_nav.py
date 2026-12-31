@@ -21,17 +21,18 @@ Callers must hold the action lock (this navigates).
 """
 import cv2
 
+from config import screens
 from core.poll import poll_frames
 from features import floors
 
-CLOSE_TPL = "workflows/menu/close_menu_tpl.png"
-CLOSE_ROI = (405, 1471, 658, 1546)        # around the shared X (550,1512)
+CLOSE_TPL = screens.CLOSE_TPL
+CLOSE_ROI = screens.CLOSE_ROI               # around the shared X (550,1512)
 CONSTRUCT_TILE = "workflows/menu/permanent/construct_tpl.png"
 MENU_TILE_ROI = (10, 100, 890, 770)
 # The HUD panels (2026-12-18): the title each panel draws and the X they share
 # at the bottom of the panel, well above the menu pages' X.
-PANEL_CLOSE_TPL = "workflows/hud/panel_close_tpl.png"
-PANEL_CLOSE_ROI = (405, 1320, 495, 1410)
+PANEL_CLOSE_TPL = screens.PANEL_CLOSE_TPL
+PANEL_CLOSE_ROI = screens.PANEL_CLOSE_ROI
 CURRENCY_PANEL_TPL = "workflows/hud/currency_panel_tpl.png"
 CURRENCY_PANEL_ROI = (85, 145, 265, 195)  # the "Currencies" title, top left of the panel
 STAT_PAGES_TPL = "workflows/hud/stat_pages_tpl.png"

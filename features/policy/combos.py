@@ -54,15 +54,14 @@ The fixed rules are the ones in section 3:
    2026-12-27). Suits always change only on an exact floor.
 5. `pulse` is off while the auto-fire slot shows the Transmuter, and while
    the Transmuter's own count is unknown, below `stocks.start` without a
-   running hold, or zero: `hold_bands.stocked` (the old rule; unread counts
-   as none and no pulse starts).
+   running pulse, or zero (`pulse_stocked`; unread counts as none and no
+   pulse starts).
 6. `extra` needs the pulse: clicks are 0 whenever the pulse is off.
 """
 from dataclasses import dataclass
 
 from config import strategies
 from features import bomb_policy as bp
-from features.policy import hold_bands
 from game.bombs import BOMB_NAMES
 
 ROWS = ("star", "target_ore", "target_veins", "other")
@@ -430,10 +429,12 @@ def _usable(bomb, count, applied):
 def pulse_stocked(facts):
     """Rule 5: the Transmuter has a usable stock for a hold pulse.
 
-    Unknown stock, zero, or below `stocks.start` without a running hold is
-    not usable (`hold_bands.stocked`, the old rule)."""
+    From `stocks.start` charges to begin; any charge once
+    the pulse already runs (owner 2026-12-13: the stock is then spent down to
+    0, like any firing bomb). An unread count is none."""
     start = facts.stocks.start if facts.stocks is not None else 0
-    return hold_bands.stocked(facts.count("transmuter"), start, facts.hold_running)
+    count = facts.count("transmuter")
+    return bool(count) and (facts.hold_running or count >= start)
 
 
 def _below_last_vein(facts):

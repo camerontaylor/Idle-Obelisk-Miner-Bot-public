@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FloorAutoTests(unittest.TestCase):
     def setUp(self):
-        self.state = types.SimpleNamespace(ingame_action_lock=threading.Lock(), smart_craft_trip=None,
+        self.state = types.SimpleNamespace(ingame_action_lock=threading.Lock(),
                                            automation_paused=False, floor_auto_restored=0)
         self.settings = types.SimpleNamespace(FLOOR_AUTO_GUARD=True, FLOOR_AUTO_CHECK_INTERVAL_S=5.0)
         frame = np.zeros((1600, 900, 3), np.uint8)
@@ -83,6 +83,112 @@ class FloorAutoTests(unittest.TestCase):
         self.assertEqual(self.state.floor_auto_restored, 1)
         self.assertFalse(self.state.ingame_action_lock.locked())
 
+    # ---- phase S5d: the guard records what a request would do; requesting is a trial setting
+
+    def journal(self):
+        self.records = []
+        self.f._journal = self.records.append
+        self.f._episode = None
+        self.state.workflows = {"floor_manager": {"enabled": True}}
+        self.queue = Mock(return_value=True)
+        self.f._request = self.queue
+        return self.records
+
+    def test_the_default_taps_as_before_and_records_that_it_would_request(self):
+        records = self.journal()
+        self.reads(False, False, True)
+        self.assertEqual(self.f.check_once(), "restored")
+        self.tap.assert_called_once_with(843, 867, jitter=3)
+        self.queue.assert_not_called()
+        self.assertEqual([(r["event"], r.get("mode"), r["would_request"]) for r in records],
+                         [("off", "tap", True), ("on", None, True)])
+        self.assertEqual((records[1]["by"], records[1]["requested"]), ("tap", False))
+        self.assertEqual(self.state.floor_auto_would_request, 1)
+        self.assertEqual(getattr(self.state, "floor_auto_requested", 0), 0)
+        self.assertIsNone(self.f._episode)
+
+    def test_one_record_per_episode_not_per_check(self):
+        records = self.journal()
+        self.state.ingame_action_lock.acquire()
+        try:
+            self.reads(False)
+            for _ in range(4):
+                self.assertEqual(self.f.check_once(), "busy")
+        finally:
+            self.state.ingame_action_lock.release()
+        self.assertEqual([r["event"] for r in records], ["off"])
+        self.assertEqual(self.state.floor_auto_would_request, 1)
+
+    def test_floor_manager_off_would_not_request(self):
+        records = self.journal()
+        self.state.workflows = {"floor_manager": {"enabled": False}}
+        self.settings.FLOOR_AUTO_GUARD_REQUEST = True
+        self.reads(False, False, True)
+        self.assertEqual(self.f.check_once(), "restored")       # nobody would serve a request: tap
+        self.queue.assert_not_called()
+        self.assertEqual((records[0]["would_request"], records[0]["mode"]), (False, "tap"))
+        self.assertEqual(getattr(self.state, "floor_auto_would_request", 0), 0)
+
+    def test_request_mode_queues_one_run_and_takes_no_lock_and_no_tap(self):
+        records = self.journal()
+        self.settings.FLOOR_AUTO_GUARD_REQUEST = True
+        self.reads(False, False, False, True)
+        for _ in range(3):
+            self.assertEqual(self.f.check_once(), "requested")
+        self.queue.assert_called_once_with()
+        self.fresh.assert_not_called()                           # no capture of its own
+        self.tap.assert_not_called()
+        self.assertEqual(self.state.floor_auto_requested, 1)
+        self.assertEqual(self.f.check_once(), "on")              # the floor check switched it on
+        self.assertEqual([(r["event"], r.get("by")) for r in records], [("off", None), ("on", "request")])
+        self.assertEqual(self.state.floor_auto_restored, 0)
+
+    def test_request_mode_taps_when_the_queue_refuses(self):
+        records = self.journal()
+        self.settings.FLOOR_AUTO_GUARD_REQUEST = True
+        self.queue.return_value = False
+        self.reads(False, False, True)
+        self.assertEqual(self.f.check_once(), "restored")
+        self.tap.assert_called_once()
+        self.assertEqual(records[0]["mode"], "tap")
+
+    def test_request_mode_taps_after_the_grace_or_when_floor_manager_goes_off(self):
+        for case in ("grace", "switched off"):
+            with self.subTest(case=case):
+                records = self.journal()
+                self.tap.reset_mock()
+                self.settings.FLOOR_AUTO_GUARD_REQUEST = True
+                self.reads(False, False, False, True)
+                self.assertEqual(self.f.check_once(), "requested")
+                if case == "grace":
+                    self.f._episode["since"] -= self.f.REQUEST_GRACE_S
+                else:
+                    self.state.workflows["floor_manager"]["enabled"] = False
+                self.assertEqual(self.f.check_once(), "restored")
+                self.tap.assert_called_once()
+                self.queue.assert_called_once_with()             # not requested again
+                self.assertEqual(records[-1]["by"], "tap")
+
+    def test_a_hold_ends_the_episode_without_a_tap_or_a_stale_grace(self):
+        self.journal()
+        self.settings.FLOOR_AUTO_GUARD_REQUEST = True
+        self.reads(False)
+        self.assertEqual(self.f.check_once(), "requested")
+        self.state.floor_claim_hold = True                       # the run parked the miner: off is wanted
+        self.assertEqual(self.f.check_once(), "blocked")
+        self.assertIsNone(self.f._episode)
+        self.state.floor_claim_hold = False
+        self.assertEqual(self.f.check_once(), "requested")       # a new episode asks again
+        self.assertEqual(self.queue.call_count, 2)
+        self.tap.assert_not_called()
+
+    def test_the_real_request_is_an_urgent_watcher_trigger(self):
+        import features.workflows as workflows
+        with patch.object(workflows, "queue_run", return_value=True) as queue_run:
+            self.assertTrue(self.f._request())
+        queue_run.assert_called_once_with("floor_manager", priority="urgent", expires_s=self.f.REQUEST_GRACE_S,
+                                          source="the floor Auto guard", origin="watcher")
+
     def test_cached_off_but_fresh_on_does_not_tap(self):
         self.reads(False, True)
         self.assertEqual(self.f.check_once(), "on")
@@ -110,11 +216,7 @@ class FloorAutoTests(unittest.TestCase):
         self.reads(False, False, True)
         self.assertEqual(self.f.check_once(), "restored")
 
-    def test_trip_pause_and_busy_lock_never_tap(self):
-        self.state.smart_craft_trip = {"origin": 19, "floor": 11}
-        self.reads(False)
-        self.assertEqual(self.f.check_once(), "blocked")
-        self.state.smart_craft_trip = None
+    def test_pause_and_busy_lock_never_tap(self):
         self.state.automation_paused = True
         self.assertEqual(self.f.check_once(), "blocked")
         self.state.automation_paused = False
@@ -140,30 +242,18 @@ class FloorAutoTests(unittest.TestCase):
             self.assertEqual(self.f.check_once(), "restored")
         restore.assert_called_once()
 
-    def test_a_trip_or_pause_defers_the_restore(self):
-        """The star step calls `restore_target_once` unconditionally, so a trip
-        or the owner's pause must defer it, and the deferral must not latch it
+    def test_a_pause_defers_the_restore(self):
+        """The star step calls `restore_target_once` unconditionally, so the
+        owner's pause must defer it, and the deferral must not latch it
         (review follow-up N2's latch nit): a later tick still restores."""
         with patch("features.targets.restore_after_restart") as restore:
-            trip = {"origin": 19, "floor": 11}
-            for flag, value in (("smart_craft_trip", trip), ("automation_paused", True)):
-                self.f._target_restored = False
-                self.state.smart_craft_trip, self.state.automation_paused = None, False
-                setattr(self.state, flag, value)
-                self.assertFalse(self.f.restore_target_once(), flag)
-                restore.assert_not_called()
-            self.state.smart_craft_trip, self.state.automation_paused = None, False
+            self.f._target_restored = False
+            self.state.automation_paused = True
+            self.assertFalse(self.f.restore_target_once())
+            restore.assert_not_called()
+            self.state.automation_paused = False
             self.assertTrue(self.f.restore_target_once())
         restore.assert_called_once()
-
-    def test_trip_started_while_looking_is_respected_under_the_lock(self):
-        def start_trip(img):
-            self.state.smart_craft_trip = {"origin": 19, "floor": 11}
-            return False, (843, 867)
-        self.f._read = Mock(side_effect=start_trip)
-        self.assertEqual(self.f.check_once(), "blocked")
-        self.tap.assert_not_called()
-        self.assertFalse(self.state.ingame_action_lock.locked())
 
 
 if __name__ == "__main__":

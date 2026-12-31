@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from config.json_store import atomic_write_json
+from core.poll import poll_frames
 from features import floors, ui_nav
 
 MAIN_MENU_TPL = "workflows/menu/main_menu_tpl.png"
@@ -289,15 +290,8 @@ class GrpcClipboard:
 
 
 def _poll(screen, sleep, pred, timeout_s, step_s=0.25, cancelled=None):
-    deadline = time.monotonic() + timeout_s
-    img = None
-    while True:
-        img = screen()
-        if img is not None and pred(img):
-            return img, True
-        if time.monotonic() >= deadline or (cancelled and cancelled()):
-            return img, False
-        sleep(step_s)
+    return poll_frames(screen, pred, timeout_s, step_s=step_s, sleep=sleep,
+                       cancelled=cancelled, check_first=True)
 
 
 def _wait_clipboard(clipboard, sentinel, sleep, timeout_s, cancelled=None):

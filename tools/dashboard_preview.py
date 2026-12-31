@@ -156,11 +156,9 @@ def _seed_resources(state, now):
 
 def install_preview_combos(webapp, strategy_store):
     """Use the real /api/combos blueprint on the preview's temporary store,
-    with `actuate` on and a sample `now` answer so the card can be reviewed
-    live (the preview never talks to the bot or a device)."""
-    from config import settings as settings_module
+    with a sample `now` answer so the card can be reviewed live (the preview
+    never talks to the bot or a device)."""
     from web import combos_api
-    settings_module.COMBO_ROWS_ACTUATE = True
 
     def preview_now(record):
         switching = bool(record.drones.switching)
@@ -232,15 +230,10 @@ MINIMAL = {
                      "last_hit_ts": time.time() - 40, "hits_today": 212,
                      "status": "watching", "interval_s": 0.43,
                      "watchers": _preview_watchers(time.time())},
-    "smart_craft": {**SCAN, "enabled": True, "crafted": 12, "bought": 3,
-                    "status": "ok: crafted 3", "last_hit_ts": time.time() - 120,
-                    "hits_today": 4, "interval_s": 600, "next_check_remaining": 480,
-                    "trip": None},
     "items": {}, "emulator": {"enabled": False}, "notices": {**SCAN, "status": "Ready", "error": ""},
     "workflows": _preview_workflows(time.time()),
 }
-FEATURES = {"star_catcher_toggle": "star_catcher",
-            "smart_craft_toggle": "smart_craft"}
+FEATURES = {"star_catcher_toggle": "star_catcher"}
 
 
 def fetch_json(url):

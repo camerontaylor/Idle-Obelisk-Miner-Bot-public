@@ -64,9 +64,7 @@ const FIELD_HINTS={
   'WORKFLOWS_SCREEN_REUSE_AGE_S':'click_template: reuse wf_scr.png if younger than this (sec)',
   'WORKFLOWS_BUSY_RETRY_S':'retry delay when another feature holds the action lock',
   'WORKFLOWS_MAX_IF_DEPTH':'levels of nested If blocks allowed in a workflow (1 = no If inside an If, 1-6, default 3); checked when workflows are saved or loaded',
-  'WORKFLOWS_LOG_LEVEL':'general scheduler log level — FULL | TXT | UI',
-  'WORKFLOWS_LOG_LEVEL_STEP':'individual step execution log — FULL | TXT | UI',
-  'WORKFLOWS_LOG_LEVEL_BUSY':'postponed/rejected (lock busy) — FULL | TXT | UI',
+  'WORKFLOWS_LOG_LEVEL':'where workflow lines go: FULL = file and WebUI; TXT = file; UI = WebUI only. A workflow can set its own',
   /* screenshot capture/viewer */
   'SCREENSHOT_CAPTURE_ATTEMPTS':'full capture attempts per request (1–5); each uses a new Android filename',
   'SCREENSHOT_CAPTURE_METHOD':'exec_out | pull. exec_out (default): the PNG is streamed in one ADB call (measured 0.22 s vs 0.35 s); pull: screencap to the device, pull, delete (the old method). After an exec_out failure the bot uses pull until restart. grpc: raw frame from the Android Studio emulator over gRPC, saved as PNG (~0.04 s; needs the emulator started with -grpc-use-token and the grpcio package); after a gRPC failure the bot uses exec_out until restart',
@@ -87,8 +85,7 @@ const FIELD_HINTS={
   'FREEBIES_POST_OPEN_DELAY_S':'minimum wait for the Store page to open (polled, at least 3 s)',
   'FREEBIES_TAP_JITTER_PX':'random +/- pixel jitter on taps',
   'FREEBIES_DIAMONDS_PER_CLAIM':'gems per confirmed claim; used by statistics',
-  'FREEBIES_LOG_LEVEL':'general workflow logs — FULL | TXT | UI',
-  'FREEBIES_LOG_LEVEL_CLAIMED':'"Freebie Claimed +X Diamonds" line — FULL | TXT | UI',
+  'FREEBIES_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'FREEBIES_CLOSE_ROI':'x1,y1,x2,y2 search area for the close button after claim',
   'FREEBIES_CLOSE_TEMPLATE':'close-button template path relative to images/ (default close_menu.png; when it is not found, workflows/menu/close_menu_tpl.png is tried, which matches current game builds)',
   'FREEBIES_POST_CLAIM_DELAY_S':'wait after the claims before searching the close button',
@@ -96,22 +93,7 @@ const FIELD_HINTS={
   'FOUNDERS_MAX_CLAIMS_PER_CYCLE':'maximum Founders taps per cycle (1-100); fresh recheck after every tap; remaining bundles use a short retry',
   'FOUNDERS_DETECT_ROI':'x1,y1,x2,y2 search area for the Founders lootbox',
   'FOUNDERS_TAP_JITTER_PX':'random +/- pixel jitter on Founders taps',
-  'FOUNDERS_LOG_LEVEL':'general workflow and detection logs — FULL | TXT | UI',
-  'FOUNDERS_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
-  /* smart craft */
-  'SMART_CRAFT_ENABLED':'auto-start Smart Craft on bot launch (requires restart)',
-  'SMART_CRAFT_INTERVAL_S':'seconds between Smart Craft cycles',
-  'SMART_CRAFT_BUSY_RETRY_S':'retry delay when another feature holds the action lock',
-  'SMART_CRAFT_BUY_UPGRADES':'after crafting, tap Buy on each affordable upgrade that costs bars; each purchase is verified on a fresh screenshot; gold-cost upgrades only with SMART_CRAFT_BUY_GOLD_UPGRADES',
-  'SMART_CRAFT_MAX_BUYS':'maximum upgrade purchases per cycle (1-200)',
-  'SMART_CRAFT_MAX_ROUNDS':'read -> craft -> buy rounds per cycle (1-20); another round runs only while purchases still happen',
-  'SMART_CRAFT_FLOOR_TRIPS':'when bars are short only because their ore does not drop on the current floor (World 1 floors 1-20, Tin through VR-Amethyst), move to the lower floor that drops it, switch floor Auto off, and return (Auto restored) after the trip time; turning Smart Craft off also returns',
-  'SMART_CRAFT_FLOOR_TRIP_S':'seconds spent mining on the lower floor per trip (60-7200)',
-  'SMART_CRAFT_SELL_SURPLUS_ORE':'after buying, lock the ores that buyable bar-cost upgrades still need (plus ores without a known bar), press Sell All twice, then unlock them again; rows you locked yourself stay locked; gold is not spent (drone points are bought only right before a prestige)',
-  'SMART_CRAFT_BUY_GOLD_UPGRADES':'also buy upgrades that cost gold (Pickaxe Crit Damage, Free Bomb Chance, ...) after the bar upgrades, whenever their Buy button is lit (affordable); each purchase is verified on a fresh screenshot. Off = Smart Craft never spends gold, so it stays available for drone points before a prestige',
-  'SMART_CRAFT_CRAFT_TARGET':'next | all. next (default): per bar type, craft only what the cheapest upgrade still lacking that bar needs, buy it, and craft for the following one in the next round (short cycles, ore stays as ore). all: craft for the sum of every visible upgrade, which usually turns all ore into bars and keeps Smart Craft busy for minutes',
-  'SMART_CRAFT_YIELD_PRIORITY':'comma-separated workflow slugs (and lootbug) Smart Craft pauses for as soon as they wait, e.g. obelisk_fight,auto_prestige,lootbug',
-  'SMART_CRAFT_YIELD_MIN_WAIT_S':'other waiting workflows (e.g. the bomb rotation) make Smart Craft pause only after they have waited this long (0 = at once, the old behaviour); fewer pauses keep cycles short',
+  'FOUNDERS_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'EMULATOR_RESTART_ENABLED':'restart BlueStacks (only the instance on the bot ADB port) and relaunch the game when HD-Player has run EMULATOR_RESTART_INTERVAL_H hours or uses EMULATOR_RESTART_MEMORY_GB private memory; waits for the action lock, one retry, switches itself off after a second failure',
   'EMULATOR_RESTART_INTERVAL_H':'restart after HD-Player has run this many hours',
   'EMULATOR_RESTART_MEMORY_GB':'restart when the HD-Player private memory (commit) reaches this many GB',
@@ -121,7 +103,6 @@ const FIELD_HINTS={
   'EMULATOR_GAME_PACKAGE':'Android package launched after the restart',
   'EMULATOR_BOOT_TIMEOUT_S':'seconds from starting HD-Player until the game must be seen running',
   'ITEMS_ENABLED':'master switch for items: keep-running buffs, Strawberries, Blue Cow, opening item and relic chests, and the use_items workflow steps (obelisk fight, bombs). Takes the game for a few seconds when something is due',
-  'ITEMS_CHECK_INTERVAL_S':'seconds between item checks; the bag is only opened when an item may need using',
   'ITEMS_KEEP_RUNNING':'comma-separated items used whenever their buff is not running (a use adds time, so an early use wastes nothing). Known: apple, bread, drone_juice, banana_coffee, pike, eye_of_newt, rock_cake, juicy_plums, chaos_totem, primal_meat, strawberries, charge_magnet, blue_cow, skill_bit',
   'ITEMS_RESERVE':'keep-running items and Strawberries are used only while more than this many are held',
   'ITEMS_STRAWBERRIES_WHEN_UNCAPPED':'use Strawberries (EXP 3x) whenever not running and the HUD does not show Level Capped',
@@ -133,27 +114,6 @@ const FIELD_HINTS={
   'ITEMS_SKILL_TREE':'spend Skill Points in the Skill Tree after a combine and every ITEMS_SKILL_TREE_INTERVAL_S: buyable nodes (children of owned ones) top-down, left to right, each when its cost button is lit',
   'ITEMS_SKILL_TREE_INTERVAL_S':'seconds between Skill Tree visits (a visit with 0 points only reads the counter)',
   'ITEMS_SKILL_TREE_DRY_RUN':'only select and log affordable nodes (frames in temp/skill_tree_debug/), never press the cost button',
-  'FLOOR_AUTO_GUARD':'keep auto-descend on: when the floor Auto toggle (below the floor button) shows dark red, take the game, confirm on a fresh screenshot and tap it back to green. Works whether Smart Craft is on or off; never during a Smart Craft floor trip or while paused',
-  'FLOOR_AUTO_CHECK_INTERVAL_S':'seconds between floor Auto checks; a check only reads the latest screenshot unless Auto is off',
-  'SMART_CRAFT_YIELD':'between pages and bars, pause when auto workflows (obelisk fight, bombs, ...) are waiting for the game: close the menu, let them run, then continue with the same scan instead of holding the game for the whole cycle',
-  'SMART_CRAFT_WORKSHOP':'also read the permanent Workshop upgrades (Permanent -> Workshop, up to three bar costs per row): their costs join the crafting targets, and after the regular Upgrades are bought every Workshop row whose costs are all met is bought; surplus-ore selling keeps their ores',
-  'SMART_CRAFT_USE_5X':'switch the Craft page to 5x before crafting (about five times faster); the game keeps the mode afterwards',
-  'SMART_CRAFT_MAX_PRESSES_PER_BAR':'maximum Craft presses per bar type and cycle (1-1000)',
-  'SMART_CRAFT_MAX_BATCH':'Craft presses between two verification screenshots (1-100)',
-  'SMART_CRAFT_MAX_SCROLL_PAGES':'Upgrades list pages scanned per cycle (0-50)',
-  'SMART_CRAFT_SCROLL_PX':'drag distance per list scroll',
-  'SMART_CRAFT_SCROLL_MS':'drag duration per list scroll; too short is ignored by the game',
-  'SMART_CRAFT_UI_DELAY_S':'wait after navigation taps and craft batches',
-  'SMART_CRAFT_SCROLL_SETTLE_S':'wait after a list drag before checking (two equal frames) that the list stands still',
-  'SMART_CRAFT_CRAFT_TAP_GAP_S':'gap between Craft presses of one batch; too short shows as "no progress" retries in the log',
-  'SMART_CRAFT_TIMING_SCALE':'multiplies the fixed waits (1 = normal, 0.5 = half); each wait is followed by a screen check, so too short shows as retries or skips',
-  'SMART_CRAFT_TIMING_LOG':'log how long pages, scrolls and purchases take to show, with a summary per cycle',
-  'SMART_CRAFT_LIST_ROI':'x1,y1,x2,y2 scrollable list area on Upgrades and Craft',
-  'SMART_CRAFT_ICON_THRESHOLD':'0.0-1.0 match score for bar icons',
-  'SMART_CRAFT_BUTTON_THRESHOLD':'0.0-1.0 match score for menu tiles and buttons',
-  'SMART_CRAFT_GLYPH_MAX_RATIO':'digit acceptance (0.1-1): nearest/second-nearest distance; lower is stricter, unreadable numbers are skipped',
-  'SMART_CRAFT_TAP_JITTER_PX':'random +/- pixel jitter on Smart Craft taps',
-  'SMART_CRAFT_LOG_LEVEL':'FULL | TXT | UI',
   /* lootbug */
   'LOOTBUG_DETECT_ROI':'x1,y1,x2,y2 search area for the lootbug',
   'LOOTBUG_MATCH_THRESHOLD':'0.0-1.0 template match score',
@@ -161,14 +121,10 @@ const FIELD_HINTS={
   'LOOTBUG_BUY_MAX_ATTEMPTS':'maximum Buy screenshot/tap attempts per cycle (1-100); then release the action lock without clicking Close',
   'LOOTBUG_BUY_RETRY_S':'seconds between Buy retries and before fresh post-tap verification; never closes the popup',
   'LOOTBUG_POST_CLICK_DELAY_S':'wait before the first Buy scan after a Lootbug tap or when resuming an open dialog (default 2 seconds)',
-  'LOOTBUG_LOG_LEVEL':'general workflow logs — FULL | TXT | UI',
-  'LOOTBUG_LOG_LEVEL_DETECT':'template-match outcome logs — FULL | TXT | UI',
-  'LOOTBUG_LOG_LEVEL_CLICK':'tap event logs — FULL | TXT | UI',
-  'LOOTBUG_LOG_LEVEL_BUSY':'postponed-by-lock logs — FULL | TXT | UI',
+  'LOOTBUG_LOG_LEVEL':'lines outside a workflow run: FULL | TXT | UI (a run logs at the workflow\'s level)',
   'LOOTBUG_BONUS_TAP_JITTER_PX':'random +/- pixel jitter on buy-box tap',
   'LOOTBUG_BONUS_BUY_TEMPLATE':'buy-box template path relative to images/',
   'LOOTBUG_BONUS_BUY_ROI':'x1,y1,x2,y2 search area for the buy-box template; tap the matched center and verify disappearance',
-  'LOOTBUG_LOG_LEVEL_BONUS':'bonus-purchase events — FULL | TXT | UI',
   'LOOTBUG_CLOSE_POPUP':'tap the popup close button (X) when the popup is still open after a verified Buy or after LOOTBUG_BUY_MAX_ATTEMPTS; off = never close (original behaviour)',
   'LOOTBUG_POPUP_CLOSE_TEMPLATE':'popup close-button template path relative to images/',
   'LOOTBUG_BANK_TEMPLATE':'banked-lootbug counter ("All" icon) template path relative to images/; when visible on the mine, tap it twice to loot all banked lootbugs, then Buy Checked as usual',
@@ -215,9 +171,6 @@ const FIELD_UNITS={
   'DETECT_FLOOR_INTERVAL_S':'s',
   'LOOTBUG_POST_CLICK_DELAY_S':'s',
   'LOOTBUG_TAP_JITTER_PX':'px',
-  /* smart craft */
-  'SMART_CRAFT_INTERVAL_S':'s','SMART_CRAFT_BUSY_RETRY_S':'s','SMART_CRAFT_UI_DELAY_S':'s','SMART_CRAFT_SCROLL_SETTLE_S':'s','SMART_CRAFT_CRAFT_TAP_GAP_S':'s',
-  'SMART_CRAFT_SCROLL_PX':'px','SMART_CRAFT_SCROLL_MS':'ms','SMART_CRAFT_TAP_JITTER_PX':'px',
   /* workflows */
   'WF_INTERVAL_VARIANCE_PCT':'%',
   'WORKFLOWS_TAP_JITTER_PX':'px',
@@ -241,15 +194,22 @@ const SECTION_NOTES={
   'freebies':'<b>Freebies</b>: the <code>freebie_gauge</code> watcher reads the green gauge on the bottom-right shop button every 10 seconds. The <code>freebies</code> workflow triggers on the gauge (5 minute cooldown while it stays high) and on a 3 hour safety timer. It opens the main menu and the <b>Store</b> on fresh workflow frames, finds the <b>Freebie Pack</b> row (scrolling through <b>CLAIM_ROI</b> if needed), reads <b>Banked N/M</b> and claims every banked pack (one tap normally takes all), each claim confirmed by a lower banked count, then closes the menu. <b>GAUGE_TRIGGER</b> sets the gauge level that triggers a visit. The workflow owns timing, its Auto switch and the shared action lock.',
   'founders':'<b>Founders Bundle</b>: the <code>founders_crate</code> watcher checks a shared frame every 10 seconds for the crate colour emblem (and no open menu). The <code>founders</code> workflow claims visible crates on fresh workflow frames, up to <b>MAX_CLAIMS_PER_CYCLE</b> per run, verifies each fresh frame before tapping and queues the urgent bomb rotation after each claim. The workflow owns timing, its Auto switch and the action lock. Only enable it if you own the Founders Bundle.',
   'lootbug':'<b>Lootbug</b>: the <code>lootbug_visible</code> watcher checks a shared frame every 2 seconds for a Lootbug, an open Buy dialog or a banked counter, and skips a rainbow floor while a drone pause mode is set. The <code>lootbug</code> workflow buys the visible Lootbug on fresh workflow frames, verifies the Buy box on fresh screenshots and runs a bounded Buy search up to <b>BUY_MAX_ATTEMPTS</b> attempts. Existing Buy dialogs are resumed; successful buys and exhausted searches close the popup only with <b>CLOSE_POPUP</b>. The workflow owns timing, its Auto switch and the action lock.<br><b>Gem-Bonus selection</b>: disable the workflow, wait for a Lootbug popup, select the bonuses you want in-game, then click <b>Buy</b>. The game remembers your selection. Enable the workflow again afterwards.<br><b>Required in-game setting</b>: enable <b>Remove lootbug gem confirmation</b> so buying requires only one click.',
-  'smart_craft':'<b>Smart Craft</b>: opens Upgrades, scrolls through the list and reads each buyable upgrade that costs bars (bar icon + have/need). Per bar type the target is the sum of all needs. On the Craft page it presses that bar\'s Craft button in batches, verifying the bar count with a fresh screenshot after each batch; it stops at the target, when ore runs out, or when a batch shows no progress. Then (optional) it taps Buy on each affordable bar-cost upgrade, verifying every purchase on a fresh screenshot, and closes the menu. The in-game Buy All button (first tap arms it, second tap buys every affordable upgrade) is never tapped. Numbers that cannot be read with certainty are skipped, never guessed. Templates live in <code>images/smart_craft/</code>; layout targets 900x1600 portrait, English UI. Bars are never sold. Auto-start is configured under Startup Defaults. Settings require a bot restart.',
   'workflows':'<b>Workflows</b>: user-defined step sequences (taps, swipes, template clicks). Edit them in the <b>Workflows</b> tab above. Each workflow runs from its watcher and timer triggers or the Run button; Pause stops all automation. Timers get a global variance (set here) plus an optional per-trigger override.',
   'detect_level':'<b>Detect Level</b>: the level watcher reads <b>ROI</b> from the frame loop every 5 s for digit templates in <code>images/level/</code> (digit_0_tpl.png … digit_9_tpl.png), composes 1-3 digits left-to-right into the current level (1-999). Consumed by workflow if-conditions <b>level_eq / level_gte / level_lte</b>. Enable or disable it under Startup Defaults; save and restart to apply.',
   'detect_floor':'<b>Detect Floor</b>: tracks the floor without opening anything. Exact floors come from every Floor Select read, floor tap and prestige; between them a colour histogram of <b>ROI</b> is matched against per-floor profiles (<code>images/floors/profiles.npz</code> plus samples learned in <code>temp/floor_samples/</code>). Consumed by workflow if-conditions <b>floor_eq / floor_gte / floor_lte</b>, which are false while the floor is unknown or stale. Enable or disable it under Startup Defaults; save and restart to apply.',
 };
 
+/* Settings tab layout from /api/config/layout (config/registry.py): the tiers shown
+   by default and the short Tuning list. Everything else is under the Advanced fold. */
+let settingsLayout={default_tiers:['Account','Strategy'],tuning:[]};
+/* The owner's choice for the Advanced fold; a search opens it without changing this. */
+let advancedOpen=false;
+
 function loadSettings(){
-  fetch('/api/config/schema').then(r=>r.ok?r.json():{}).catch(()=>({})).then(schema=>{
+  const json=(url,fallback)=>fetch(url).then(r=>r.ok?r.json():fallback).catch(()=>fallback);
+  Promise.all([json('/api/config/schema',{}),json('/api/config/layout',null)]).then(([schema,layout])=>{
     settingsSchema=schema&&typeof schema==='object'?schema:{};
+    if(layout&&Array.isArray(layout.tuning)&&Array.isArray(layout.default_tiers))settingsLayout=layout;
     return fetch('/api/config/settings').then(r=>r.json()).then(data=>{settingsData=data;renderSettings(data);loadPendingRestart()});
   }).catch(()=>{});
 }
@@ -270,77 +230,115 @@ function boolInput(id,tooltip,val,meta){
   return `<input class="cfg-val bool" id="${id}" title="${tooltip}" type="text" value="${esc(val)}" data-on="${esc(val)}" readonly inputmode="none" role="switch" aria-checked="${esc(val)}" onclick="toggleBool(this)" ${meta}>`;
 }
 
-function schemaRow(section,field,val){
+/* `label` (the Tuning list) replaces the key as the row's name; the key stays
+   findable by the search box through data-find. */
+function rowOpen(wide,key,label){
+  return `<div class="cfg-row${wide?' wide':''}"${label?` data-find="${esc(key)}"`:''}>`;
+}
+
+function schemaRow(section,field,val,label){
   const id=`cfg-${section}-${field.key}`;
   const key=field.key,hint=esc(field.hint||key);
+  const name=esc(label||key);
   const meta=`data-section="${esc(section)}" data-key="${esc(key)}"`;
   const live=field.restart_required===false;
   if(field.kind==='bool'){
-    return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}${boolInput(id,hint,val,meta)}<span class="cfg-unit"></span></div>`;
+    return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}${boolInput(id,hint,val,meta)}<span class="cfg-unit"></span></div>`;
   }
   if(field.kind==='choice'){
     const opts=field.choices.map(c=>`<option value="${esc(c)}"${c===val?' selected':''}>${esc(c)}</option>`).join('');
-    return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+    return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<select class="cfg-val" id="${id}" title="${hint}" ${meta}>${opts}</select><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  }
+  if(field.kind==='tags'){
+    /* The chips edit a hidden .cfg-val, so collecting, "not saved" and Discard work as for any array. */
+    const list=Array.isArray(val)?val:[];
+    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="hidden" value="${esc(list.join(', '))}" ${meta} data-ftype="array">${tagListHtml('tags-'+id,field,list,label||key,next=>cfgTagsChanged(id,next))}</div>`;
   }
   if(field.kind==='text'){
-    return `<div class="cfg-row wide">${cfgLabel(esc(key),hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+    return `${rowOpen(true,key,label)}${cfgLabel(name,hint,esc(field.hint||''),live)}<input class="cfg-val" id="${id}" type="text" title="${hint}" value="${esc(val==null?'':val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
   }
   const range=(field.min!=null||field.max!=null)?` [${field.min!=null?field.min:''}..${field.max!=null?field.max:''}]`:'';
-  return `<div class="cfg-row">${cfgLabel(esc(key),hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+  return `${rowOpen(false,key,label)}${cfgLabel(name,hint,esc(field.hint||'')+esc(range),live)}<input class="cfg-val" id="${id}" type="text" inputmode="decimal" value="${esc(val)}" ${meta}><span class="cfg-unit">${esc(field.unit||'')}</span></div>`;
+}
+
+function cfgTagsChanged(id,list){
+  const el=document.getElementById(id);
+  if(el)el.value=list.join(', ');
+  markUnsaved();
+}
+
+/* One setting's row: from the registry schema when the section has one, else from
+   the value's own type (hand-written sections). */
+function settingRow(section,key,val,label){
+  const field=schemaField(section,key);
+  if(field)return schemaRow(section,field,val,label);
+  const id=`cfg-${section}-${key}`;
+  const unit=FIELD_UNITS[key]||'';
+  const hint=FIELD_HINTS[key]||'';
+  const tooltip=esc(hint||key);
+  const name=label?esc(label):key;
+  const meta=`data-section="${section}" data-key="${key}"`;
+  if(typeof val==='boolean'){
+    return `${rowOpen(false,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}${boolInput(id,tooltip,val,meta)}<span class="cfg-unit"></span></div>`;
+  }
+  if(Array.isArray(val)){
+    return `${rowOpen(true,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" ${meta} data-ftype="array"><span class="cfg-unit"></span></div>`;
+  }
+  const wide=typeof val==='string'&&!/^(FULL|TXT|UI)$/.test(val);
+  return `${rowOpen(wide,key,label)}${cfgLabel(name,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}><span class="cfg-unit">${unit}</span></div>`;
 }
 
 function renderSettings(data){
   const c=document.getElementById('cfg-container');
-  /* Phase 6: the registry sorts every section into one of five tiers (Account,
-     Strategy, Tuning, System; legacy hand-written sections read as System), so
-     the page reads top-down as "what the account has" -> "what the plan is" ->
-     "how it is carried out". */
+  /* The registry sorts every section into a tier (Account, Strategy, Tuning, System;
+     hand-written sections read as System). The default view is the tiers the layout
+     names (Account, Strategy) and the short Tuning list; the other tiers, with every
+     remaining setting, are under one closed Advanced fold. Each setting has exactly
+     one control: a Tuning-list key is left out of its own section. */
   const TIERS=['Account','Strategy','Tuning','System'];
+  const shown=settingsLayout.default_tiers||[];
+  const isSection=vals=>typeof vals==='object'&&vals!==null;
+  const short=(settingsLayout.tuning||[]).filter(t=>t.section!=='strategy'&&isSection(data[t.section])&&t.key in data[t.section]);
+  const inShort=new Set(short.map(t=>t.section+'\n'+t.key));
   const groups={};TIERS.forEach(t=>groups[t]=[]);
   const hasLive=section=>!!(settingsSchema[section]&&(settingsSchema[section].fields||[]).some(f=>f.restart_required===false));
   const sections=Object.entries(data).sort((a,b)=>Number(hasLive(b[0]))-Number(hasLive(a[0])));
+  let folded=0;
   for(const[section,vals]of sections){
-    if(typeof vals!=='object'||vals===null)continue;
+    if(!isSection(vals))continue;
     /* The strategy store (nested rows and overrides) is edited on the Home cards; the
        settings routes ignore it. As text fields it read "[object Object]" and always unsaved. */
     if(section==='strategy')continue;
-    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='smart_craft' ? 'Smart Craft' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
+    const sectionLabel = section==='tapping' ? 'Humanized Taps' : section==='founders' ? 'FOUNDERS BUNDLE' : section==='items' ? 'Items' : section==='emulator' ? 'Emulator Restart' : section==='star_catcher' ? 'Stars' : section==='flight_recorder' ? 'Flight Recorder' : section==='stuck_guard' ? 'Stuck Guard' : section==='notices' ? 'Notices' : section==='startup_defaults' ? 'Startup Defaults' : section;
     const sch=settingsSchema[section];
+    const tier=sch&&sch.tier&&groups[sch.tier]?sch.tier:'System';
+    /* Registry sections keep the registry's field order (the API sorts keys by name). */
+    const order=sch&&sch.fields?sch.fields.map(f=>f.key):[];
+    const entries=Object.entries(vals).filter(([key])=>!inShort.has(section+'\n'+key))
+      .sort((a,b)=>(order.indexOf(a[0])<0?order.length:order.indexOf(a[0]))-(order.indexOf(b[0])<0?order.length:order.indexOf(b[0])));
+    if(!entries.length)continue;         /* every key of the section is on the Tuning list */
     const label=sch?esc(sch.label):sectionLabel;
-    let h=`<div class="cfg-section"><div class="cfg-section-title" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields">`;
+    const open=tier==='Account'?' open':'';     /* one short section: no tap needed to read it */
+    let h=`<div class="cfg-section"><div class="cfg-section-title${open}" onclick="toggleCfgSection(this)">${label}${hasLive(section)?'<span class="cfg-badge live">live</span>':''}</div><div class="cfg-fields${open}">`;
     const note=sch?sch.note:SECTION_NOTES[section];
     if(note){
       h+=`<div class="cfg-note">${note}</div>`;
     }
-    /* Registry sections keep the registry's field order (the API sorts keys by name). */
-    const order=sch&&sch.fields?sch.fields.map(f=>f.key):[];
-    const entries=Object.entries(vals).sort((a,b)=>(order.indexOf(a[0])<0?order.length:order.indexOf(a[0]))-(order.indexOf(b[0])<0?order.length:order.indexOf(b[0])));
-    for(const[key,val]of entries){
-      const field=schemaField(section,key);
-      if(field){h+=schemaRow(section,field,val);continue}
-      const id=`cfg-${section}-${key}`;
-      const unit=FIELD_UNITS[key]||'';
-      const hint=FIELD_HINTS[key]||'';
-      const tooltip=esc(hint||key);
-      const meta=`data-section="${section}" data-key="${key}"`;
-
-      if(typeof val==='boolean'){
-        h+=`<div class="cfg-row">${cfgLabel(key,tooltip,esc(hint),false)}${boolInput(id,tooltip,val,meta)}<span class="cfg-unit"></span></div>`;
-      }else if(Array.isArray(val)){
-        h+=`<div class="cfg-row wide">${cfgLabel(key,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text" value="${esc(val.join(', '))}" ${meta} data-ftype="array"><span class="cfg-unit"></span></div>`;
-      }else{
-        const wide=typeof val==='string'&&!/^(FULL|TXT|UI)$/.test(val);
-        h+=`<div class="cfg-row${wide?' wide':''}">${cfgLabel(key,tooltip,esc(hint),false)}<input class="cfg-val" id="${id}" type="text"${typeof val==='number'?' inputmode="decimal"':''} value="${esc(val)}" ${meta}><span class="cfg-unit">${unit}</span></div>`;
-      }
-    }
+    for(const[key,val]of entries)h+=settingRow(section,key,val);
     h+='</div></div>';
-    const tier=sch&&sch.tier?sch.tier:'System';
-    (groups[tier]||groups.System).push(h);
+    groups[tier].push(h);
+    if(!shown.includes(tier))folded+=entries.length;
   }
-  let html='';
-  for(const tier of TIERS){
-    if(!groups[tier]||!groups[tier].length)continue;
-    html+=`<div class="cfg-tier"><div class="cfg-tier-title">${tier}</div>`+groups[tier].join('')+'</div>';
+  const tierHtml=tier=>groups[tier].length?`<div class="cfg-tier"><div class="cfg-tier-title">${tier}</div>`+groups[tier].join('')+'</div>':'';
+  let html=TIERS.filter(t=>shown.includes(t)).map(tierHtml).join('');
+  if(short.length){
+    html+='<div class="cfg-tier"><div class="cfg-tier-title">Tuning</div><div class="cfg-section cfg-short"><div class="cfg-fields open">'
+      +short.map(t=>settingRow(t.section,t.key,data[t.section][t.key],t.label)).join('')+'</div></div></div>';
+  }
+  const advanced=TIERS.filter(t=>!shown.includes(t)).map(tierHtml).join('');
+  if(advanced){
+    html+=`<div class="cfg-advanced${advancedOpen?' open':''}"><button type="button" class="cfg-advanced-title" aria-expanded="${advancedOpen}" onclick="toggleAdvanced()">Advanced<span class="cfg-count">${folded} setting${folded===1?'':'s'}</span></button>`
+      +`<div class="cfg-advanced-body"${advancedOpen?'':' hidden'}><div class="cfg-note">Detection areas, thresholds, timings and logging. The defaults suit the supported setup; use the search box to find one by name.</div>${advanced}</div></div>`;
   }
   c.innerHTML=html;
   const search=document.getElementById('cfg-search');
@@ -357,26 +355,63 @@ function toggleBool(el){
   markUnsaved();                       /* a value set by script fires no input event */
 }
 
-/* Search: show only rows whose key or hint contains every word; open their sections. */
+/* Show or hide the Advanced fold's content without changing the owner's choice. */
+function showAdvanced(open){
+  const fold=document.querySelector('#cfg-container .cfg-advanced');
+  if(!fold)return;
+  fold.classList.toggle('open',open);
+  fold.querySelector('.cfg-advanced-title').setAttribute('aria-expanded',String(open));
+  fold.querySelector('.cfg-advanced-body').hidden=!open;
+}
+function toggleAdvanced(){
+  const fold=document.querySelector('#cfg-container .cfg-advanced');
+  if(!fold)return;
+  /* During a search the fold shows its hits; a tap then acts on what is on screen. */
+  advancedOpen=fold.querySelector('.cfg-advanced-body').hidden;
+  showAdvanced(advancedOpen);
+}
+
+/* Search: show only rows whose name, key or hint contains every word; open their
+   sections, and the Advanced fold when a hit is inside it. */
 function filterSettings(query){
   const words=String(query||'').toLowerCase().split(/\s+/).filter(Boolean);
   const container=document.getElementById('cfg-container');
   let shown=0;
   container.querySelectorAll('.cfg-section').forEach(section=>{
     const title=section.querySelector('.cfg-section-title'), fields=section.querySelector('.cfg-fields');
-    const inTitle=words.length>0&&words.every(w=>title.textContent.toLowerCase().includes(w));
+    const inTitle=!!title&&words.length>0&&words.every(w=>title.textContent.toLowerCase().includes(w));
     let hits=0;
     section.querySelectorAll('.cfg-row').forEach(row=>{
-      const match=!words.length||inTitle||words.every(w=>row.textContent.toLowerCase().includes(w));
+      const text=(row.textContent+' '+(row.dataset.find||'')).toLowerCase();
+      const match=!words.length||inTitle||words.every(w=>text.includes(w));
       row.hidden=!match;
       if(match)hits++;
     });
     section.hidden=words.length>0&&!hits;
     const note=section.querySelector('.cfg-note');
     if(note)note.hidden=words.length>0;
-    if(words.length){title.classList.toggle('open',hits>0);fields.classList.toggle('open',hits>0);}
+    if(title&&words.length){
+      /* Remember how the section stood, so clearing the search puts it back. */
+      if(!('was' in section.dataset))section.dataset.was=title.classList.contains('open')?'1':'';
+      title.classList.toggle('open',hits>0);fields.classList.toggle('open',hits>0);
+    }else if(title&&'was' in section.dataset){
+      const was=!!section.dataset.was;
+      title.classList.toggle('open',was);fields.classList.toggle('open',was);
+      delete section.dataset.was;
+    }
     shown+=hits;
   });
+  container.querySelectorAll('.cfg-tier').forEach(tier=>{
+    tier.hidden=words.length>0&&!tier.querySelector('.cfg-section:not([hidden])');
+  });
+  const fold=container.querySelector('.cfg-advanced');
+  if(fold){
+    const inside=!!fold.querySelector('.cfg-section:not([hidden])');
+    fold.hidden=words.length>0&&!inside;
+    const about=fold.querySelector('.cfg-advanced-body>.cfg-note');
+    if(about)about.hidden=words.length>0;
+    showAdvanced(words.length?inside:advancedOpen);
+  }
   let empty=document.getElementById('cfg-empty');
   if(!empty){
     empty=document.createElement('div');empty.id='cfg-empty';empty.className='cfg-empty';
@@ -434,6 +469,7 @@ function settingsApplied(patch){
       const el=typeof document!=='undefined'&&document.getElementById?document.getElementById(`cfg-${s}-${k}`):null;
       if(!el||!el.dataset||el.dataset.key!==k)continue;
       el.value=Array.isArray(v)?v.join(', '):v==null?'':String(v);
+      if(Array.isArray(v)&&typeof tagListSet==='function')tagListSet('tags-'+el.id,v);
       if(typeof v==='boolean'){el.dataset.on=String(v);if(el.setAttribute)el.setAttribute('aria-checked',String(v));}
     }
   }
@@ -452,9 +488,13 @@ function markUnsaved(){
     const row=inp.closest&&inp.closest('.cfg-row');
     if(row)row.classList.toggle('unsaved',inp.dataset.key in (changes[inp.dataset.section]||{}));
   });
-  document.querySelectorAll('#cfg-container .cfg-section').forEach(section=>{
-    if(section.querySelector)section.classList.toggle('has-unsaved',!!section.querySelector('.cfg-row.unsaved'));
-  });
+  /* A section, and the Advanced fold around it, say so while an edited row is inside:
+     a closed fold must not hide that Save is still owed. */
+  for(const group of ['#cfg-container .cfg-section','#cfg-container .cfg-advanced']){
+    document.querySelectorAll(group).forEach(section=>{
+      if(section.querySelector)section.classList.toggle('has-unsaved',!!section.querySelector('.cfg-row.unsaved'));
+    });
+  }
   if(document.body&&document.body.classList)document.body.classList.toggle('settings-unsaved',count>0);
   const save=document.getElementById('cfg-save'), discard=document.getElementById('cfg-discard');
   if(save)save.textContent=count?`Save ${count} change${count===1?'':'s'}`:'Save settings';

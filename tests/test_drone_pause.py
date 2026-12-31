@@ -9,6 +9,7 @@ import numpy as np
 
 from features import drone_pause as dp
 from tests.frame_helpers import make_frame
+from features import floor_drones
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -173,7 +174,7 @@ class RainbowDetectorTest(unittest.TestCase):
 
 
 class PauseModeTest(unittest.TestCase):
-    """floors._manage_drone_mode keeps the pause mode off now that the
+    """floor_drones._manage_drone_mode keeps the pause mode off now that the
     hunting workflow is gone (docs/COMBO_ROWS_PLAN.md PR 1)."""
 
     def frames(self, kind):
@@ -183,10 +184,9 @@ class PauseModeTest(unittest.TestCase):
     def test_a_guessed_floor_changes_no_mode(self):
         """Owner: only fall back to safer actions - a guessed or unknown floor
         changes nothing (the drone table answers None there)."""
-        from features import floors
         with mock.patch("features.drone_pause.set_mode") as set_mode, \
                 mock.patch("features.drone_pause.classify", return_value=("rainbow", 0.0)):
-            floors._manage_drone_mode(None, None, None, self.frames("running")[0],
+            floor_drones._manage_drone_mode(None, None, None, self.frames("running")[0],
                                       lambda m: None, want=None, why="guard 1")
         set_mode.assert_not_called()
 
@@ -194,11 +194,10 @@ class PauseModeTest(unittest.TestCase):
         """The rainbow-skip (leave the mode on for the hunting run) went with
         Grainbow: a mode found on is switched off even with a rainbow floor on
         the screen."""
-        from features import floors
         snow, logs = self.frames("snow")[0], []
         with mock.patch("features.drone_pause.classify", return_value=("rainbow", 0.0)), \
                 mock.patch("features.drone_pause.set_mode", return_value=True) as set_mode:
-            floors._manage_drone_mode(lambda: snow, None, None, snow, logs.append,
+            floor_drones._manage_drone_mode(lambda: snow, None, None, snow, logs.append,
                                       want="off", why="guard 4")
         set_mode.assert_called_once()
         self.assertEqual(set_mode.call_args.args[3], "off")
@@ -226,10 +225,10 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
     def setUp(self):
         from features import floors
         self.floors = floors
-        self.saved = floors._drones_paused
+        self.saved = floors.S._drones_paused
 
     def tearDown(self):
-        self.floors._drones_paused = self.saved
+        self.floors.S._drones_paused = self.saved
 
     def test_leave_boxes(self):
         from core import tapper
@@ -237,12 +236,12 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
             self.assertTrue(tapper.leaves_mine(*xy), xy)
         for xy in ((816, 1302), (681, 1073), (430, 810), (658, 1413), (843, 660)):
             self.assertFalse(tapper.leaves_mine(*xy), xy)
-        self.assertIs(tapper._leave_hook, self.floors._leave_mine_hook)
+        self.assertIs(tapper._leave_hook, floor_drones._leave_mine_hook)
 
     def run_resume(self, panel_open=True, look="paused", paused_owner=False, on_mine=True):
         import config.app_state as state
-        f = self.floors
-        f._drones_paused = True
+        f = floor_drones
+        f.S._drones_paused = True
         img = np.zeros((1600, 900, 3), np.uint8)
         taps = []
         panel = {"open": panel_open}
@@ -267,11 +266,11 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
         ok, taps = self.run_resume()
         self.assertTrue(ok)
         self.assertEqual(taps, ["toggle"])
-        self.assertFalse(self.floors._drones_paused)
+        self.assertFalse(self.floors.S._drones_paused)
         # Phase 4c: the drone table's "leaving the mine: running" row is the
         # authority this hook acts on (owner 2026-12-12).
-        self.assertEqual(self.floors.last_trace.get("right_leave"), "running")
-        self.assertIn("leaving the mine", self.floors.last_trace.get("right_leave_because", ""))
+        self.assertEqual(self.floors.S.last_trace.get("right_leave"), "running")
+        self.assertIn("leaving the mine", self.floors.S.last_trace.get("right_leave_because", ""))
 
     def test_panel_closed_opens_toggles_and_closes(self):
         ok, taps = self.run_resume(panel_open=False)
@@ -281,8 +280,8 @@ class DronesOnBeforeLeavingTest(unittest.TestCase):
     def test_no_taps_when_paused_by_owner_or_off_the_mine_or_not_paused(self):
         self.assertEqual(self.run_resume(paused_owner=True), (False, []))
         self.assertEqual(self.run_resume(on_mine=False), (False, []))
-        self.floors._drones_paused = False
-        self.assertFalse(self.floors.resume_drones_for_leaving(lambda m: None, lambda: None, None))
+        self.floors.S._drones_paused = False
+        self.assertFalse(floor_drones.resume_drones_for_leaving(lambda m: None, lambda: None, None))
 
     def test_tap_runs_the_hook_once(self):
         from core import tapper

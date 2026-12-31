@@ -21,10 +21,8 @@ def migrate_founders_settings(overrides: dict) -> dict:
         founders = {}
         lootbug = result.get("lootbug")
         if isinstance(lootbug, dict):
-            for suffix in ("TAP_JITTER_PX", "LOG_LEVEL_CLICK"):
-                key = "LOOTBUG_" + suffix
-                if key in lootbug:
-                    founders["FOUNDERS_" + suffix] = lootbug[key]
+            if "LOOTBUG_TAP_JITTER_PX" in lootbug:
+                founders["FOUNDERS_TAP_JITTER_PX"] = lootbug["LOOTBUG_TAP_JITTER_PX"]
         for key, value in legacy.items():
             if key.startswith("LOOTBUG_FOUNDERS_"):
                 target = "FOUNDERS_" + key.removeprefix("LOOTBUG_FOUNDERS_")
@@ -46,7 +44,7 @@ def migrate_founders_settings(overrides: dict) -> dict:
 
 _FOUNDERS_SETTINGS = frozenset({
     "FOUNDERS_MAX_CLAIMS_PER_CYCLE", "FOUNDERS_DETECT_ROI",
-    "FOUNDERS_TAP_JITTER_PX", "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
+    "FOUNDERS_TAP_JITTER_PX", "FOUNDERS_LOG_LEVEL",
 })
 
 
@@ -121,40 +119,15 @@ def normalize_user_settings(overrides: dict) -> dict:
         result["startup_defaults"] = startup
     if has_strategy:
         result["strategy"] = _strategy_section(strategy_value)
-    if "transmute_hold" in result:
-        # Owner 2026-12-13: the "inverted" hold mode is now called
-        # "transmute+pulse"; owner 2026-12-26: the "long" mode is retired and
-        # reads as "pulse". Either saved old name is rewritten here (validation
-        # knows only the current names) instead of being dropped to "off",
-        # which would silently turn the hold off until the owner reselects it.
-        # Keyed on canon() resolving to a mode the registry still accepts, not
-        # on the old name being a LABELS key - "long" canons to "pulse", which
-        # is not labelled, and that is exactly the case that used to be missed.
-        from features.policy import hold_bands
-        hold = dict(result["transmute_hold"])
-        if isinstance(hold.get("TRANSMUTE_HOLD"), str):
-            mode = hold_bands.canon(hold["TRANSMUTE_HOLD"])
-            if mode in hold_bands.MODES or mode == hold_bands.OFF:
-                hold["TRANSMUTE_HOLD"] = hold_bands.label(mode)
-        if isinstance(hold.get("TRANSMUTE_HOLD_BANDS"), str):
-            hold["TRANSMUTE_HOLD_BANDS"] = hold_bands.rename_text(hold["TRANSMUTE_HOLD_BANDS"])
-        result["transmute_hold"] = hold
-    if "stars" in result and result["stars"].get("STAR_PREFER_ZONE") == "stone_2_6":
-        # Owner 2026-12-13: the strict 2-6 Stone target became the plain 2-7
-        # one; the saved old name is rewritten instead of dropped to "auto".
-        result["stars"] = {**result["stars"], "STAR_PREFER_ZONE": "stone_2_7"}
     if "tuning" in result:
-        # Phase 4d (CodeRabbit F2): `tuning.SUIT_ACTUATE` was phase 4c's key for
-        # the single-suit actuator. It is DROPPED, deliberately not migrated:
-        # `SUIT_PROTOCOL_ACTUATE` gates a different actuator (the pair protocol),
-        # and the live interim switch is `floors.SUIT_SWITCH`, whose own value is
-        # preserved here. Left unknown, one old key would fail the whole file's
-        # validation and silently drop every other owner override.
+        # `tuning.SUIT_ACTUATE` was phase 4c's key for the single-suit actuator.
+        # It is dropped, not migrated: the combo rows name the suits now. Left
+        # unknown, one old key would fail the whole file's validation and
+        # silently drop every other owner override.
         tuning = dict(result["tuning"])
         if tuning.pop("SUIT_ACTUATE", None) is not None:
-            warnings.warn("settings.tuning.SUIT_ACTUATE: retired in phase 4d; dropped (not migrated: "
-                          "tuning.SUIT_PROTOCOL_ACTUATE is a different switch, floors.SUIT_SWITCH is "
-                          "the live one)", RuntimeWarning)
+            warnings.warn("settings.tuning.SUIT_ACTUATE: retired; dropped (the Bombs & drones rows "
+                          "name the suits)", RuntimeWarning)
         result["tuning"] = tuning
     return validate_settings(result)
 
@@ -345,7 +318,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "FREEBIES_TAP_JITTER_PX",
         "FREEBIES_DIAMONDS_PER_CLAIM",
         "FREEBIES_LOG_LEVEL",
-        "FREEBIES_LOG_LEVEL_CLAIMED",
         "FREEBIES_CLOSE_ROI",
         "FREEBIES_CLOSE_TEMPLATE",
         "FREEBIES_POST_CLAIM_DELAY_S",
@@ -367,10 +339,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "LOOTBUG_TAP_JITTER_PX",
         "LOOTBUG_POST_CLICK_DELAY_S",
         "LOOTBUG_LOG_LEVEL",
-        "LOOTBUG_LOG_LEVEL_DETECT",
-        "LOOTBUG_LOG_LEVEL_CLICK",
-        "LOOTBUG_LOG_LEVEL_BUSY",
-        "LOOTBUG_LOG_LEVEL_BONUS",
         "LOOTBUG_BONUS_BUY_TEMPLATE",
         "LOOTBUG_BONUS_BUY_ROI",
         "LOOTBUG_BONUS_TAP_JITTER_PX",
@@ -394,16 +362,13 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
     for key in (
         "FOUNDERS_MAX_CLAIMS_PER_CYCLE",
         "FOUNDERS_DETECT_ROI", "FOUNDERS_TAP_JITTER_PX",
-        "FOUNDERS_LOG_LEVEL", "FOUNDERS_LOG_LEVEL_CLICK",
+        "FOUNDERS_LOG_LEVEL",
     ):
         if key in founders:
             value = founders[key]
             if key == "FOUNDERS_DETECT_ROI" and isinstance(value, list):
                 value = tuple(int(x) for x in value)
             settings_globals[key] = value
-
-    for key, value in overrides.get("smart_craft", {}).items():
-        settings_globals[key] = tuple(int(c) for c in value) if key == "SMART_CRAFT_LIST_ROI" else value
 
     for key, value in overrides.get("items", {}).items():
         if key.startswith("ITEMS_"):
@@ -424,8 +389,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
             settings_globals[key] = value
 
     sd = overrides.get("startup_defaults", {})
-    if "SMART_CRAFT_ENABLED" in sd:
-        settings_globals["SMART_CRAFT_ENABLED"] = bool(sd["SMART_CRAFT_ENABLED"])
     for key, target in (("gem_statistics_enabled", "GEM_STATISTICS_ENABLED_DEFAULT"),
                         ("screenshot_visible", "SCREENSHOT_VISIBLE_DEFAULT")):
         if key in sd:
@@ -477,8 +440,6 @@ def apply_overrides_to_settings(settings_globals: dict, overrides: dict):
         "WORKFLOWS_BUSY_RETRY_S",
         "WORKFLOWS_MAX_IF_DEPTH",
         "WORKFLOWS_LOG_LEVEL",
-        "WORKFLOWS_LOG_LEVEL_STEP",
-        "WORKFLOWS_LOG_LEVEL_BUSY",
     )
     for k in _workflow_keys:
         if k in workflows:

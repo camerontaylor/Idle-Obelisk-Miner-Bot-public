@@ -1,6 +1,7 @@
 /* ============================================================
    Resources tab (web/resources.py): GET /api/resources, polled only while the
-   tab is visible. Numbers are written the way the game writes them.
+   tab is visible. Numbers are written the way the game writes them
+   (fmtGame, dashboard-format.js).
    ============================================================ */
 const RES_POLL_MS=5000;
 const RES_READ_MAX_MS=60000;
@@ -8,15 +9,6 @@ let _resTimer=null, _resBusy=false;
 let _resSeen=null;          // {tab: read time} of the last reply
 let _resWait=null;          // {before: _resSeen at the tap, timer} while "Read all now" runs
 
-/* 15366 -> "15366", 137000 -> "137e3", 1.09e12 -> "1.09e12" */
-function fmtGame(value){
-  if(typeof value!=='number' || !isFinite(value)) return '—';
-  if(Math.abs(value)<1e5) return String(Math.round(value));
-  let exp=Math.floor(Math.log10(Math.abs(value))/3)*3;
-  let digits=(value/10**exp).toPrecision(3);
-  if(Math.abs(Number(digits))>=1000){exp+=3;digits=(value/10**exp).toPrecision(3);}
-  return digits+'e'+exp;
-}
 function _resIcon(icon){
   return icon ? `<img class="res-icon" src="/static/images/game/${encodeURIComponent(icon)}.png" alt="">`
               : '<span class="res-icon none" aria-hidden="true">?</span>';
@@ -46,6 +38,7 @@ function _resAge(group){
   const parts=[];
   if(group.capacity) parts.push('capacity '+fmtGame(group.capacity));
   if(age!=null) parts.push((group.age_s==null?'oldest read ':'read ')+fmtAgo(age)+' ago');
+  if(group.live_age_s!=null) parts.push('updated on the mine '+fmtAgo(group.live_age_s)+' ago');
   if(group.note) parts.push(group.note);
   return parts.join(', ');
 }

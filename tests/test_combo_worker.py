@@ -28,8 +28,8 @@ def _row(pulse="transmuter", clicks=0, steps=None, auto="plenty"):
             "drones": "leave", "steps": list(steps or [])}
 
 
-def _decision(row, bomb=SLOT, hand=HAND, combo_actuated=True):
-    combo = {"actuated": combo_actuated, "row_value": row}
+def _decision(row, bomb=SLOT, hand=HAND):
+    combo = {"row_value": row}
     return types.SimpleNamespace(bomb=bomb, hand=dict(hand) if hand else None,
                                  combo=combo, floor=70, floor_exact=True)
 
@@ -50,11 +50,8 @@ class _Env:
         self.decisions = decisions
         self.floor = floor
         self.view = dict(READY, **(view or {}))
-        self.over = {"TRANSMUTE_HOLD": "off", "TRANSMUTE_HOLD_MIN_FLOOR": 0,
-                     "TRANSMUTE_HOLD_BANDS": "", "TRANSMUTE_HOLD_TAP_EVERY_MS": 1250,
-                     "TRANSMUTE_HOLD_CYCLE_MS": 1500, "TRANSMUTE_HOLD_MINE_MS": 800,
+        self.over = {"TRANSMUTE_HOLD_TAP_EVERY_MS": 1250,
                      "TRANSMUTE_HOLD_PULSE_TIMING": "interval",
-                     "TRANSMUTE_HOLD_CLICKS": 0, "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 73,
                      "TRANSMUTE_HOLD_CLICKS_DELAY_MS": 40,
                      "TRANSMUTE_HOLD_CLICKS_WINDOW_MS": 360,
                      "TRANSMUTE_HOLD_CLICKS_PRESS_MS": 0,
@@ -84,7 +81,7 @@ class _Env:
             mock.patch.object(state, "workflows_waiting", {}),
             mock.patch.object(state, "ingame_action_lock", self.lock),
             mock.patch.object(th, "_known_floor", side_effect=lambda: self.floor),
-            mock.patch.object(th, "read", lambda img, bomb="transmuter": dict(self.view)),
+            mock.patch.object(th, "read", lambda img: dict(self.view)),
             mock.patch.object(th, "_bad_row_msg", None),
             mock.patch("features.catcher.rainbow_lasting", return_value=0.0),
             mock.patch("core.tapper.input_method", return_value="grpc"),
@@ -111,32 +108,16 @@ def _step(host=None, now=1000.0, sent=None):
 
 
 class RowModelTest(unittest.TestCase):
-    def test_helpers_with_no_row_keep_the_old_settings(self):
-        with _Env(None, over={"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_MIN_FLOOR": 0,
-                              "TRANSMUTE_HOLD_CLICKS": 3,
-                              "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 50}):
-            self.assertIsNone(th._row())
-            self.assertEqual(th.mode(), "pulse")
-            self.assertEqual(th.floor_mode(70), "pulse")
-            self.assertEqual(th._clicks_n(70), 3)
-            self.assertTrue(th._clicks_on(70))
-
-    def test_actuated_false_reads_the_old_settings(self):
-        decision = _decision(ROW_STEPS, combo_actuated=False)
-        with _Env(decision, floor=75, over={"TRANSMUTE_HOLD": "off"}):
+    def test_without_a_fresh_decision_nothing_goes_out(self):
+        with _Env(None, floor=70):
             self.assertIsNone(th._row())
             self.assertEqual(th.mode(), "off")
-            self.assertEqual(th.floor_mode(75), "off")
-            self.assertEqual(th._clicks_n(75), 0)
-            self.assertFalse(th._clicks_on(75))
-        with _Env(decision, floor=75, over={"TRANSMUTE_HOLD": "pulse",
-                                            "TRANSMUTE_HOLD_MIN_FLOOR": 0,
-                                            "TRANSMUTE_HOLD_CLICKS": 1,
-                                            "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 0}):
-            self.assertEqual(th.mode(), "pulse")
-            self.assertEqual(th.floor_mode(75), "pulse")
-            self.assertEqual(th._clicks_n(75), 1)      # the old setting, not the row's 2
-            self.assertTrue(th._clicks_on(75))
+            self.assertEqual(th.floor_mode(70), "off")
+            self.assertEqual(th._clicks_n(70), 0)
+            self.assertFalse(th._clicks_on(70))
+            self.assertEqual(th.blocked(), "no fresh decision")
+            _wait, sent, _logs, _host = _step()
+            self.assertEqual(sent, [])
 
     def test_a_fresh_row_is_read(self):
         decision = _decision(ROW_STEPS)
@@ -149,9 +130,9 @@ class RowModelTest(unittest.TestCase):
 
     def test_an_old_decision_is_ignored(self):
         decision = _decision(ROW_STEPS)
-        with _Env(None, floor=75, over={"TRANSMUTE_HOLD": "off"}, patch_decision=False), \
-                mock.patch.object(floors, "last_decision", (decision, {})), \
-                mock.patch.object(floors, "last_decision_ts",
+        with _Env(None, floor=75, patch_decision=False), \
+                mock.patch.object(floors.S, "last_decision", (decision, {})), \
+                mock.patch.object(floors.S, "last_decision_ts",
                                   time.time() - th.HAND_MAX_AGE_S - 5.0):
             self.assertIsNone(th._row())
             self.assertEqual(th.mode(), "off")           # the row's pulse is not used
@@ -162,10 +143,7 @@ class RowModelTest(unittest.TestCase):
         bad = {"auto": "plenty", "pulse": "transmuter"}       # missing parts
         decision = _decision(bad)
         logs = []
-        with _Env(decision, floor=75, bot_log=lambda msg, *_a: logs.append(msg),
-                  over={"TRANSMUTE_HOLD": "pulse", "TRANSMUTE_HOLD_MIN_FLOOR": 0,
-                        "TRANSMUTE_HOLD_CLICKS": 5,
-                        "TRANSMUTE_HOLD_CLICKS_MIN_FLOOR": 0}):
+        with _Env(decision, floor=75, bot_log=lambda msg, *_a: logs.append(msg)):
             self.assertIs(th._row(), th._ROW_MALFORMED)
             self.assertIs(th._row(), th._ROW_MALFORMED)
             self.assertEqual(len(logs), 1)
@@ -181,7 +159,8 @@ class RowModelTest(unittest.TestCase):
             self.assertEqual(len(logs), 1)               # still only the one line
             self.assertEqual(th.status(), "off")
 
-    def test_an_actuated_decision_with_no_row_says_no_row_in_charge(self):
+    def test_a_decision_with_no_row_says_no_row_in_charge(self):
+        # A forced prestige bomb: the combo answer names no row.
         logs = []
         decision = _decision(None, hand=None)
         with _Env(decision, floor=70, bot_log=lambda msg, *_a: logs.append(msg)):
@@ -194,6 +173,19 @@ class RowModelTest(unittest.TestCase):
             self.assertEqual(sent, [])
             self.assertIn("no combo row in charge now", " ".join(step_logs))
             self.assertEqual(logs, [])
+
+    def test_a_decision_whose_rows_could_not_decide_sends_nothing(self):
+        logs = []
+        decision = _decision(None, bomb=None, hand=None)
+        decision.combo = {"error": "RuntimeError: no combo_rows belief for this check"}
+        with _Env(decision, floor=70, bot_log=lambda msg, *_a: logs.append(msg)):
+            self.assertIs(th._row(), th._ROW_NONE)
+            self.assertEqual(th.blocked(), "no combo row in charge now")
+            self.assertEqual(th.mode(), "off")
+            self.assertEqual(th._clicks_n(70), 0)
+            _wait, sent, _step_logs, _host = _step()
+            self.assertEqual(sent, [])
+            self.assertEqual(logs, [])                   # not reported as malformed
 
     def test_floor_steps_switch_pulse_and_clicks_with_one_decision(self):
         decision = _decision(ROW_STEPS)
@@ -220,12 +212,6 @@ class RowModelTest(unittest.TestCase):
             self.assertNotIn("floor unknown", " ".join(logs))
         with _Env(_decision(value), floor=60):
             self.assertEqual(th._clicks_n(60), 0)        # a known floor decides itself
-        old = _decision(value, combo_actuated=False)
-        with _Env(old, floor=None, over={"TRANSMUTE_HOLD": "pulse",
-                                         "TRANSMUTE_HOLD_MIN_FLOOR": 0,
-                                         "TRANSMUTE_HOLD_CLICKS": 4}):
-            self.assertEqual(th.blocked(), "floor unknown")   # the old settings: unchanged
-            self.assertFalse(th._clicks_on(None))
 
     def test_unknown_floor_drops_a_pulse_that_depends_on_the_floor(self):
         decision = _decision(ROW_STEPS)
@@ -241,7 +227,9 @@ class RowModelTest(unittest.TestCase):
             self.assertIn("floor unknown", " ".join(logs))
             self.assertEqual(th.status(), "pulse:blocked")
 
-    def test_old_settings_changed_while_a_row_is_active_have_no_effect(self):
+    def test_retired_hold_settings_left_on_the_module_are_not_read(self):
+        # Only the row decides the pulse and the clicks: values a saved
+        # settings file may still carry under the retired keys change nothing.
         decision = _decision(ROW_STEPS)
         over = {"TRANSMUTE_HOLD": "off", "TRANSMUTE_HOLD_BANDS": "1:inverted",
                 "TRANSMUTE_HOLD_MIN_FLOOR": 999, "TRANSMUTE_HOLD_CLICKS": 9,
@@ -359,7 +347,7 @@ class ClickTrialRowTest(unittest.TestCase):
                 return ct.main(["run", "--arms", "S1", "--minutes", "0", "--out", out,
                                 "--base-url", "http://test"])
 
-    def test_actuate_true_puts_the_row_and_restores_it(self):
+    def test_a_run_puts_the_row_and_restores_it(self):
         calls = []
         with tempfile.TemporaryDirectory() as d:
             code = self._run(calls, self._fake(calls, self._settings(), self._combos()), d)
@@ -383,23 +371,6 @@ class ClickTrialRowTest(unittest.TestCase):
             self.assertEqual(restored["combos"]["preset"], "deep")
             self.assertEqual(restored["combos"]["value"], self.ROW)
             self.assertEqual(restored[SECTION], self.TIMING)
-
-    def test_actuate_false_patches_the_settings_as_before(self):
-        calls = []
-        saved = {k: self._settings(keys=ct.ARM_KEYS)[SECTION][k] for k in ct.ARM_KEYS}
-        with tempfile.TemporaryDirectory() as d:
-            code = self._run(calls, self._fake(calls, self._settings(keys=ct.ARM_KEYS),
-                                               self._combos(actuate=False)), d)
-            self.assertEqual(code, 0)
-            patches = [p[SECTION] for m, path, p in calls if path == "/api/config/settings/patch"]
-            self.assertEqual(len(patches), 4)
-            for p in patches:
-                self.assertEqual(set(p), set(ct.ARM_KEYS))
-            self.assertEqual([p["TRANSMUTE_HOLD_CLICKS"] for p in patches[:3]], [0, 2, 5])
-            self.assertEqual(patches[-1], saved)
-            self.assertFalse(any(path.startswith("/api/combos/") for _m, path, _p in calls))
-            restored = json.loads((Path(d) / "restored.json").read_text())
-            self.assertEqual(restored, {SECTION: saved})
 
     def test_the_row_is_restored_after_an_error(self):
         calls = []

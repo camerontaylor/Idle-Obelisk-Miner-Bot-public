@@ -15,7 +15,7 @@ v2.2.61). Older World 1 notes from the upstream fork are in
 | Bot checkout | `~/repos/Idle-Obelisk-Miner-Bot` (Python 3.13 `.venv`, `main.py`; the Windows tray packages are not installed) |
 | Dashboard | `http://<saturn LAN address>:6001` (LAN only, no login; `obelisk-bot status` prints it) |
 | Control script | `~/.local/infra/bin/obelisk-bot start / stop / restart / status / screen / window / logs` (infra repo) |
-| Local settings | `config/user_settings.json`: DEVICE `emulator-5554`, ADB_AUTO_CONNECT off (saturn's adb also sees a phone), startup defaults workflows / Freebies / Lootbug / Founders / Notices on, Smart Craft off |
+| Local settings | `config/user_settings.json`: DEVICE `emulator-5554`, ADB_AUTO_CONNECT off (saturn's adb also sees a phone), startup defaults workflows / Freebies / Lootbug / Founders / Notices on |
 | Workflows | the built-in defaults in `config/config_workflows.py` (there is no `config/user_workflows.json`) |
 | Run state | `temp/run_tracker.json` (current prestige run: start, best level, level-ups) |
 | Workflow Auto toggles | `temp/workflow_auto.json` (dashboard per-workflow Auto, kept across restarts since 2026-12-04; without an entry a workflow starts at its `enabled_default`) |
@@ -163,19 +163,20 @@ verified or dropped.
 
 ### Automated and verified live
 
-With the live Tuning switch `COMBO_ROWS_ACTUATE` on (default off), the four
-combo rows on the Home "Bombs & drones" card decide the auto-fire bomb, the
-Transmuter pulse, clicks and the drone suits for each situation, and the old
-bomb/suit rules in this table apply only while it is off (see
-[COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)).
+The four combo rows on the Home "Bombs & drones" card decide the auto-fire
+bomb, the Transmuter pulse, clicks and the drone suits for each situation
+([COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)). The bomb and suit rules that some
+rows of this table still describe (Exp floor tiers, excess counts, the
+Megabomb floor, suit pairs by bomb) were deleted on 2026-12-30 (PR 5 of that
+plan); read those passages as history.
 
 | Workflow / feature | Interval | What it does | Verified |
 | --- | --- | --- | --- |
-| `craft_and_buy` | 300 s (60 s until 2026-12-03) | Craft pin (or Menu -> Craft when not pinned) -> **Craft All** (tap twice: arm, confirm) -> (only with settings `CRAFT_BUY_UPGRADES` on, default on; owner 2026-12-08: off for a challenge run, the workflow then only crafts) Upgrades pin (or Menu -> Upgrades) -> **Buy All** (twice) -> close. Replaces Smart Craft, which only knows World 1 bars. While the miner farms a World 2 floor for a targeted upgrade (condition `target_farming_w2`; World 1 farming keeps Buy All, owner 2026-12-03 21:30: negligible next to the target and it buys the resource upgrades) Buy All is skipped: scroll to the top and tap the Upgrade Pickaxe Buy (752,400) 20 times instead (owner 2026-12-03: pickaxe only; extra taps on an unaffordable row do nothing). Since 2026-12-14 (owner, Dwarf quest data) every buy cycle ends with `read_upgrade_rows`: it scrolls to the top of the Upgrades list, finds the "World 2 Upgrades" heading and reads the unlocked rows below it until the locked ones (at most 12 frames), names each row by its icon and bar icon (`features/upgrade_rows.py`, library `images/workflows/menu/this_prestige/upgrades/rows/`, unknown icons learned as `temp/upgrade_rows/row_<n>.png`) and its level box, and appends one record to `temp/upgrade_rows.jsonl` with the level, the floor, the deepest floor and since 2026-12-15 the two cost lines of each row (`costs`: `bar_have`, `bar_need`, `gold_need`; unreadable is None) and names in the log line which rows are short of bars or of gold (metric `w2_upgrade_levels`, log `[UPGRADES]`); the pets prestige reads them once more after its Buy All (label `before_prestige`). | 349 runs to 2026-12-03 07:00, all completed While it is false the Chain bomb is also kept unpaused on every floor (owner 2026-12-09, no-upgrades challenge; `floors.chain_kept_running`). |
+| `craft_and_buy` | 300 s (60 s until 2026-12-03) | Craft pin (or Menu -> Craft when not pinned) -> **Craft All** (tap twice: arm, confirm) -> (only with settings `CRAFT_BUY_UPGRADES` on, default on; owner 2026-12-08: off for a challenge run, the workflow then only crafts) Upgrades pin (or Menu -> Upgrades) -> **Buy All** (twice) -> close. While the miner farms a World 2 floor for a targeted upgrade (condition `target_farming_w2`; World 1 farming keeps Buy All, owner 2026-12-03 21:30: negligible next to the target and it buys the resource upgrades) Buy All is skipped: scroll to the top and tap the Upgrade Pickaxe Buy (752,400) 20 times instead (owner 2026-12-03: pickaxe only; extra taps on an unaffordable row do nothing). Since 2026-12-14 (owner, Dwarf quest data) every buy cycle ends with `read_upgrade_rows`: it scrolls to the top of the Upgrades list, finds the "World 2 Upgrades" heading and reads the unlocked rows below it until the locked ones (at most 12 frames), names each row by its icon and bar icon (`features/upgrade_rows.py`, library `images/workflows/menu/this_prestige/upgrades/rows/`, unknown icons learned as `temp/upgrade_rows/row_<n>.png`) and its level box, and appends one record to `temp/upgrade_rows.jsonl` with the level, the floor, the deepest floor and since 2026-12-15 the two cost lines of each row (`costs`: `bar_have`, `bar_need`, `gold_need`; unreadable is None) and names in the log line which rows are short of bars or of gold (metric `w2_upgrade_levels`, log `[UPGRADES]`); the pets prestige reads them once more after its Buy All (label `before_prestige`). | 349 runs to 2026-12-03 07:00, all completed While it is false the Chain bomb is also kept unpaused on every floor (owner 2026-12-09, no-upgrades challenge; `floors.chain_kept_running`). |
 | `contracts_buy` | 300 s | Menu -> Contracts -> **Complete** (when shown) -> record `contracts_completed` (metrics) -> **Buy 1** mode -> scroll to the top -> pass 1 `buy_rows` over the 18 rows of World 1 and 2 in screen order: Exp Gain, Prestige Point Gain and Base Game Speed are bought up, every other row (including the vein rows) gets one level, only to unlock the next row. Strict order: a row that is locked or not affordable yet ends the run, so its points are saved. `hidden_maxed`: a row missing while a later row is shown counts as maxed (the game can hide maxed upgrades; less scrolling). Only when pass 1 finished (Base Game Speed maxed): back to the top, pass 2 buys up Vein Income Multiplier and Golden Vein Chance -> tap the current contract's floor button (moves the miner to the floor whose ore the contract needs; floor Auto then descends again; skipped while parked on a star floor or farming for a targeted upgrade, condition `floor_free`) -> close. While farming for a targeted upgrade (`target_farming`), pass 3 buys up Triple Craft Chance and 10x Craft Chance (not strict; owner 2026-12-03 21:30). Priority Exp > PP > Game Speed > veins (owner, 2026-12-03). That is `CONTRACT_PLAN` `prestige` (default); `deep` (deep-farm build: crafting, bombs, cheap damage, veins, Pickaxe Damage Per Contract, Base Game Speed, Rainbow Floor Multi, Golden Floor) and `fight` (damage first, then deep) buy in the orders of [CONTRACTS.md](CONTRACTS.md) "Bot implementation" (2026-12-11). | first live run 2026-12-03 08:28 (new prestige run): unlocked 3 rows, Exp Gain 0 -> 6/6 Maxed, stopped at Crit Damage (unaffordable) |
 | `grainbow_fire` | - | **removed 2026-12-27** (PR 1 of [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)): Grainbow hunting, the rainbow hold and the farm pulse are gone; the drone pause mode is kept off. A saved copy of the workflow or of a `grainbow` / `farm_pulse` step is dropped when the collection loads (`config/config_workflows.py`). History: Grainbow hunting 2026-12-04, the rainbow hold and `features/action_hold.py` 2026-12-05. | removed |
 | `contracts_delve` | 90 s | **Deep delve only, off by default** (turn it on when deep-delving with the resource bombs overflowing; owner 2026-12-04): Menu -> Contracts -> **Complete** -> the current contract's floor button only while the larger of Plenty/Transmuter is at BOMB_EXCESS (down to excess - range) and no floor hold (`delve_active`); floor Auto then stays off 2 min (`hold_floor_s` 120) -> close; buys nothing. While on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges, ahead of the Exp Bomb (`floors.delve_on`). | added 2026-12-04 |
-| `bomb_basic_rotation_all` | 600 s | Close a leftover menu; open the bomb panel (cauldron) if closed; **ensure Fire All mode** (helper `bomb_fire_mode_all`: the fire-mode button at (658,1328) can be left on slow/rapid and then Fire All misses; 2026-12-05); one pass of **Battery -> Gem -> Cherry -> Battery -> D20** (since 2026-12-04; the Cherry's free bombs go to the Battery) with **Fire All** (two taps: arm, confirm) on each; then **Chain** (after D20 since 2026-12-08, owner: Battery first spends any free Cherry charges; first from 2026-12-06 (for the then Grainbow yield)) and **Basic** (owner 2026-12-15) whenever their slot shows more than the excess count (settings `BOMB_EXCESS`, 1050 since 2026-12-04; was 700; condition `bomb_count_gt` value `"excess"`, which ignores `BOMB_EXCESS_CLEAR`, read on a fresh frame; unreadable = skip); close the panel again if it was closed. Owner 2026-12-03 20:45: one pass to cut lock time, the next run spends the refills (no capacity pressure). Until then a Battery first and three passes took 47-49 s (18 select + Fire All pairs at about 2.7 s: 0.2 s screenshot + tap + 0.5 s, then 0.2 s + two taps 0.5 s apart + 1.0 s); now about 4 pairs, roughly 13-15 s. Helpers `bomb_rotation_fire`, `bomb_gem_chain`, `bomb_fire_mode_all`. | 2026-12-03 08:17, every template 0.996-1.000 |
+| `bomb_basic_rotation_all` | 600 s | Close a leftover menu; open the bomb panel (cauldron) if closed; **ensure Fire All mode** (helper `bomb_fire_mode_all`: the fire-mode button at (658,1328) can be left on slow/rapid and then Fire All misses; 2026-12-05); one pass of **Battery -> Gem -> Cherry -> Battery -> D20** (since 2026-12-04; the Cherry's free bombs go to the Battery) with **Fire All** (two taps: arm, confirm) on each; then **Chain** (after D20 since 2026-12-08, owner: Battery first spends any free Cherry charges; first from 2026-12-06 (for the then Grainbow yield)) and **Basic** (owner 2026-12-15) whenever their slot shows more than the excess count (settings `BOMB_EXCESS`, 1050 since 2026-12-04; was 700; condition `bomb_count_gt` value `"excess"`, which ignores `BOMB_EXCESS_CLEAR`, read on a fresh frame; unreadable = skip); then **Founders** from 30,000 charges (owner 2026-12-31; its coin covers the digits' top row, so it has its own reader, `read_int_cut_top`); close the panel again if it was closed. Owner 2026-12-03 20:45: one pass to cut lock time, the next run spends the refills (no capacity pressure). Until then a Battery first and three passes took 47-49 s (18 select + Fire All pairs at about 2.7 s: 0.2 s screenshot + tap + 0.5 s, then 0.2 s + two taps 0.5 s apart + 1.0 s); now about 4 pairs, roughly 13-15 s. Helpers `bomb_rotation_fire`, `bomb_gem_chain`, `bomb_fire_mode_all`. | 2026-12-03 08:17, every template 0.996-1.000 |
 | Founders | 180 s scan (3000 s after a find) | Colour detector (orange emblem between blue straps) on the mine, one tap on the crate. The reward popup closes itself. Each claim queues `bomb_basic_rotation_all` (urgent; owner 2026-12-14, was the Battery-only `bomb_spend_cherry`) so the whole rotation spends the free Cherry charges it grants. | detector: 1.00 on 13 crate frames, 0.00 on 245 others; first automatic claim not yet seen |
 | `auto_prestige` | 60 s | `prestige_check` (see Prestige timing); when due, calls `prestige`. Since 2026-12-11 a due prestige is held while the 3x Experience buff or a star buff shows or the XP bar is past half the level, at most `PRESTIGE_HOLD_MAX_MIN` per run (see Hold). Since 2026-12-08 (owner) `rule` "xp": due when the next level is further away than 8% of the run time at the current XP rate (`run_tracker.predict_due`; log "at this rate prestige at level N in M min"); the stall rule (8% / 2 min) only without a rate. Before: 8% / 2 min until the final stretch, then 5% / 90 s (`final_ratio`, `final_min_stall_s`). | 19 prestiges 2026-12-02/03; final-stretch thresholds not yet seen live |
 | `prestige` (helper) | - | Owner 2026-12-09: the main-menu tap gets 6 tries x 3 s (~18 s, watcher 2026-12-09: taps are dropped while the run climbs to the hold floor), then (pets / Happy-Bot mode) **Craft All**, **Sell** -> **Sell All** (arm + confirm; owner-locked rows are kept), (pets / Happy-Bot mode, owner 2026-12-14: after the sale, so the sold ore pays for more upgrades) main menu -> Upgrades -> **Buy All**, Drones pin -> Upgrades tab -> scroll to the top -> **Max** -> **Exchange** (gold -> drone points; all optional, a miss never blocks the prestige), main menu -> Contracts -> record `contracts_completed` (the run's final count, owner 2026-12-26; optional too), main menu again (same 6 tries) -> Prestige, scroll to the top in the right margin, **Prestige** + **Confirm?**, `mark_prestige`, four slow 350 px drags down the page with a pass of `tap_lit_buttons` after each (buys every affordable PP upgrade incl. Summon Artifact), close, then **floor Auto on last** (step `floor_auto`; it was first from 2026-12-08, but the climb it started dropped the menu taps, 16:04). | Prestige yes (PP buying fixed 2026-12-02 23:49); Sell All + exchange added 2026-12-09, templates checked on live frames, first live run pending |
@@ -194,6 +195,7 @@ bomb/suit rules in this table apply only while it is off (see
 | Notices | 30 s (watcher; was 5 min local, 45 min default) | Saves and dismisses the level / shard notification banners (`docs/NOTICES.md`). Pet level banners ("Axolotl Level 4!") stay until tapped and hide the buff column. | on since 2026-12-03 at the owner's request |
 
 | `target_upgrade` ("Build Targets") | 60 s | Collects for and buys the upgrades of the target list, first one first: [BUILD_TARGETS.md](BUILD_TARGETS.md). While a target farms, prestige is held, star following pauses, the miner stays on the farm floor with the Transmuter (else Plenty) on auto-fire, and Craft + Buy buys only the pickaxe on World 2 floors (nothing for a World 3 bar). Progress comes from the shared data (`features/game_data.py`); the page is opened to buy and at least every 30 min. An ore challenge farms with Plenty, only while it has charges, and ends at the yellow menu dot. Logs `[TARGET] ...`, row crops in `temp/targets/`. | live since 2026-12-03; the list since 2026-12-23 |
+| `items` ("Items") | 60 s, check only | The item bag rules of Settings -> Items while `ITEMS_ENABLED` is on (off by default): buffs kept running, Blue Cow, chests and relics, Skill Bits. Opens the bag only when something is due. |
 | `star_levels` ("Star Levels") | 60 s, calculation only | Buys a star's next level (Stargazing -> Stars) once its collected stars cover the cost. Reads the star balances (Currencies panel, ~1 s) 5 to 30 min apart, opens Stargazing only to buy. Logs `[STARS] bought libra 19 -> 20 for 16653 (had 50966)` | see CHANGELOG 2026-12-25 |
 
 ### Gold economy (owner 2026-12-09, settings in the Floors section)
@@ -203,8 +205,8 @@ The World 2 upgrade **Experience Gain** multiplies all XP by (1 + 0.15 L)
 go for it first and sell the ore they do not need
 (`features/econ.py`; research in DEVELOPMENT_NOTES "Gold economy and Exp
 Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
-162, `EXP_GAIN_TARGET` 24, `SELL_SURPLUS` on, `CONTRACT_FLOOR_FOLLOW` off,
-`PRESTIGE_TRANSMUTER` on, `BUY_ALL_PASSES` 2.
+162, `EXP_GAIN_TARGET` 24, `SELL_SURPLUS` on, `CONTRACT_FLOOR_FOLLOW` off
+(retired 2026-12-30), `PRESTIGE_TRANSMUTER` on, `BUY_ALL_PASSES` 2.
 
 - **Exp Gain first** (`EXP_GAIN_TARGET`, 0 = off): once the run has reached
   floor 43, `craft_and_buy` buys only the Upgrade Pickaxe (20 taps at the
@@ -218,10 +220,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   opens (`[ECON] Exp Gain row not found`).
 - **Exp Gain rush** (workflow `exp_gain_rush`, every 120 s): from floor 49
   (Sandcasium) until Exp Gain reaches the target it calls `craft_and_buy`,
-  so the bars are crafted and bought within minutes (owner 21:45).
-- **World 2: Craft + Buy every 2 min** (workflow `world2_craft_buy`, every
-  120 s; owner 2026-12-14): on floors 43 and deeper it calls `craft_and_buy`
-  (its own 300 s timer keeps running on all floors), for more World 2 upgrade readings.
+  so the bars are crafted and bought within minutes (owner 21:45). It has no
+  switch: it is scheduled while the Exp Gain target is above 0 (2026-12-31).
 - **Buy All passes** (`BUY_ALL_PASSES`, 0 = no limit; owner 21:15: 2):
   after that many Buy All passes on World 2 floors in a run, `craft_and_buy`
   goes back to the pickaxe + Exp Gain branch. The last pass waits for the
@@ -249,7 +249,8 @@ Gain"). Owner values live since 2026-12-09 evening: `PRESTIGE_TARGET_LEVEL`
   templates exist only for Lapis through Frostbite, so Icebloom, Pinguinus and
   the Jungle/Volcano ores (Macawrock onward) are logged as "not found" and not
   sold yet.
-- **Contracts**: `CONTRACT_FLOOR_FOLLOW` off skips the contract floor jump;
+- **Contracts**: no contract floor jump (the setting `CONTRACT_FLOOR_FOLLOW`
+  that switched it was retired on 2026-12-30; `contracts_buy` never jumps);
   Ore Sell Price (+15 % per level) is bought to level 7 every run
   (`buy_rows` entry `ore_sell_price_tpl@7`) with `CONTRACT_PLAN` prestige;
   `deep` and `fight` keep it at its gate level ([CONTRACTS.md](CONTRACTS.md)).
@@ -271,8 +272,9 @@ saved `temp/catch_debug` / `temp/grainbow` frames since 2026-12-05:
 
 - **Total** (white): the current stock of that resource. It falls when Craft
   All uses ores, when an upgrade is bought (bars 330e6 -> 21.4e6 at
-  22:00) or when ore is sold; bars also rise from crafting. Three significant
-  digits from 1e5 up, so a slow rate on a large stock moves in steps.
+  22:00) or when ore is sold; bars also rise from crafting. All digits up to
+  999,999 and four significant ones above (2026-12-31; three from 1e5 up
+  before), so a slow rate on a large stock moves in steps.
 - **Gain** (green) without "/m", e.g. `+12400` or `+1.53e6`: the amount
   collected **since the row appeared**. A row appears when a resource is
   picked up and it was not listed; it counts up for about 5 s (median 4.5-5 s
@@ -295,8 +297,8 @@ panel"): `read_panel(img)` finds the boxes by their fill in the right margin,
 reads the text with binary glyph templates (`images/digits/panel/`, `g_*`
 green, `w_*` white, harvested from labelled real frames; letter units k/m/b
 of the old notation too), and matches the icon against
-`images/resource_panel/<kind>_<name>[_<n>].png` (162 labelled icons for 141
-resources since 2026-12-30: ores and bars of all three worlds as far as they
+`images/resource_panel/<kind>_<name>[_<n>].png` (185 labelled icons for 159
+resources since 2026-12-31: ores and bars of all three worlds as far as they
 have been mined, the veins from Stone to Industrial, Super Stars and the
 zodiac stars; an unknown icon gets a colour signature `u...`
 and, between rows of one kind, an inferred kind such as `bar?`). The 40
@@ -304,10 +306,12 @@ icons of 2026-12-11 are named by what they show (`ore_roman_helmet` is
 Phalanxite, `bar_ice_drop` Frostbite), the later ones by the resource
 (`ore_steamstone`, `vein_industrial`, `star_leo`; Radion-73 and Earth-C-137
 are `radion73` and `earthc137`, because a trailing `_<n>` means "another
-look of the same icon"). The
+look of the same icon"). `resource_panel.ICON_SLUGS` maps the names that are
+not the resource's to it, for the recorded balances. The
 watcher `resource_panel` (fast, on the frame loop's frames, never a hit, no
-lock, no taps) reads once per `RESOURCE_PANEL_INTERVAL_S` (1 s) while
-`RESOURCE_PANEL_LOG` is `on` (both live) and appends the readable rows to
+lock, no taps) reads once per `RESOURCE_PANEL_INTERVAL_S` (1 s), records the
+totals of the top six rows as balances (2026-12-31, `note_totals`) and, while
+`RESOURCE_PANEL_LOG` is `on` (both live), appends the readable rows to
 `temp/resource_panel.csv`, rotated at 5 MB (`.1`-`.3`):
 
 `ts, time, floor, row, kind, icon, gain, per_min, total, raw, strategy, autofire`
@@ -315,11 +319,12 @@ lock, no taps) reads once per `RESOURCE_PANEL_INTERVAL_S` (1 s) while
 (`floor`: `detect_floor.known_floor()`, empty when unknown; `strategy`:
 `features.transmute_hold.status()` when that module exists, else `n/a`;
 `autofire`: the auto-fire slot bomb, `floors.slot_bomb`, empty when the bomb
-panel is closed). An unknown icon seen at the same row in two reads in a row
-is saved once to `temp/resource_panel_icons/<signature>.png` (log `[RESOURCE]
+panel is closed). An unknown icon seen in two reads in a row (the second
+on the next frame, in any row) is saved once to `temp/resource_panel_icons/<signature>.png` (log `[RESOURCE]
 new panel icon ...`, at most 200) and matched by that name afterwards; to
 label it, move it to `images/resource_panel/<kind>_<name>.png` (kind ore,
-bar, vein or star; a second look of the same icon gets a `_2` suffix).
+bar, vein or star; a second look of the same icon
+needs no file since 2026-12-31: `IconSet.match` allows for the one-pixel row offset).
 
 Accuracy and cost: 7,470 rows read on 1,612 saved catch frames (2026-12-05
 to 11), 300 Grainbow frames (2026-12-07) and 1,677 live frames (2026-12-11);
@@ -392,7 +397,7 @@ the Transmuter landed on an empty field and marked almost nothing.
    Many taps on an empty field less than 100 ms before the refill mean the
    timing is off: re-check the speed, then `TRANSMUTE_HOLD_PULSE_OFFSET_MS`
    (-40 live). The next set comes ~433 ms after the last rock died.
-4. Record the change in docs/CHANGELOG.md (settings table).
+4. Record the change in a new file in docs/changelog.d/ (its README has the format).
 
 ### Intended next (not built yet)
 
@@ -415,7 +420,6 @@ the Transmuter landed on an empty field and marked almost nothing.
 - Skill Tree purchases (the upstream feature only dry-runs) and Cards, Pets,
   Construct, Stargazing, Challenges, Monuments: one-off or rare decisions
   that are not "clicking to the next threshold".
-- Smart Craft (World 1 only; replaced by Craft All + Buy All).
 
 ## Prestige timing
 
@@ -466,6 +470,43 @@ Logs: `[PRESTIGE] prestige held: <reasons> (...)` once per hold (again when
 the reasons change), `[PRESTIGE] prestige hold over after N min`,
 `[PRESTIGE] prestige hold cap reached`. A held check runs again at the next
 `auto_prestige` interval (60 s) or `prestige_level` watcher hit (45 s).
+
+### Limits: after minutes, at floor (2026-12-30)
+
+Two more ways to end a run, in the Prestige section on Home, saved per
+preset like the level. Both are 0, off, until set:
+
+| Field | Prestige when | Needs, or it does not fire |
+|---|---|---|
+| `prestige.after_minutes` | the run is this many minutes old | the run age |
+| `prestige.at_floor` | the deepest floor reached in this run is this floor | the deepest floor, an exact current floor, a run at least `min_run_s` (300 s) old |
+
+Both also need a level reading no older than 30 s that can belong to the run
+the tracker is timing (not more than 5 levels below its best). After a
+prestige by hand the tracker needs three low readings to start the new run;
+until then the old run's age and deepest floor are not used, and the line
+reads `limit not checked: no recent level reading of this run`.
+
+The same window is closed for every rule (2026-12-30): while a fresh level
+reading is more than 5 levels below the tracked run's best, `prestige_check`
+answers `not due - level N read, far below this run's best M: a new run is
+not confirmed yet` and the `prestige_level` watcher does not fire. It lasts
+two or three level readings (about 10 s) and only postpones.
+
+Whichever of level, time and floor comes first ends the run. A limit only
+counts while Auto-Prestige is on (rule `level` or `xp`); it does not override
+a target that holds the prestige, and the buff hold above still postpones it,
+up to `PRESTIGE_HOLD_MAX_MIN`. `prestige_check` logs every set limit with
+what it compared: `...; limit after 240 min: run 212.4 min, at floor 96:
+deepest 91`. Code: `features/prestige_gate.limits_due`. Not yet seen firing
+in the game (2026-12-30): tests only.
+
+One level per preset: `prestige.mode_level` ("Floor mode prestige level")
+is gone since store version 8. The check always prestiged at
+`prestige.at_level`; `mode_level` only told the `prestige_level` watcher when
+to ask for an earlier check, which is how a preset could show two different
+levels (pets, 2026-12-26: 180 and 163). The watcher now takes the same one
+level, or "at the latest" when that is higher, in every preset.
 
 ### The rule
 
@@ -707,7 +748,7 @@ Coordinates are full-resolution screen pixels.
   a floor moves there at once, closes the panel and switches floor Auto off.
   Zodiac floors carry a teal square icon (BGR 128,128,0) beside the floor
   (2026-12-03: Taurus 3, Gemini 9, Aries 22); the icon holds the sign's coloured glyph
-  (read by `features/zodiac.py` for STAR_SIGN, 2026-12-13); on such a floor the HUD shows a
+  (read by `features/zodiac.py` for the star tags of `STAR_PRIORITY`, first built as STAR_SIGN on 2026-12-13); on such a floor the HUD shows a
   telescope + sign box at (0-90, 520-560) and gold sign stars drift across.
   The panel lists only floors reached in this run (17 rows of buttons at
   13 min after a prestige); until floor 42 is cleared the World 2 tab shows
@@ -780,8 +821,8 @@ the dashboard log. Healthy signs:
   prestige the first runs unlock rows and buy Exp Gain. `stopped: '<row>'
   unaffordable` or `locked` is normal (saving points).
 - `[WF:bomb_basic_rotation_all] completed` every 10 min, with Fire All taps
-  for Battery, Gem, Cherry, Battery again, D20, then Chain, Infinity, Basic
-  and Mega above the excess count (settings BOMB_EXCESS). The Fire All mode guard first
+  for Battery, Gem, Cherry, Battery again, D20, then Chain and Basic
+  above the excess count (settings BOMB_EXCESS) and Founders from 30,000. The Fire All mode guard first
   clicks a slow/rapid mode icon back (`click_template
   'bomb_interface/mode/slow_mode_tpl' hit`), normally nothing.
 - `[METRIC] ...` lines (bombs, gems, pickaxe_level, contract.*) and a

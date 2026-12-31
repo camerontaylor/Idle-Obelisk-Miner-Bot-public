@@ -123,7 +123,7 @@ class SalvageTests(unittest.TestCase):
                 loaded = load_user_settings(root)
             self.assertEqual(caught, [])
             self.assertEqual(user_overrides.DROPPED, {})
-            self.assertEqual(loaded["stars"]["STAR_PREFER_ZONE"], "deepest")
+            self.assertEqual(loaded["stars"], {"STAR_PRIORITY": ["deepest"]})   # carried, old key gone
 
     def test_live_file_loads_without_drops(self):
         from config import user_overrides
@@ -161,12 +161,12 @@ class WorkflowValidationTests(unittest.TestCase):
                 validate_workflows(data)
 
     def test_rejects_workflow_slugs_that_could_collide_with_reserved_hit_keys(self):
-        for bad in ("@stars", "@smart_craft", "", " "):
+        for bad in ("@stars", "@anything", "", " "):
             with self.subTest(slug=bad), self.assertRaises(ValueError):
                 validate_workflows({bad: {"steps": []}})
         # names saved by an older version or by hand must not reject the whole file
         validate_workflows({name: {"steps": []} for name in (
-            "star_catcher", "smart_craft", "bad-slug", "Upper", "has space")})
+            "star_catcher", "freebies", "bad-slug", "Upper", "has space")})
 
     def test_preserves_optional_semantics_drafts_and_legacy_default_scroll(self):
         data = {"wf": {"triggers": [{"every_s": 60}], "log_level": "", "steps": [
@@ -244,9 +244,20 @@ class WorkflowValidationTests(unittest.TestCase):
             with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
                 response = app.test_client().post("/api/config/workflows/full", json=loaded)
             self.assertEqual(response.status_code, 200, response.get_json())
+            # Only what differs from the shipped workflows is written (S7): the
+            # two saved ones, and the shipped ones this old file lacked as removed.
             saved_again = json.loads(path.read_text(encoding="utf-8"))
-            for slug in ("founders", "lootbug", "freebies", "notices"):
-                self.assertIn(slug, saved_again)
+            self.assertEqual(saved_again["format"], 2)
+            self.assertEqual(sorted(saved_again["workflows"]), ["active", "founders"])
+            self.assertIn("craft_and_buy", saved_again["removed"])
+            for slug in ("lootbug", "freebies", "notices"):
+                self.assertNotIn(slug, saved_again["removed"])
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with patch.object(module, "BASE_DIR", root):
+                    again = module.load_workflow_definitions()
+            self.assertEqual(again, loaded)
+            self.assertEqual(caught, [])
 
     def test_old_user_definitions_translate_to_triggers_and_shipped_watchers(self):
         module = helpers.load_module("workflow_loader_translation", "config/config_workflows.py")
@@ -525,7 +536,7 @@ class ConfigApiSafetyTests(unittest.TestCase):
             with patch.object(api, "BASE_DIR", root), patch.object(api, "_push_log"):
                 client = app.test_client()
                 for endpoint, filename, good, bad in (
-                    ("settings", "user_settings.json", {"adb": {"ADB_AUTO_CONNECT": False}},
+                    ("settings/patch", "user_settings.json", {"adb": {"ADB_AUTO_CONNECT": False}},
                      {"adb": {"ADB_AUTO_CONNECT": "false"}}),
                     ("workflows/full", "user_workflows.json", {"a": {"steps": []}},
                      {"a": {"steps": [{"type": "call_workflow", "target": "absent"}]}})):

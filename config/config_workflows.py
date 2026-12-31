@@ -46,26 +46,13 @@ Step types (common keys: "type", "_disabled", "sleep_after", "note",
                                                  offset_x, offset_y, jitter,
                                                  optional, use_prev_screenshot,
                                                  clicks, click_interval_s
-    click_rotating   rotated template match   -> template, roi, threshold,
-                                                 rotations, offset_x, offset_y,
-                                                 jitter, optional,
-                                                 use_prev_screenshot, clicks,
-                                                 click_interval_s, log_mode
-                                                 (log_mode: both|hit_only|
-                                                  miss_only|none)
     wait             sleep                    -> seconds
     wait_stable      wait until ROI settles   -> roi, threshold, stable_s,
                                                  timeout_s, interval_s, required
-    rainbow_check    detect Rainbow Floor     -> roi, sat_min, val_min,
-                                                 min_sat_pixels, min_hue_buckets,
-                                                 min_pixels_per_bucket, hue_buckets,
-                                                 min_hue_entropy,
-                                                 optional, use_prev_screenshot
     call_workflow    run another workflow     -> target (slug)
     trigger_workflow queue another workflow   -> target, priority (normal|urgent),
                      (trigger queue, runs        expires_s (default 600)
                      after this one)
-    hold_and_wiggle  chained swipes in ROI    -> roi, duration_s, step_ms, max_step_px
 """
 from pathlib import Path
 import copy
@@ -84,22 +71,13 @@ FILE_LOG_PATH = "bot.log"
 
 # =========== Built-in default workflows ===========
 # The floor manager's auto-fire step; Contracts: Deep Delve runs it right after a jump.
-# owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
-# BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
-# the Exp Bomb fires on any floor from the excess count (tier excess:1); 2026-12-05: during a
-# contract floor hold they replace Mega / Infinity.
-# Owner 2026-12-07 (back to prestige runs, Grainbow off): Exp charges recharge ~8/min and
-# auto-fire burns ~48/min, so Exp only needs ~17% of the time to stay off the cap. Spend all of
-# it where the run's XP/min plateaus: the 21:18 run climbed 7->39 in 16 min, then ~1 floor per
-# 2 min to 48 (reached 1 min before prestige) with XP/min flat at 1-2e13 from floor 43; the
-# level time then grows x1.2 per level (XP needed x1.200/level), so Exp there decides the final
-# levels. Wiki Ores (2026-12-07): XP per ore is flat 4.4-5.0e5 on floors 37-44, then rises
-# (48: 7.1e5, 54: 1.5e6, 60: 3.1e6), and the 21:18 run still insta-cleared to 48 (~2.2 min per
-# World 2 floor = the x15 clear requirement), so Exp fires late on the deepest floors: any
-# stock from 44, the excess from 38 (cap guard). History: 0:38,300:19,excess:1 -> 0:48,excess:38
-# -> 0:38 (2026-12-07 21:5x) -> 0:44,excess:38.
-_AUTOFIRE_STEP = {'type': 'exp_autofire', 'exp_floor_tiers': '0:44,excess:38', 'resource_bombs': True,
-                  'resource_min': 'excess'}
+# It has no parameters of its own: which bomb goes on auto-fire is the combo row for the
+# situation (features/policy/combos.py, the Home card "Bombs & drones"). The Exp floor tiers
+# and the resource-bomb thresholds this step used to carry (history: 0:38,300:19,excess:1 ->
+# 0:48,excess:38 -> 0:38 -> 0:44,excess:38, resource_min excess) fed the old bomb table and
+# went with it (PR 5 of docs/COMBO_ROWS_PLAN.md); a saved workflow that still has them
+# validates and the step ignores them.
+_AUTOFIRE_STEP = {'type': 'exp_autofire'}
 
 
 def _menu_open(note, tile, tile_roi, retries=1, timeout_s=2.0):
@@ -468,30 +446,9 @@ WORKFLOWS = {
                           'kind': 'gold', 'label': 'after_buy_all'},
                      ]}]},
                     {'type': 'read_metrics', 'note': 'Upgrade Pickaxe level (metrics)', 'kind': 'pickaxe'},
-                    # World 2 upgrade levels (owner 2026-12-14, Dwarf quest data). The scan scrolls
-                    # the page for ~8 s, so it left every pass on 2026-12-16; it still runs until
-                    # Exp Gain reaches the strategy's after_exp_gain, because this reading is what
-                    # opens the Exp Bomb's gate (owner 2026-12-26).
-                    #
-                    # The once-per-run data-collection route went the same evening: owner, "remove
-                    # the scrolls from the buy entirely. When buy all is used they are redundant.
-                    # And I think the upgrades are in the stats export so data collection was
-                    # supposed to be removed." It is - `stats.regular_upgrades_array` in
-                    # temp/stats_export carries the row levels without scrolling anything.
-                    #
-                    # `exp_bomb_gate_unmet` stays, and is why this is dormant rather than a
-                    # landmine: `econ.exp_gain_at_least` returns True for a gate of 0 without
-                    # needing a reading, so with the live after_exp_gain=0 nothing scans, while a
-                    # non-zero gate brings the scan back by itself. Do not remove this branch too -
-                    # a gate that waits for a reading nobody takes fails SHUT, which cost ~45% of a
-                    # run's PP/h on 2026-12-26.
-                    {'type': 'if', 'on_missing_template': 'false',
-                     'note': 'while the Exp Bomb waits for its Exp Gain level '
-                             '(features/econ.exp_bomb_gate_unmet)',
-                     'branches': [{'condition': {'kind': 'exp_bomb_gate_unmet'}, 'steps': [
-                         {'type': 'read_upgrade_rows', 'note': 'upgrade row levels (temp/upgrade_rows.jsonl); opens the Exp Bomb gate',
-                          'label': 'craft_and_buy'},
-                     ]}]},
+                    # The World 2 upgrade-row scan that ran here while the Exp Bomb waited for
+                    # its Exp Gain level went with that gate (PR 5 of docs/COMBO_ROWS_PLAN.md);
+                    # `stats.regular_upgrades_array` in temp/stats_export carries the row levels.
              ]}]},
             _close_menu('close the page', timeout_s=0.3),
         ],
@@ -509,33 +466,6 @@ WORKFLOWS = {
             {'type': 'if', 'on_missing_template': 'false',
              'note': 'Exp Gain below target and a Sandcasium floor reached (features/econ.exp_gain_rush)',
              'branches': [{'condition': {'kind': 'exp_gain_rush'}, 'steps': [
-                 {'type': 'call_workflow', 'target': 'craft_and_buy'},
-             ]}]},
-        ],
-    },
-    'world2_craft_buy': {
-        'description': 'Superseded 2026-12-26: craft_and_buy itself now runs every 2 minutes everywhere, so this World 2 duplicate is off by default (it was the 2 min vs 5 min differential, owner 2026-12-14: more World 2 upgrade readings for the Dwarf quest data)',
-        # Off by default since 2026-12-26. This workflow existed only to make
-        # World 2 faster than the base cadence; the owner's "Craft and buy all
-        # to 120s period" moved the base to the same 120 s, so the differential
-        # it provided is gone. The two timers are independent - call_workflow
-        # does not reschedule craft_and_buy's own timer - so leaving both on
-        # would run Craft + Buy twice per interval on World 2 floors, taking
-        # the action lock twice for no extra purchases (CodeRabbit, PR #179).
-        # It is already off on the live bot, so this only aligns the shipped
-        # default; re-enable it from the dashboard if World 2 ever needs a
-        # faster cadence than the base again.
-        'enabled_default': False,
-        'triggers': [{'every_s': 120, 'variance_pct': 0}],
-        'log_level': None,
-        'log_level_busy': None,
-        'log_level_step': None,
-        'name': 'World 2: Craft + Buy every 2 min',
-        'order': 6,
-        'steps': [
-            {'type': 'if', 'on_missing_template': 'false',
-             'note': 'On a World 2 floor (game/zones.py WORLD2_FIRST = 43); the floor must be known',
-             'branches': [{'condition': {'kind': 'floor_gte', 'value': 43}, 'steps': [
                  {'type': 'call_workflow', 'target': 'craft_and_buy'},
              ]}]},
         ],
@@ -662,7 +592,7 @@ WORKFLOWS = {
         ],
     },
     'contracts_delve': {
-        'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (starting again only from BOMB_EXCESS_RANGE charges; features/floors.delve_on)',
+        'description': 'Deep delve, for when the resource bombs overflow (owner 2026-12-04): open Contracts, tap Complete and jump to the current contract floor; buys nothing. While it is on, the floor manager keeps Plenty or the Transmuter on auto-fire while either has charges (starting again only from stocks.band charges; features/floors.delve_on)',
         'enabled_default': False,
         # owner 2026-12-05: a contract can finish in ~30 s; the hold is 45 s
         'triggers': [{'every_s': 30}],
@@ -830,7 +760,7 @@ WORKFLOWS = {
     # enough for a level. Don't poll/check the page. Base the calculation off
     # the resources and open when needed." The minute timer only calculates.
     'star_levels': {
-        'description': 'Buys the next level of a star (Stargazing -> Stars) once enough of its stars are collected. Calculated from the star balances of the Currencies panel, the levels of the stats export and the known costs; the Stargazing page is opened only for a purchase. Never taps "Discover New Star" (gems)',
+        'description': 'Buys the next level of a star (Stargazing -> Stars) once enough of its stars are collected. Calculated from the star balances of the Currencies panel, the levels of the stats export and the known costs; the Stargazing page is opened for a purchase, and every 30 minutes to read the level cap of each star (the stats export has no caps). Never taps "Discover New Star" (gems)',
         'enabled_default': True,
         'triggers': [{'every_s': 60}],
         'log_level': 'TXT',
@@ -838,7 +768,21 @@ WORKFLOWS = {
         'log_level_step': 'TXT',
         'name': 'Star Levels',
         'order': 17,
-        'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800}],
+        'steps': [{'type': 'star_levels', 'min_read_s': 300, 'max_read_s': 1800, 'caps_read_s': 1800}],
+    },
+    # The item bag rules (features/items.py). A thread of its own until
+    # 2026-12-31 (SIMPLIFY_PLAN S6); the step does nothing while the master
+    # switch ITEMS_ENABLED is off, which also gates every `use_items` step.
+    'items': {
+        'description': 'Item bag rules (Settings -> Items, master switch ITEMS_ENABLED): keeps Bread, Drone Juice, Banana Coffee and Eye of Newt running, Strawberries while not Level Capped, Blue Cow at once; opens item and relic chests, combines Skill Bits and visits the Skill Tree when each is due. The minute timer only checks; the bag is opened when something is due',
+        'enabled_default': True,
+        'triggers': [{'every_s': 60}],
+        'log_level': 'TXT',
+        'log_level_busy': None,
+        'log_level_step': 'TXT',
+        'name': 'Items',
+        'order': 18,
+        'steps': [{'type': 'items_cycle'}],
     },
     # Owner 2026-12-25: enact an Archaeology plan (config/arch_plan.json,
     # docs/ARCH_PLAN.md). Two ways in: the dashboard's Run button or
@@ -1127,14 +1071,13 @@ WORKFLOWS = {
         ],
     },
     'floor_manager': {
-        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/DEEP_HOLD_FLOOR, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, BOMB_EXCESS) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
+        'description': 'Apply the activity claim to the floor (features/actuators/floor.py): park on a star floor while the buff runs, follow stars, hold the climb/the hold floor, or move for a target/Deep Delve; from floor 60 (BOMB_DESTRUCT_FLOOR) Mega or Infinity on auto-fire (Founders when both are below BOMB_DESTRUCT_MIN) and the Chain pause off; else auto-fire Bomb of Plenty or Transmuter (more charges), the Exp Bomb from floor 44 (from 38 while in excess, stocks.excess) (features/floors.py); read Floor Select when the tracked floor has been unknown for 60 s (features/detect_floor.py)',
         'enabled_default': True,
         # owner 2026-12-09: auto-fire checked every 30 s (was 60)
         'triggers': [
             {'every_s': 30, 'variance_pct': 0},
             {'watcher': 'star_buff_start', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
             {'watcher': 'star_buff_end', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
-            {'watcher': 'exp_buff', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 60.0},
             {'watcher': 'sign_rotation', 'priority': 'urgent', 'expires_s': 60.0},
         ],
         'log_level': 'TXT',
@@ -1151,7 +1094,7 @@ WORKFLOWS = {
             # leveling / progression), no longer a code change per run goal
             {'type': 'star_floor', 'mode': 'setting', 'min_sign_floor': 19, 'prefer_floors': '19-24'},
             # owner 2026-12-04: Plenty/Transmuter on auto-fire for contracts from the excess count (settings
-            # BOMB_EXCESS), off below excess - BOMB_EXCESS_RANGE, while parked, or while a target saves them;
+            # stocks.excess), off below excess - stocks.band, while parked, or while a target saves them;
             # the Exp Bomb fires on any floor from the excess count (tier excess:1)
             dict(_AUTOFIRE_STEP),
             # 2026-12-04: a Floor Select read when the tracked floor has been unknown or stale for 60 s
@@ -1175,7 +1118,7 @@ WORKFLOWS = {
         'steps': [{'type': 'build_targets'}],
     },
     'bomb_basic_rotation_all': {
-        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (settings BOMB_EXCESS); reopens the panel only when it was closed',
+        'description': 'Bomb panel: one pass of Battery, Gem, Cherry, Battery, D20 (each Fire All), then Chain and Basic above the excess count (setting stocks.excess) and Founders from 30,000; reopens the panel only when it was closed',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': True,
         'triggers': [{'every_s': 600}],
@@ -1202,7 +1145,7 @@ WORKFLOWS = {
         ],
     },
     'bomb_rotation_fire': {
-        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain and Basic when above the excess count (settings BOMB_EXCESS; Chain owner 2026-12-06, after D20 since 2026-12-08; Basic owner 2026-12-15) (owner 2026-12-03: less lock time, the next run takes the rest). Mega and Infinity were in the rotation from 2026-12-11 / 2026-12-15 and left it on owner 2026-12-27; the floor manager still auto-fires them from BOMB_DESTRUCT_FLOOR upward',
+        'description': 'Helper for Bomb-Rotation (panel open, Fire All mode): one pass of Battery, Gem, Cherry, Battery, D20, then Chain and Basic when above the excess count and Founders from 30,000 charges (setting stocks.excess; Chain owner 2026-12-06, after D20 since 2026-12-08; Basic owner 2026-12-15) (owner 2026-12-03: less lock time, the next run takes the rest). Mega and Infinity were in the rotation from 2026-12-11 / 2026-12-15 and left it on owner 2026-12-27; the floor manager still auto-fires them from BOMB_DESTRUCT_FLOOR upward',
         'yield_urgent': True,   # gives way to an urgent trigger between taps (owner 2026-12-05)
         'enabled_default': False,
         'triggers': [],
@@ -1220,7 +1163,7 @@ WORKFLOWS = {
             # Battery refills; the refills left over are spent by the next run
             # (no capacity pressure). Until then three passes and a Battery first.
             {'type': 'call_workflow', 'target': 'bomb_gem_chain'},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: above the excess count (settings BOMB_EXCESS; owner 2026-12-06: always, not gated by BOMB_EXCESS_CLEAR); after D20 (owner 2026-12-08: Battery first spends any free Cherry charges; was first since 2026-12-06 for the Grainbow yield, now off)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'chain: above the excess count (setting stocks.excess; owner 2026-12-06: always, not gated by BOMB_EXCESS_CLEAR); after D20 (owner 2026-12-08: Battery first spends any free Cherry charges; was first since 2026-12-06 for the Grainbow yield, now off)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'chain', 'value': 'excess'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Chain bomb', 'template': 'bomb_interface/chain_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
@@ -1228,7 +1171,7 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
-            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: above the excess count (settings BOMB_EXCESS; owner 2026-12-15: back in the rotation like Chain and Infinity, not gated by BOMB_EXCESS_CLEAR)',
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'basic: above the excess count (setting stocks.excess; owner 2026-12-15: back in the rotation like Chain and Infinity, not gated by BOMB_EXCESS_CLEAR)',
              'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'basic', 'value': 'excess'}, 'steps': [
                  {'type': 'click_template', 'verify_selected': True, 'note': 'select the Basic bomb', 'template': 'bomb_interface/basic_bomb_tpl',
                   'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
@@ -1236,11 +1179,18 @@ WORKFLOWS = {
                   'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
                   'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
              ]}]},
+            {'type': 'if', 'on_missing_template': 'false', 'note': 'founders: from 30,000 charges (owner 2026-12-31), its own count, not the excess setting; last, so Battery takes any free Cherry charges',
+             'branches': [{'condition': {'kind': 'bomb_count_gt', 'bomb': 'founders', 'value': 29999}, 'steps': [
+                 {'type': 'click_template', 'verify_selected': True, 'note': 'select the Founders bomb', 'template': 'bomb_interface/founders_bomb_tpl',
+                  'roi': [100, 1080, 740, 1290], 'threshold': 0.85, 'sleep_after': 0.5},
+                 {'type': 'click_template', 'note': 'Fire All: first tap arms (orange), second fires every charge',
+                  'template': 'bomb_interface/fire_all_bomb_tpl', 'roi': [585, 1349, 733, 1464], 'threshold': 0.85,
+                  'clicks': 2, 'click_interval_s': 0.5, 'sleep_after': 1.0},
+             ]}]},
             # Mega and Infinity left the rotation (owner 2026-12-27: "disable mega
-            # and infinity on the bomb rotation"). They are still fired where the
-            # floor rules ask for them: the floor manager puts Mega/Infinity on
-            # auto-fire from BOMB_DESTRUCT_FLOOR (90) upward, so taking them out
-            # here only stops the panel pass from emptying them on every run.
+            # and infinity on the bomb rotation"). They are still fired where a
+            # Bombs & drones row names them, so taking them out here only stops
+            # the panel pass from emptying the stock a row relies on.
             {'type': 'read_metrics', 'note': 'gems after the bombs (records gems_from_bombs)', 'kind': 'gems',
              'label': 'after_bombs'},
         ],
@@ -1370,916 +1320,6 @@ WORKFLOWS = {
                                       'threshold': 0.8, 'optional': True, 'sleep_after': 0.6}]}]},
         ],
     },
-    'buy_drone_points': {
-        'description': '',
-        'enabled_default': False,
-        'triggers': [],
-        'log_level': None,
-        'log_level_busy': None,
-        'log_level_step': None,
-        'name': 'buy drone points',
-        'order': 80,
-        'steps': [
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [388, 1470, 503, 1550],
-                'sleep_after': 0.3,
-                'template': 'menu/main_menu_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [0, 0, 900, 1600],
-                'sleep_after': 0.3,
-                'template': 'menu/permanent/drones_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [0, 0, 900, 1600],
-                'sleep_after': 0.3,
-                'template': 'menu/permanent/drones/nav/Upgrades_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'area': [0],
-                'count': None,
-                'count_interval_s': None,
-                'direction': 'down',
-                'distance_px': None,
-                'duration_ms': None,
-                'note': '',
-                'sleep_after': 0.3,
-                'speed': 'mid',
-                'type': 'swipe',
-            },
-            {
-                '_disabled': False,
-                'count': None,
-                'count_interval_s': None,
-                'jitter': 4,
-                'note': '',
-                'roi': [370, 226, 525, 299],
-                'sleep_after': 0.3,
-                'type': 'tap_roi',
-            },
-        ],
-    },
-    'change_drone_one': {
-        'description': 'Switch Drone to chain bomber, drop bomb bear (maybe a step for rainbow-floor?)',
-        'enabled_default': False,
-        'triggers': [],
-        'log_level': None,
-        'log_level_busy': None,
-        'log_level_step': None,
-        'name': 'Switch Drone (choose Chain Bomber)',
-        'order': 40,
-        'steps': [
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [375, 1451, 528, 1574],
-                'sleep_after': 0.3,
-                'template': 'menu/main_menu_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [180, 184, 788, 524],
-                'sleep_after': 0.3,
-                'template': 'menu/permanent/drones_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [248, 1317, 635, 1505],
-                'sleep_after': 0.3,
-                'template': 'menu/permanent/drones/nav/Suits_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [30, 272, 873, 722],
-                'sleep_after': 0.2,
-                'template': 'menu/permanent/drones/BombBear_tpl',
-                'threshold': 0.75,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [30, 272, 873, 722],
-                'sleep_after': 0.2,
-                'template': 'menu/permanent/drones/ChainBomber_tpl',
-                'threshold': 0.75,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [415, 1444, 715, 1571],
-                'sleep_after': 0.1,
-                'template': 'pins/close_pin_tpl',
-                'threshold': 0.75,
-                'type': 'click_template',
-                'use_prev_screenshot': True,
-            },
-        ],
-    },
-    'change_drone_two': {
-        'description': 'Switch Drone back to BombBear, drop Chainbomber (maybe a step for rainbow-floor?)',
-        'enabled_default': False,
-        'triggers': [],
-        'log_level': None,
-        'log_level_busy': None,
-        'log_level_step': None,
-        'name': 'Switch Drone (choose BombBear)',
-        'order': 50,
-        'steps': [
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [375, 1451, 528, 1574],
-                'sleep_after': 0.3,
-                'template': 'menu/main_menu_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [180, 184, 788, 524],
-                'sleep_after': 0.3,
-                'template': 'menu/permanent/drones_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [248, 1317, 635, 1505],
-                'sleep_after': 0.3,
-                'template': 'menu/permanent/drones/nav/Suits_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [30, 272, 873, 722],
-                'sleep_after': 0.2,
-                'template': 'menu/permanent/drones/ChainBomber_tpl',
-                'threshold': 0.75,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [30, 272, 873, 722],
-                'sleep_after': 0.2,
-                'template': 'menu/permanent/drones/BombBear_tpl',
-                'threshold': 0.75,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [415, 1444, 715, 1571],
-                'sleep_after': 0.1,
-                'template': 'pins/close_pin_tpl',
-                'threshold': 0.75,
-                'type': 'click_template',
-                'use_prev_screenshot': True,
-            },
-        ],
-    },
-    'example_use_item': {
-        'description': 'uses Apple 1x (demo) can be deleted/deactivated',
-        'enabled_default': False,
-        'triggers': [],
-        'log_level': None,
-        'log_level_busy': None,
-        'log_level_step': None,
-        'name': 'Example Use Item (Apple)',
-        'order': 60,
-        'steps': [
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': True,
-                'roi': [735, 1289, 890, 1491],
-                'sleep_after': 0.3,
-                'template': 'item_interface/nav/item_interface_closed_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [85, 1096, 725, 1321],
-                'sleep_after': 0.3,
-                'template': 'item_interface/Apple_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [85, 1096, 725, 1321],
-                'sleep_after': 0.1,
-                'template': 'item_interface/nav/use_item_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': True,
-            },
-        ],
-    },
-    'level_up_early_game': {
-        'description': 'early craft bars → upgrade → contracts',
-        'enabled_default': False,
-        'triggers': [{'every_s': 60}],
-        'log_level': None,
-        'log_level_busy': None,
-        'log_level_step': None,
-        'name': 'upgrades & contracts - early game',
-        'order': 100,
-        'steps': [
-            {
-                '_disabled': False,
-                'branches': [
-                    {
-                        'condition': {
-                            'kind': 'level_lte',
-                            'roi': [0, 0, 900, 1600],
-                            'template': 'bomb_interface/basic_bomb_tpl',
-                            'threshold': 0.8,
-                            'value': 100,
-                        },
-                        'steps': [
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [10, 769, 890, 1579],
-                                'sleep_after': 0.3,
-                                'template': 'menu/main_menu_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': False,
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [10, 769, 890, 1579],
-                                'sleep_after': 0.3,
-                                'template': 'menu/this_prestige/craft_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': False,
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'jitter': 4,
-                                'note': '',
-                                'roi': [570, 1407, 700, 1452],
-                                'sleep_after': 0.1,
-                                'type': 'tap_roi',
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'jitter': 4,
-                                'note': '',
-                                'roi': [570, 1407, 700, 1452],
-                                'sleep_after': 0.1,
-                                'type': 'tap_roi',
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [10, 769, 890, 1579],
-                                'sleep_after': 0.3,
-                                'template': 'menu/main_menu_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': True,
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [10, 769, 890, 1579],
-                                'sleep_after': 0.3,
-                                'template': 'menu/this_prestige/upgrades_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': False,
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'jitter': 4,
-                                'note': '',
-                                'roi': [733, 1407, 803, 1457],
-                                'sleep_after': 0.1,
-                                'type': 'tap_roi',
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'jitter': 4,
-                                'note': '',
-                                'roi': [733, 1407, 803, 1457],
-                                'sleep_after': 0.1,
-                                'type': 'tap_roi',
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [10, 769, 890, 1579],
-                                'sleep_after': 0.3,
-                                'template': 'menu/main_menu_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': True,
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [0, 0, 900, 1600],
-                                'sleep_after': 0.3,
-                                'template': 'menu/this_prestige/contracts_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': False,
-                            },
-                            {
-                                '_disabled': False,
-                                'area': [0],
-                                'count': None,
-                                'count_interval_s': None,
-                                'direction': 'down',
-                                'distance_px': None,
-                                'duration_ms': 2000,
-                                'note': '',
-                                'sleep_after': 0.3,
-                                'speed': 'mid',
-                                'type': 'swipe',
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 2,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': True,
-                                'roi': [703, 425, 843, 1387],
-                                'sleep_after': 0,
-                                'template': 'menu/this_prestige/contracts/c_level_up_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': False,
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [10, 769, 890, 1579],
-                                'sleep_after': 0,
-                                'template': 'pins/close_pin_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': True,
-                            },
-                        ],
-                    },
-                ],
-                'else_steps': None,
-                'note': '',
-                'on_missing_template': 'false',
-                'sleep_after': 0,
-                'type': 'if',
-            },
-        ],
-    },
-    'rainbow_floor_bombs': {
-        'description': 'Rainbow Floor? → fire transmute + plenty bomb + basic bomb → swipe (req. drones paused). Want to change drones for $$? →enable substeps!',
-        'enabled_default': False,
-        'triggers': [{'every_s': 30, 'variance_pct': 0}],
-        'log_level': 'TXT',
-        'log_level_busy': 'TXT',
-        'log_level_step': 'TXT',
-        'name': 'Rainbow-Floor Bombs',
-        'order': 30,
-        'steps': [
-            {
-                '_disabled': False,
-                'hue_buckets': 12,
-                'min_hue_buckets': 5,
-                'min_hue_entropy': 1.5,
-                'min_pixels_per_bucket': 200,
-                'min_sat_pixels': 40000,
-                'note': '',
-                'optional': False,
-                'roi': [115, 269, 813, 1041],
-                'sat_min': 180,
-                'sleep_after': 0.3,
-                'type': 'rainbow_check',
-                'use_prev_screenshot': False,
-                'val_min': 150,
-            },
-            {
-                '_disabled': True,
-                'note': '',
-                'sleep_after': 0.3,
-                'target': 'change_drone_one',
-                'type': 'call_workflow',
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': True,
-                'roi': [763, 1239, 873, 1366],
-                'sleep_after': 0.3,
-                'template': 'bomb_interface/bombinterface_closed_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': '',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': False,
-                'roi': [103, 1102, 720, 1285],
-                'sleep_after': 0.3,
-                'template': 'bomb_interface/transmute_bomb_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': False,
-            },
-            {
-                '_disabled': False,
-                'branches': [
-                    {
-                        'condition': {
-                            'kind': 'template_visible',
-                            'roi': [0, 0, 900, 1600],
-                            'template': 'bomb_interface/mode/fireall_mode_tpl',
-                            'threshold': 0.8,
-                        },
-                        'steps': [
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [0, 0, 900, 1600],
-                                'sleep_after': 0.3,
-                                'template': 'bomb_interface/mode/fireall_mode_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': False,
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'hold_ms': None,
-                                'jitter': 6,
-                                'note': '',
-                                'sleep_after': 0.3,
-                                'type': 'tap_xy',
-                                'x': 653,
-                                'y': 1417,
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [103, 1102, 720, 1285],
-                                'sleep_after': 0.3,
-                                'template': 'bomb_interface/plenty_bomb_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': True,
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'hold_ms': None,
-                                'jitter': 6,
-                                'note': '',
-                                'sleep_after': 0,
-                                'type': 'tap_xy',
-                                'x': 653,
-                                'y': 1417,
-                            },
-                            {
-                                '_disabled': False,
-                                'click_interval_s': 0.5,
-                                'clicks': 1,
-                                'hold_ms': None,
-                                'jitter': 4,
-                                'note': '',
-                                'offset_x': 0,
-                                'offset_y': 0,
-                                'optional': False,
-                                'roi': [103, 1102, 720, 1285],
-                                'sleep_after': 0,
-                                'template': 'bomb_interface/basic_bomb_tpl',
-                                'threshold': 0.8,
-                                'type': 'click_template',
-                                'use_prev_screenshot': True,
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'hold_ms': None,
-                                'jitter': 6,
-                                'note': '',
-                                'sleep_after': 0,
-                                'type': 'tap_xy',
-                                'x': 653,
-                                'y': 1417,
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'jitter': 6,
-                                'note': '',
-                                'roi': [630, 1317, 690, 1345],
-                                'sleep_after': 0.3,
-                                'type': 'tap_roi',
-                            },
-                            {
-                                '_disabled': False,
-                                'count': None,
-                                'count_interval_s': None,
-                                'jitter': 6,
-                                'note': '',
-                                'roi': [630, 1317, 690, 1345],
-                                'sleep_after': 0.3,
-                                'type': 'tap_roi',
-                            },
-                        ],
-                    },
-                ],
-                'else_steps': [
-                    {
-                        '_disabled': False,
-                        'count': None,
-                        'count_interval_s': None,
-                        'hold_ms': None,
-                        'jitter': 6,
-                        'note': '',
-                        'sleep_after': 0.3,
-                        'type': 'tap_xy',
-                        'x': 653,
-                        'y': 1417,
-                    },
-                    {
-                        '_disabled': False,
-                        'click_interval_s': 0.5,
-                        'clicks': 1,
-                        'hold_ms': None,
-                        'jitter': 4,
-                        'note': '',
-                        'offset_x': 0,
-                        'offset_y': 0,
-                        'optional': False,
-                        'roi': [103, 1102, 720, 1285],
-                        'sleep_after': 0.3,
-                        'template': 'bomb_interface/plenty_bomb_tpl',
-                        'threshold': 0.8,
-                        'type': 'click_template',
-                        'use_prev_screenshot': True,
-                    },
-                    {
-                        '_disabled': False,
-                        'count': None,
-                        'count_interval_s': None,
-                        'hold_ms': None,
-                        'jitter': 6,
-                        'note': '',
-                        'sleep_after': 0.3,
-                        'type': 'tap_xy',
-                        'x': 653,
-                        'y': 1417,
-                    },
-                    {
-                        '_disabled': False,
-                        'click_interval_s': 0.5,
-                        'clicks': 1,
-                        'hold_ms': None,
-                        'jitter': 4,
-                        'note': '',
-                        'offset_x': 0,
-                        'offset_y': 0,
-                        'optional': False,
-                        'roi': [103, 1102, 720, 1285],
-                        'sleep_after': 0,
-                        'template': 'bomb_interface/basic_bomb_tpl',
-                        'threshold': 0.8,
-                        'type': 'click_template',
-                        'use_prev_screenshot': True,
-                    },
-                    {
-                        '_disabled': False,
-                        'count': None,
-                        'count_interval_s': None,
-                        'hold_ms': None,
-                        'jitter': 6,
-                        'note': '',
-                        'sleep_after': 0,
-                        'type': 'tap_xy',
-                        'x': 653,
-                        'y': 1417,
-                    },
-                ],
-                'note': '',
-                'on_missing_template': 'false',
-                'sleep_after': 0.3,
-                'type': 'if',
-            },
-            {
-                '_disabled': False,
-                'click_interval_s': 0.5,
-                'clicks': 1,
-                'hold_ms': None,
-                'jitter': 4,
-                'note': 'close bomb interface',
-                'offset_x': 0,
-                'offset_y': 0,
-                'optional': True,
-                'roi': [740, 1206, 893, 1469],
-                'sleep_after': 0,
-                'template': 'bomb_interface/bombinterface_opened_tpl',
-                'threshold': 0.8,
-                'type': 'click_template',
-                'use_prev_screenshot': True,
-            },
-            {
-                '_disabled': False,
-                'duration_s': 3,
-                'max_step_px': 90,
-                'note': '',
-                'roi': [450, 410, 720, 1012],
-                'sleep_after': 0.1,
-                'step_ms': 150,
-                'type': 'hold_and_wiggle',
-            },
-            {
-                '_disabled': False,
-                'duration_s': 3,
-                'max_step_px': 90,
-                'note': '',
-                'roi': [170, 286, 533, 734],
-                'sleep_after': 0.1,
-                'step_ms': 150,
-                'type': 'hold_and_wiggle',
-            },
-            {
-                '_disabled': True,
-                'note': '',
-                'sleep_after': 0.3,
-                'target': 'change_drone_two',
-                'type': 'call_workflow',
-            },
-        ],
-    },
 }
 
 
@@ -2310,7 +1350,8 @@ WORKER_AUTO_SEEDS = {
 #
 # Two reasons to be in here, because 30 of the 35 shipped workflows are
 # deliberately NOT:
-#   1. The bot's own plumbing. `agent_jobs`, `star_levels` and `arch_apply` are
+#   1. The bot's own plumbing. `agent_jobs`, `star_levels`, `items` (a worker
+#      thread until 2026-12-31; without it ITEMS_ENABLED does nothing) and `arch_apply` are
 #      machinery that other code and other agents submit work to, so an install
 #      missing them has a broken mechanism rather than a changed strategy.
 #   2. Shipped after a collection was last saved. `arch_crosshairs` (and its
@@ -2327,7 +1368,7 @@ WORKER_AUTO_SEEDS = {
 # the shipped defaults: the fault was latent there, and would have appeared the
 # first time anyone saved a workflow collection from the dashboard.
 RESTORED_WORKFLOWS = tuple(WORKER_AUTO_SEEDS) + ("arch_apply", "arch_crosshairs", "arch_crosshairs_fast",
-                                                 "agent_jobs", "star_levels")
+                                                 "agent_jobs", "star_levels", "items")
 
 
 def max_if_depth():
@@ -2470,6 +1511,82 @@ def check_watcher_names(data):
                                  f"unknown watcher {trigger['watcher']!r}")
 
 
+SAVED_FORMAT = 2
+# Step types removed with docs/SIMPLIFY_PLAN.md S7 (no shipped workflow used
+# them; `rainbow_check` lost its only user with Grainbow hunting). A saved
+# workflow that still has one loses only that step.
+REMOVED_STEPS = ("rainbow_check", "item_cooldown", "click_rotating", "hold_and_wiggle", "read_number")
+
+
+def _retire_removed_steps(data):
+    for slug, workflow in data.items():
+        if not isinstance(workflow, dict) or not isinstance(workflow.get("steps"), list):
+            continue
+        workflow["steps"], dropped = _drop_retired_steps(workflow["steps"], REMOVED_STEPS, ())
+        if dropped:
+            warnings.warn(f"workflow {slug}: {dropped} step(s) of a removed type dropped ("
+                          + ", ".join(REMOVED_STEPS) + "; docs/SIMPLIFY_PLAN.md S7)", RuntimeWarning)
+
+
+def _retired_condition_kinds(node, found):
+    """Collect the retired condition kinds anywhere inside a workflow."""
+    from config.validation import RETIRED_CONDITION_KINDS
+    if isinstance(node, dict):
+        if node.get("kind") in RETIRED_CONDITION_KINDS:
+            found.add(node["kind"])
+        for value in node.values():
+            _retired_condition_kinds(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _retired_condition_kinds(value, found)
+    return found
+
+
+def _warn_retired_conditions(data):
+    for slug, workflow in data.items():
+        found = _retired_condition_kinds(workflow, set())
+        if found:
+            warnings.warn(f"workflow {slug}: condition(s) " + ", ".join(sorted(found))
+                          + " were removed and are never true (docs/SIMPLIFY_PLAN.md S7)",
+                          RuntimeWarning)
+
+
+def _shipped():
+    """The shipped workflows as validation leaves them, for comparing."""
+    return validate_workflows(copy.deepcopy(_DEFAULT_WORKFLOWS), max_if_depth=max_if_depth())
+
+
+def saved_form(data):
+    """What config/user_workflows.json holds for the validated collection
+    `data`: only the workflows that differ from the shipped ones (or are not
+    shipped), and the shipped slugs the collection lacks. A workflow left as
+    shipped is not written, so a later change to its shipped definition reaches
+    this install (docs/SIMPLIFY_PLAN.md S7)."""
+    shipped = _shipped()
+    return {"format": SAVED_FORMAT,
+            "removed": sorted(slug for slug in shipped
+                              if slug not in data and slug not in RESTORED_WORKFLOWS),
+            "workflows": {slug: workflow for slug, workflow in data.items()
+                          if shipped.get(slug) != workflow}}
+
+
+def full_collection(saved):
+    """The whole collection for the content of config/user_workflows.json.
+    Format 2 (`saved_form`) is laid over the shipped workflows; a file without
+    `format` is the whole collection, as saved before 2026-12-31, and is
+    returned as it is (a shipped workflow it lacks was deleted by the user)."""
+    if not isinstance(saved, dict) or not isinstance(saved.get("format"), int):
+        return saved            # a workflow is an object, so this key is never a slug's
+    workflows, removed = saved.get("workflows"), saved.get("removed", [])
+    if saved["format"] != SAVED_FORMAT or not isinstance(workflows, dict) \
+            or not isinstance(removed, list):
+        raise ValueError("user_workflows.json: expected format 2 with `workflows` and `removed`")
+    full = {slug: copy.deepcopy(workflow) for slug, workflow in _DEFAULT_WORKFLOWS.items()
+            if slug not in removed}
+    full.update(workflows)
+    return full
+
+
 def load_workflow_definitions():
     """Load and validate a candidate without mutating active definitions.
 
@@ -2479,7 +1596,7 @@ def load_workflow_definitions():
     worker slug stays exactly as the user saved it."""
     p = BASE_DIR / "config" / "user_workflows.json"
     if p.exists():
-        data = read_json(p)
+        data = full_collection(read_json(p))
         restored = []
         if isinstance(data, dict):
             for slug in RESTORED_WORKFLOWS:
@@ -2489,6 +1606,8 @@ def load_workflow_definitions():
             _retire_target_steps(data)
             data.pop("catch_stars", None)   # removed 2026-12-23: features/stars.py does this
             _retire_grainbow_steps(data)
+            _retire_removed_steps(data)
+            _warn_retired_conditions(data)
             if data.pop("grainbow_fire", None) is not None:
                 warnings.warn("workflow grainbow_fire: removed with Grainbow hunting "
                               "(docs/COMBO_ROWS_PLAN.md PR 1)", RuntimeWarning)

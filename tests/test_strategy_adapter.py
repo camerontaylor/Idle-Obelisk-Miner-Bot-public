@@ -1,4 +1,4 @@
-"""Strategy adapter parity grid (docs/ARCHITECTURE_IMPLEMENTATION_PLAN.md
+"""Strategy adapter parity grid (docs/archive/ARCHITECTURE_IMPLEMENTATION_PLAN.md
 section 4, task 7).
 
 Every combination of FLOOR_PRIORITY, auto_prestige, contracts_delve,
@@ -24,12 +24,12 @@ SWITCHES = (("on", True), ("off", False), ("missing", None))
 # The phase 4a floor activities each transitional floor mode stands for
 # (a literal reference on purpose: the adapter must not edit its own answer).
 FLOOR_ACTIVITIES = {
-    "progression": {"star_park", "star_follow", "vein_spend", "hold"},
-    "pets": {"star_park", "star_follow", "vein_spend", "hold"},
-    "happybot": {"star_park", "star_follow", "vein_spend", "hold"},
-    "stars": {"star_park", "star_follow", "vein_spend"},
-    "veinmorph": {"star_park", "star_follow", "vein_spend"},
-    "contracts": {"star_park", "vein_spend"},
+    "progression": {"star_park", "star_follow", "hold"},
+    "pets": {"star_park", "star_follow", "hold"},
+    "happybot": {"star_park", "star_follow", "hold"},
+    "stars": {"star_park", "star_follow"},
+    "veinmorph": {"star_park", "star_follow"},
+    "contracts": {"star_park"},
     "leveling": set(),
 }
 
@@ -69,14 +69,6 @@ def old_happybot_mode():
     return old_floor_priority() == "happybot"
 
 
-def old_mode_prestige_level():
-    key = "HAPPYBOT_PRESTIGE_LEVEL" if old_happybot_mode() else "PETS_PRESTIGE_LEVEL" if old_pets_mode() else None
-    try:
-        return max(0, int(getattr(s, key, 0) or 0)) if key else 0
-    except (TypeError, ValueError):
-        return 0
-
-
 def old_prestige_runs(workflows_now):
     rt = workflows_now.get("auto_prestige") or {}
     return bool(rt.get("enabled", False))
@@ -88,10 +80,10 @@ def old_prestige_fields():
     source = "PRESTIGE_TARGET_LEVEL"
     if old_happybot_mode():
         pets, source_pets = int(getattr(s, "HAPPYBOT_PRESTIGE_LEVEL", 0) or 0), \
-            "HAPPYBOT_PRESTIGE_LEVEL, floor mode happybot"
+            "strategy happybot"
     elif old_pets_mode():
         pets, source_pets = int(getattr(s, "PETS_PRESTIGE_LEVEL", 0) or 0), \
-            "PETS_PRESTIGE_LEVEL, floor mode pets"
+            "strategy pets"
     else:
         pets, source_pets = 0, ""
     if pets:
@@ -106,7 +98,7 @@ class ParityGridTest(unittest.TestCase):
                         "SELL_SURPLUS", "PRESTIGE_TRANSMUTER", "PRESTIGE_TARGET_LEVEL", "PRESTIGE_MAX_LEVEL",
                         "PETS_PRESTIGE_LEVEL", "HAPPYBOT_PRESTIGE_LEVEL")}
         self._saved_workflows = state.workflows
-        self._saved_world1 = floors._world1_done
+        self._saved_world1 = floors.S._world1_done
         self.addCleanup(self.restore)
 
     def restore(self):
@@ -118,7 +110,7 @@ class ParityGridTest(unittest.TestCase):
                 # False in the old helpers and leak into the next test module.
                 delattr(s, key)
         state.workflows = self._saved_workflows
-        floors._world1_done = self._saved_world1
+        floors.S._world1_done = self._saved_world1
         policy._last_record = None
 
     def test_every_setting_combination_matches_the_old_helpers(self):
@@ -148,7 +140,11 @@ class ParityGridTest(unittest.TestCase):
 
     def _compare(self, record, workflows_now):
         mode = old_floor_priority()
-        self.assertEqual(record.floor_mode, mode)
+        # The record no longer names the mode: it carries the parameters the
+        # mode stood for (docs/SIMPLIFY_PLAN.md S3b). Literal sets on purpose.
+        self.assertEqual((record.star_after_climb, record.star_park_follow, record.lowest_stone),
+                         (mode in ("progression", "pets", "happybot"),
+                          mode in ("stars", "veinmorph"), False))
         prestige = old_prestige_runs(workflows_now)
         if prestige:
             want_name = "happybot" if mode == "happybot" else "pets" if mode == "pets" else "prestige"
@@ -156,21 +152,19 @@ class ParityGridTest(unittest.TestCase):
             want_name = "leveling" if mode == "leveling" else "deep"
         self.assertEqual(record.name, want_name)
         at, top, source = old_prestige_fields()
-        self.assertEqual(record.prestige.mode_level, old_mode_prestige_level())
         self.assertEqual((record.prestige.rule, record.prestige.at_level,
                           record.prestige.latest_level, record.prestige.source),
                          ("never" if not prestige else "level" if at else "xp", at, top, source))
+        # The old settings had no time or floor limit: both stay off.
+        self.assertEqual((record.prestige.after_minutes, record.prestige.at_floor), (0, 0))
         wants = set()
         if _on(workflows_now, "target_upgrade"):
             wants.add("target_farm")
-        if _on(workflows_now, "contracts_delve"):
+        # Deep Delve was vetoed outside these modes; the switch says so now.
+        if _on(workflows_now, "contracts_delve") and mode in ("contracts", "veinmorph"):
             wants.add("delve")
         wants |= FLOOR_ACTIVITIES[mode]
         self.assertEqual(record.activities, frozenset(wants))
-        self.assertEqual(record.bombs.exp.rule,
-                         "tiers_happybot" if old_happybot_mode() else "exp_gain_gate")
-        self.assertEqual(record.bombs.exp.floor_estimate_ok, old_happybot_mode())
-        self.assertEqual(record.bombs.exp.first, prestige)
         pets = mode in ("pets", "happybot")
         self.assertEqual((record.buy.upgrades, record.buy.buy_all_unlimited,
                           record.buy.craft_buy_before_prestige, record.buy.buy_all_passes,
@@ -178,14 +172,10 @@ class ParityGridTest(unittest.TestCase):
                          (bool(getattr(s, "CRAFT_BUY_UPGRADES", True)), pets, pets,
                           int(getattr(s, "BUY_ALL_PASSES", 0) or 0), "deep", bool(getattr(s, "SELL_SURPLUS", False)),
                           ("transmuter",) if getattr(s, "PRESTIGE_TRANSMUTER", False) else ()))
-        # active_priority keeps its run-state hysteresis; outside veinmorph it
-        # resolves pets / happybot to progression, and veinmorph to stars or
-        # contracts by the Veinmorpher state (here contracts, none read).
-        floors._vein_stars = False
-        floors._last_vein = None
-        self.assertEqual(floors.active_priority(),
-                         "progression" if mode in ("pets", "happybot") else
-                         "contracts" if mode == "veinmorph" else mode)
+        # The floor code's two helpers answer from the same parameters.
+        self.assertEqual((floors.climbs_first(), floors.park_follows()),
+                         (mode in ("progression", "pets", "happybot"),
+                          mode in ("stars", "veinmorph")))
 
 
 class ReviewFollowupTest(unittest.TestCase):
@@ -234,7 +224,7 @@ class ReviewFollowupTest(unittest.TestCase):
         self.assertEqual(record.prestige.source, "invalid PRESTIGE_TARGET_LEVEL")
         self.assertEqual((record.prestige.at_level, record.prestige.latest_level), (0, 185))
         self.assertEqual(record.name, "deep")
-        self.assertEqual(record.floor_mode, "contracts")
+        self.assertFalse(record.star_after_climb or record.star_park_follow)
         self.assertEqual(record.buy.contracts, "deep")
         self.assertFalse(prestige_gate.prestige_allowed()[0])
         # A valid 0 still means the XP rule and a positive value the level rule.
@@ -254,10 +244,9 @@ class ReviewFollowupTest(unittest.TestCase):
         record = policy.current()
         self.assertEqual(record.prestige.rule, "never")
         self.assertEqual(record.prestige.source, "invalid HAPPYBOT_PRESTIGE_LEVEL")
-        self.assertEqual(record.prestige.mode_level, 0)
-        self.assertEqual(record.floor_mode, "happybot")
+        self.assertEqual(record.prestige.at_level, 0)
+        self.assertTrue(record.star_after_climb)
         self.assertTrue(record.buy.buy_all_unlimited)
-        self.assertEqual(record.bombs.exp.rule, "tiers_happybot")
         self.assertFalse(prestige_gate.prestige_allowed()[0])
 
     def test_unknown_rule_strings_are_refused(self):
@@ -267,13 +256,11 @@ class ReviewFollowupTest(unittest.TestCase):
                 allowed, why = prestige_gate.prestige_allowed()
             self.assertFalse(allowed, rule)
             self.assertIn(rule, why)
-        # Only the two known rules make a prestige run. The tables read it
-        # from the strategy record (Facts.prestige); the arbiter's legacy
-        # prestige_on flag is gone (audit 2026-12-13, D6).
+        # Only the two known rules make a prestige run: `facts.is_prestige` is
+        # the one definition the tables and the activity claims share.
         from features.policy import facts
         for rule, want in (("never", False), ("banana", False), ("level", True), ("xp", True)):
-            b = {"strategy": beliefs.Belief({"prestige": {"rule": rule}}, "test")}
-            self.assertEqual(facts.build(b, b["strategy"].value).prestige, want, rule)
+            self.assertEqual(facts.is_prestige(rule), want, rule)
 
     def test_enabled_must_be_exactly_true(self):
         self.apply(auto=None)
@@ -304,17 +291,17 @@ class ReviewFollowupTest(unittest.TestCase):
                 self.assertEqual((record.prestige.rule, record.prestige.at_level,
                                   record.prestige.latest_level, record.prestige.source),
                                  ("level" if at else "xp", at, latest, source))
-                self.assertEqual(record.prestige.mode_level, old_mode_prestige_level())
 
 
 class RecordShapeTest(unittest.TestCase):
     def test_as_dict_is_json_safe_and_carries_the_fields(self):
         data = policy.current().as_dict()
         json.dumps(data)   # no frozenset or dataclass left
-        self.assertEqual(set(data), {"name", "prestige", "floor_mode", "activities", "bombs", "chain",
+        self.assertEqual(set(data), {"name", "prestige", "activities", "star_after_climb",
+                                     "star_park_follow", "lowest_stone", "hold_floor", "chain",
                                      "drones", "buy"})
-        self.assertEqual(set(data["drones"]), {"protocol", "switching", "pause_below_floor"})
-        self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "mode_level"})
+        self.assertEqual(set(data["drones"]), {"switching", "pause_below_floor"})
+        self.assertEqual(set(data["prestige"]), {"rule", "at_level", "latest_level", "source", "after_minutes", "at_floor"})
         self.assertIsInstance(data["activities"], list)
         self.assertTrue(all(isinstance(a, str) for a in data["activities"]))
 

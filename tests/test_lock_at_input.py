@@ -156,44 +156,6 @@ class LockAtInputTest(unittest.TestCase):
         self.assertEqual(self.seen, [("look", False), ("tap", True)])
         self.assertFalse(self.lock.locked())
 
-    def test_the_lock_is_named_for_the_workflow(self):
-        names = []
-
-        class Acquiring:
-            def __init__(self, slug):
-                names.append(slug)
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-        self.w.state.acquiring_for = Acquiring
-        self.assertEqual(self.w._run_workflow("floor_manager", {"steps": [CLICK]}), "ok")
-        self.assertEqual(names, ["floor_manager", "floor_manager"])   # start check, then the tap
-
-
-    def test_a_restart_forgets_the_abandoned_pass_numbers(self):
-        """CodeRabbit (PR #39): a read_number value from the abandoned pass
-        must not be the baseline of the second one."""
-        cleared = []
-        real = self.w._reset_defer
-
-        def screen(*_a, **_k):
-            self.seen.append(("look", self.lock.locked()))
-            if len(self.seen) == 1:
-                self.w._numbers["gold"] = 100
-                self.inputs[0] += 1
-            else:
-                cleared.append(dict(self.w._numbers))
-            return (object(), 900, 1600)
-
-        self.w.get_screen.side_effect = screen
-        with patch.object(self.w, "_reset_defer", side_effect=real):
-            self.assertEqual(self.w._run_workflow("wf", {"steps": [CLICK]}), "ok")
-        self.assertEqual(cleared, [{}])
-
     def test_prestige_running_needs_the_lock_and_counts_a_nested_prestige(self):
         from features import beliefs
         import config.app_state as app_state
@@ -215,17 +177,15 @@ class TapperLockHookTest(unittest.TestCase):
         self.tapper = tapper
         self.order = []
         self.addCleanup(tapper.set_lock_hook, tapper._lock_hook)
-        self.addCleanup(tapper.set_input_hook, tapper._input_hook)
         self.addCleanup(setattr, tapper, "_input_sink", tapper._input_sink)
         tapper._input_sink = lambda kind, args: self.order.append(kind)
-        tapper.set_input_hook(lambda: self.order.append("input hook"))
 
     def test_the_lock_hook_runs_first_and_counts_inputs(self):
         self.tapper.set_lock_hook(lambda: self.order.append("lock hook"))
         before = self.tapper.active_inputs()
         with patch.object(self.tapper.stuck_guard, "note_tap", Mock()):
             self.assertTrue(self.tapper.tap(10, 20))
-        self.assertEqual(self.order[:2], ["lock hook", "input hook"])
+        self.assertEqual(self.order[0], "lock hook")
         self.assertEqual(self.order[-1], "input")
         self.assertEqual(self.tapper.active_inputs(), before + 1)
         self.tapper.path([(1, 2, 10), (3, 4, 10)])
