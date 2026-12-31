@@ -23,6 +23,12 @@ let tgtNext = null, tgtDrawTimer = 0;   /* an answer that waits until the rows a
 const tgtRow = upgrade => tgtRows.find(row=>row.upgrade===upgrade);
 
 const tgtAmount = value => value==null ? '?' : fmtGame(value);   /* dashboard-format.js */
+/* The balance; else the last reading the bot no longer relies on, dimmed with its age; else nothing. */
+function tgtHave(cost){
+  if(cost.have!=null) return tgtAmount(cost.have);
+  if(cost.last==null) return '';
+  return `<span class="tgt-old" title="Last reading. The bot reads it again before it relies on it.">${tgtAmount(cost.last)}, ${fmtAgo(cost.age_s)} ago</span>`;
+}
 /* "farming floor 70 for ['Volcano veins']" -> "farming floor 70 for Volcano veins" */
 const tgtText = text => String(text||'').replace(/\[?'([^']*)'\]?/g,'$1');
 
@@ -38,15 +44,15 @@ function tgtChips(row){
 
 function tgtCosts(row){
   if(row.status==='done') return '';
-  if(row.costs.every(cost=>cost.have==null||cost.need==null)){       /* nothing read yet: names only */
-    return `<div class="tgt-cost-names">${esc(row.costs.map(cost=>cost.resource).join(', '))}</div>`;
-  }
-  return row.costs.map(cost=>{
+  /* A bar needs the cost, which is read when the target comes up. The rest share one line. */
+  const bars=row.costs.filter(cost=>cost.need!=null), rest=row.costs.filter(cost=>cost.need==null);
+  return bars.map(cost=>{
     const part=cost.have!=null&&cost.need?Math.min(1,cost.have/cost.need):(cost.met?1:0);
     return `<div class="tgt-cost${cost.met?' met':''}"><span>${esc(cost.resource)}</span>
       <span class="tgt-bar"><i style="width:${Math.round(part*100)}%"></i></span>
-      <span class="tgt-num">${tgtAmount(cost.have)} / ${tgtAmount(cost.need)}</span></div>`;
-  }).join('');
+      <span class="tgt-num">${tgtHave(cost)||'?'} / ${tgtAmount(cost.need)}</span></div>`;
+  }).join('')+(rest.length?`<div class="tgt-cost-names">${rest.map(cost=>
+    `<span>${esc(cost.resource)} <b>${tgtHave(cost)}</b></span>`).join('')}</div>`:'');
 }
 
 function tgtStepper(upgrade,field,value,label,placeholder){

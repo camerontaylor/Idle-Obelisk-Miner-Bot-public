@@ -1182,8 +1182,11 @@ def _note_read_bar(name, bar, level):
 
 
 def cost_status(cfg):
-    """[{resource, have, need, met}] for the dashboard, from what is known now
-    (nothing is read in game); None = unknown."""
+    """[{resource, have, need, met, last, age_s}] for the dashboard, from what is
+    known now (nothing is read in game); None = unknown. `last` and `age_s`: the
+    balance as last read, given only when `have` is unknown because that reading
+    is not trusted any more (spent from, before the last prestige, a failed
+    scan). Display only: no decision may read them."""
     from features import game_data
     if cfg["page"] == UPGRADES_PAGE:
         needs = _claims(dict(cfg, buy=True))
@@ -1195,7 +1198,9 @@ def cost_status(cfg):
     out = []
     for resource, need in needs.items():
         have = game_data.balance(resource)
-        out.append({"resource": resource, "have": have, "need": need, "met": _cost_met(have, need)})
+        last, ts = game_data.last_reading(resource) if have is None else (None, 0.0)
+        out.append({"resource": resource, "have": have, "need": need, "met": _cost_met(have, need),
+                    "last": last, "age_s": round(max(0.0, time.time() - ts), 1) if last is not None else None})
     return out
 
 

@@ -52,6 +52,14 @@ test('renders names, icons and ages; names are escaped; unchanged markup is not 
   assert.equal(h.els['res-body-ores_w2'].writes, 1);
 });
 
+test('the XP share names the level it belongs to', () => {
+  const {_resItem} = harness({data:sample(1)}).context;
+  const html = _resItem({slug:'xp',name:'XP',icon:'xp',value:2.9e22,need:3.23e22,fraction:0.399,level:254});
+  assert.match(html, /of 32\.3e21<\/div>/);
+  assert.match(html, /39% through level 254/);
+  assert.doesNotMatch(_resItem({slug:'xp',name:'XP',icon:'xp',value:1,need:2,fraction:null,level:254}), /through/);
+});
+
 test('fetches only while the tab is visible and keeps the values when the bot is away', async () => {
   const h = harness({data:sample(1)});
   h.context.view = 'home';

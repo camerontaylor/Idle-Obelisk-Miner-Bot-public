@@ -1,6 +1,6 @@
 # Dashboard redesign
 
-Status: design and plan final, 2026-12-31. Nothing built yet. The clickable mockup is
+Status: design and plan final, 2026-12-31. PR 1 is built; the rest is not. The clickable mockup is
 [mockups/dashboard-redesign.html](mockups/dashboard-redesign.html): open it in a
 browser from this checkout. It uses the icons in `web/static/images/game/`, holds
 sample data and sends no request.
@@ -132,7 +132,7 @@ upgrade id as `key`. No `dangerouslySetInnerHTML`.
 
 One PR per step, in this order. Each works alone and can be deployed alone.
 
-### PR 1: say what is known
+### PR 1: say what is known (built 2026-12-31)
 
 - `features/targets.py` `cost_status`: add `last` and `age_s` for a value that
   `game_data.balance` rejects. Display only; no decision reads them.
@@ -147,7 +147,7 @@ One PR per step, in this order. Each works alone and can be deployed alone.
   `test_dashboard_resources.cjs`, `test_dashboard_shell.cjs`.
 
 Done when every live target that is on shows an amount for each resource the bot
-has ever read.
+has read since it started (the balances are not kept across a restart; gold and gems are).
 
 ### PR 2: visual system
 

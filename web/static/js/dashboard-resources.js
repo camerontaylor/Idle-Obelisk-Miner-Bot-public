@@ -18,7 +18,9 @@ function _resVal(value){
 }
 function _resItem(row,showAge){
   let sub='';
-  if(row.need) sub=`<div class="res-sub">of ${fmtGame(row.need)}${row.fraction==null?'':` (${Math.floor(row.fraction*100)}%)`}</div>`;
+  /* XP counts from level 0, so "of" is the total for the next level and the share is of this level only. */
+  if(row.need) sub=`<div class="res-sub">of ${fmtGame(row.need)}</div>`
+    +(row.fraction==null?'':`<div class="res-sub">${Math.floor(row.fraction*100)}% through level ${esc(row.level)}</div>`);
   else if(row.level!=null) sub=`<div class="res-sub">level ${esc(row.level)}</div>`;
   if(showAge===true && row.age_s!=null) sub+=`<div class="res-sub">read ${fmtAgo(row.age_s)} ago</div>`;
   const icon=row.slug==='level'?'<span class="res-icon none" aria-hidden="true">Lv</span>':_resIcon(row.icon);

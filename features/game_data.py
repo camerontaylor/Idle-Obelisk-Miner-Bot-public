@@ -438,6 +438,28 @@ def balance(name, max_age_s=None, now=None):
     return panel_value(tab, slug, field, max_age_s=max_age_s, now=now)
 
 
+def last_reading(name):
+    """(value, ts) of the balance behind a cost name as last read, however old,
+    spent from or from before the last prestige; (None, 0.0) if never read.
+    For display only: decisions use `balance`."""
+    key = str(name or "").strip().lower()
+    if key in ("gems", "gold"):
+        from features import metrics
+        entry = metrics.entry(key)
+        sample = entry.get("value")
+        known = isinstance(sample, (int, float)) and not isinstance(sample, bool)
+        sampled = (float(sample), float(entry.get("ts") or 0.0)) if known else (None, 0.0)
+        return max(hud_reading(key), sampled, key=lambda reading: reading[1])
+    src = resource_source(name)
+    if src is None:
+        return None, 0.0
+    with state.currency_panel_lock:              # the value and its timestamp from one write
+        value = recorded(*src)
+        ts = max(float(state.currency_panel_value_ts.get(src, 0.0)),
+                 float((getattr(state, "currency_panel_seen_ts", None) or {}).get(src[0]) or 0.0))
+    return (value, ts) if value is not None and ts else (None, 0.0)
+
+
 def tabs_for(names):
     """The panel tabs that hold these cost names (in panel order)."""
     from features.currency_panel import READABLE
