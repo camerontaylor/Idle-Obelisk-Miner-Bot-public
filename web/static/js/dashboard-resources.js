@@ -1,7 +1,7 @@
 /* ============================================================
-   Resources tab (web/resources.py): GET /api/resources, polled only while the
-   tab is visible. Numbers are written the way the game writes them
-   (fmtGame, dashboard-format.js).
+   dashboard-resources.js — Resources, and the few on top of More
+   (web/resources.py): GET /api/resources, polled only while one of the two is
+   visible. Numbers are written the way the game writes them (fmtGame).
    ============================================================ */
 const RES_POLL_MS=5000;
 const RES_READ_MAX_MS=60000;
@@ -28,7 +28,7 @@ function _resItem(row,showAge){
 }
 function _resBody(group){
   if(!group.rows.length) return '<div class="card-note">Not read since the bot started. Use "Read all now".</div>';
-  if(!group.id.startsWith('ores_')) return `<div class="res-grid">${group.rows.map(row=>_resItem(row)).join('')}</div>`;
+  if(!_resOres(group)) return `<div class="res-grid">${group.rows.map(row=>_resItem(_resShort(group,row))).join('')}</div>`;
   return '<table class="res-table"><thead><tr><th></th><th>Ore</th><th>Bars</th></tr></thead><tbody>'
     +group.rows.map(row=>`<tr><td class="res-name">${esc(row.name)}</td><td>${_resIcon(row.icon)}${_resVal(row.value)}</td>`
       +`<td>${_resIcon(row.bar_icon)}${_resVal(row.bars)}</td></tr>`).join('')+'</tbody></table>';
@@ -44,6 +44,25 @@ function _resAge(group){
   if(group.note) parts.push(group.note);
   return parts.join(', ');
 }
+/* A card's title already says "Bomb" or "Veins". */
+function _resShort(group,row){
+  return {...row,name:group.id==='bombs'?row.name.replace(/ Bomb$|^Bomb of /,''):group.id==='chests'?row.name.replace(/ Veins$/,''):row.name};
+}
+const RES_ON_MORE=[['account','gold'],['account','gems'],['bombs','exp'],['chests','skill_points']];
+function renderMoreResources(data){
+  const box=document.getElementById('more-resources');
+  if(!box||!data||!data.groups) return;
+  const groups=[{id:'account',rows:data.account},...data.groups];
+  _resSet(box,RES_ON_MORE.map(([id,slug])=>((groups.find(group=>group.id===id)||{}).rows||[]).find(row=>row.slug===slug)).filter(Boolean).map(row=>_resItem(row)).join(''));
+}
+const _resOres=group=>group.id.startsWith('ores_');
+/* The ore tables are long: on a phone only the newest world is open. */
+function _resCard(group,newest){
+  const id=esc(group.id), title=`<h2 class="card-title">${esc(group.title)}</h2>`, age=`<span class="res-age" id="res-age-${id}"></span>`, body=`<div class="card-body" id="res-body-${id}"></div>`;
+  if(!_resOres(group)) return `<div class="card"><div class="card-hdr static">${title}${age}</div>${body}</div>`;
+  const open=group===newest||window.innerWidth>=1100;
+  return `<div class="card"><details class="wf-demand"${open?' open':''}><summary>${title}${age}<span class="card-toggle">${icon('chevron-down')}</span></summary>${body}</details></div>`;
+}
 /* Only markup that changed is replaced, so icons do not reload and a text
    selection survives the polling. */
 function _resSet(el,html){
@@ -57,8 +76,7 @@ function renderResources(data){
   }
   _resSet(document.getElementById('res-account'),data.account.map(row=>_resItem(row,true)).join(''));
   const box=document.getElementById('res-groups');
-  if(box) _resSet(box,data.groups.map(group=>`<div class="card"><div class="card-hdr static"><div class="card-title">${esc(group.title)}</div>`
-    +`<span class="res-age" id="res-age-${esc(group.id)}"></span></div><div class="card-body" id="res-body-${esc(group.id)}"></div></div>`).join(''));
+  if(box) _resSet(box,data.groups.map(group=>_resCard(group,data.groups.filter(_resOres).at(-1))).join(''));
   for(const group of data.groups){
     const age=document.getElementById('res-age-'+group.id);
     if(age) age.textContent=_resAge(group);
@@ -87,14 +105,16 @@ function readResources(){
   if(button) button.disabled=true;
   refreshResources();
 }
-function _resVisible(){return currentView()==='resources' && !document.hidden;}
+function _resVisible(){return ['resources','more'].includes(currentView()) && !document.hidden;}
 async function refreshResources(){
   clearTimeout(_resTimer);
   if(!_resVisible() || _resBusy) return;
   _resBusy=true;
   try{
     const reply=await fetch('/api/resources',{cache:'no-store'});
-    renderResources(await reply.json());
+    const data=await reply.json();
+    renderResources(data);
+    renderMoreResources(data);
   }catch(err){
     renderResources({error:'the bot cannot be reached'});
   }finally{

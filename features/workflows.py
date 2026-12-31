@@ -1628,7 +1628,7 @@ def _game_io():
 
 def _step_exp_autofire(step: dict, wf: dict) -> bool:
     """Auto-fire slot (features/floors.py): the bomb is the combo row's
-    (features/policy/combos.py, the Home card "Bombs & drones"). `bomb`
+    (features/policy/combos.py, the page Plan > Bombs). `bomb`
     (exp / plenty / transmuter / veinmorph) forces one bomb; "before_prestige"
     forces the strategy's prestige bomb (buy.prestige_bomb). The step's old
     parameters `exp_floor_tiers`, `resource_bombs` and `resource_min` fed the

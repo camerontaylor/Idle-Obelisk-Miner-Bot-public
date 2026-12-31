@@ -18,6 +18,7 @@ function harness(reply) {
     esc, fmtAgo:s=>Math.round(s)+' s', currentView:()=>context.view, view:'resources', onViewChange(fn){context.changed=fn;},
     cmd(c){commands.push(c);return context.cmdResult;}, cmdResult:true,
     setTimeout(fn,ms){timers.push({fn,ms});return timers.length;}, clearTimeout(){},
+    icon:name=>`<i-${name}></i-${name}>`, window:{innerWidth:390},
     document:{hidden:false, addEventListener(){}, getElementById:id=>els[id]??=element()},
     fetch:async()=>{fetches++;if(context.fail) throw new Error('down');return {json:async()=>reply.data};},
   });
@@ -45,11 +46,19 @@ test('renders names, icons and ages; names are escaped; unchanged markup is not 
   assert.match(h.els['res-account'].innerHTML, /images\/game\/gold\.png[\s\S]*Gold[\s\S]*5\.07e15[\s\S]*read 12 s ago/);
   assert.match(h.els['res-body-ores_w2'].innerHTML, /Lapis[\s\S]*lapis_ore\.png[\s\S]*lapis_bar\.png[\s\S]*13\.6e12/);
   assert.match(h.els['res-body-chests'].innerHTML, /&lt;row17&gt;/);
-  assert.equal(h.els['res-age-bombs'].textContent, 'capacity 14509, oldest read 90 s ago');
+  assert.equal(h.els['res-age-bombs'].textContent, 'capacity 14509, oldest read 1 min ago');
   assert.equal(h.els['res-age-chests'].textContent, 'read 12 s ago');
   await h.context.refreshResources();
   assert.equal(h.els['res-groups'].writes, 1);
   assert.equal(h.els['res-body-ores_w2'].writes, 1);
+});
+
+test('on a phone only the newest world of ores is open, on a wide screen every one', () => {
+  const {context} = harness({data:sample(1)}), worlds = ['bombs','ores_w1','ores_w2'].map(id => group(id, []));
+  const open = () => worlds.map(world => /<details[^>]* open>/.test(context._resCard(world, worlds[2])));
+  assert.deepEqual(open(), [false, false, true]);
+  context.window.innerWidth = 1440;
+  assert.deepEqual(open(), [false, true, true]);
 });
 
 test('the XP share names the level it belongs to', () => {

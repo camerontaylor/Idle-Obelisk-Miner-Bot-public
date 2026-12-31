@@ -46,6 +46,13 @@ function NowEvents({limit}){
     :html`<p class="now-why">Nothing recorded yet.</p>`;
 }
 
+/* Beside the other views on a wide screen; on the Log view all of it. */
+function SideEvents(){
+  const [view,setView]=useState(currentView());
+  useLayoutEffect(()=>onViewChange(setView),[]);
+  return html`<${NowEvents} limit=${view==='log'?Infinity:NOW_EVENTS} />`;
+}
+
 function NowPage(){
   const {bot,xp}=useNow(), {data:combos}=useCombos(), {rows,loaded}=useTargets();
   const {current,next,open}=nowTargets(rows);
@@ -64,7 +71,7 @@ function NowPage(){
 if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('DOMContentLoaded',()=>{
     render(html`<${NowPage} />`,document.getElementById('now-page'));
-    render(html`<${NowEvents} limit=${NOW_EVENTS} />`,document.getElementById('side-events'));
+    render(html`<${SideEvents} />`,document.getElementById('side-events'));
     const xp=()=>{if(!document.hidden&&currentView()==='now') nowStore.loadXp();};
     onViewChange(xp);
     xp();

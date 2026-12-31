@@ -70,9 +70,9 @@ test('registry sections render from the schema: select, unit, hint and note',()=
   const html=ctx.container.innerHTML;
   assert.match(html,/Bomb Stock/);
   assert.match(html,/<b>note<\/b>/);
-  assert.match(html,/<select class="cfg-val" id="cfg-bombs-BOMB_MODE"[^>]*data-key="BOMB_MODE"><option value="a">a<\/option><option value="b" selected>b<\/option>/);
-  assert.match(html,/\[1\.\.100000\]/);
-  assert.match(html,/charge &quot;count&quot;/);
+  assert.match(html,/<select class="cfg-val" id="cfg-bombs-BOMB_MODE"[^>]*data-key="BOMB_MODE"[^>]*><option value="a">a<\/option><option value="b" selected>b<\/option>/);
+  assert.match(html,/\. 1 to 100000<\/span>/);
+  assert.match(html,/Charge &quot;count&quot;/);
   assert.match(html,/<span class="cfg-unit">ch<\/span>/);
   // text kind: a wide plain text input, no numeric keypad or range
   const bands=html.match(/<input[^>]*id="cfg-bombs-BOMB_BANDS"[^>]*>/)[0];

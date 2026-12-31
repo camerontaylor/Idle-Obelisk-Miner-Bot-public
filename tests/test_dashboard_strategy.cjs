@@ -448,6 +448,46 @@ test('another choice for Chain gives up a floor that was not sent yet', async ()
   assert.equal(h.value('chain.mode'), 'paused');
 });
 
+test('a typed number belongs to the strategy it was typed on', async () => {
+  const h = await shown({replies: [{data: payload({active: 'farm'})}, liveAnswer]});
+  h.store.type('buy.buy_all_passes', '3');
+  await h.store.load();                                                          // switched by someone else
+  await h.store.commit('buy.buy_all_passes');
+  assert.equal(h.posts().length, 0);
+  assert.match(h.errors()[0], /the strategy changed meanwhile/);
+});
+
+test('a strategy switch waits for every edit made before it', async () => {
+  const h = await shown();
+  h.slow = true;
+  h.store.save('buy.buy_all_passes', 1);
+  h.store.save('buy.buy_all_passes', 2);                                         // waits for the first
+  const switched = h.store.select('happybot');
+  const posts = () => h.posts().map(item => [item.body.preset, item.body.value]);
+  for (let i = 0; i < 12 && h.posts().length < 3; i++) {
+    await flush();
+    while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload()}});
+  }
+  assert.deepEqual(posts(), [['deep', 1], ['deep', 2], ['happybot', undefined]]);
+  while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload({active: 'happybot'})}});
+  await switched;
+});
+
+test('of two strategies chosen while a save is on its way only the last is sent', async () => {
+  const h = await shown();
+  h.slow = true;
+  h.store.step('activities.hold.floor', 1);
+  const first = h.store.select('happybot'), second = h.store.select('pets');
+  for (let i = 0; i < 12 && h.posts().length < 2; i++) {
+    await flush();
+    while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload()}});
+  }
+  assert.deepEqual(h.posts().map(item => [item.url, item.body.preset]), [['/api/strategy/field', 'deep'], ['/api/strategy/active', 'pets']]);
+  while (h.waiting.length) h.waiting.shift()({data: {ok: true, ...payload({active: 'pets'})}});
+  await Promise.all([first, second]);
+  assert.equal(h.posts().length, 2);
+});
+
 test('stepper taps stay with the strategy they were made on', async () => {
   const h = await shown({replies: [...saved(), ...saved(payload({active: 'happybot'})), {data: payload({active: 'farm'})}, liveAnswer]});
   h.store.step('activities.hold.floor', 1);
@@ -498,36 +538,6 @@ test('the page has a place for Run, and the Targets page has the Build targets s
   assert.ok(targets.indexOf('tgt-switch') < targets.indexOf('id="tgt-rows"'));
   assert.equal(targets.match(/Build targets/g).length, 1);
   assert.match(read('js/dashboard-run-view.js'), /<\$\{StrategySwitch\} id="activities\.target_farm" \/>/);
-});
-
-const workflowRow = () => {
-  const h = page({extra: {jsArg: JSON.stringify, icon: name => `<i-${name}></i-${name}>`}});
-  const status = read('js/dashboard-status.js');
-  h.run('function _wfStatus(){return ""}function _wfTriggerText(){return "every 1 min"}function _wfHasTimer(){return false}'
-    + 'function _wfLastText(){return "no hit yet"}function _wfTitle(){return ""}function fmtSec(v){return v}'
-    + status.slice(status.indexOf('function _switchHtml'), status.indexOf('function _featureRowHtml')));
-  return (slug, enabled) => h.run(`_workflowRowHtml(${JSON.stringify({slug, name: slug, enabled})},{now:0,toggle:true,run:true})`);
-};
-test('a workflow whose switch is an activity shows the state and leads to the one control', () => {
-  const row = workflowRow();
-  for (const slug of ['target_upgrade', 'contracts_delve', 'contracts_buy', 'auto_prestige']) {
-    const on = row(slug, true), off = row(slug, false);
-    assert.doesNotMatch(on, /role="switch"/, slug);                              // no second switch
-    assert.match(on, new RegExp(`<button class="wf-policy on" type="button" onclick="runGoto\\("${slug}"\\)"`), slug);
-    assert.match(off, /<button class="wf-policy" type="button"/, slug);
-    assert.match(on, /wf-run/, slug);                                            // the row's own run stays
-  }
-  assert.match(row('auto_prestige', true), /Prestige is switched in Plan, Run/);
-  assert.match(row('target_upgrade', true), /Build targets is switched in Plan, Run/);
-  assert.match(row('lootbug', true), /role="switch"[^>]*data-command="wf_auto:lootbug"/);       // any other keeps its Auto switch
-});
-
-test('the Exp Gain rush row has no switch: it leads to the Exp Gain target', () => {
-  const row = workflowRow();
-  assert.doesNotMatch(row('exp_gain_rush', true), /role="switch"/);
-  assert.match(row('exp_gain_rush', true), /class="wf-policy on"[^>]*onclick="runGoto\("exp_gain_rush"\)"/);
-  assert.match(row('exp_gain_rush', false), /Exp Gain rush is switched by the Exp Gain target under Buy upgrades in Plan, Run/);
-  assert.doesNotMatch(read('../../config/strategies.py'), /Field\("buy\.exp_gain_rush"/);
 });
 
 test('going to a switch shows the Run page with its row open', () => {

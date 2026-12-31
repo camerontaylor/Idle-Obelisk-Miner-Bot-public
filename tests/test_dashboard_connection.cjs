@@ -67,7 +67,7 @@ function dashboard() {
 
 // Renderers come from scripts loaded after dashboard-core.js.
 const ready = d => {
-  for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
+  for (const name of ['updateStatus', 'updateWatcherList', 'updateGemStatsCard']) {
     d.context[name] = () => {};
   }
   d.context.confirm = () => { d.confirms = (d.confirms || 0) + 1; return true; };
@@ -81,7 +81,7 @@ test('waits for dashboard modules before connecting, including early server stat
   assert.equal(d.socket.connectCalls, 0);
   const updates = [];
   // These renderers are supplied by scripts loaded after dashboard-core.js.
-  for (const name of ['updateStatus', 'updateWorkflows', 'updateWatcherList', 'updateGemStatsCard']) {
+  for (const name of ['updateStatus', 'updateWatcherList', 'updateGemStatsCard']) {
     d.context[name] = () => updates.push(name);
   }
   d.socket.onConnect = () => {
@@ -91,7 +91,7 @@ test('waits for dashboard modules before connecting, including early server stat
   };
   d.listeners.DOMContentLoaded();
   assert.equal(d.socket.connectCalls, 1);
-  assert.equal(updates.length, 4);
+  assert.equal(updates.length, 3);
   d.badge('connected');
 });
 
@@ -367,26 +367,6 @@ function cardHarness(saved) {
   return {context, elements, listeners, store};
 }
 
-test('On demand remembers its fold across reloads', () => {
-  let h = cardHarness({run: true});
-  h.listeners.DOMContentLoaded();
-  let demand = h.elements.get('wf-demand');
-  assert.equal(demand.open, false);                                   // closed by default
-  demand.open = true;
-  demand.dispatch('toggle');
-  assert.deepEqual(JSON.parse(h.store.obeliskbot_card_states_v2), {run: true, 'wf-demand': false});
-  h = cardHarness(JSON.parse(h.store.obeliskbot_card_states_v2));
-  h.listeners.DOMContentLoaded();
-  demand = h.elements.get('wf-demand');
-  assert.equal(demand.open, true);
-  demand.open = false;
-  demand.dispatch('toggle');
-  assert.deepEqual(JSON.parse(h.store.obeliskbot_card_states_v2), {run: true, 'wf-demand': true});
-  h = cardHarness(JSON.parse(h.store.obeliskbot_card_states_v2));
-  h.listeners.DOMContentLoaded();
-  assert.equal(h.elements.get('wf-demand').open, false);
-});
-
 test('card headers are keyboard focusable and toggle with Enter or Space', () => {
   const headers=[], bodies=new Map();
   const makeHeader=onclick=>{
@@ -477,18 +457,6 @@ test('a native title button toggles without a duplicate key handler', () => {
   assert.equal(title.clicks,0,'no extra key handler clicks the button again');
   title.click();
   assert.equal(title.clicks,1);
-});
-
-test('the Statistics title is the toggle and its buttons sit beside it', () => {
-  const html=readFileSync(join(__dirname,'../web/templates/index.html'),'utf8');
-  const card=html.slice(html.indexOf('id="card-gem-stats"'),html.indexOf('id="body-gem-stats"'));
-  assert.match(card,/<button class="card-title card-hdr-toggle" type="button" onclick="toggleCard\('gem-stats'\)"/);
-  assert.doesNotMatch(card,/class="card-hdr"[^>]*onclick="toggleCard\('gem-stats'\)"/);
-  assert.match(card,/<\/button>\s*<div class="card-hdr-controls">[\s\S]*id="gs-vis-gem"[\s\S]*id="gs-vis-actions"/);
-  const start=card.indexOf('<button class="card-title card-hdr-toggle"');
-  assert.ok(start>=0);
-  const title=card.slice(start,card.indexOf('</button>',start));
-  assert.doesNotMatch(title,/gs-vis-gem|gs-vis-actions/,'the button controls stay outside the title toggle');
 });
 
 function commandHarness(){

@@ -47,7 +47,7 @@ def _fmt_trigger_interval(seconds):
 
 
 def _trigger_text(triggers, watcher_says):
-    """The Workflows tab trigger line, built once on the server.
+    """The Workflows page trigger line, built once on the server.
 
     Watchers read their human text from features/watch_list.py (`says`), so the
     line cannot disagree with what the bot runs. An empty trigger list means
@@ -112,6 +112,7 @@ def build_state_dict():
         import config.app_state as state
         import config.settings as s
         import config.config_workflows as workflow_config
+        from config.workflow_summaries import SUMMARIES
         from features import detect_level
         from features.watch_loop import PERIOD_S
         from core.adb_helper import get_active_device, _connected
@@ -146,6 +147,7 @@ def build_state_dict():
                 "slug": slug,
                 "name": wf.get("name", slug),
                 "description": wf.get("description", ""),
+                "summary": SUMMARIES.get(slug, ""),
                 "order": int(wf.get("order", 999)),
                 "triggers": triggers,
                 "trigger_text": _trigger_text(triggers, watcher_says),

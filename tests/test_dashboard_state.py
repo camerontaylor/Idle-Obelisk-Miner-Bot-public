@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import config.app_state as state
 import config.config_workflows as workflow_config
+from config.workflow_summaries import SUMMARIES
 from web import state_builder
 
 
@@ -37,16 +38,23 @@ class TriggerTextTests(unittest.TestCase):
         text = {slug: state_builder._trigger_text(wf.get("triggers") or [], says)
                 for slug, wf in defs.items()}
         self.assertEqual(text["floor_manager"],
-                         "when star buff started, when star buff ended, "
-                         "when star sign rotated, or every 30 s")
+                         "when a star buff started, when the star buff on this floor ended, "
+                         "when the star sign rotated, or every 30 s")
         self.assertEqual(text["freebies"],
                          "when the freebie gauge is nearly full, or every 3 h")
         self.assertEqual(text["auto_prestige"],
-                         "when level reached the prestige target, or every 1 min")
-        self.assertEqual(text["buff_totem"], "when bomb recharge buff started")
+                         "when the level reached the prestige target, or every 1 min")
+        self.assertEqual(text["buff_totem"], "when a Bomb Recharge buff started")
         self.assertEqual(text["lootbug"],
-                         "when Lootbug, open Buy dialog or banked counter visible")
+                         "when a Lootbug, its Buy box or banked Lootbugs are visible")
         self.assertEqual(text["craft_and_buy"], "every 1 min")  # owner 2026-12-26: 300 -> 120 -> 60 s
+
+    def test_every_shipped_workflow_has_a_plain_summary(self):
+        self.assertEqual(set(SUMMARIES), set(workflow_config._DEFAULT_WORKFLOWS))
+        for slug, text in SUMMARIES.items():
+            with self.subTest(slug=slug):
+                self.assertNotRegex(text, r"[a-z]/[a-z]|_|\d{4}-\d\d")
+                self.assertTrue(text.endswith("."))
 
     def test_interval_words(self):
         for seconds, text in ((30, "30 s"), (60, "1 min"), (900, "15 min"),

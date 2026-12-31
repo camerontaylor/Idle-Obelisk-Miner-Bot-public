@@ -6,7 +6,7 @@ Auto-fire bomb
     `manage_autofire` observes the bomb panel, the slot and the floor, asks
     `features/arbiter.py` for the decision and puts its bomb on auto-fire.
     Which bomb is the combo row's answer (features/policy/combos.py, the
-    Home card "Bombs & drones", docs/COMBO_ROWS_PLAN.md): one editable row
+    page Plan > Bombs, docs/COMBO_ROWS_PLAN.md): one editable row
     per situation (star floor, target ore, target veins, everything else).
     The stock, floor-tier and excess rules that used to pick it are gone.
     Measured 2026-12-03: supply about 20-30 Exp charges/min, auto-fire burns

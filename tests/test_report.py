@@ -79,6 +79,16 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(r["targets"]["bought_total"], {"Workshop Bomb Damage": 15})
         self.assertEqual(r["bombs"]["stock_now"], {"exp": 1407})
 
+    def test_targets_carry_the_name_in_the_game(self):
+        names = report.target_names(["exp_gain", "mine_ore_challenge_dark_matter", "Gild Statue 4", None])
+        self.assertEqual(names, {"exp_gain": "Exp Gain",
+                                 "mine_ore_challenge_dark_matter": "Challenge: mine an ore (Dark Matter)"})
+
+    def test_auto_fire_keeps_a_bomb_name_of_several_words(self):
+        for line, bomb in (("[FLOORS] auto-fire: Bomb of Plenty (star floor)", "Bomb of Plenty"),
+                           ("[FLOORS] auto-fire: Veinmorpher (everything else)", "Veinmorpher")):
+            self.assertEqual(report._FIRE.match(line).group(1), bomb)
+
     def test_runs_and_floors(self):
         r = self.build()
         self.assertEqual(r["runs"]["prestiges"], 1)

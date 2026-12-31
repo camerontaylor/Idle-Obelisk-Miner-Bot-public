@@ -1,5 +1,6 @@
 /* ============================================================
-   dashboard-log.js — Log panel + filter (pos/neg, cross-device)
+   dashboard-log.js — the raw log with its filters (include or exclude, the same
+   on every device), and the switch between it and "What it did"
    ============================================================ */
 
 const logPanel=document.getElementById('log-panel');
@@ -13,9 +14,6 @@ let _filterSyncLock=false;
 
 /* ── Build Filter UI ── */
 (function initLogFilter(){
-  const hdr=document.querySelector('#card-log .card-hdr');
-  const toggleBtn=hdr.querySelector('.card-toggle');
-
   const wrap=document.createElement('div');
   wrap.className='log-filter-area';
   wrap.addEventListener('click',e=>e.stopPropagation());
@@ -35,7 +33,8 @@ let _filterSyncLock=false;
   inp.type='text';
   inp.className='log-filter-input';
   inp.id='log-filter-input';
-  inp.placeholder='filter…';
+  inp.placeholder='Filter…';
+  inp.setAttribute('aria-label','Filter the log');
   inp.addEventListener('keydown',e=>{
     if(e.key==='Enter'){e.preventDefault();submitLogFilter();}
     if(e.key==='Escape'){closeLogFilter();}
@@ -63,8 +62,18 @@ let _filterSyncLock=false;
   btn.addEventListener('click',e=>{e.stopPropagation();toggleLogFilter();});
   wrap.appendChild(btn);
 
-  hdr.insertBefore(wrap,toggleBtn);
+  document.getElementById('log-filters').appendChild(wrap);
 })();
+
+/* ── "What it did" or the raw log, on the Log view of a phone. A wide screen shows both. ── */
+const LOG_RAW_KEY='obeliskbot_log_raw';
+function showRawLog(raw){
+  document.body.dataset.log=raw?'raw':'';
+  try{localStorage.setItem(LOG_RAW_KEY,raw?'1':'');}catch(e){}
+  logAutoScroll=true;
+  logPanel.scrollTop=logPanel.scrollHeight;
+}
+try{showRawLog(localStorage.getItem(LOG_RAW_KEY)==='1');}catch(e){}
 
 function submitLogFilter(){
   const inp=document.getElementById('log-filter-input');
@@ -131,13 +140,17 @@ function renderFilterTags(){
   logFilters.forEach(f=>{
     const tag=document.createElement('span');
     tag.className='log-filter-tag'+(f.mode==='neg'?' neg':'');
-    tag.title='Click to toggle include/exclude';
-    const label=document.createElement('span');
+    tag.title='Tap to show or hide these lines';
+    const label=document.createElement('button');
+    label.type='button';
     label.className='log-filter-tag-label';
+    label.setAttribute('aria-label',`${f.mode==='neg'?'Hides':'Shows'} lines with ${f.text}. Tap to ${f.mode==='neg'?'show':'hide'} them`);
     label.textContent=f.text;
     label.addEventListener('click',e=>{e.stopPropagation();toggleFilterMode(f.text);});
     tag.appendChild(label);
-    const x=document.createElement('span');
+    const x=document.createElement('button');
+    x.type='button';
+    x.setAttribute('aria-label',`Remove the filter ${f.text}`);
     x.className='log-filter-tag-x';
     x.title='Remove filter';
     x.innerHTML=icon('x');

@@ -2200,6 +2200,9 @@ and suits after PR 5 of the combo rows".)
    list of `web/static/js/dashboard-tags.js`; `STAR_PRIORITY` is the one such
    setting). A new section also needs a `Section(name, label, note)` in
    `SECTIONS`. Order in the tuple is the dashboard and API key order.
+   Give the key a plain name in `NAMES` of `config/setting_names.py`; the hint is a
+   sentence for the owner, without file names or plan phases. `tests/test_settings_layout.py`
+   fails on a setting without a name.
 2. Nothing else. Generated from that row:
    - the default in `config.settings` (`registry.install_defaults`),
    - the rule in `config.validation.SETTINGS[section]` (`registry_rules`),
@@ -2210,9 +2213,9 @@ and suits after PR 5 of the combo rows".)
 3. Do not add the key to `FIELD_HINTS`, `FIELD_UNITS` or the hand-written
    validation and API dicts for a migrated section.
 3b. Where it shows (2026-12-30, docs/SIMPLIFY_PLAN.md S4): a section of tier
-   Account or Strategy is in the Settings tab's default view; any other tier,
+   Account or Strategy is in the Settings page's default view; any other tier,
    and every hand-written section, is under the closed Advanced fold. To put a
-   single setting in the default view, add `(section, key, label)` to
+   single setting in the default view, add `(section, key)` to
    `registry.TUNING` (keep it short: it is the list the owner changes in
    practice). `tests/test_settings_layout.py` checks that each entry names a
    setting the form has; the form draws each setting once.

@@ -3,7 +3,6 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
-const {spawnSync}=require('node:child_process');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtSec = s => {
   s=Math.max(0,Math.round(s));
@@ -21,7 +20,7 @@ function harness(){
     set innerHTML(v){this.writes++;this.lastHtml=v;this.nodes={'.scan-time':element(),'.scan-fill':element()};}};}
   const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
     document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
-  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
+  for(const file of ['format','status']) vm.runInContext(readFileSync(join(__dirname,`../web/static/js/dashboard-${file}.js`),'utf8'),context);
   return {elements,context,status:data=>context.updateStatus(data),
     watchers:data=>context.updateWatcherList(data),
     update:(data,options)=>context.updateScanCountdown('timer',data,options)};
@@ -129,7 +128,7 @@ function pauseHarness(){
       classList:{toggle(n,on){on?classes.add(n):classes.delete(n);},contains:n=>classes.has(n)}};}
   const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,offline:false,socket:{connected:true},botState:{},cmd:c=>sent.push(c),showToast:(m,e)=>toasts.push([m,!!e]),
     document:{title:'IOM:Bot - WebUI',body:{dataset:{}},getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id);}}});
-  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
+  for(const file of ['format','status']) vm.runInContext(readFileSync(join(__dirname,`../web/static/js/dashboard-${file}.js`),'utf8'),context);
   const btn=id=>elements.get(id||'btn-pause');
   const label=id=>btn(id).querySelector('.pause-label').textContent;
   const state=d=>{context.botState=d;context.updateRunState(d);};
@@ -232,15 +231,6 @@ test('emulator tile shows usage, restarting and off, with limits and last result
   assert.match(value.lastHtml||'',/Off/);
 });
 
-function workflowHarness(){
-  const elements=new Map();
-  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,
-    esc,jsArg:v=>esc(JSON.stringify(String(v))),
-    document:{getElementById(id){if(!elements.has(id))elements.set(id,{style:{},innerHTML:''});return elements.get(id);}}});
-  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
-  return {elements,context};
-}
-
 test('Home runtime line shows what runs now, the next scheduled run and warnings',()=>{
   const h=harness(),now=Date.now()/1000;
   h.status({started:true,game_running:true,action_lock:{locked:false},frame_age_s:0.4,
@@ -316,7 +306,7 @@ test('status markup replacement restores focus to the control with the same comm
   };
   const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
     document:{get activeElement(){return active;},getElementById(){return null;}}});
-  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
+  for(const file of ['format','status']) vm.runInContext(readFileSync(join(__dirname,`../web/static/js/dashboard-${file}.js`),'utf8'),context);
   context.setStatusMarkup(root,'<button data-command="wf_auto:freebies">Freebies</button>');
   assert.equal(controls.length,1);
   assert.equal(active.key,'wf_auto:freebies');
@@ -326,346 +316,7 @@ test('status markup replacement restores focus to the control with the same comm
   assert.equal(root.querySelectorAll().length,1);
 });
 
-test('workflow rows show server trigger_text, next timer, hit result and running/queued state',()=>{
-  const {elements,context}=workflowHarness();
-  const now=Date.now()/1000;
-  context.updateWorkflows({workflows:[
-    {slug:'disabled_one',name:'Disabled One',trigger_text:'every 2 min',
-     triggers:[{every_s:120}],enabled:false},
-    {slug:'freebies',name:'Freebies',trigger_text:'when the freebie gauge is nearly full, or every 3 h',
-     triggers:[{watcher:'freebie_gauge'},{every_s:10800}],enabled:true,interval_s:10800,
-     next_remaining:132,last_hit_ts:now-720,last_hit:'claimed 3',hits_today:6,run_count:20,last_status:'ok'},
-    {slug:'running_one',name:'Running One',trigger_text:'when a crate is visible',
-     triggers:[{watcher:'founders_crate'}],enabled:true,running:true,step_count:2},
-    {slug:'queued_one',name:'Queued One',trigger_text:'when a notice is visible',
-     triggers:[{watcher:'notice_visible'}],enabled:true,
-     trigger_pending:{source:'dashboard',priority:'normal',manual:true,age_s:7,attempts:2,last:'busy'}},
-  ]});
-  const html=elements.get('wf-rows').innerHTML;
-  assert.match(html,/Freebies/);
-  assert.match(html,/when the freebie gauge is nearly full, or every 3 h · next in 2m12s/);
-  assert.match(html,/last: claimed 3, 12 min ago · 6 today/);
-  assert.match(html,/Running One[\s\S]*?<span class="wf-state running">running<\/span>/);
-  assert.match(html,/Queued One[\s\S]*?<span class="wf-state queued">queued<\/span>/);
-  assert.match(html,/Queued: manual run for 7 s \(2x busy\)/);
-  assert.ok(html.includes('wf_auto:freebies'));
-  assert.ok(html.includes('wf_run:freebies'));
-  assert.ok(html.indexOf('Freebies')<html.indexOf('Running One'));
-  assert.ok(html.indexOf('Running One')<html.indexOf('Queued One'));
-  assert.ok(html.indexOf('Queued One')<html.indexOf('Disabled One'));
-});
-
-test('the unified list joins Stars, sorts active rows first and folds no-trigger rows under On demand',()=>{
-  const {elements,context}=workflowHarness();
-  const now=Date.now()/1000;
-  const list=[
-    {slug:'off_row',name:'Off Row',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
-    {slug:'free',name:'Freebie Worker',trigger_text:'when the gauge is full',triggers:[{watcher:'freebie_gauge'}],enabled:true},
-    {slug:'helper_used',name:'Called Helper',trigger_text:'when stars appear',triggers:[{watcher:'exp_buff'}],enabled:true},
-    {slug:'queued_row',name:'Queued Row',trigger_text:'when a notice is visible',triggers:[{watcher:'notice_visible'}],enabled:true,
-      trigger_pending:{source:'watcher notice_visible',priority:'normal',age_s:2}},
-    {slug:'running_row',name:'Running Row',trigger_text:'when a star buff starts',triggers:[{watcher:'star_buff_start'}],enabled:true,running:true},
-    {slug:'no_triggers',name:'On Demand Row',trigger_text:'on demand',triggers:[],enabled:false},
-  ];
-  context.updateWorkflows({workflows:list,star_catcher:{enabled:true,hits_today:212,last_hit_ts:now-40,taps:500,skipped:1,status:'watching'},
-    });
-  const active=elements.get('wf-rows').innerHTML;
-  assert.match(active,/Running Row/);
-  assert.match(active,/Queued Row/);
-  assert.match(active,/Freebie Worker/);
-  assert.match(active,/Called Helper/);                                // a helper with triggers stays in the main list
-  assert.ok(!active.includes('On Demand Row'));
-  assert.ok(active.indexOf('Freebie Worker')<active.indexOf('Called Helper'));
-  assert.ok(active.indexOf('Called Helper')<active.indexOf('Queued Row'));
-  assert.ok(active.indexOf('Queued Row')<active.indexOf('Running Row'));
-  assert.ok(active.indexOf('Running Row')<active.indexOf('Stars'));
-  assert.ok(active.indexOf('Stars')<active.indexOf('Off Row'));
-  assert.match(active,/Stars[\s\S]*on every frame[\s\S]*last tap 40 s ago · 212 today/);
-  assert.match(active,/star_catcher_toggle/);
-  assert.match(active,/aria-checked="true"/);                          // Stars on
-  const demand=elements.get('wf-demand');
-  assert.equal(demand.hidden,false);
-  assert.equal(elements.get('wf-demand-count').textContent,'On demand (1)');
-  const folded=elements.get('wf-demand-rows').innerHTML;
-  assert.match(folded,/On Demand Row[\s\S]*on demand/);
-  assert.ok(!folded.includes('wf_auto:no_triggers'));                  // no switch without triggers
-  context.updateWorkflows({workflows:[list[0]],star_catcher:{enabled:false}});
-  assert.equal(elements.get('wf-demand').hidden,true);
-});
-
-function workflowPointerHarness(){
-  let now=1000000, nextTimer=1;
-  const timers=new Map(), elements=new Map(), listeners=new Map(), winListeners=new Map();
-  let viewCb=null;
-  function element(id){
-    let html='';
-    return {id,dataset:{},style:{},hidden:false,textContent:'',writes:0,
-      get innerHTML(){return html;},
-      set innerHTML(v){html=String(v);this.writes++;},
-      querySelector(){return null;},
-      setAttribute(){},
-      classList:{add(){},remove(){},toggle(){},contains(){return false;}}};
-  }
-  const context=vm.createContext({icon:name=>`<i-${name}></i-${name}>`,fmtSec,esc,jsArg:v=>esc(JSON.stringify(String(v))),
-    Date:{now:()=>now},
-    setTimeout(fn,ms){const id=nextTimer++;timers.set(id,{fn,at:now+Math.max(0,Number(ms)||0)});return id;},
-    clearTimeout(id){timers.delete(id);},
-    document:{title:'',body:{dataset:{}},hidden:false,visibilityState:'visible',
-      getElementById(id){if(!elements.has(id))elements.set(id,element(id));return elements.get(id);},
-      addEventListener(name,fn){(listeners.get(name)||listeners.set(name,[]).get(name)).push(fn);}},
-    window:{addEventListener(name,fn){(winListeners.get(name)||winListeners.set(name,[]).get(name)).push(fn);}},
-    onViewChange(cb){viewCb=cb;}});
-  vm.runInContext(readFileSync(join(__dirname,'../web/static/js/dashboard-status.js'),'utf8'),context);
-  const fire=(name,event)=>{for(const fn of listeners.get(name)||[])fn(event);};
-  const windowFire=(name,event)=>{for(const fn of winListeners.get(name)||[])fn(event);};
-  function advance(ms){
-    now+=ms;
-    let ran=true;
-    while(ran){
-      ran=false;
-      for(const [id,t] of [...timers]) if(t.at<=now){timers.delete(id);t.fn();ran=true;}
-    }
-  }
-  return {elements,context,fire,windowFire,
-    setHidden(hidden){context.document.hidden=hidden;context.document.visibilityState=hidden?'hidden':'visible';},
-    advance,view:name=>viewCb&&viewCb(name),now:()=>now};
-}
-
-test('workflow list holds the touched row while state arrives and renders the newest state after the 400 ms hold',()=>{
-  const h=workflowPointerHarness();
-  const list=[
-    {slug:'auto_prestige',name:'Auto Prestige',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
-    {slug:'lootbugs',name:'Lootbug Auto',trigger_text:'when a Lootbug is visible',
-     triggers:[{watcher:'lootbug_visible'}],enabled:false},
-  ];
-  const features={star_catcher:{enabled:false}};
-  h.context.updateWorkflows({workflows:list,...features});
-  const rows=h.elements.get('wf-rows'), first=rows.innerHTML;
-  assert.equal(rows.writes,1);
-  assert.ok(first.indexOf('Auto Prestige')<first.indexOf('Lootbug Auto'));
-  assert.ok(first.includes('wf_auto:lootbugs'));
-  const target={closest:sel=>sel==='#wf-rows'?{}:null};
-  h.fire('pointerdown',{target,pointerId:1});
-  const changed=list.map(wf=>wf.slug==='auto_prestige'?{...wf,running:true}:wf);
-  h.context.updateWorkflows({workflows:changed,...features});
-  assert.equal(rows.writes,1, 'no DOM replacement while the finger is down');
-  assert.equal(rows.innerHTML,first);
-  assert.ok(rows.innerHTML.includes('wf_auto:lootbugs'), 'the command under the finger does not move');
-  h.fire('pointerup',{target,pointerId:1});
-  h.advance(390);
-  assert.equal(rows.writes,1, 'Hold keeps the rows still after the finger lifts');
-  h.advance(20);
-  assert.equal(rows.writes,2, 'The newest state renders once after the hold');
-  assert.match(rows.innerHTML,/Auto Prestige[\s\S]*?<span class="wf-state running">running<\/span>/);
-  assert.ok(rows.innerHTML.indexOf('Auto Prestige')<rows.innerHTML.indexOf('Lootbug Auto'));
-});
-
-test('workflow list hold tracks only list pointers and ends after the last one lifts',()=>{
-  const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false}};
-  const list=[
-    {slug:'auto_prestige',name:'Auto Prestige',trigger_text:'every 5 min',triggers:[{every_s:300}],enabled:false},
-    {slug:'lootbugs',name:'Lootbug Auto',trigger_text:'when a Lootbug is visible',
-     triggers:[{watcher:'lootbug_visible'}],enabled:false},
-  ];
-  h.context.updateWorkflows({workflows:list,...features});
-  const rows=h.elements.get('wf-rows'), before=rows.writes;
-  const changed=list.map(wf=>wf.slug==='auto_prestige'?{...wf,running:true}:wf);
-  const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
-  const otherTarget={closest:()=>null};
-  h.fire('pointerdown',{target:listTarget,pointerId:1});
-  h.fire('pointerdown',{target:otherTarget,pointerId:2});
-  h.context.updateWorkflows({workflows:changed,...features});
-  h.fire('pointerup',{target:otherTarget,pointerId:2});
-  h.advance(500);
-  assert.equal(rows.writes,before,'an unrelated finger does not release the list hold');
-  h.fire('pointerdown',{target:listTarget,pointerId:3});
-  h.fire('pointerup',{target:listTarget,pointerId:1});
-  h.advance(500);
-  assert.equal(rows.writes,before,'one list finger lifting leaves the other finger holding');
-  h.fire('pointerup',{target:listTarget,pointerId:3});
-  h.advance(390);
-  assert.equal(rows.writes,before,'the hold lasts 400 ms after the last list pointer lifts');
-  h.advance(20);
-  assert.equal(rows.writes,before+1,'the newest state renders after the last pointer releases');
-});
-
-test('pointercancel from a scrolling finger releases the workflow list hold',()=>{
-  const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false}};
-  const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
-  h.context.updateWorkflows({workflows:list,...features});
-  const rows=h.elements.get('wf-rows'), before=rows.writes;
-  const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
-  h.fire('pointerdown',{target:listTarget,pointerId:1});
-  h.context.updateWorkflows({workflows:[{...list[0],running:true}],...features});
-  h.fire('pointercancel',{target:{closest:()=>null},pointerId:1});
-  h.advance(390);
-  assert.equal(rows.writes,before);
-  h.advance(20);
-  assert.equal(rows.writes,before+1);
-});
-
-test('a lost pointerup is cleared by the 10 s event-free watchdog',()=>{
-  const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false}};
-  const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
-  h.context.updateWorkflows({workflows:list,...features});
-  const rows=h.elements.get('wf-rows'), before=rows.writes;
-  const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
-  h.fire('pointerdown',{target:listTarget,pointerId:1});
-  h.context.updateWorkflows({workflows:[{...list[0],running:true}],...features});
-  h.advance(9000);
-  h.fire('pointermove',{pointerId:1});
-  h.advance(9000);
-  assert.equal(rows.writes,before,'a pointer event restarts the 10 s watchdog');
-  h.advance(1000);
-  assert.equal(rows.writes,before+1,'10 s without pointer events releases the hold');
-  h.fire('pointerup',{target:listTarget,pointerId:1});
-  assert.equal(rows.writes,before+1,'the late pointerup is ignored after the watchdog reset');
-});
-
-test('page hidden, window blur and tab change clear stuck workflow list pointers',()=>{
-  for(const trigger of ['hidden','blur','view']){
-    const h=workflowPointerHarness();
-    const features={star_catcher:{enabled:false}};
-    const list=[{slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:false}];
-    h.context.updateWorkflows({workflows:list,...features});
-    const rows=h.elements.get('wf-rows'), before=rows.writes;
-    const listTarget={closest:sel=>sel==='#wf-rows'?{}:null};
-    h.fire('pointerdown',{target:listTarget,pointerId:1});
-    h.context.updateWorkflows({workflows:[{...list[0],running:true}],...features});
-    if(trigger==='hidden'){
-      h.setHidden(true);
-      h.fire('visibilitychange',{});
-    }else if(trigger==='blur'){
-      h.windowFire('blur',{});
-    }else{
-      h.view('home');
-    }
-    assert.equal(rows.writes,before+1,trigger+' clears the hold and renders immediately');
-    h.fire('pointerup',{target:listTarget,pointerId:1});
-    assert.equal(rows.writes,before+1);
-  }
-});
-
-test('workflow list order is snapshotted until the view opens or row membership changes',()=>{
-  const h=workflowPointerHarness();
-  const features={star_catcher:{enabled:false}};
-  const make=(alpha,beta)=>[
-    {slug:'alpha',name:'Alpha',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:alpha},
-    {slug:'beta',name:'Beta',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:beta},
-  ];
-  h.context.updateWorkflows({workflows:make(true,false),...features});
-  const rows=h.elements.get('wf-rows');
-  const moved=rows.innerHTML;
-  assert.ok(moved.indexOf('Alpha')<moved.indexOf('Beta'));
-  h.context.updateWorkflows({workflows:make(false,true),...features});
-  assert.ok(rows.innerHTML.indexOf('Alpha')<rows.innerHTML.indexOf('Beta'),
-    'toggling on/off does not reorder the rows');
-  h.view('workflows');
-  const reopened=rows.innerHTML;
-  assert.ok(reopened.indexOf('Beta')<reopened.indexOf('Alpha'), 'opening the view re-snapshots the order');
-  const withNew=[...make(false,true),
-    {slug:'gamma',name:'Gamma',trigger_text:'every 1 min',triggers:[{every_s:60}],enabled:true}];
-  h.context.updateWorkflows({workflows:withNew,...features});
-  assert.ok(rows.innerHTML.indexOf('Beta')<rows.innerHTML.indexOf('Gamma'),
-    'changing row membership re-snapshots the order');
-  assert.ok(rows.innerHTML.indexOf('Gamma')<rows.innerHTML.indexOf('Alpha'));
-  const before=rows.writes;
-  h.fire('pointerdown',{target:{closest:()=>null}});
-  h.context.updateWorkflows({workflows:withNew,...features});
-  assert.equal(rows.writes,before, 'unchanged markup is not rewritten');
-});
-
-function pythonRunner(){
-  const root=join(__dirname,'..');
-  const candidates=process.env.PYTHON?[[process.env.PYTHON]]
-    :(process.platform==='win32'
-      ?[[join(root,'.venv','Scripts','python.exe')],['python'],['py','-3']]
-      :[[join(root,'.venv','bin','python')],['python3'],['python']]);
-  const env={...process.env,OBELISK_NO_DEVICE:'1'};
-  let last='';
-  for(const cmd of candidates){
-    const r=spawnSync(cmd[0],[...cmd.slice(1),'-c',
-      'import config.config_workflows as c; print(len(c._DEFAULT_WORKFLOWS))'],
-      {cwd:root,encoding:'utf8',env});
-    if(r.status===0) return {cmd,env};
-    last=`${cmd.join(' ')}: ${r.error?r.error.message:r.stderr}`;
-  }
-  throw new Error('No Python with the project dependencies for the dashboard status test:\n'+last);
-}
-function runPython(py,source){
-  const r=spawnSync(py.cmd[0],[...py.cmd.slice(1),'-c',source],
-    {cwd:join(__dirname,'..'),encoding:'utf8',env:py.env,maxBuffer:32*1024*1024});
-  assert.equal(r.status,0,r.stderr||r.error);
-  return r.stdout;
-}
-
-test('every shipped active triggered workflow, including craft_and_buy, renders in the main list',()=>{
-  const py=pythonRunner();
-  const rows=JSON.parse(runPython(py,`import json
-from config.config_workflows import _DEFAULT_WORKFLOWS as W
-from web import state_builder as sb
-says = sb._watcher_says()
-rows = []
-for slug, wf in W.items():
-    triggers = wf.get("triggers") or []
-    rows.append({"slug": slug, "name": wf.get("name", slug), "triggers": triggers,
-                 "trigger_text": sb._trigger_text(triggers, says),
-                 "enabled": bool(wf.get("enabled_default", False))})
-print(json.dumps(rows))`));
-  assert.ok(rows.length>=25);
-  const craft=rows.find(row=>row.slug==='craft_and_buy');
-  assert.ok(craft && craft.triggers.length>0);
-  const {elements,context}=workflowHarness();
-  context.updateWorkflows({workflows:rows,star_catcher:{enabled:false}});
-  const active=elements.get('wf-rows').innerHTML;
-  const demand=elements.get('wf-demand-rows').innerHTML;
-  const main=rows.filter(row=>row.triggers.length>0);
-  const folded=rows.filter(row=>row.triggers.length===0);
-  for(const row of main){
-    const command='wf_run:'+row.slug+'&quot;';
-    assert.ok(active.includes(command),row.slug);
-    assert.ok(!demand.includes(command),row.slug);
-  }
-  assert.ok(active.includes('wf_run:craft_and_buy&quot;'));
-  for(const row of folded){
-    const command='wf_run:'+row.slug+'&quot;';
-    assert.ok(!active.includes(command),row.slug);
-    assert.ok(demand.includes(command),row.slug);
-  }
-});
-
-test('workflow, feature and watcher text is escaped before reaching HTML',()=>{
-  const {elements,context}=workflowHarness(),h=harness(),now=Date.now()/1000;
-  const evil='<img src=x onerror=alert(1)>';
-  context.updateWorkflows({workflows:[
-    {slug:'evil"',name:'Name '+evil,description:'Desc '+evil,
-     trigger_text:'when '+evil,triggers:[{watcher:'x'}],enabled:true,
-     last_hit_ts:now-5,last_hit:'hit '+evil,hits_today:1},
-  ],star_catcher:{enabled:true,hits_today:1,last_hit_ts:now-5,status:evil}});
-  for(const html of [elements.get('wf-rows').innerHTML,elements.get('wf-demand-rows').innerHTML]){
-    assert.ok(!html.includes('<img'));
-    assert.ok(!html.includes('<script'));
-    assert.ok(!/<img[^>]*onerror/i.test(html));
-  }
-  const active=elements.get('wf-rows').innerHTML;
-  assert.match(active,/Name &lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.match(active,/when &lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.match(active,/last: hit &lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.match(active,/Desc &lt;img src=x onerror=alert\(1\)&gt;/);
-  h.watchers({star_catcher:{watchers:[{name:'w'+evil,every_s:0,says:'s'+evil,
-    last_hit_ts:now-5,last_hit:'h'+evil,hits_per_hour:1,errors:1,last_error:'e'+evil,
-    last_error_ts:now-3,last_cost_ms:0.2,max_cost_ms:1.4,runs:2,hits:1}]}});
-  const watchers=h.elements.get('watcher-rows').lastHtml;
-  assert.ok(!watchers.includes('<img'));
-  assert.match(watchers,/w&lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.match(watchers,/s&lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.match(watchers,/e&lt;img src=x onerror=alert\(1\)&gt;/);
-});
-
-test('More watchers list shows last hit, age, cost and errors',()=>{
+test('the watchers list shows last hit, age, cost and errors',()=>{
   const h=harness(),now=Date.now()/1000;
   h.watchers({star_catcher:{watchers:[
     {name:'stars',every_s:0,says:'taps moving stars',runs:10,hits:3,hits_per_hour:4,errors:1,
@@ -682,4 +333,14 @@ test('More watchers list shows last hit, age, cost and errors',()=>{
   assert.match(html,/notice_visible[\s\S]*every 30 s/);
   assert.match(html,/no hit yet · 0\/h/);
   assert.match(html,/cost: 12.5 ms · errors: 0/);
+});
+
+test('watcher text is escaped before it reaches HTML',()=>{
+  const h=harness(),now=Date.now()/1000,evil='<img src=x onerror=alert(1)>';
+  h.watchers({star_catcher:{watchers:[{name:'w'+evil,every_s:0,says:'s'+evil,
+    last_hit_ts:now-5,last_hit:'h'+evil,hits_per_hour:1,errors:1,last_error:'e'+evil,
+    last_error_ts:now-3,last_cost_ms:0.2,max_cost_ms:1.4,runs:2,hits:1}]}});
+  const html=h.elements.get('watcher-rows').lastHtml;
+  assert.ok(!html.includes('<img'));
+  for(const letter of 'wshe') assert.ok(html.includes(letter+'&lt;img src=x onerror=alert(1)&gt;'),letter);
 });

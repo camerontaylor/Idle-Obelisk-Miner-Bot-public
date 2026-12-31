@@ -68,8 +68,10 @@ function renderWhy(data) {
   const rows = Object.entries(data.beliefs || {}).map(([k, b]) =>
     `<tr><td>${esc(k)}</td><td class="${b.exact ? '' : 'guess'}">${esc(_whyVal(b.value))}</td>`
     + `<td class="dim">${esc(_whyAge(b.age_s))}</td><td class="dim">${esc(b.source)}</td></tr>`).join('');
+  const known = el.querySelector && el.querySelector('details');          /* stays open over a refresh */
   el.innerHTML = `<div class="why-head">${head}</div>${claimsHtml}<div class="dim">${when}</div>${differs}${errors}${notes}`
-    + because + `<table class="why-beliefs"><tbody>${rows}</tbody></table>`;
+    + because + `<details class="wf-demand"${known && known.open ? ' open' : ''}><summary><span>What it knew</span><span class="card-toggle">${icon('chevron-down')}</span></summary>`
+    + `<table class="why-beliefs"><tbody>${rows}</tbody></table></details>`;
 }
 
 function refreshWhy(force) {

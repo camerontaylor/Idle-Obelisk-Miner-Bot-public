@@ -3,8 +3,8 @@
 > **Removed on 2026-12-30** (PR 5 of [COMBO_ROWS_PLAN.md](COMBO_ROWS_PLAN.md)).
 > The suit protocols, the strategy field `drones.protocol`, the interim pair
 > switcher and the switches `SUIT_SWITCH` and `SUIT_PROTOCOL_ACTUATE` are no
-> longer in the code. Each combo row names its own suits (the Home card
-> "Bombs & drones"), and `features/drone_suits.settle` wears them. What this
+> longer in the code. Each combo row names its own suits (the page
+> Plan, Bombs), and `features/drone_suits.settle` wears them. What this
 > document says about the suit grid reader, the retry and the back-off still
 > describes that actuator; the protocol rows are history.
 

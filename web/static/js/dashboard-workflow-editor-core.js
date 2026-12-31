@@ -355,10 +355,6 @@ function _wfeLoaded(){
   }
   return wfeLoadedData;
 }
-function _wfeMarkForced(obj){
-  if(obj && typeof obj === 'object') wfeForcedWrite.add(obj);
-  return obj;
-}
 function _wfeMarkForcedDeep(value){
   if(!value || typeof value !== 'object') return value;
   if(Array.isArray(value)){ value.forEach(_wfeMarkForcedDeep); return value; }

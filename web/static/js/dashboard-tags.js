@@ -4,7 +4,7 @@
    a sheet where several tags are picked in order and saved once. The names, the
    icons, the orders and the tag that always comes last are in the field
    (config/registry.py TAG_DETAILS; STAR_PRIORITY, docs/STAR_PRIORITY.md).
-   The Run page draws `TagList`; the Settings tab is made of text and uses
+   The Run page draws `TagList`; the Settings page is made of text and uses
    `tagListHtml`, which gives it a place that is filled with the same component.
    ============================================================ */
 
@@ -63,7 +63,7 @@ function TagList({field, value, label, onChange}){
         action=${() => { close(); onChange(picks.reduce((list, tag) => tagListApply(list, 'add', tag), value)); }} /><//>` : null}</div>`;
 }
 
-/* ---------- for a page made of text (the Settings tab) ---------- */
+/* ---------- for a page made of text (the Settings page) ---------- */
 const tagLists = {};      /* id -> {field, value, label, onChange} */
 
 function tagListDraw(id){

@@ -259,7 +259,7 @@ def settings_schema():
 
 @config_bp.route("/api/config/layout", methods=["GET"])
 def settings_layout():
-    """Settings tab layout: the tiers shown by default and the short Tuning list;
+    """Settings page layout: the tiers shown by default and the short Tuning list;
     everything else is under the Advanced fold."""
     return jsonify(registry.layout())
 
@@ -311,7 +311,7 @@ def patch_settings(patch, source="dashboard"):
     changed live settings (config/registry.py LIVE_KEYS) to the settings module at once.
 
     Only the posted keys are touched, so a form loaded before another change (a second
-    browser, the Home card, a hand edit of the file) cannot write its stale values back.
+    browser, the Run page, a hand edit of the file) cannot write its stale values back.
     The merged document is validated as a whole before anything is written or applied.
     Returns {"live": [{"key", "old", "new"}], "restart": [key, ...]}: what changed.
     `source` names who changed it in bot.log (the dashboard, or e.g. the stats export).

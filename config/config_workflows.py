@@ -72,7 +72,7 @@ FILE_LOG_PATH = "bot.log"
 # =========== Built-in default workflows ===========
 # The floor manager's auto-fire step; Contracts: Deep Delve runs it right after a jump.
 # It has no parameters of its own: which bomb goes on auto-fire is the combo row for the
-# situation (features/policy/combos.py, the Home card "Bombs & drones"). The Exp floor tiers
+# situation (features/policy/combos.py, the page Plan > Bombs). The Exp floor tiers
 # and the resource-bomb thresholds this step used to carry (history: 0:38,300:19,excess:1 ->
 # 0:48,excess:38 -> 0:38 -> 0:44,excess:38, resource_min excess) fed the old bomb table and
 # went with it (PR 5 of docs/COMBO_ROWS_PLAN.md); a saved workflow that still has them

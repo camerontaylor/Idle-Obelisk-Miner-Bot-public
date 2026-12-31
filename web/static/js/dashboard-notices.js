@@ -25,28 +25,29 @@
     const inner=document.createElement('div');inner.className='notice-inner';
     const card=document.createElement('div');card.className='notice-card';
     const time=document.createElement('time');
-    const date=new Date(entry.created_ts*1000);time.dateTime=date.toISOString();time.textContent=date.toLocaleString();
+    const date=new Date(entry.created_ts*1000);time.dateTime=date.toISOString();time.textContent=date.toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
     const media=document.createElement('div');media.className='notice-media';
     const img=document.createElement('img');img.src='/api/notices/'+entry.id+'/image';
     img.alt='Saved '+entry.variant+' notice';img.loading='lazy';img.width=entry.width;img.height=entry.height;
-    const acknowledge=document.createElement('button');acknowledge.className='notice-delete';acknowledge.type='button';
-    acknowledge.textContent='Tap to delete';acknowledge.setAttribute('aria-label','Acknowledge and delete notice from '+time.textContent);
+    const acknowledge=document.createElement('button');acknowledge.className='btn quiet';acknowledge.type='button';acknowledge.dataset.delete='1';
+    acknowledge.textContent='Delete';acknowledge.setAttribute('aria-label','Acknowledge and delete notice from '+time.textContent);
     acknowledge.addEventListener('click',async()=>{
       acknowledge.disabled=true;
       try{
         await request('/api/notices/'+entry.id,{method:'DELETE',headers:{'Content-Type':'application/json'},body:'{}'});
         acknowledged.add(entry.id);
         entries=entries.filter(item=>item.id!==entry.id);render();report('');
-        const next=list.querySelector('.notice-entry:not(.notice-removing) .notice-delete');
+        const next=list.querySelector('.notice-entry:not(.notice-removing) [data-delete]');
         (next||document.getElementById('notices-test')).focus();
       }catch(e){acknowledge.disabled=false;report(e.message);}
     });
-    const preview=document.createElement('button');preview.className='notice-preview-btn';preview.type='button';preview.textContent='Enlarge';
+    const preview=document.createElement('button');preview.className='btn quiet';preview.type='button';preview.dataset.enlarge='1';preview.textContent='Enlarge';
     preview.addEventListener('click',()=>{
       document.getElementById('notice-preview-image').src=img.src;
-      document.getElementById('notice-preview').showModal();
+      openSheet(document.getElementById('notice-preview'));
     });
-    media.append(img,acknowledge);card.append(time,media,preview);inner.append(card);node.append(inner);
+    const actions=document.createElement('div');actions.className='notice-actions';
+    media.append(img);actions.append(preview,acknowledge);card.append(time,media,actions);inner.append(card);node.append(inner);
     return node;
   }
   function render(){
@@ -56,6 +57,7 @@
       if(!nodes.has(entry.id)){const node=createEntry(entry);nodes.set(entry.id,node);list.append(node);}
     }
     document.getElementById('notices-count').textContent=entries.length;
+    document.getElementById('more-notices').textContent=entries.length?entries.length+' unread':'None unread';
     document.getElementById('notices-empty').hidden=entries.length>0;
     document.getElementById('notices-more').hidden=entries.length<=limit;
   }
@@ -82,7 +84,7 @@
       result.textContent=(data.found?'Detected: '+data.variant:'No notice detected')+' \u00b7 score '+data.score.toFixed(3)+' \u00b7 no tap sent';
     }catch(e){result.textContent=e.message;}finally{this.disabled=false;}
   });
-  document.getElementById('notice-preview-close').addEventListener('click',()=>document.getElementById('notice-preview').close());
+  document.getElementById('notice-preview-close').addEventListener('click',()=>closeSheet(document.getElementById('notice-preview')));
   setInterval(()=>{if(!document.hidden)refresh();},5000);
   refresh();
 })();

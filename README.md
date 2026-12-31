@@ -57,21 +57,23 @@ Screenshots below show a running local installation. Workflow names, enabled fea
 
 ![Dashboard with bot status, controls, workflows, live logs, statistics and Notices](images/assets/readme-dashboard.jpg)
 
-The image shows the layout before the redesigns of 2026-12-10 and 2027-01-01.
+This image and those of Settings, Workflows, Statistics and Notices below show the layout before the redesigns of 2026-12-10 and 2027-01-01.
 
-The dashboard is built for a phone first. A top bar shows the run state (**Running**, **Pausing…**, **Paused**, **Game not running** or **Offline**), the level, the floor and one line on what runs now. A bar at the bottom has four places with **Pause** in the middle: **Now**, **Plan** (Run, Targets, Bombs, Archaeology), **Activity** (Workflows, Log, Report) and **More** (Resources, Settings, Workflow editor, Notices, status, diagnostics, Restart). From 1100 px width the bar is a rail on the left with Pause at its foot, and what the bot did and the log stand beside the page. The chosen view is kept in the URL (`#now`, `#targets`, `#log`, ...), so a home-screen bookmark opens on it, the back button returns to the view before, and old bookmarks (`#home`) keep working.
+The dashboard is built for a phone first. A top bar shows the run state (**Running**, **Pausing…**, **Paused**, **Game not running** or **Offline**), the level, the floor and one line on what runs now. A bar at the bottom has four places with **Pause** in the middle: **Now**, **Plan** (Run, Targets, Bombs, Archaeology), **Activity** (Workflows, Log, Report) and **More** (Resources, Notices, Settings, Workflow editor, Diagnostics, Restart). From 1100 px width the bar is a rail on the left with Pause at its foot, and what the bot did and the log stand beside the page. The chosen view is kept in the URL (`#now`, `#targets`, `#log`, ...), so a home-screen bookmark opens on it, the back button returns to the view before, and old bookmarks (`#home`) keep working.
 
 ### Now
 
 **Now** shows the floor and why the bot is there, the target being collected for with a bar per cost, the strategy (it can be changed here), the bomb and drones in use, the next targets, and **What it did**: the latest hit of each workflow, newest first, with its count today. Tapping a target opens its sheet.
 
-### More: status
+### More
 
-The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. The line in the top bar shows what runs now, what is next (or that scheduled work waits for a trigger), when a pause ends by itself, and warnings for a capture/input fallback or a stale frame; tap it to read all of it. The floor tile has a progress bar and countdown; the Level tile shows the last detection age in a plain line (its watcher runs every 5 s). **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile or a workflow row for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
+**More** has gold, gems, Exp Bomb charges and Skill Points on top and links to the rest. **Resources** lists every balance the bot last read, **Notices** the saved pictures of game notices, **Diagnostics** the status tiles, the game screen, the last decision (Why?), the watchers, saved incidents and the Recognition Inspector. **Restart bot** asks first.
+
+The status tiles show game detection, the current action-lock state, the detected level, the tracked floor and the emulator restart worker. The line in the top bar shows what runs now, what is next (or that scheduled work waits for a trigger), when a pause ends by itself, and warnings for a capture/input fallback or a stale frame; tap it to read all of it. The floor tile has a progress bar and countdown; the Level tile shows the last detection age in a plain line (its watcher runs every 5 s). **Off** means disabled, **Ready** means due and **Setup** identifies a level-detection setup issue. Tap (or hover) a tile for scan ages and error details. Countdowns reflect actual schedules, including applicable variance and retries.
 
 ### Plan
 
-**Run** starts with the strategy preset (Deep run, Leveling, Prestige runs, Pets, Happy-Bot, Platinize) and lists below it what differs from the preset, with a reset. Then comes one row per activity with its switch and a line saying what it does (Build targets, Park on star buffs, Follow star floors, Contract farming, Contract buys, Hold a floor, Prestige, Buy upgrades, Sell surplus ore, Chain and the drone pause). Tap the text of a row with an arrow to open its settings; only the switch switches. Every change is saved and applied at once, no restart. Switching **Prestige** on, or switching to a preset that prestiges while the current one does not, asks for confirmation. The Build targets switch is also in the header of Targets, and a workflow whose switch is an activity leads to its row. **Bombs** shows four rows (Star floor, Target ore, Target veins, Everything else) that decide the bomb, the Transmuter pulse, its clicks and the drones for each situation, and which one is in use. Tap a row to edit it: every part can change from a floor on, nothing applies before **Save**, and a save can be undone. Below them are the switch for drone swapping, the defaults for all rows and the saved combos; there are no other bomb or drone rules. **Targets** is the list of upgrades to collect for, **Archaeology** the stat build and its optimizer. **Game screen**, under More, shows the newest cached screenshot on request.
+**Run** starts with the strategy preset (Deep run, Leveling, Prestige runs, Pets, Happy-Bot, Platinize) and lists below it what differs from the preset, with a reset. Then comes one row per activity with its switch and a line saying what it does (Build targets, Park on star buffs, Follow star floors, Contract farming, Contract buys, Hold a floor, Prestige, Buy upgrades, Sell surplus ore, Chain and the drone pause). Tap the text of a row with an arrow to open its settings; only the switch switches. Every change is saved and applied at once, no restart. Switching **Prestige** on, or switching to a preset that prestiges while the current one does not, asks for confirmation. The Build targets switch is also in the header of Targets, and a workflow whose switch is an activity leads to its row. **Bombs** shows four rows (Star floor, Target ore, Target veins, Everything else) that decide the bomb, the Transmuter pulse, its clicks and the drones for each situation, and which one is in use. Tap a row to edit it: every part can change from a floor on, nothing applies before **Save**, and a save can be undone. Below them are the switch for drone swapping, the defaults for all rows and the saved combos; there are no other bomb or drone rules. **Targets** is the list of upgrades to collect for, **Archaeology** the stat build and its optimizer. **Game screen**, under More, Diagnostics, shows the newest cached screenshot on request.
 
 ### Controls
 
@@ -81,51 +83,53 @@ The status tiles show game detection, the current action-lock state, the detecte
 | **Lootbug workflow** | Its **Auto** switch enables or pauses the watcher and the bounded Buy-box flow. The watcher checks a shared frame every 2 seconds without the action lock; the engine takes the lock at the workflow's first input and a long lock holder yields while it waits. |
 | **Founders workflow** | Its **Auto** switch enables or pauses the crate watcher and claim flow. |
 | **Notices workflow** | Its **Auto** switch enables or pauses automatic saving and dismissal. The saved inbox remains available while OFF. |
-| *(setting)* Emulator restart | With `EMULATOR_RESTART_ENABLED` (Settings -> Emulator Restart, off by default; restart): restarts the BlueStacks instance the bot is connected to when it has run `EMULATOR_RESTART_INTERVAL_H` hours (6) or uses `EMULATOR_RESTART_MEMORY_GB` private memory (40), waiting for the current action first, then relaunches the game. One retry; after a second failure it switches itself off. The dashboard "Emulator" tile shows uptime, memory and the last result. |
+| *(setting)* Emulator restart | With `EMULATOR_RESTART_ENABLED` (Settings -> Emulator restart, off by default; restart): restarts the BlueStacks instance the bot is connected to when it has run `EMULATOR_RESTART_INTERVAL_H` hours (6) or uses `EMULATOR_RESTART_MEMORY_GB` private memory (40), waiting for the current action first, then relaunches the game. One retry; after a second failure it switches itself off. The dashboard "Emulator" tile shows uptime, memory and the last result. |
 | *(setting)* Items | With `ITEMS_ENABLED` (Settings -> Items, off by default; restart), checked every minute by the workflow **Items**: keeps Bread, Drone Juice, Banana Coffee and Eye of Newt running while more than `ITEMS_RESERVE` (2) are held, Strawberries while not Level Capped, Blue Cow at once; opens item chests and relic chests every 30 min (never Reroll) and records counts and chest yields in `item_record.json`; combines 10 Skill Bits into a Skill Point (`ITEMS_COMBINE_SKILL_BITS`). With `ITEMS_SKILL_TREE` it also spends Skill Points in the Skill Tree, top-down and left to right over the nodes that can be bought; `ITEMS_SKILL_TREE_DRY_RUN` (on by default) only logs what it would buy. Workflows can use items with the `use_items` step (obelisk fight, bombs). |
 | *(automatic)* Floor Auto guard | When the floor **Auto** toggle (auto-descend) is found off, it is switched back on (`FLOOR_AUTO_GUARD`, on by default; never while paused). Trial setting `FLOOR_AUTO_GUARD_REQUEST` (off by default, applied at once): the guard asks for an urgent floor check that switches it on instead of tapping itself, and taps only if that does not happen within 20 s. |
 | **Pause** (in the bar at the bottom, or at the foot of the rail) | Lets whatever currently drives the game (a workflow or a feature worker) finish, then starts nothing new: no workflow (including Freebies, Lootbug, Founders or Notices; queued manual runs wait) or feature cycle until **Resume**. The button shows *Pausing…* while the last action finishes and *Resume* afterwards. Level detection keeps reading. Not kept across restarts. |
 | **Reload** | Requests application of saved workflow definitions after the current execution finishes. |
 | **Restart bot** (More) | Restarts the process to apply saved settings that are not live, and startup defaults. |
 
-The pause button sends an explicit pause or resume, so a double tap or a second browser cannot undo it; it shows *Offline* while the bot cannot be reached. The **Stars** switch is a row of the Workflows list and affects the running session; set its initial state separately in **Settings → Startup Defaults**. **Reload** is on the Workflows view and beside **Save workflows**.
+The pause button sends an explicit pause or resume, so a double tap or a second browser cannot undo it; it shows *Offline* while the bot cannot be reached. The **Stars** switch is a row of the Workflows list and affects the running session; set its initial state separately in **Settings → At startup**. **Reload** is on the Workflows view and beside **Save workflows**.
 
 ### Workflow panel
 
-One list joins triggered workflows, **Stars**, with on rows before off rows (saved order within each group). Running and queued state changes the badge and border, not the order; the list keeps a stable order while the list is touched and for a short hold after release, and recomputes it when the view opens or rows change. Each workflow row shows its name, trigger line (built from the watchers' own descriptions and the timer), next timer, and the last hit with today's count from the shared hit record. **Auto** controls its watcher and timer triggers, and turning a running workflow's Auto off cancels it. **▶** requests one execution at once, whatever Auto says; it is queued while another workflow runs, and running Prestige, Auto Prestige or turning Auto Prestige on asks for confirmation first. Rows without triggers fold under **On demand**.
+Three lists: **On**, **Off** and, folded, **On demand** (workflows without a trigger). **Stars** is one of the rows. A row shows when the workflow runs, when it is next and its last result with today's count; tap it for what it does, how its last run ended and **Run now**. A row that is switched stays in its place until the page is opened again, and nothing moves while a finger is on the page. The switch controls the workflow's watcher and timer triggers, and turning a running workflow off cancels it. **▶** requests one execution at once, whatever the switch says; it is queued while another workflow runs, and running Prestige, Auto Prestige or turning Auto Prestige on asks for confirmation first. A workflow that an activity switches (Build targets, Contracts, Prestige) shows **On** or **Off** and leads to that activity under Plan, Run.
 
-A workflow without triggers never starts by itself; it can be run with **▶** or called by another workflow as a helper. **More → Watchers** is the diagnostics list for the shared frame loop: each watcher's description, last hit age, rate, cost and error.
+A workflow without triggers never starts by itself; it can be run with **▶** or called by another workflow as a helper. **More → Diagnostics → Watchers** is the diagnostics list for the shared frame loop: each watcher's description, last hit age, rate, cost and error.
 
-### Log Stream
+### Log and report
 
-Open the filter icon, enter a term and press Enter. Click a filter label to switch between inclusion and exclusion, or remove it with its close button. Matching is case-insensitive: any inclusion term may match, while an exclusion term hides matching messages. Filters synchronize between connected browsers.
+**Log** starts with **What it did**: the latest result of each workflow, newest first (one line per workflow, not a history). **Raw log** shows the log lines; on a wide screen both are on the page. **Report** sums up the last hours (runs, floors, stars, targets, bombs, trouble) and has the Freebie gems below.
+
+In the raw log, open the filter icon, enter a term and press Enter. Click a filter label to switch between inclusion and exclusion, or remove it with its close button. Matching is case-insensitive: any inclusion term may match, while an exclusion term hides matching messages. Filters synchronize between connected browsers.
 
 Scroll up to inspect earlier messages; return to the bottom to resume automatic scrolling. Log routing is configurable: **FULL** writes to both file and dashboard, **TXT** to the file and **UI** to the dashboard.
 
 ## Configuration: Settings
 
-Open the **Settings** view. It shows **Account** (what the account has unlocked), the **Strategy** sections (what the plan is) and a short **Tuning** list of the values changed most often. Every other setting (detection areas, thresholds, timings, logging, device and system options) is under one **Advanced** fold, closed until you tap it. Sections open independently. The search box filters by name, key or description across all of them and opens the fold when a match is inside it. Fields provide descriptions and units where available; tap a label to read a long description in full. Fields marked **live** apply as soon as they are saved.
+Open the **Settings** view. It shows **Account** (what the account has unlocked), the **Strategy** sections (what the plan is) and a short **Tuning** list of the values changed most often. Every other setting (detection areas, thresholds, timings, logging, device and system options) is under one **Advanced** fold, closed until you tap it. Sections open independently. The search box filters by name, key or description across all of them and opens the fold when a match is inside it. Fields provide descriptions and units where available; tap a name to read the whole description and the setting's key. Only what **needs a restart** is marked; everything else applies as soon as it is saved.
 
 <img src="images/assets/readme-settings.jpg" width="680" alt="Configuration Settings with Freebies expanded">
 
 | Section | What to configure |
 | --- | --- |
-| **adb** | Preferred device, automatic connection, fallback ports, timeouts and retries. |
-| **detect_level** | Detection enablement, digit ROI, interval, threshold and cache age. |
-| **detect_floor** | Floor tracking: play-area ROI, look interval, match distance and margin, cache age, sample learning and logging. |
-| **FOUNDERS BUNDLE** | Crate ROI, tap jitter, claim limit and logging. The schedule is the `founders_crate` watcher trigger. |
-| **freebies** | Gauge trigger, Store scroll and close ROIs, close-button template, scrolling, waits, gems per claim and logging. |
-| **lootbug** | Detection and Buy ROIs/templates, Buy retry delay and limit, optional popup close, jitter and logging. |
+| **Device** | Preferred device, automatic connection, fallback ports, timeouts and retries. |
+| **Level reading** | Detection enablement, digit ROI, interval, threshold and cache age. |
+| **Floor tracking** | Floor tracking: play-area ROI, look interval, match distance and margin, cache age, sample learning and logging. |
+| **Founders Bundle** | Crate ROI, tap jitter, claim limit and logging. The schedule is the `founders_crate` watcher trigger. |
+| **Freebies** | Gauge trigger, Store scroll and close ROIs, close-button template, scrolling, waits, gems per claim and logging. |
+| **Lootbug** | Detection and Buy ROIs/templates, Buy retry delay and limit, optional popup close, jitter and logging. |
 | **Notices** | Masked frame templates, detection ROI, dismiss coordinates, follow-up delay, run limit and archive size limit. |
-| **running_detection** | Search ROI, threshold and screenshot reuse for game detection. |
-| **screenshot_capture** | Capture attempts, retry delays and diagnostics. |
-| **screenshot_viewer** | Candidate PNG filenames in `temp/`; the newest valid matching image is displayed. |
-| **scroll** | Default area, speed presets, drag durations, distances and edge padding. |
-| **Startup Defaults** | Initial feature states when the process starts. |
-| **Humanized Taps** | Default press duration, bounded duration variation and global position jitter. |
-| **workflows** | Global variance, tap jitter, screenshot reuse, busy retries and logging. |
+| **Game running** | Search ROI, threshold and screenshot reuse for game detection. |
+| **Screenshots** | Capture attempts, retry delays and diagnostics. |
+| **Game screen card** | Candidate PNG filenames in `temp/`; the newest valid matching image is displayed. |
+| **Scrolling** | Default area, speed presets, drag durations, distances and edge padding. |
+| **At startup** | Initial feature states when the process starts. |
+| **Taps** | Default press duration, bounded duration variation and global position jitter. |
+| **Workflows** | Global variance, tap jitter, screenshot reuse, busy retries and logging. |
 
-Changing a field on the Settings view does nothing until it is saved: edited rows, their section and the Settings heading are marked **not saved**, the save bar shows how many there are, and **Discard** puts them back. (Controls under Now and Plan save themselves.) **Save settings** validates and writes only the changed fields to `config/user_settings.json`. Fields marked **live** (the Account, Strategy and Tuning sections listed above) take effect at once; for everything else the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
+Changing a field on the Settings view does nothing until it is saved: edited rows, their section and the Settings heading are marked **not saved**, the save bar shows how many there are, and **Discard** puts them back. (Controls under Now and Plan save themselves.) **Save settings** validates and writes only the changed fields to `config/user_settings.json`. Most changes take effect at once; for what is marked **needs a restart** the view lists what is saved but not applied yet and offers **Restart bot**. Browser refresh and **Reload** do not apply general settings.
 
 ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match scores from 0 to 1; higher means stricter, not a probability. Timings are seconds unless explicitly marked milliseconds.
 
@@ -135,9 +139,9 @@ ROIs use **`x1, y1, x2, y2`**, in Android screen pixels. Thresholds are match sc
 - **Lootbug:** while the workflow is OFF, choose your bonuses in the game and confirm with **Buy**. The game remembers that selection. Enable **Remove lootbug gem confirmation** before enabling automation. By default the bot leaves the bonus checkboxes alone; **Settings > Strategy > Lootbug rewards** sets each reward to `ignore`, `check` or `uncheck`, applied before the next Buy that offers it. It verifies Buy-box disappearance on a fresh image after each tap and retries within a limit. By default it never closes the dialog; the optional setting *LOOTBUG_CLOSE_POPUP* taps the dialog's X after a verified Buy or exhausted attempts. If your Lootbug dialog shows a **Free** offer instead of **Buy Checked**, set the Buy template to `Lootbug/lootbug_free.png`.
 - **Founders:** the `founders_crate` watcher checks every 10 seconds; the workflow claims up to three visible crates per run by default, rechecks a fresh frame after every tap and queues the urgent bomb rotation after each claim. Its Auto switch and schedule are independent of Lootbug.
 - **Notices:** supported frames are matched without reading their text. The `notice_visible` watcher checks a shared frame every 30 seconds; the workflow saves each notice image under the action lock before its single dismiss tap and rechecks on a fresh frame. Saving must succeed before dismissal. A full archive stops further saves and taps rather than deleting unread images.
-- **Humanized Taps:** defaults are 40 ms with ±30% duration variation (28-52 ms) and a 40 ms gap between gRPC touches; a press never goes out shorter than the input backend's minimum (adb 100 ms, gRPC 20 ms). Explicit workflow hold durations remain exact. Feature/step jitter can override global position jitter. Variation does not guarantee undetectable automation.
+- **Taps:** defaults are 40 ms with ±30% duration variation (28-52 ms) and a 40 ms gap between gRPC touches; a press never goes out shorter than the input backend's minimum (adb 100 ms, gRPC 20 ms). Explicit workflow hold durations remain exact. Feature/step jitter can override global position jitter. Variation does not guarantee undetectable automation.
 
-Under Startup Defaults, `gem_statistics_enabled` controls statistics tracking and its card; `screenshot_visible` controls the screenshot card. Both apply after restart. The level startup switch appears only here. Legacy `detect_level.DETECT_LEVEL_ENABLED` migrates to this switch, preserving its previous effective precedence; saving removes the duplicate field.
+Under **At startup**, *Freebie gem statistics* controls statistics tracking and its card; *Show the game screen card* controls that card. Both apply after restart. The level startup switch appears only here. Legacy `detect_level.DETECT_LEVEL_ENABLED` migrates to this switch, preserving its previous effective precedence; saving removes the duplicate field.
 
 ## Configuration: Workflows
 
@@ -210,15 +214,15 @@ Statistics estimate Freebie-Gems from successful claim inputs and the configured
 | Row or column | Meaning |
 | --- | --- |
 | **Session** | Gems and active time since process start or statistics reset. |
-| **last 24h / last 7 days** | Rolling wall-clock windows with hourly buckets; available after 24 hours / seven days from the period's first activation. |
-| **Date / All-Time** | Cumulative totals since the period began, preserved across restarts and pruning of old hourly buckets. |
-| **Uptime** | Time while the Freebies workflow Auto switch is on, including searching and waiting. Disabled and offline periods are excluded. |
-| **Total** | Estimated gems for the row. |
-| **⌀/h** | Click to switch between wall-clock and active-uptime averages. Session always uses active session time. |
+| **Last 24 h / Last 7 days** | Rolling wall-clock windows with hourly buckets; available after 24 hours / seven days from the period's first activation. |
+| **Since date** | Cumulative totals since the period began, preserved across restarts and pruning of old hourly buckets. |
+| **On** | Time while the Freebies workflow Auto switch is on, including searching and waiting. Disabled and offline periods are excluded. |
+| **Gems** | Estimated gems for the row. |
+| **Per hour** | Tap to switch between wall-clock and active-uptime averages. Session always uses active session time. |
 
 Averages require at least one hour of their reference time. Hover an hourglass for availability details. Legacy files may preserve gems while showing unavailable historical All-Time uptime.
 
-**Gem** and **Actions** control panel sections; the information icon opens the guide. **+ add freebie-gem** records one configured claim amount without game input or a cooldown change, and requires the Freebies workflow Auto switch to be on. **Reset all Statistics** clears history and counters.
+The information icon opens a guide. **Add a claim of mine** records one configured claim amount without game input or a cooldown change, and requires the Freebies workflow Auto switch to be on. **Reset statistics**, under **Start over**, asks first and then clears history and counters.
 
 Freebies Auto OFF pauses uptime and claim recording and shows **Freebies inactive**. Wall-clock windows keep aging. Restart clears session values while preserving saved history.
 
@@ -226,9 +230,9 @@ Freebies Auto OFF pauses uptime and claim recording and shows **Freebies inactiv
 
 ### Last Screenshot
 
-Expand the panel and enable **Show newest screenshot** to view an existing cached image. It refreshes every five seconds; clicking it refreshes manually. The viewer does not request a new Android capture.
+Under **More → Diagnostics**, expand **Game screen** and tick **Show the newest screenshot** to view an existing cached image. It refreshes every five seconds; clicking it refreshes manually. The viewer does not request a new Android capture.
 
-Configure candidate filenames under **Settings → screenshot_viewer**. An older last successful image may remain available when captures fail, so this viewer alone does not prove the game is still active.
+Configure candidate filenames under **Settings → Game screen card**. An older last successful image may remain available when captures fail, so this viewer alone does not prove the game is still active.
 
 ### Notices inbox
 
@@ -355,7 +359,7 @@ Template matching searches fixed ROIs, level detection assembles digit templates
 | Workflow Auto on but waiting | Watcher status and logs: action-lock waits, game-detection retries or the trigger schedule may explain it. |
 | Lootbug dialog stays open | Remembered selection, confirmation setting, Buy ROI/template and bounded retry logs. By default the bot does not close it; enable *LOOTBUG_CLOSE_POPUP* to tap its X. |
 | Manual workflow rejected | Check the rejection toast: an unknown workflow name is refused; a valid click is queued while another workflow or feature holds the action lock. |
-| Saved settings unchanged | Save settings; fields not marked **live** also need **Restart bot** (the Settings view lists what is saved but not applied yet). Reload applies workflows only. |
+| Saved settings unchanged | Save settings; fields marked **needs a restart** also need **Restart bot** (the Settings view lists what is saved but not applied yet). Reload applies workflows only. |
 | Workflow edits have no effect | Save Workflows, Reload and check completion/errors. Enabled on Startup is separate from current Auto state; only Auto lets a workflow's triggers fire. |
 | Level conditions unavailable | Enable/configure level detection, save and restart; check digit ROI/templates. |
 | Statistics grey or unavailable | Turn on the Freebies workflow Auto switch for tracking; averages/windows need sufficient time. Legacy uptime cannot be reconstructed. |

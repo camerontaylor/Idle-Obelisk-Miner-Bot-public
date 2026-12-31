@@ -14,7 +14,7 @@ sleep follows that platform clock's suspend behavior; it is not special-cased.
 - A new statistics period starts at the first activation, including after a
   reset while inactive. Its timestamp is persisted immediately, before a claim.
 - Uptime and both automatic/manual claim recording pause while OFF. The GUI
-  shows **Freebies inactive**, greys the table and disables manual addition.
+  shows **Freebies inactive**, greys the table and disables **Add a claim of mine**.
   The manual-add endpoint also rejects inactive requests with HTTP 409.
   A successful ADB claim already in flight when OFF arrives remains counted;
   no further scroll, claim or close tap starts from that cancelled cycle.

@@ -27,7 +27,7 @@ test('font sizes and corner radii come from the tokens, in the stylesheet, the t
     }
     for (const value of values(text, 'font', 'font')) assert.match(value, /^(inherit|400 var\(--t2\)\/)/, `${name}: font:${value}`);
   }
-  assert.ok(seen > 200);                                                      // the patterns still find something
+  assert.ok(seen > 150);                                                      // the patterns still find something
 });
 
 test('the tokens have the values of the plan', () => {

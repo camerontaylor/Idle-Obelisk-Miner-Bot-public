@@ -20,6 +20,7 @@ function createCombosStore({ask, say}){
   let state = {data: null, loadError: '', notice: '', drafts: {}, sheet: null, saving: false, undo: null};
   let owed = false;                   /* a refresh that a finger on the page held up */
   let sent = 0;                       /* an answer to a load that began before a change is out of date */
+  let loads = 0;                      /* only the load begun last may show its answer */
   const holds = new Set(), listeners = new Set();
 
   function set(change){ state = {...state, ...change}; listeners.forEach(listener => listener()); }
@@ -60,10 +61,10 @@ function createCombosStore({ask, say}){
   }
   async function load(dropped, now){
     if (state.saving || (holds.size && !now)){ owed = owed || !!holds.size; return false; }
-    const before = sent;
+    const before = sent, turn = ++loads;
     const {data, problem} = await read().catch(() => ({problem: COMBO_LOAD_ERROR}));
     if (holds.size && !now) owed = true;
-    if (before !== sent || (holds.size && !now)) return false;
+    if (turn !== loads || before !== sent || (holds.size && !now)) return false;
     if (problem) set({loadError: problem});
     else if (state.loadError || JSON.stringify(data) !== JSON.stringify(state.data)) take(data, dropped);
     return !problem;

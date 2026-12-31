@@ -23,6 +23,7 @@ function dashboard() {
     fetch() {requests++; return Promise.resolve({json: () => Promise.resolve({ok: true, amount: 28})});},
     showToast() {},
   });
+  vm.runInContext(readFileSync(join(__dirname, '../web/static/js/dashboard-format.js'), 'utf8'), context);
   vm.runInContext(source, context);
   const stats = {active: true, stats_start_ts: 1790841600, first_event_ts: 0,
     alltime_uptime_complete: true, uptime_session_s: 7200, uptime_24h_s: null,
@@ -46,14 +47,14 @@ test('pause greys values, shows inactive label and disables manual additions; re
   assert.equal(d.elements['gs-inactive'].hidden, false);
   assert.equal(d.elements['card-gem-stats'].classList.contains('gs-paused'), true);
   assert.equal(d.elements['gs-add'].disabled, true);
-  d.context.manualAddGem('gem');
+  d.context.manualAddGem();
   assert.equal(d.requests(), 0);
   assert.match(d.elements['gs-content'].innerHTML, />28</);
   d.update({active: true});
   assert.equal(d.elements['gs-inactive'].hidden, true);
   assert.equal(d.elements['card-gem-stats'].classList.contains('gs-paused'), false);
   assert.equal(d.elements['gs-add'].disabled, false);
-  d.context.manualAddGem('gem');
+  d.context.manualAddGem();
   assert.equal(d.requests(), 1);
 });
 
@@ -74,9 +75,9 @@ test('both modes render correct average and uptime-only changes refresh immediat
   assert.match(d.elements['gs-content'].innerHTML, />7</);
   d.context.toggleGsAvgMode();
   d.update({gem_avg_per_hour_uptime_alltime: 19.5});
-  assert.match(d.elements['gs-content'].innerHTML, />19,5</);
+  assert.match(d.elements['gs-content'].innerHTML, />19.5</);
   d.context.toggleGsAvgMode();
-  assert.doesNotMatch(d.elements['gs-content'].innerHTML, />19,5</);
+  assert.doesNotMatch(d.elements['gs-content'].innerHTML, />19.5</);
 });
 
 test('legacy uptime is unavailable rather than a misleading exact value or endless countdown', () => {
@@ -95,4 +96,17 @@ test('paused styling and accessible inactive status exist in the shipped dashboa
   const html = readFileSync(join(__dirname, '../web/templates/index.html'), 'utf8');
   assert.match(css, /\.gs-paused \.gs-table\{[^}]*opacity:\.5;[^}]*grayscale\(1\)/);
   assert.match(html, /id="gs-inactive"[^>]*role="status"[^>]*>Freebies inactive</);
+});
+
+test('the reset is apart from the add button and asks first; every number is written the English way', () => {
+  const html = readFileSync(join(__dirname, '../web/templates/index.html'), 'utf8'), d = dashboard();
+  const card = html.slice(html.indexOf('id="card-gem-stats"'), html.indexOf('id="gs-help"'));
+  assert.ok(card.indexOf('id="gs-add"') < card.indexOf('<details'));
+  assert.ok(card.indexOf('<details') < card.indexOf('resetGemStats()'));          // under its own fold
+  let asked = 0;
+  d.context.confirm = () => { asked++; return false; };
+  d.context.resetGemStats();
+  assert.deepEqual([asked, d.requests()], [1, 0]);
+  d.update({gem_alltime: 12345});
+  assert.match(d.elements['gs-content'].innerHTML, />12,345</);
 });

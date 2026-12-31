@@ -243,12 +243,6 @@ def api_screenshot():
 _log_filters = []
 _log_filters_lock = threading.Lock()
 
-# ============ GEM STATS VISIBILITY SYNC ============
-
-_gs_visibility = {"gem": True, "actions": True}
-_gs_visibility_lock = threading.Lock()
-
-
 # ============ SOCKETIO EVENTS ============
 
 @socketio.on("connect")
@@ -262,8 +256,6 @@ def on_connect():
         socketio.emit("bot_state", {"started": False}, to=request.sid)
     with _log_filters_lock:
         socketio.emit("log_filters_sync", _log_filters, to=request.sid)
-    with _gs_visibility_lock:
-        socketio.emit("gs_visibility_sync", _gs_visibility, to=request.sid)
 
 
 @socketio.on("command")
@@ -287,18 +279,6 @@ def on_log_filters_update(data):
     with _log_filters_lock:
         _log_filters = data
     socketio.emit("log_filters_sync", data)
-
-
-@socketio.on("gs_visibility_update")
-def on_gs_visibility_update(data):
-    global _gs_visibility
-    if not check_socketio_access():
-        return
-    if not isinstance(data, dict):
-        return
-    with _gs_visibility_lock:
-        _gs_visibility = data
-    socketio.emit("gs_visibility_sync", data)
 
 
 # ============ PERIODIC STATE PUSH ============

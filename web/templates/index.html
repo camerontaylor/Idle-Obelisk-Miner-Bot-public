@@ -18,7 +18,7 @@
 <!-- HEADER: run state, level and floor; what runs now and next, or when a pause ends -->
 <header class="topbar">
   <div class="run-state" id="run-state" data-state="offline" role="status">
-    <span class="run-dot" id="status-dot"></span><span id="run-state-text">Connecting&#x2026;</span>
+    <span class="run-dot"></span><span id="run-state-text">Connecting&#x2026;</span>
   </div>
   <div class="top-chips">
     <span class="chip" title="Detected in-game level">Lv <b id="top-level">&#x2014;</b></span>
@@ -148,20 +148,8 @@
 <!-- ============ WORKFLOWS ============ -->
 <section class="view view-workflows" data-view="workflows">
 
-  <!-- ONE LIST: triggered workflows and Stars; on-demand rows fold below -->
-  <div class="card" id="card-wf">
-    <div class="card-hdr static">
-      <div class="card-title">Workflows</div>
-      <button class="btn" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
-    </div>
-    <div class="card-body" id="body-wf">
-      <div id="wf-rows"></div>
-      <details class="wf-demand" id="wf-demand" hidden>
-        <summary><span id="wf-demand-count">On demand</span><span class="card-toggle" id="tog-wf-demand"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
-        <div class="wf-demand-rows" id="wf-demand-rows"></div>
-      </details>
-    </div>
-  </div>
+  <!-- What runs by itself and on demand (dashboard-workflows-view.js) -->
+  <div id="workflows-page" data-needs="combos"></div>
 
 </section>
 
@@ -170,50 +158,45 @@
 
   <!-- MORNING REPORT: last N hours from the bot's own logs and files (features/report.py) -->
   <div class="card" id="card-report">
-    <div class="card-hdr" onclick="toggleCard('report')">
-      <div class="card-title">Morning report <span class="why-sub">the last hours, read-only</span></div>
-      <span class="card-toggle" id="tog-report"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </div>
-    <div class="card-body" id="body-report">
-      <div class="report-bar">
-        <label>Last <select id="report-hours">
+    <div class="card-hdr static">
+      <h2 class="card-title">Morning report</h2>
+      <div class="card-hdr-controls">
+        <select class="field" id="report-hours" aria-label="How far back">
           <option value="4">4 h</option><option value="8">8 h</option>
           <option value="12" selected>12 h</option><option value="24">24 h</option>
-          <option value="72">72 h</option></select></label>
-        <button class="btn" id="report-refresh" type="button">Refresh</button>
+          <option value="72">72 h</option></select>
+        <button class="icon-btn" id="report-refresh" type="button" aria-label="Refresh the report"><svg class="i" aria-hidden="true"><use href="#i-refresh-cw"/></svg></button>
       </div>
-      <div id="report-panel" class="why-panel">loading&#x2026;</div>
     </div>
+    <div id="report-panel">Loading&#x2026;</div>
   </div>
 
-<!-- GEM STATISTICS -->
-<div class="card" id="card-gem-stats">
-  <div class="card-hdr">
-    <button class="card-title card-hdr-toggle" type="button" onclick="toggleCard('gem-stats')" title="Show/hide Statistics">
-      <span>Statistics</span>
-      <span class="card-toggle" id="tog-gem-stats" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-    </button>
-    <div class="card-hdr-controls">
-      <div class="gs-vis-toggles" id="gs-vis-toggles">
-        <button class="gs-vis-btn on" id="gs-vis-gem" type="button" onclick="toggleGsVisibility('gem')" title="Show/hide Gem section">Gem</button>
-        <button class="gs-vis-btn on" id="gs-vis-actions" type="button" onclick="toggleGsVisibility('actions')" title="Show/hide action buttons"><span class="gs-vis-full">Actions</span><span class="gs-vis-short">Act.</span></button>
-      </div>
-      <button class="gs-info-btn" id="gs-info-btn" type="button" onclick="showGemStatsHelp(event)" title="Click to view statistics guide" aria-label="Statistics guide"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button>
+  <!-- FREEBIE GEMS (dashboard-gem-stats.js) -->
+  <div class="card" id="card-gem-stats">
+    <div class="card-hdr static">
+      <h2 class="card-title">Freebie gems</h2>
+      <button class="icon-btn" type="button" onclick="openSheet(document.getElementById('gs-help'))" aria-label="About these numbers"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button>
     </div>
-  </div>
-  <div class="card-body" id="body-gem-stats">
-    <div class="card-note">Gem totals are calculated from claim taps and configured amounts; in-game rewards are not verified.</div>
     <div id="gs-inactive" class="gs-inactive" role="status" hidden>Freebies inactive</div>
     <div id="gs-legacy" class="gs-legacy" hidden>Historical All-Time uptime is unavailable. Gem totals are preserved; reset statistics to start complete uptime tracking.</div>
-    <div id="gs-content" class="gs-container">
-      <div class="scr-placeholder">Waiting for data&#x2026;</div>
-    </div>
-    <div class="gs-action-row">
-      <button id="gs-add" class="btn quiet" onclick="manualAddGem('gem')" title="Add one Freebie-Gem claim to statistics (no cooldown)">+ add freebie-gem &#x1F48E;</button>
-      <button class="btn danger" onclick="resetGemStats()">Reset all Statistics</button>
-    </div>
+    <div id="gs-content"><div class="scr-placeholder">Waiting for data&#x2026;</div></div>
+    <button id="gs-add" class="btn" type="button" onclick="manualAddGem()" title="Count one claim you made yourself in the game">Add a claim of mine</button>
+    <details class="wf-demand"><summary><span>Start over</span><span class="card-toggle"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
+      <p class="hint">Clears every total, the last 24 hours and 7 days, and the running times. This cannot be undone.</p>
+      <button class="btn danger" type="button" onclick="resetGemStats()">Reset statistics</button>
+    </details>
   </div>
-</div>
+  <dialog class="sheet" id="gs-help" aria-labelledby="gs-help-title">
+    <h2 id="gs-help-title">About these numbers</h2>
+    <div class="sheet-body">
+      <p>The totals count the claims the bot made, times the gems per claim in Settings. The game is not asked what it paid.</p>
+      <p><b>On</b> is how long the Freebies workflow was on, out of the whole time after the slash. Time spent switched off or offline does not count.</p>
+      <p><b>Per hour</b> divides by the whole time. Tap it to divide by the time the workflow was on instead.</p>
+      <p><b>Session</b> began with the last start of the bot or a reset. The last 24 hours and 7 days appear once the statistics are that old; an average needs an hour.</p>
+      <p><b>Add a claim of mine</b> counts one claim you made yourself. It does not change when the bot claims next.</p>
+    </div>
+    <div class="sheet-foot"><button type="button" class="btn quiet" data-sheet-close>Close</button></div>
+  </dialog>
 
 </section>
 
@@ -232,18 +215,11 @@
   <div id="res-groups"></div>
 </section>
 
-<!-- ============ SETTINGS ============ -->
+<!-- ============ SETTINGS (dashboard-settings.js) ============ -->
 <section class="view view-settings" data-view="settings">
-<div class="card" id="card-config">
-  <div class="card-body" id="body-config">
-    <div class="tab-bar">
-      <div class="tab-btn active" data-tab="settings" onclick="showView('settings')">Settings</div>
-      <div class="tab-btn" data-tab="workflows" onclick="showView('editor')">Workflow editor</div>
-    </div>
-
-    <div class="tab-content active" id="tab-settings">
+  <div class="card" id="card-config">
       <input type="search" id="cfg-search" class="cfg-search" placeholder="Search settings&#x2026;" autocomplete="off" aria-label="Search settings" oninput="filterSettings(this.value)">
-      <div class="card-note"><span class="cfg-badge live">live</span> settings apply without a restart once you press <b>Save</b>. Everything else is saved to <code>user_settings.json</code> and needs a bot restart.</div>
+      <div class="card-note">A change applies when you press Save. What is marked <span class="cfg-badge">needs a restart</span> applies after a bot restart.</div>
       <div id="cfg-container"></div>
       <div class="save-bar" id="cfg-save-bar">
         <button class="btn primary" id="cfg-save" type="button" onclick="saveSettings()">Save settings</button>
@@ -254,52 +230,60 @@
         <span id="cfg-restart-text"></span>
         <button class="btn primary" type="button" onclick="restartBot()">Restart bot</button>
       </div>
-    </div>
+  </div>
+</section>
 
-    <div class="tab-content" id="tab-workflows">
+<!-- ============ WORKFLOW EDITOR ============ -->
+<section class="view view-editor" data-view="editor">
+  <div class="card" id="card-editor">
       <div id="wfe-container"><div class="scr-placeholder">Loading workflows&#x2026;</div></div>
       <div class="save-bar">
         <button class="btn primary" type="button" onclick="saveWorkflows()">Save workflows</button>
         <button class="btn quiet" type="button" onclick="cmd('reload_cfg')" title="Apply saved workflow definitions once the running workflow has finished">Reload</button>
       </div>
       <div class="card-note">
-        Saves to <code>user_workflows.json</code>. Use Reload to apply after the running workflow finishes.
+        Save keeps your changes; Reload uses them once the running workflow has finished.
         <span id="workflow-reload-status" role="status"></span>
-        Templates for <b>click_template</b> are picked from <code>./images/workflows/</code>.
       </div>
-    </div>
-
   </div>
+</section>
+
+<!-- ============ MORE: a few resources and the way to the rest ============ -->
+<section class="view view-more" data-view="more">
+<div class="card links">
+  <div class="res-grid" id="more-resources"></div>
+  <a class="row" href="#resources"><span class="row-main"><span class="row-name">All resources</span><span class="row-sub">Bombs, chests, veins, ores, bars and stars</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+</div>
+<div class="card links">
+  <a class="row" href="#notices"><span class="row-main"><span class="row-name">Notices</span><span class="row-sub" id="more-notices">None unread</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+  <a class="row" href="#settings"><span class="row-main"><span class="row-name">Settings</span><span class="row-sub">Find any setting by its name</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+  <a class="row" href="#editor"><span class="row-main"><span class="row-name">Workflow editor</span><span class="row-sub">Steps, triggers and conditions</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+</div>
+<div class="card links">
+  <a class="row" href="#diagnostics"><span class="row-main"><span class="row-name">Diagnostics</span><span class="row-sub">Status, game screen, last decision, watchers, incidents</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+  <button class="row" type="button" onclick="restartBot()"><span class="row-main"><span class="row-name">Restart bot</span><span class="row-sub" id="more-restart">The game keeps running</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></button>
 </div>
 </section>
 
-<!-- ============ MORE: statistics, notices and diagnostics ============ -->
-<section class="view view-more" data-view="more">
-
-<!-- LINKS to the views without a place in the bar -->
-<div class="card links">
-  <a class="row" href="#resources"><span class="row-main"><span class="row-name">Resources</span><span class="row-sub">Gold, bombs, veins, ores and bars</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
-  <a class="row" href="#settings"><span class="row-main"><span class="row-name">Settings</span><span class="row-sub">Search, tuning and everything advanced</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
-  <a class="row" href="#editor"><span class="row-main"><span class="row-name">Workflow editor</span><span class="row-sub">Steps, triggers and conditions</span></span><span class="row-end"><svg class="i" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
-</div>
-
-<!-- NOTICES INBOX -->
+<!-- ============ NOTICES: pictures of what the game said (dashboard-notices.js) ============ -->
+<section class="view view-notices" data-view="notices">
 <div class="card" id="card-notices">
-  <div class="card-hdr" onclick="toggleCard('notices')">
-    <div class="card-title">Notices <span id="notices-count" class="notice-count">0</span></div>
-    <span class="card-toggle" id="tog-notices"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
+  <div class="card-hdr static">
+    <h2 class="card-title">Notices <span id="notices-count" class="notice-count">0</span></h2>
+    <button class="btn quiet" id="notices-test" type="button">Test detection</button>
   </div>
-  <div class="card-body" id="body-notices">
-    <div class="notice-toolbar"><span id="notices-status" role="status">Waiting for status</span><button class="btn" id="notices-test" type="button">Test detection</button></div>
-    <div id="notices-error" role="alert" hidden></div>
-    <div id="notices-test-result" role="status"></div>
-    <p class="notice-help">Saved before tapping. Images stay here until acknowledged.</p>
-    <div id="notices-list"></div>
-    <div id="notices-empty" class="scr-placeholder">No unread notices</div>
-    <button class="btn" id="notices-more" type="button" hidden>Show more</button>
-  </div>
+  <p class="hint" id="notices-status" role="status">Waiting for status</p>
+  <div id="notices-error" role="alert" hidden></div>
+  <p class="hint" id="notices-test-result" role="status"></p>
+  <div id="notices-list"></div>
+  <div id="notices-empty" class="scr-placeholder">No unread notices. The bot saves a picture of each game notice before it dismisses it.</div>
+  <button class="btn" id="notices-more" type="button" hidden>Show more</button>
 </div>
-<dialog id="notice-preview"><button class="btn" id="notice-preview-close" type="button">Close</button><img id="notice-preview-image" alt="Saved game notice"></dialog>
+<dialog class="sheet" id="notice-preview" aria-label="Saved game notice"><img id="notice-preview-image" alt="Saved game notice"><div class="sheet-foot"><button class="btn quiet" id="notice-preview-close" type="button">Close</button></div></dialog>
+</section>
+
+<!-- ============ DIAGNOSTICS ============ -->
+<section class="view view-diagnostics" data-view="diagnostics">
 
   <!-- STATUS -->
   <div class="card" id="card-status">
@@ -307,8 +291,8 @@
     <div class="card-body">
     <div class="status-grid">
       <div class="stat" data-tip><div class="stat-label">Game</div><div class="stat-value" id="s-game">&#x2014;</div><div class="stat-sub" id="s-action-lock"></div></div>
-      <div class="stat" data-tip title="Detected in-game level (images/level/digit_*_tpl.png)"><div class="stat-label">Level</div><div class="stat-value" id="s-level-val">&#x2014;</div><div class="stat-sub" id="s-level-next"></div></div>
-      <div class="stat" data-tip id="s-floor" title="Tracked floor: Floor Select reads, floor taps, prestiges, and a colour match of the mine between them (features/detect_floor.py)"><div class="stat-label">Floor</div><div class="stat-value" id="s-floor-val">&#x2014;</div><div class="stat-sub" id="s-floor-next"></div></div>
+      <div class="stat" data-tip title="The level read from the mine"><div class="stat-label">Level</div><div class="stat-value" id="s-level-val">&#x2014;</div><div class="stat-sub" id="s-level-next"></div></div>
+      <div class="stat" data-tip id="s-floor" title="Tracked floor: Floor Select reads, floor taps, prestiges, and a colour match of the mine between them"><div class="stat-label">Floor</div><div class="stat-value" id="s-floor-val">&#x2014;</div><div class="stat-sub" id="s-floor-next"></div></div>
       <div class="stat" data-tip id="s-emulator"><div class="stat-label">Emulator</div><div class="stat-value" id="s-emulator-val">&#x2014;</div><div class="stat-sub" id="s-emulator-next"></div></div>
     </div></div>
   </div>
@@ -328,7 +312,7 @@
         <div class="scr-placeholder" id="scr-placeholder">Tick the box to view the latest screenshot</div>
         <img class="scr-img" id="scr-image" style="display:none" onclick="refreshScreenshot()" title="Tap to refresh" alt="Latest game screenshot">
       </div>
-      <div class="card-note">Newest matching .png from <code>./temp/</code>; no new capture is taken. Configure in Settings &rarr; screenshot_viewer.</div>
+      <div class="card-note">The newest screenshot the bot took; none is taken for this page. Which files count is in Settings, Game screen card.</div>
     </div>
   </div>
 
@@ -346,22 +330,23 @@
   <!-- WATCHERS: diagnostics for the shared frame loop's watch list -->
   <div class="card" id="card-watchers">
     <div class="card-hdr" onclick="toggleCard('watchers')">
-      <div class="card-title">Watchers <span class="why-sub">frame loop checks</span></div>
+      <div class="card-title">Watchers <span class="why-sub">what the bot looks for</span></div>
       <span class="card-toggle" id="tog-watchers"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
     </div>
     <div class="card-body collapsed" id="body-watchers">
       <div id="watcher-rows"><div class="scr-placeholder">Waiting for the frame loop&#x2026;</div></div>
-      <div class="card-note">Checks run on the shared frame loop (features/watch_list.py); cost is time spent in the check.</div>
+      <div class="card-note">Checks on the pictures of the mine the bot takes all the time. Cost is the time one check takes.</div>
     </div>
   </div>
 
 <!-- INCIDENT VIEWER (experiment) -->
 <div class="card" id="card-incidents">
   <div class="card-hdr" onclick="toggleCard('incidents')">
-    <div class="card-title">Incident viewer</div>
+    <div class="card-title">Incidents</div>
     <span class="card-toggle" id="tog-incidents"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
   </div>
   <div class="card-body collapsed" id="body-incidents">
+    <button class="btn" id="btn-incident" type="button" onclick="saveIncident()">Save incident now</button>
     <div class="inc-toolbar">
       <select id="inc-select" aria-label="Incident bundle"><option value="">Loading...</option></select>
       <button class="btn" id="inc-refresh" type="button">Refresh</button>
@@ -380,7 +365,7 @@
         <div id="inc-log" aria-label="Log lines near the current frame"></div>
       </div>
     </div>
-    <div class="card-note">Bundles from <code>./temp/incidents/</code>. Red markers are bot inputs, fading over 1 s.</div>
+    <div class="card-note">What the bot saw and tapped before something went wrong. Red marks are its taps; they fade over 1 s.</div>
   </div>
 </div>
 
@@ -391,7 +376,7 @@
     <span class="card-toggle" id="tog-inspector"><svg class="i" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
   </div>
   <div class="card-body collapsed" id="body-inspector">
-    <div style="display:grid;gap:6px">
+    <div class="insp-form">
       <label for="insp-template">Template (images/)</label>
       <input id="insp-template" list="insp-template-list" placeholder="e.g. workflows/close.png" autocomplete="off">
       <datalist id="insp-template-list"></datalist>
@@ -402,37 +387,27 @@
       <label for="insp-source">Image</label>
       <select id="insp-source"><option value="cache">Last screenshot the bot captured</option><option value="upload">Upload a PNG</option></select>
       <input id="insp-file" type="file" accept="image/png" style="display:none">
-      <button class="btn" id="insp-run" type="button">Run (no device capture)</button>
+      <button class="btn" id="insp-run" type="button">Run</button>
     </div>
     <div id="insp-result" role="status" class="card-note"></div>
     <img class="scr-img" id="insp-image" alt="Annotated match" style="display:none">
-    <div class="card-note">Runs on the cached screenshot or an upload; it never captures a new frame. Blue = ROI, green/red = best match (found / below threshold), yellow = second candidate.</div>
+    <div class="card-note">Looks for a template picture in the last screenshot or in one you upload; it takes no new one. Blue = ROI, green/red = best match (found / below threshold), yellow = second candidate.</div>
   </div>
 </div>
-
-  <!-- BOT PROCESS -->
-  <div class="card" id="card-process">
-    <div class="card-hdr static"><div class="card-title">Bot process</div></div>
-    <div class="card-body">
-      <div class="btn-row">
-        <button class="btn danger" id="btn-restart" type="button" onclick="restartBot()" title="Restart the bot process (applies saved settings)">Restart bot</button>
-        <button class="btn quiet" id="btn-incident" type="button" onclick="saveIncident()" title="Save an incident bundle (last frames, inputs, log, state) to temp/incidents/">Save incident</button>
-      </div>
-      <div class="card-note">A restart applies saved settings that are not live. The game keeps running.</div>
-    </div>
-  </div>
 
 </section>
 
 <!-- BESIDE THE VIEW on wide screens: what the bot did, and the log. On a phone the log is a view. -->
 <aside class="side" aria-label="What the bot did">
-<div class="card side-events"><div class="card-hdr static"><h2 class="card-title">What it did</h2></div><div id="side-events"></div></div>
+<div class="card side-events"><div class="card-hdr static"><h2 class="card-title">What it did</h2><button class="btn quiet" type="button" onclick="showRawLog(true)">Raw log</button></div><p class="hint">The latest result of each workflow, newest first.</p><div id="side-events"></div></div>
 <!-- ============ LOG ============ -->
 <section class="view view-log" data-view="log">
   <div class="card" id="card-log">
     <div class="card-hdr static">
-      <div class="card-title">Log</div>
+      <h2 class="card-title">Raw log</h2>
+      <button class="btn quiet" type="button" onclick="showRawLog(false)">What it did</button>
     </div>
+    <div id="log-filters"></div>
     <div class="card-body" id="body-log">
       <div id="log-panel"></div>
     </div>
@@ -467,6 +442,8 @@
 <script src="/static/js/dashboard-combos-view.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-now-store.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-now-view.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflows-store.js?v={{ v }}"></script>
+<script src="/static/js/dashboard-workflows-view.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-core.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-tpl.js?v={{ v }}"></script>
 <script src="/static/js/dashboard-workflow-editor-if.js?v={{ v }}"></script>
