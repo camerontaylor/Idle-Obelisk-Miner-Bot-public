@@ -1409,7 +1409,7 @@ class PurchasePriorityTest(unittest.TestCase):
     requirements are not purchased before earlier ones. Ie. Don't spend the
     gems on plat 9 before world 3." """
 
-    MON = make_cfg(name="monument", page="construct_monuments",
+    MON = make_cfg(name="monument", label="World 3 Monument", page="construct_monuments",
                    costs=["Valley veins", "Jungle veins", "Volcano veins", "gems"])
     UPG = make_cfg(name="Fuel", page="upgrades", row="w2_fuel_save_chance", level=13, costs=["Infernite"])
     PLAT = make_cfg(name="plat 9", page="construct_platinize",
@@ -1449,7 +1449,7 @@ class PurchasePriorityTest(unittest.TestCase):
     def test_gems_stay_with_the_earlier_monument(self):
         self.balances["gems"] = 5000.0                    # Platinize 9 affordable, the monument not
         held = targets.purchase_held(self.cfg)
-        self.assertIn("held for monument (gems", held)
+        self.assertIn("held for World 3 Monument (gems", held)
         self.balances["gems"] = 12000.0                   # enough for both
         self.assertEqual(targets.purchase_held(self.cfg), "")
         self.balances["Valley veins"] = 1.2e6             # Valley veins shared too: 1.2e6 - 850e3 < 750e3
@@ -1478,7 +1478,7 @@ class PurchasePriorityTest(unittest.TestCase):
                 mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_close_page"):
             result, out, bought = targets.check_page(None, lambda *a: taps.append(a), lambda s: None,
                                                      lambda m: None, cfg)
-        self.assertIn("held for monument", result)
+        self.assertIn("held for World 3 Monument", result)
         self.assertFalse(bought)
         self.assertEqual(taps, [])
 

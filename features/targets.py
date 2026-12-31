@@ -1144,9 +1144,9 @@ def purchase_held(cfg):
             other = theirs[res]
             have = game_data.balance(res, max_age_s=max_age)
             if need is None or other is None or have is None:
-                return f"held for {other_cfg['name']} ({res}: an amount is not known)"
+                return f"held for {other_cfg['label']} ({res}: an amount is not known)"
             if have - need < other:
-                return (f"held for {other_cfg['name']} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
+                return (f"held for {other_cfg['label']} ({res}: {_fmt_amount(have)} - {_fmt_amount(need)} "
                         f"would leave less than its {_fmt_amount(other)})")
     return ""
 

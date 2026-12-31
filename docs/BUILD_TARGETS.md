@@ -129,7 +129,7 @@ In the answer, `status` is `active`, `waiting`, `queued`, `collected`, `done`
 or `off`, and `costs` holds `have` / `need` of the next level (`null` = not
 read yet). When `have` is `null` because a purchase, a prestige or a failed
 scan made the reading unreliable, `last` and `age_s` give that reading and its age in
-seconds; they are for display, no decision uses them. The game draws a long amount into the percentage after it
+seconds; they are for display, no decision uses them. `icon` names a file in `web/static/images/game/`. The game draws a long amount into the percentage after it
 ("5.500e15" and "(0.89%)" share a digit), and the page read then leaves that cost
 empty: give it with `needs`, in the order of the row's costs. A given amount fills
 only what the read leaves empty and goes with the purchase; `null` leaves one
@@ -163,7 +163,7 @@ known titles. Replace it by a real crop once the row has been seen.
 | `config/build_targets.py` | The list: fields, validation, file, changes |
 | `features/target_queue.py` | Order, turns, who waits for whom, `/api/targets` data |
 | `features/targets.py` | The work in game: hold, farm, read the page, buy |
-| `web/targets_api.py`, `web/static/js/dashboard-targets.js` | API and Targets view |
+| `web/targets_api.py`, `web/static/js/dashboard-targets-store.js`, `dashboard-targets-view.js` | API and Targets view |
 | `temp/targets.json` | Progress: a level per upgrade id. `targets.before_upgrade_ids.json` beside it is the file as it was before 2026-12-23 |
 
 Costs and research per upgrade: [UPGRADE_TARGETS.md](UPGRADE_TARGETS.md),
