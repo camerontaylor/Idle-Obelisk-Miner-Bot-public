@@ -1,8 +1,8 @@
 # Change notes, one file per change
 
 Since 2026-12-31 every change adds one file here instead of an entry at the
-top of [../CHANGELOG.md](../CHANGELOG.md). That file is the history up to that
-day and gets no new entries.
+top of [../CHANGELOG.md](../CHANGELOG.md). That file is the index of the history up
+to that day ([../changelog/](../changelog/), one file per month) and gets no new entries.
 
 **Why.** Every PR used to add its entry at the same place, under the same date
 heading, so each merge into `main` made every other open PR conflict. A
@@ -27,4 +27,4 @@ and 48 such update merges. A file of its own cannot conflict.
 ## Reading
 
 Newest first: `ls -r docs/changelog.d/*.md | head`. One day:
-`cat docs/changelog.d/2026-12-31-*.md`. A word: `rg -l word docs/changelog.d docs/CHANGELOG.md`.
+`cat docs/changelog.d/2026-12-31-*.md`. A word: `rg -l word docs/changelog.d docs/changelog`.
