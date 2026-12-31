@@ -1216,6 +1216,17 @@ def _last_read(out_dir=None):
         return None
 
 
+def _cards_are_whole(read) -> bool:
+    """May this earlier read's cards stand in for a missed one? Only a clean
+    card read, or one completed from a clean one, has `cards_read_at`. Reads
+    from before that key (2026-12-30) say it in `failed`."""
+    if not read or not read.get("cards") or not read.get("cards_named_by_art"):
+        return False
+    if "cards_read_at" in read:
+        return bool(read["cards_read_at"])
+    return not any(str(f).startswith(("card ", "cards:", "aborted")) for f in read.get("failed") or [])
+
+
 def _settle_cards(data, previous, log=lambda m: None):
     """Decide which card levels this read stands on (owner 2026-12-30: "the
     read of basic stats should still update even when reading cards errors.
@@ -1233,17 +1244,17 @@ def _settle_cards(data, previous, log=lambda m: None):
     out until its template is cut, and a search in that time understates the
     build (the 16th card halved the depth tail on 2026-12-28). `card_failed`
     is the only sign of that. With no earlier cards at all the failures go to
-    `failed` as before: there is nothing to stand on."""
+    `failed` as before: there is nothing to stand on. An earlier read whose
+    own cards were incomplete counts as none."""
     failed = data.get("card_failed") or []
     if not failed:
         data["cards_read_at"] = data.get("read_at")
         return
-    last = (previous or {}).get("cards") if (previous or {}).get("cards_named_by_art") else None
-    if not last:
+    if not _cards_are_whole(previous):
         data["failed"] += failed
         data["card_failed"] = []
         return
-    kept = dict(last)
+    kept = dict(previous["cards"])
     kept.update(data.get("cards") or {})
     data["cards"] = kept
     data["cards_read_at"] = previous.get("cards_read_at") or previous.get("read_at")

@@ -928,6 +928,20 @@ class FlowTests(unittest.TestCase):
         self.assertEqual((data["failed"], data["card_failed"], data["complete"]), (partial[1], [], False))
         self.assertEqual((data["cards"], data["cards_read_at"]), ({"dirt1": 3}, None))
 
+    def test_an_incomplete_card_read_never_stands_in_for_a_later_one(self):
+        # review, PR #294: the second partial read passed the first one's cards off as whole
+        for n in (0, 1):
+            partial = ({"dirt1": 3}, [f"card {n + 2}: not identified"])
+            with mock.patch.object(arch, "read_cards", return_value=partial):
+                data = arch.read_all(*self.io(FakeGame()), now=3600 * n, out_dir=self.out)["data"]
+            self.assertEqual((data["failed"], data["card_failed"], data["cards_read_at"], data["complete"]),
+                             (partial[1], [], None, False))
+        # a read from before `cards_read_at` tells it in `failed`
+        old = {"cards": {"dirt1": 3}, "cards_named_by_art": True}
+        self.assertTrue(arch._cards_are_whole({**old, "failed": ["upgrade row 3 not read"]}))
+        self.assertFalse(arch._cards_are_whole({**old, "failed": ["card 18: not identified"]}))
+        self.assertFalse(arch._cards_are_whole(None))
+
     def test_close_popup_taps_its_icon_and_reports_one_that_stays(self):
         game = FakeGame(popup_left_open=True)
         game.page = "popup"
