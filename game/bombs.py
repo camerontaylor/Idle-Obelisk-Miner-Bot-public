@@ -7,8 +7,8 @@ features/floors.py: those are screen facts, not game facts.
 
 BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "founders", "veinmorph")
 
-# Bombs whose charge count the panel shows and the bot reads. Founders is a
-# free lootbug reward with no count, so rules never stock-guard it.
+# Bombs whose charge count the panel shows and the bot reads. Founders has a
+# count too (only the bomb rotation reads it), but rules never stock-guard it.
 STOCKED_BOMBS = ("exp", "plenty", "transmuter", "mega", "infinity", "veinmorph")
 
 BOMB_NAMES = {

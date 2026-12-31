@@ -186,6 +186,44 @@ def read_int(img_bgr, roi, font="hud"):
     return int(text) if text and text.isdigit() else None
 
 
+_cut_cache = {}
+
+
+def _cut_templates(yellow):
+    """The cnt templates without their top row, trimmed to the ink left (a "7"
+    loses its bar and gets narrower), as _glyphs trims a glyph."""
+    if yellow not in _cut_cache:
+        def cut(tpl):
+            rest = tpl[1:]
+            rows, cols = np.where(rest.any(axis=1))[0], np.where(rest.any(axis=0))[0]
+            return rest[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+        _cut_cache[yellow] = {ch: [cut(t) for t in v] for ch, v in _templates("cnt", yellow).items()}
+    return _cut_cache[yellow]
+
+
+def read_int_cut_top(img_bgr, roi, min_score=0.8, min_margin=0.02):
+    """A bomb charge count whose top pixel row is covered by the bomb's art
+    (the Founders coin joins two digits there, so read_int never reads it).
+    roi starts one row below the digits' top. Without that row a 3 and a 5 can
+    score within 0.01 of each other: a digit that does not win by min_margin
+    makes the whole read None, never a guess."""
+    if img_bgr is None or img_bgr.ndim != 3:
+        return None
+    x1, y1, x2, y2 = (int(v) for v in roi)
+    area = img_bgr[max(0, y1):y2, max(0, x1):x2]
+    if area.size == 0:
+        return None
+    lo, hi = _FONTS["cnt"]
+    tpls = _cut_templates(_mostly_yellow(area))
+    text = ""
+    for glyph in _glyphs(_ink(area, "cnt"), lo - 1, hi - 1, band=True):
+        ranked = sorted(((_classify(glyph, {ch: v})[1], ch) for ch, v in tpls.items()), reverse=True)
+        if ranked[0][0] < min_score or ranked[0][0] - ranked[1][0] < min_margin:
+            return None
+        text += ranked[0][1]
+    return int(text) if text.isdigit() else None
+
+
 def read_fraction(img_bgr, roi, font="hud"):
     """(level, max) from a box such as "55/171", or None."""
     text = read_text(img_bgr, roi, font)

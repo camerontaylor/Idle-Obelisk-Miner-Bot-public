@@ -1772,7 +1772,9 @@ are also a different colour now."
   caps (900+) unless fired.
 - Bomb caps (owner 2026-12-04): every bomb has the same cap (1329-1335 on
   2026-12-04) except the Founders bomb, whose count is the number of
-  founders (about 70k; never Fire All it). The rotation's order is built to
+  founders (about 70k on 2026-12-04, 90,922 on 2026-12-31). It is spent and
+  refills like the others (counts from 0 to 90,922 on saved frames); since
+  2026-12-31 (owner) the rotation fires it from 30,000, before that never. The rotation's order is built to
   grow the caps (Battery bomb). It may also be near-best for gems; owner was
   told that with every D20 upgrade unlocked, Cherry -> D20 instead of
   Battery gives slightly more gems, but cap growth is the priority until

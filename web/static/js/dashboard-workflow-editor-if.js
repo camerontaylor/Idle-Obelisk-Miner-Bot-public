@@ -189,7 +189,7 @@ function renderConditionEditor(cond, condPath){
     const prev = !!cond.use_prev_screenshot;
     h += `<div class="wfe-cond-row" title="Reuse the last workflow screenshot (a few seconds old at most) instead of capturing a new one"><label>Use Prev Screenshot</label><select data-cond-field="use_prev_screenshot" data-wfe-default="false"><option value="false"${prev?'':' selected'}>false</option><option value="true"${prev?' selected':''}>true</option></select></div>`;
   } else if(kind === 'bomb_count_gt'){
-    const bombs = ['gem','cherry','battery','d20','basic','chain','exp','mega','infinity'];
+    const bombs = ['gem','cherry','battery','d20','basic','chain','exp','mega','infinity','founders'];
     const bomb = cond.bomb != null ? String(cond.bomb) : '';
     h += `<div class="wfe-cond-row"><label>Bomb</label><select data-cond-field="bomb" data-wfe-default=""><option value=""${bomb===''?' selected':''}>(unset)</option>${bombs.map(b=>`<option value="${b}"${bomb===b?' selected':''}>${b}</option>`).join('')}</select></div>`;
     h += `<div class="wfe-cond-row"><label>Value</label><input type="text" inputmode="decimal" data-cond-field="value" data-ftype="bombvalue" value="${esc(cond.value!=null?cond.value:'')}" placeholder="excess (Bomb Stock setting)"></div>`;

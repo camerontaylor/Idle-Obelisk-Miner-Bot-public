@@ -18,7 +18,7 @@ import time
 
 import config.app_state as state
 
-# Bomb panel order, with the names the game shows. Founders has no charge count.
+# Bomb panel order, with the names the game shows. Founders is not listed.
 BOMBS = (
     ("gem", "Gem Bomb"), ("cherry", "Cherry Bomb"), ("battery", "Battery Bomb"),
     ("d20", "D20 Bomb"), ("veinmorph", "Veinmorpher Bomb"), ("basic", "Basic Bomb"),

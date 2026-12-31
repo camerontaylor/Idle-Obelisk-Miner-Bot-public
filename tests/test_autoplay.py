@@ -1173,6 +1173,20 @@ class BombFireModeTest(unittest.TestCase):
         for bomb in ("chain", "basic"):
             self.assertEqual(conds[bomb].get("value"), "excess", bomb)
 
+    def test_founders_fires_from_30000_charges(self):
+        # Owner 2026-12-31: in the rotation "if it has 30k charges".
+        from config import config_workflows as cw
+        step = next(s for s in cw.WORKFLOWS["bomb_rotation_fire"]["steps"] if s["type"] == "if"
+                    and s["branches"][0]["condition"].get("bomb") == "founders")
+        cond, fire = step["branches"][0]["condition"], step["branches"][0]["steps"]
+        for count, fires in ((None, False), (29999, False), (30000, True), (90922, True)):
+            with mock.patch.object(workflows, "get_screen", return_value=(np.zeros((1600, 900, 3), np.uint8), 0, 0)), \
+                    mock.patch.object(workflows, "_slot_count", return_value=count):
+                self.assertEqual(workflows._eval_condition(cond, {}, True, "false")[0], fires, count)
+        self.assertTrue(fire[0]["verify_selected"])       # else Fire All spends the previous selection
+        self.assertEqual([s["template"] for s in fire],
+                         ["bomb_interface/founders_bomb_tpl", "bomb_interface/fire_all_bomb_tpl"])
+
     def test_mega_and_infinity_are_not_in_the_rotation(self):
         # Owner 2026-12-27: "Please disable mega and infinity on the bomb
         # rotation." A Bombs & drones row can still put them on auto-fire;
@@ -1803,6 +1817,26 @@ class DigitReaderTest(unittest.TestCase):
                     "veinmorph": 2297}
         for name, value in expected.items():
             self.assertEqual(floor_slot._bomb_count(img, name), value, name)
+
+    def test_founders_count_under_its_coin(self):
+        """The coin covers the digits' top row: read_int gave None on every
+        frame (2026-12-31), so a Founders rule could never fire."""
+        panel = np.zeros((1600, 900, 3), np.uint8)
+        for name, value in (("yellow_90922", 90922), ("white_65489", 65489), ("green_64568", 64568),
+                            ("white_28330", 28330), ("white_0", 0),
+                            ("green_46255", None)):     # 3 or 5: refused, not guessed
+            panel[1153:1177, 463:543] = cv2.imread(str(DATA / f"bombs/founders_count_{name}.png"))
+            self.assertEqual(workflows._slot_count(panel, "founders"), value, name)
+
+    def test_cut_top_reader_agrees_with_the_normal_one(self):
+        from core.digit_reader import read_int_cut_top
+        for f in ("metrics/bomb_panel_counts.png", "metrics/bomb_panel_maxed_yellow_1327.png",
+                  "targets/bomb_panel_yellow_cap_3457.png"):
+            img = cv2.imread(str(DATA / f))
+            for name, (cx, cy) in workflows._BOMB_SLOTS.items():
+                value = None if name == "founders" else workflows._slot_count(img, name)
+                if value is not None:
+                    self.assertEqual(read_int_cut_top(img, (cx - 38, cy + 27, cx + 42, cy + 46)), value, (f, name))
 
     def test_maxed_yellow_counts(self):
         """Basic and Chain at the cap (yellow, shaded) read as None before 2026-12-04."""
