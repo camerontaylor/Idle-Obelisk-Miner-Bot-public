@@ -1,8 +1,7 @@
 /* ============================================================
    dashboard-now-view.js — the Now page and "What it did", drawn with Preact
-   Components only draw the stores and call them. The page is
-   empty while another view is open: a target drawn twice would confuse the
-   sheet's way back to its row.
+   Components only draw the stores and call them. The page stays drawn while
+   another view is open: it needs its height when back returns to where it was left.
    ============================================================ */
 const NOW_XP_MS=15000;
 const NOW_EVENTS=6;
@@ -48,8 +47,7 @@ function NowEvents({limit}){
 }
 
 function NowPage(){
-  const {view,bot,xp}=useNow(), {data:combos}=useCombos(), {rows,loaded}=useTargets();
-  if(view!=='now') return null;
+  const {bot,xp}=useNow(), {data:combos}=useCombos(), {rows,loaded}=useTargets();
   const {current,next,open}=nowTargets(rows);
   return html`<div class="now">
     <${NowHero} bot=${bot} combos=${combos} xp=${xp} current=${current} loaded=${loaded} />
@@ -68,8 +66,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
     render(html`<${NowPage} />`,document.getElementById('now-page'));
     render(html`<${NowEvents} limit=${NOW_EVENTS} />`,document.getElementById('side-events'));
     const xp=()=>{if(!document.hidden&&currentView()==='now') nowStore.loadXp();};
-    onViewChange(view=>{nowStore.set({view});xp();});
-    nowStore.set({view:currentView()});
+    onViewChange(xp);
     xp();
     setInterval(xp,NOW_XP_MS);
   });

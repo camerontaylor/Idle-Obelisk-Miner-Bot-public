@@ -5,7 +5,7 @@
    and combo rows have stores of their own. dashboard-now-view.js draws it.
    ============================================================ */
 function createNowStore(){
-  let state={view:'',bot:null,xp:null};
+  let state={bot:null,xp:null};
   const listeners=new Set();
   return {
     get:()=>state,

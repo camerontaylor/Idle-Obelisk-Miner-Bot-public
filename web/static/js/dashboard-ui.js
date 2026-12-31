@@ -45,7 +45,7 @@ function Sheet({title,opener,onClose,children}){
     openSheet(dialog.current);
     return ()=>{
       closeSheet(dialog.current);
-      const back=document.querySelector(opener);
+      const back=[...document.querySelectorAll(opener)].find(el=>el.offsetParent);   /* a row can be on two pages */
       if(back) back.focus({preventScroll:true});
     };
   },[]);
