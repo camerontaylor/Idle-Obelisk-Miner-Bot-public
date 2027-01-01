@@ -107,6 +107,14 @@ AWAY_POPUP_ROI = (250, 450, 700, 600)
 # the field outline is at the old layout. Other event frames score <= 0.29.
 EVENT_OVER_TPL = "workflows/event/event_over_tpl.png"
 EVENT_OVER_ROI = (150, 650, 750, 900)
+# The dialog's message lines are a second template: a reward toast ("+5.0e2%
+# Star SpawnRate", frame 2027-01-01 10:00:08) lands over the title and hides
+# it, so the title alone missed two of the 15:00-16:00 visits on 2027-01-01
+# (15:29 and 15:40) and each clicked 36 times and logged 6 dud warnings. The
+# message matched 1.00 under the toast; other event frames score <= 0.20.
+# ROI y 740-900 covers the old field layout too (70 px higher).
+EVENT_OVER_MSG_TPL = "workflows/event/event_over_msg_tpl.png"
+EVENT_OVER_MSG_ROI = (150, 740, 760, 900)
 EVENT_OVER_LOG_EVERY_S = 600      # one log line per 10 min while the dialog stays
 FLAKE_SPECS = (("blue", catcher.FLAKE), ("gold", catcher.GOLD_FLAKE))
 FLAKE_FIELD = catcher.FLAKE["field"]
@@ -289,10 +297,14 @@ def on_fight_page(img_bgr):
 def event_over(gray):
     """True when the page shows the "The Event Is Over!" dialog: the seasonal
     event has ended, so there is no ore to collect and the dialog panel is not
-    one either (see EVENT_OVER_TPL)."""
+    one either (see EVENT_OVER_TPL). The message lines count as well as the
+    title, because a reward toast can cover the title (EVENT_OVER_MSG_TPL)."""
     if gray is None:
         return False
-    return bool(find_template(gray, EVENT_OVER_TPL, roi=EVENT_OVER_ROI, threshold=0.85).get("found"))
+    for tpl, roi in ((EVENT_OVER_TPL, EVENT_OVER_ROI), (EVENT_OVER_MSG_TPL, EVENT_OVER_MSG_ROI)):
+        if find_template(gray, tpl, roi=roi, threshold=0.85).get("found"):
+            return True
+    return False
 
 
 def _log_over(log):
@@ -829,6 +841,11 @@ def _click_visit(img, win, threshold, max_passes, max_clicks, out_of_time, snowf
           "tally": {}, "page": True, "img": img, "clicks": clicks}
     started = time.time()
     for r in range(max(1, int(max_passes))):
+        if event_over(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+            # the dialog turned up after the arrival frame (a toast had covered
+            # its title, or it was still drawing): stop instead of clicking it
+            _log_over(log)
+            break
         targets = [xy for xy in occupied_slots(img, threshold) if clicks.get(xy, 0) < max_clicks]
         if not targets or out_of_time():
             break

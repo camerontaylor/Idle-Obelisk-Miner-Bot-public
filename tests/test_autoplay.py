@@ -483,6 +483,41 @@ class EventOverDialogTest(unittest.TestCase):
             event_collect.collect(mode="click", snowflakes=False, log=lines.append)
         self.assertEqual(sum("the event is over" in m for m in lines), 1)
 
+    def test_a_reward_toast_over_the_title_still_counts(self):
+        """15:29 and 15:40 on 2027-01-01: the title alone missed twice and each
+        visit clicked the dialog 36 times. The toast sits over the title; the
+        message lines below it are clear."""
+        img = cv2.imread(str(DATA / "event/event_over_toast.png"))
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        self.assertFalse(event_collect.find_template(gray, event_collect.EVENT_OVER_TPL,
+                                                     roi=event_collect.EVENT_OVER_ROI, threshold=0.85)["found"])
+        self.assertTrue(event_collect.event_over(gray))
+
+    def test_clicks_stop_when_the_dialog_shows_up_mid_visit(self):
+        # the arrival frame passes as a Fight page with two ores; the dialog is
+        # seen on the next frame (event_over True from the second call on)
+        frames = [np.full((4, 4, 3), i, np.uint8) for i in range(3)]
+        a, b = (250, 427), (650, 427)
+        taps, lines, seen = [], [], []
+
+        def over(_gray):
+            seen.append(1)
+            return len(seen) > 2      # False for collect() and round 1
+
+        def screen():
+            return frames.pop(0) if len(frames) > 1 else frames[0]
+
+        with mock.patch.object(event_collect, "_screen", side_effect=screen), \
+                mock.patch.object(event_collect, "on_fight_page", return_value=True), \
+                mock.patch.object(event_collect, "occupied_slots", return_value=[a, b]), \
+                mock.patch.object(event_collect, "event_over", side_effect=over), \
+                mock.patch.object(event_collect, "tap", side_effect=lambda x, y, **k: taps.append((x, y)) or True), \
+                mock.patch.object(event_collect, "CLICK_SETTLE_S", 0.0), \
+                mock.patch.object(event_collect, "_save_rate_limited", return_value=""), \
+                mock.patch.object(event_collect, "_event_over_ts", 0.0):
+            event_collect.collect(mode="click", snowflakes=False, field_cap=0, log=lines.append)
+        self.assertEqual(taps, [a, b])          # the first round only
+
 
 class EventMissedVisitTest(unittest.TestCase):
     """2026-12-25: a visit that never reached the Fight page used to cost a
