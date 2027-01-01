@@ -437,6 +437,53 @@ class EventSlotsTest(unittest.TestCase):
         self.assertTrue(ok)
 
 
+class EventOverDialogTest(unittest.TestCase):
+    """2027-01-01, the Christmas event at the month rollover: the Fight page
+    shows "The Event Is Over!" and its panel covers the six slots at
+    (250/650, 747/827/907). occupied_slots() read them as ore, the page check
+    still passed and every visit clicked the panel 36 times and logged six dud
+    rounds (210 warnings from 10:00 to 11:01)."""
+
+    def tearDown(self):
+        event_collect._set_layout(0)
+
+    def test_dialog_is_recognised_and_other_event_frames_are_not(self):
+        img = cv2.imread(str(DATA / "event/event_over.png"))
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        self.assertTrue(event_collect.event_over(gray))
+        for name in ("event_fight_16_ores.png", "event_fight_v2_2_62.png",
+                     "event_refinery_page.png", "mine_with_event_button.png"):
+            other = cv2.imread(str(DATA / "event" / name))
+            self.assertFalse(event_collect.event_over(cv2.cvtColor(other, cv2.COLOR_BGR2GRAY)), name)
+
+    def test_the_six_dialog_slots_read_as_ore_without_the_guard(self):
+        img = cv2.imread(str(DATA / "event/event_over.png"))
+        self.assertTrue(event_collect.on_fight_page(img))
+        self.assertEqual(sorted(event_collect.occupied_slots(img)),
+                         [(250, 747), (250, 827), (250, 907), (650, 747), (650, 827), (650, 907)])
+
+    def test_collect_returns_without_tapping_and_logs_once(self):
+        img = cv2.imread(str(DATA / "event/event_over.png"))
+        lines = []
+        with mock.patch.object(event_collect, "_frame", return_value=(img, time.time())), \
+                mock.patch.object(event_collect, "tap", side_effect=AssertionError("tap on the dialog")), \
+                mock.patch.object(event_collect, "_event_over_ts", 0.0):
+            ok, held = event_collect.collect(mode="click", snowflakes=False, log=lines.append)
+        self.assertEqual((ok, held), (True, 0))
+        self.assertEqual(sum("the event is over" in m for m in lines), 1)
+        self.assertFalse([m for m in lines if m.startswith("[EVENT] round")])
+
+    def test_the_over_line_is_rate_limited(self):
+        img = cv2.imread(str(DATA / "event/event_over.png"))
+        lines = []
+        with mock.patch.object(event_collect, "_frame", return_value=(img, time.time())), \
+                mock.patch.object(event_collect, "tap", side_effect=AssertionError("tap on the dialog")), \
+                mock.patch.object(event_collect, "_event_over_ts", 0.0):
+            event_collect.collect(mode="click", snowflakes=False, log=lines.append)
+            event_collect.collect(mode="click", snowflakes=False, log=lines.append)
+        self.assertEqual(sum("the event is over" in m for m in lines), 1)
+
+
 class EventMissedVisitTest(unittest.TestCase):
     """2026-12-25: a visit that never reached the Fight page used to cost a
     whole interval. A close that did not settle left a menu over the mine, and

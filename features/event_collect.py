@@ -97,6 +97,17 @@ ARRIVE_TAB_TAPS, ARRIVE_TAB_RETRY_S = 2, 0.8   # Fight tab taps per arrival, lea
 ARRIVE_MINE_S = 1.5       # still on the mine this long after the Event tap: the page is not opening
 AWAY_POPUP_TPL = "workflows/event/event_away_popup_tpl.png"
 AWAY_POPUP_ROI = (250, 450, 700, 600)
+# "The Event Is Over!" dialog (2027-01-01, the Christmas event at the month
+# rollover): the event has ended and the ore slots are gone. Its panel spans
+# x 170-730, y 722-912 and covers the six slots at (250/650, 747/827/907),
+# so occupied_slots() read those six as ores on every visit while the Fight
+# tab and the field outline still passed on_fight_page(): 36 clicks and six
+# dud-round warnings a visit, from 10:00 to 11:01 on 2027-01-01 (210 warnings
+# in the hour). The ROI spans y 650-900 so the title is found whether or not
+# the field outline is at the old layout. Other event frames score <= 0.29.
+EVENT_OVER_TPL = "workflows/event/event_over_tpl.png"
+EVENT_OVER_ROI = (150, 650, 750, 900)
+EVENT_OVER_LOG_EVERY_S = 600      # one log line per 10 min while the dialog stays
 FLAKE_SPECS = (("blue", catcher.FLAKE), ("gold", catcher.GOLD_FLAKE))
 FLAKE_FIELD = catcher.FLAKE["field"]
 # Flakes fall across the whole page width (owner 2026-12-05, frame
@@ -148,6 +159,7 @@ CLICK_CHECK_EVERY = 4     # a fresh Fight-page frame after this many blind click
 CLICK_SETTLE_S = 0.1      # wait after a round's last click before the frame that judges it
 CLICK_DUD_MIN = 2         # a round of at least this many clicks that clears nothing is logged as a warning
 _last_visit_end = None    # time the previous collect() finished
+_event_over_ts = 0.0      # time the "The Event Is Over" line was last logged
 
 # Page layouts (v2.2.62, 2026-12-06): the "Seasonal (Christmas)" bar moved from
 # below the field to above it and the whole field moved 70 px down (outline
@@ -272,6 +284,26 @@ def on_fight_page(img_bgr):
     if _sync_layout(gray) is None or not _field_visible(gray):
         return False
     return bool(find_template(gray, FIGHT_TAB_TPL, roi=FIGHT_TAB_ROI, threshold=0.85).get("found"))
+
+
+def event_over(gray):
+    """True when the page shows the "The Event Is Over!" dialog: the seasonal
+    event has ended, so there is no ore to collect and the dialog panel is not
+    one either (see EVENT_OVER_TPL)."""
+    if gray is None:
+        return False
+    return bool(find_template(gray, EVENT_OVER_TPL, roi=EVENT_OVER_ROI, threshold=0.85).get("found"))
+
+
+def _log_over(log):
+    """One line per EVENT_OVER_LOG_EVERY_S while the dialog stays: the visit
+    repeats every 100 s and each one would otherwise log again."""
+    global _event_over_ts
+    now = time.time()
+    if now - _event_over_ts >= EVENT_OVER_LOG_EVERY_S:
+        _event_over_ts = now
+        log("[EVENT] the event is over (\"The Event Is Over!\" dialog on the page) -> nothing "
+            "collected; the ores are gone until the next event")
 
 
 def _screen():
@@ -875,6 +907,11 @@ def collect(hold_ms=500, max_passes=6, max_seconds=45.0, threshold=0.3,
     if img is None:
         log("[EVENT] no screenshot")
         return False, 0
+    if event_over(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)):
+        # ok True: the page was reached and there is nothing to do, so the
+        # workflow's one-retry-on-miss does not queue a second useless visit
+        _log_over(log)
+        return True, 0
     if not on_fight_page(img):
         log("[EVENT] event Fight page not visible -> nothing collected")
         return False, 0
