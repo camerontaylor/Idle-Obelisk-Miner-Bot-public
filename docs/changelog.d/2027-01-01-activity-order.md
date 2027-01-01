@@ -35,5 +35,8 @@
   parity is unchanged; the related Python files and all JavaScript tests pass. In the preview (headless Chrome)
   a touch drag, a mouse drag and the arrow keys each saved the new order, and a target still moves by its
   number; no overflow at 360, 390, 1100 and 1440 px.
+- Live data, read only: the old and the new code give the same claim on all 1,625 decisions of two finished
+  `temp/decisions.jsonl` files (Deep run, Always off). A copy of the live store went from version 9 to 10 with the
+  active strategy unchanged; only Prestige runs is written differently (follow on, park off became Always alone).
 - Not verified: the live bot, a real phone (Safari), and telling the two buffs apart in the game beyond the saved
   frames in `tests/data/hud`.
