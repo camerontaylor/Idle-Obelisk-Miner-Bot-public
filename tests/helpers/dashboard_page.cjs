@@ -23,8 +23,10 @@ function page({replies = [], agree = true, extra = {}} = {}) {
       return reply ? Promise.resolve(answer(typeof reply === 'function' ? reply() : reply)) : Promise.reject(new Error('no reply queued'));
     }, ...extra});
   for (const file of SCRIPTS) vm.runInContext(read(file), context, {filename: file});
-  /* A sheet's dialog and a store's hook need a browser; the tests look at what is drawn. */
-  vm.runInContext('Sheet=({title,children})=>html`<section title=${title}>${children}</section>`;useStore=store=>store.get();TagList=props=>TagChips({...props,onAdd(){}});', context);
+  /* A sheet's dialog, a store's hook and a drag need a browser; the tests look at what is drawn.
+     `onDrop(to)` of a grip stands for a finished drag. */
+  vm.runInContext('Sheet=({title,children})=>html`<section title=${title}>${children}</section>`;useStore=store=>store.get();TagList=props=>TagChips({...props,onAdd(){}});'
+    + 'useDragOrder=({drop,step})=>({list:null,shift:()=>null,grip:i=>({onDrop:to=>drop(i,to),onKeyDown:event=>step(i,event.key==="ArrowUp"?-1:1)})});', context);
   h.context = context;
   h.run = code => vm.runInContext(code, context);
   h.json = code => { const text = h.run(`JSON.stringify(${code})`); return text === undefined ? undefined : JSON.parse(text); };

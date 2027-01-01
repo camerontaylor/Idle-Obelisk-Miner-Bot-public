@@ -190,7 +190,8 @@ class FastBuffEndTests(unittest.TestCase):
     def setUp(self):
         self.buff = True
         self.patches = [mock.patch.object(floor_buffs, "buff_parked", return_value=True),
-                        mock.patch.object(floor_buffs, "star_buff", side_effect=lambda g: self.buff),
+                        mock.patch.object(floor_buffs, "star_buffs_on",
+                                          side_effect=lambda g: frozenset({"spawn"} if self.buff else ())),
                         mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True)]
         [p.start() for p in self.patches]
         self.addCleanup(lambda: [p.stop() for p in self.patches])
@@ -310,9 +311,9 @@ class SuperStarBuffTests(unittest.TestCase):
         self.assertFalse(buff_zone._star.present)
 
     def _saw_the_buff(self, ts):
-        saved = getattr(state, "star_buff_seen_ts", 0.0)
-        self.addCleanup(setattr, state, "star_buff_seen_ts", saved)
-        state.star_buff_seen_ts = ts
+        for name in ("star_buff_seen_ts", "star_buffs_seen"):
+            self.addCleanup(setattr, state, name, getattr(state, name))
+        state.star_buff_seen_ts, state.star_buffs_seen = ts, {"spawn": ts}
 
     def test_the_fall_clears_the_last_sighting_so_the_buff_is_over_at_once(self):
         # 2026-12-27 15:17:15: "star buff ended after 9s" and

@@ -189,6 +189,7 @@ buff_frame_ts = 0.0                  # last mine frame whose buff column was loo
 starburst_buff_on = False           # Starburst drone fuel buff on (buff_zone.starburst_detect): star logic skipped
 exp_buff_seen_ts = 0.0               # last frame that showed the Elixir 3x Experience buff
 star_buff_seen_ts = 0.0              # last frame that showed a star buff (telescope 2x or 3x Super Star)
+star_buffs_seen = {}                 # {"super" | "spawn": last frame that showed that one}
 
 # ========= Notices feature =========
 # Emulator restart (features/emulator_restart.py)

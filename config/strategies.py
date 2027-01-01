@@ -28,6 +28,13 @@ entry: `prestige.source` (from the floor mode), `chain.always_running`
 not the stored `buy.buy_all_passes` limit: that limit applies elsewhere,
 and there 0 also means no limit.
 
+Store version 10 (owner 2027-01-01) makes `activities.star_park` the one
+switch for following stars ("Follow stars"). What it follows them for are three
+settings of it, any of which is enough: `activities.star_park.super_star`,
+`activities.star_park.spawn_rate` and `activities.star_follow` ("Always").
+`activities.order` is new: the order of the main activities, which is their
+priority (`stars_one_switch` translates an older store).
+
 Store version 8 (simplification plan S2, 2026-12-30) adds the prestige limits
 `prestige.after_minutes` and `prestige.at_floor` (both 0: off) and retires
 `prestige.mode_level`: one level, `prestige.at_level`, is what the check
@@ -96,6 +103,21 @@ LEGACY_PRESET_ACTIVITIES = {
 ACTIVITY_FIELDS = (("activities.star_park", "star_park"),
                    ("activities.star_follow", "star_follow"),
                    ("activities.hold", "hold"))
+# The star buffs the HUD shows, and the field that says whether stars are
+# followed for it (owner 2027-01-01). features/floor_buffs.py reads the icons.
+STAR_BUFF_FIELDS = (("activities.star_park.super_star", "super"),
+                    ("activities.star_park.spawn_rate", "spawn"))
+STAR_BUFFS = tuple(buff for _key, buff in STAR_BUFF_FIELDS)
+# The main activities: what the miner can be taken for, one at a time. The
+# field `activities.order` holds these keys, first = gets the miner first. The
+# names are the ones features/policy/activities.py uses; "star_park" stands for
+# both star activities there (buff and always).
+MAIN_ACTIVITIES = (("activities.star_park", "star_park"),
+                   ("activities.target_farm", "target_farm"),
+                   ("activities.delve", "delve"),
+                   ("activities.hold", "hold"))
+ORDER_FIELD = "activities.order"
+DEFAULT_ORDER = tuple(key for key, _activity in MAIN_ACTIVITIES)
 CONTRACT_PLANS = ("prestige", "deep", "fight")
 PRESTIGE_RULES = ("never", "level", "xp")
 # The bombs the prestige workflow can force (owner 2026-12-14: pets prestiges on Plenty).
@@ -176,13 +198,14 @@ class Field:
     """One stored strategy field (the dashboard form is generated from these)."""
     key: str                      # dotted name in the store
     label: str
-    kind: str                     # int | bool | choice
+    kind: str                     # int | bool | choice | order
     hint: str
     group: str
     min: int | None = None
     max: int | None = None
     choices: tuple = ()
     editable: bool = True         # False: only the Auto-Prestige switch writes it
+    of: str = ""                  # the row a short label belongs to ("Always" of "Follow stars")
 
     def field_dict(self):
         """JSON-safe description (same shape as registry.field)."""
@@ -192,6 +215,10 @@ class Field:
             out["min"], out["max"] = self.min, self.max
         if self.kind == "choice":
             out["choices"] = list(self.choices)
+        if self.kind == "order":
+            out["tag_names"] = {key: FIELD_BY_KEY[key].label for key in self.choices}
+        if self.of:
+            out["of"] = self.of
         return out
 
 
@@ -218,16 +245,24 @@ FIELDS = (
           "Farm what the next target costs, then buy it.", "Activities"),
     Field("activities.delve", "Contract farming", "bool",
           "Jump to contract floors and clear them.", "Contracts"),
-    # Phase 4a: the floor activities the transitional floor modes stand for.
-    # The record derives them from the effective floor mode unless one is
-    # overridden here.
-    Field("activities.star_park", "Park on star buffs", "bool",
-          "Stay on a star floor while a star buff runs.", "Stars"),
-    Field("activities.star_follow", "Follow star floors", "bool",
-          "Between buffs, move to the best star floor.", "Stars"),
+    Field(ORDER_FIELD, "Order of the activities", "order",
+          "Which one gets the miner when more than one wants it.", "Activities",
+          choices=DEFAULT_ORDER),
+    # Following stars is one switch with three rules, any of which is enough
+    # (owner 2027-01-01). The record turns them into the two star activities:
+    # star_park (for a buff) and star_follow (always).
+    Field("activities.star_park", "Follow stars", "bool",
+          "Move to the best star floor while at least one rule below applies.", "Stars"),
+    Field("activities.star_park.super_star", "Super star buff", "bool",
+          "While the 3x Super Star buff runs.", "Stars", of="Follow stars"),
+    Field("activities.star_park.spawn_rate", "Star spawn rate buff", "bool",
+          "While the 2x star spawn rate buff (the telescope) runs.", "Stars", of="Follow stars"),
+    Field("activities.star_follow", "Always", "bool",
+          "Also without a buff.", "Stars", of="Follow stars"),
     # The parameters the floor modes stood for (store version 9).
     Field("activities.star_follow.after_climb", "Climb first, then stars", "bool",
-          "Ignore stars until the run has reached the floor under Climb to floor.", "Stars"),
+          "Always waits until the run has reached the floor under Climb to floor, and does not "
+          "apply to a run that prestiges. The buffs do not wait.", "Stars"),
     Field("activities.star_park.follow", "Keep moving during a buff", "bool",
           "While a star buff runs, keep moving to the best star floor. Off: stay on the star "
           "floor parked on (floor 19 or deeper).", "Stars"),
@@ -236,7 +271,7 @@ FIELDS = (
           "Stars"),
     Field("activities.hold", "Hold a floor", "bool",
           "Stay on one floor. A run that prestiges stays on the floor under Climb to floor "
-          "(Follow star floors) once it is there.",
+          "(Follow stars) once it is there.",
           "Activities"),
     Field("activities.hold.floor", "Hold floor", "int",
           "The floor to stay on in a run that never prestiges. 0: none.",
@@ -318,27 +353,40 @@ CONTROL_FIELDS = {
     CONTROL_SELL: ("buy.sell_surplus",),
     CONTROL_CHAIN: ("chain.default", "chain.run_floor", "chain.always_running"),
 }
-# Fields shown on another page: Drone swapping is on Bombs only.
-SHOWN_ELSEWHERE = ("drones.switching",)
+# Fields without a row: Drone swapping is on the Bombs page only, and the order
+# of the activities is the order of their rows.
+SHOWN_ELSEWHERE = ("drones.switching", ORDER_FIELD)
 
-# The Run page in order: a row, then the settings it opens (field keys). Every
-# row and setting is here once.
-LAYOUT = (
-    ("activities.target_farm", ()),
-    ("activities.star_park", ("activities.star_park.follow",)),
-    ("activities.star_follow", ("activities.star_follow.after_climb", "stars.lowest_stone")),
-    ("activities.delve", ()),
-    ("buy.contracts_on", ("buy.contracts",)),
-    ("activities.hold", ("activities.hold.floor",)),
-    (CONTROL_PRESTIGE, ("prestige.at_level", "prestige.latest_level", "prestige.after_minutes",
-                        "prestige.at_floor", "buy.prestige_transmuter", "buy.prestige_bomb")),
-    ("buy.upgrades", ("buy.buy_all_passes", "buy.every_pass")),
-    (CONTROL_SELL, ()),
-    (CONTROL_CHAIN, ()),
-    ("drones.pause_below_floor", ()),
-)
+# The Run page: a row, then the settings it opens (field keys). Every row and
+# setting is here once. Three groups (owner 2027-01-01):
+# - activities: what the miner can be taken for, one at a time. Shown in the
+#   order of `activities.order`, which the owner changes by dragging.
+# - routines: what the bot does beside the activity it is on.
+# - settings: how it plays; they start nothing themselves.
+LAYOUT_GROUPS = ("activities", "routines", "settings")
+LAYOUT = {
+    "activities": (
+        ("activities.star_park", ("activities.star_park.super_star", "activities.star_park.spawn_rate",
+                                  "activities.star_follow", "activities.star_follow.after_climb",
+                                  "activities.star_park.follow", "stars.lowest_stone")),
+        ("activities.target_farm", ()),
+        ("activities.delve", ()),
+        ("activities.hold", ("activities.hold.floor",)),
+    ),
+    "routines": (
+        ("buy.contracts_on", ("buy.contracts",)),
+        (CONTROL_PRESTIGE, ("prestige.at_level", "prestige.latest_level", "prestige.after_minutes",
+                            "prestige.at_floor", "buy.prestige_transmuter", "buy.prestige_bomb")),
+        ("buy.upgrades", ("buy.buy_all_passes", "buy.every_pass")),
+        (CONTROL_SELL, ()),
+    ),
+    "settings": (
+        (CONTROL_CHAIN, ()),
+        ("drones.pause_below_floor", ()),
+    ),
+}
 # The row that also opens the quick settings of a place (config/registry.py QUICK_PLACE).
-LAYOUT_PLACES = {"activities.star_follow": "stars", CONTROL_PRESTIGE: "prestige", "buy.upgrades": "buying"}
+LAYOUT_PLACES = {"activities.star_park": "stars", CONTROL_PRESTIGE: "prestige", "buy.upgrades": "buying"}
 # What the dashboard calls a choice, where the stored word does not say it.
 CHOICE_NAMES = {
     CONTROL_SELL: {"off": "Off", "surplus": "Sell all of it", "targets": "Bar goals first"},
@@ -414,8 +462,11 @@ PRESETS = {
             "prestige.latest_level": 185,
             "prestige.after_minutes": 0,
             "prestige.at_floor": 0,
+            "activities.order": list(DEFAULT_ORDER),
             "activities.target_farm": True,
             "activities.star_park": True,
+            "activities.star_park.super_star": True,
+            "activities.star_park.spawn_rate": True,
             "activities.star_park.follow": False,
             # Star following was vetoed by the old contracts floor mode.
             "activities.star_follow": False,
@@ -476,8 +527,11 @@ PRESETS = {
             "prestige.latest_level": 0,
             "prestige.after_minutes": 0,
             "prestige.at_floor": 0,
+            "activities.order": list(DEFAULT_ORDER),
             "activities.target_farm": True,
             "activities.star_park": True,
+            "activities.star_park.super_star": True,
+            "activities.star_park.spawn_rate": True,
             "activities.star_park.follow": True,
             "activities.star_follow": True,
             "activities.star_follow.after_climb": False,
@@ -526,8 +580,11 @@ PRESETS = {
             "prestige.latest_level": 0,
             "prestige.after_minutes": 0,
             "prestige.at_floor": 0,
+            "activities.order": list(DEFAULT_ORDER),
             "activities.target_farm": False,
             "activities.star_park": False,
+            "activities.star_park.super_star": True,
+            "activities.star_park.spawn_rate": True,
             "activities.star_park.follow": False,
             "activities.star_follow": False,
             "activities.star_follow.after_climb": False,
@@ -659,12 +716,16 @@ EMPTY_SECTION = {"active": "deep", "overrides": {}}
 # rows where they match it; 7 drops RETIRED_FIELD_KEYS: the suit protocol and
 # the vein_spend activity, PR 5 of docs/COMBO_ROWS_PLAN.md; 8 adds the prestige
 # limits `prestige.after_minutes` and `prestige.at_floor` and drops
-# `prestige.mode_level`, see RETIRED_FIELD_KEYS).
-STORE_VERSION = 9
+# `prestige.mode_level`, see RETIRED_FIELD_KEYS; 9 dissolves the floor modes;
+# 10 makes `activities.star_park` the one switch for following stars and adds
+# its two buff rules and `activities.order`).
+STORE_VERSION = 10
 # The first store version without floor modes. A section read at an older
 # version is translated on the read (`normalize_section`); a write of such a
 # section carries this version, so it is never translated twice.
 FLOOR_MODE_DISSOLVED_VERSION = 9
+# The first store version where `activities.star_park` is the one star switch.
+STARS_ONE_SWITCH_VERSION = 10
 
 
 def preset(name):
@@ -766,6 +827,29 @@ def dissolve_floor_mode(fields, preset_name):
     return fields
 
 
+def stars_one_switch(fields, preset_name):
+    """One preset's overrides from a store older than version 10, where
+    "Park on star buffs" and "Follow star floors" were two switches of their
+    own. Returns a new dict; pure.
+
+    Only one combination reads differently now: following on with the buff park
+    off. It becomes the one switch on with the rule Always and neither buff.
+    The order of the activities is not translated: the owner chose stars before
+    targets for every strategy (2027-01-01), also with Always."""
+    fields = dict(fields)
+    base = preset(preset_name) if preset_name in PRESETS else preset("deep")
+    park = fields.get("activities.star_park", base["activities.star_park"])
+    follow = fields.get("activities.star_follow", base["activities.star_follow"])
+    if park is False and follow is True:
+        wanted = {"activities.star_park": True, **{key: False for key, _buff in STAR_BUFF_FIELDS}}
+        for key, value in wanted.items():
+            if value == base[key]:
+                fields.pop(key, None)
+            else:
+                fields[key] = value
+    return fields
+
+
 def drop_retired_fields(fields, preset_name, warnings=None, rows_set_up=True):
     """One preset's overrides without RETIRED_FIELD_KEYS. Returns a new dict.
 
@@ -814,6 +898,12 @@ def _bad(field, value):
         if not isinstance(value, str) or value not in field.choices:
             raise ValueError(f"{field.key}: expected one of {', '.join(field.choices)}")
         return value
+    if field.kind == "order":
+        # Every activity exactly once: a list that lost one would rank it nowhere.
+        if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value) \
+                or sorted(value) != sorted(field.choices):
+            raise ValueError(f"{field.key}: expected each of {', '.join(field.choices)} once")
+        return list(value)
     raise ValueError(f"{field.key}: unknown kind {field.kind!r}")
 
 
@@ -1073,6 +1163,8 @@ def normalize_section(value):
             continue
         if dissolve:
             fields = dissolve_floor_mode(fields, preset_name)
+        if (version or 1) < STARS_ONE_SWITCH_VERSION:
+            fields = stars_one_switch(fields, preset_name)
         fields = drop_retired_fields(fields, preset_name, warnings,
                                      rows_set_up=isinstance(value.get("rows"), dict))
         kept = {}

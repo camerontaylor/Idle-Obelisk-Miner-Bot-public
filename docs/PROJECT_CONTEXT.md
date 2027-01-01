@@ -568,13 +568,16 @@ action, "Why?" is seldom read, targets/modes/priorities without a restart).
   (`last` and `age_s` of `targets.cost_status`, display only: decisions use
   `have` and `met`, which stay unknown); or only the name.
 - **Run page** (`dashboard-run-store.js`, `dashboard-run-view.js`; mounted on
-  `#run-page`; `GET /api/strategy`, `GET /api/config/live`): the strategy, then one row
-  per activity in the order of `config/strategies.LAYOUT`. A row has its switch or
+  `#run-page`; `GET /api/strategy`, `GET /api/config/live`): the strategy, then the
+  three groups of `config/strategies.LAYOUT`: `activities` (what the miner can be taken
+  for, in the order of the field `activities.order`; dragging a number saves the new
+  order), `routines` (done beside it) and `settings`. A row has its switch or
   choice; one with settings opens them with a separate button: its fields, and the
   live settings whose place it holds (`strategies.LAYOUT_PLACES`,
-  `registry.QUICK_PLACE`). The rest is under "Other settings". Every control is there
+  `registry.QUICK_PLACE`). The rest is in the group Settings. Every control is there
   once; only the Build targets switch is repeated in the header of Targets
-  (`StrategySwitch`). Names of choices come from `strategies.CHOICE_NAMES`.
+  (`StrategySwitch`). Names of choices come from `strategies.CHOICE_NAMES`. Dragging is
+  `useDragOrder` in `dashboard-ui.js`, shared with the list on Targets.
   A change is sent at once, a stepper 0.7 s after the last tap, typed text when the
   field is left. Until the answer the control shows what was asked, then what is
   stored. Changes go out one after the other, with one waiting per key (the latest).
@@ -1171,6 +1174,19 @@ cannot combine two presets.
   jump and no Exp row. `FIELDS` declares every stored field
   (dotted key, group, kind, limits) and which are editable; the dashboard
   form is generated from it. `challenge` is not built (open).
+- **One star switch and an order** (store version 10, owner 2027-01-01).
+  `activities.star_park` is the switch "Follow stars". Its three rules are
+  fields of their own and any match is enough:
+  `activities.star_park.super_star`, `activities.star_park.spawn_rate` and
+  `activities.star_follow` ("Always", which alone keeps the "Climb first, then
+  stars" gate). `strategy._star_activities` turns them into the two star
+  activities of the claim table and `Strategy.star_buffs`. `activities.order`
+  lists the four main activities, highest priority first (`Strategy.order`);
+  a list that does not name each once reads as the default, stars > targets >
+  contracts > hold. `strategies.stars_one_switch` translates an older store:
+  only "follow on, park off" reads differently (the switch on, Always, neither
+  buff). An older build does not know version 10 and would translate the store
+  as if it had none: going back needs the backup of `config/user_settings.json`.
 - **No floor modes** (store version 9, 2026-12-31, docs/SIMPLIFY_PLAN.md
   S3b): the old `floor_mode` (setting `FLOOR_PRIORITY`) is dissolved into
   stored parameters, and nothing at runtime reads a mode.
@@ -1557,8 +1573,10 @@ protocols of phase 4d); they are the combo row's `drones` now.
 ## Activity Claims and the Floor Actuator (phases 4a and 4b)
 
 Phase 4a (proposal section 6) asks "who owns the miner?" as seven pure
-activities in one fixed order: `prestige`, `star_park`,
-`target_farm`, `star_follow`, `delve`, `hold`, `climb`. (`vein_spend`, which
+activities: `prestige` always first, the main activities in the strategy's
+order, `climb` always last. The default is `star_park` and `star_follow` (one
+row, "Follow stars"), `target_farm`, `delve`, `hold`. Until 2027-01-01 the order
+was fixed, with `star_follow` below `target_farm`. (`vein_spend`, which
 moved the miner to a vein floor while the Veinmorpher was in excess, went
 with the excess rules in PR 5 of `docs/COMBO_ROWS_PLAN.md`.)
 `features/policy/activities.py` returns a `Claim(activity, floor, expires,
@@ -1568,11 +1586,24 @@ the combo row from the winner. An error is journaled as `claim_error` and
 never raised. Phase 4b applies the winning claim through
 `features/actuators/floor.py`.
 
-- **Order and owner rules**: a star buff outranks target farming in every
-  floor mode (owner 2026-12-12; `features/targets.yield_floor()` clears the
-  farm floor while keeping the target armed for the prestige hold). A target that yielded
+- **Order and owner rules**: `activities.ranked(order)` is the sequence and
+  `activities.outranking(name, ...)` the claim that beats one activity. A target
+  yields its farm floor to whatever ranks above it and claims the miner
+  (`floors.target_yield()` asks the claim table; stars first is the owner's
+  2026-12-12 rule, "if both apply, star wins" for Always 2027-01-01).
+  `features/targets.yield_floor()` clears the
+  farm floor while keeping the target armed for the prestige hold, so with Always
+  above targets in a run that prestiges, a target that was already armed holds
+  the prestige until it is switched off or moved up. A target that yielded
   its floor has no `target_farm` claim; its prestige hold is the separate
   `target_prestige_hold` journal field.
+- **Two star buffs**: `floor_buffs.star_buffs_on()` tells the 3x Super Star
+  icon (`super`) from the telescope (`spawn`); `state.star_buffs_seen` has a
+  time for each and `state.star_buff_seen_ts` the later one. `star_park`, the
+  move check in the actuator, the end of a park and the watchers
+  `star_buff_start` / `star_buff_over` follow the buffs the strategy goes for
+  (`floor_buffs.wanted_buffs()`); the prestige hold, the log and the metric
+  follow either.
 - **Activity switches are the control**: the claims read
   `Strategy.activities`, not a floor-mode string. Turning `star_follow` off
   removes that claim, and `contracts` never follows stars. The floor modes
@@ -1602,12 +1633,15 @@ never raised. Phase 4b applies the winning claim through
   remembered list alone. Before any tap, the refresh checks for a fresh frame
   on the mine (`floors.on_mine(gray)`) and skips without opening the panel
   otherwise; the paused-rainbow skip it used to make went with Grainbow
-  hunting (PR 1 of `docs/COMBO_ROWS_PLAN.md`). A floor-owning claim (target,
-  delve, contract, prestige, hold) never refreshes; `climb` is the free-floor
+  hunting (PR 1 of `docs/COMBO_ROWS_PLAN.md`). A floor-owning claim (delve,
+  contract, prestige) never refreshes; a target or hold claim only while stars rank
+  above it and a rule applies now (`floors.stars_wanted_now()`); `climb` is the free-floor
   fallback, not an owner, so a cold start with no signs reads on the first
   pass and claims `star_follow` in `stars` mode, but only while the resolved
-  strategy follows stars (`floors.park_follows()`, or `floors.climbs_first()`
-  after the climb floor or on a buff; otherwise never). This restores live `stars` following to the deepest
+  strategy follows stars: while a rule applies now, and ahead of the buff with
+  `floors.park_follows()` or `floors.climbs_first()` after the climb floor. Until
+  2027-01-01 a strategy with both of those off never read the panel, so its buff
+  park had no star floor to go to. This restores live `stars` following to the deepest
   usable star floor on each re-check, buff or not, without tapping over
   another activity.
 - **`star_park` is also a label**: in `stars`/`platinize` the claim carries
@@ -1636,8 +1670,8 @@ never raised. Phase 4b applies the winning claim through
   (Auto off), `move` (Auto off and `targets.move_to()`), `delve` (Auto off and
   `contracts_delve` queued once per hold). An active contract hold is not
   cut: the `delve` claim stays at the top of the order (below `prestige`)
-  until its 45 s expiry, and no next hold starts while a `star_park` or
-  `target_farm` claim waits (owner C1, 2026-12-12). An armed
+  until its 45 s expiry, and no next hold starts while a star or
+  `target_farm` claim that ranks above `delve` waits (owner C1, 2026-12-12). An armed
   target waits only while `target_farm` is switched on, and a star buff only
   while `star_park` or `star_follow` is (2026-12-28). The floor step advances
   the Deep Delve latch (`floors.delve_on()`) before the snapshot.
@@ -1680,8 +1714,9 @@ never raised. Phase 4b applies the winning claim through
   store version 9 derived from the transitional `floor_mode`, since then
   plain switches of the preset).
 - **Tests**: `tests/test_policy_activities.py` (one per activity, the owner
-  priorities, the fixed order, the live picker parity, purity and claim
-  memory), `tests/test_floor_actuator.py` (plan, Auto on/off, move, delve
+  priorities, the live picker parity, purity and claim
+  memory), `tests/test_activity_order.py` (every order, the star rules, the old
+  rank against the new one over every set of switches, the store), `tests/test_floor_actuator.py` (plan, Auto on/off, move, delve
   queue and hold, pause, legacy views, guard); the journal tests carry the
   claim fields.
 

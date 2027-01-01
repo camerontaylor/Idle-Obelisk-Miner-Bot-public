@@ -44,7 +44,7 @@ class ReconcileTest(unittest.TestCase):
                         "floor_hold_until", "target_floor", "target_hold",
                         "automation_paused", "floor_applied", "floor_star_floor",
                         "floor_recheck_now",
-                        "star_buff_seen_ts", "buff_frame_ts",
+                        "star_buff_seen_ts", "star_buffs_seen", "buff_frame_ts",
                         "delve_claim_token",
                         "delve_claim_run", "delve_claim_landed")}
         state.floor_claim = None
@@ -58,6 +58,7 @@ class ReconcileTest(unittest.TestCase):
         state.floor_star_floor = None
         state.floor_recheck_now = False
         state.star_buff_seen_ts = 0.0
+        state.star_buffs_seen = {}
         state.buff_frame_ts = 0.0
         state.delve_claim_token = None
         state.delve_claim_run = None
@@ -76,6 +77,7 @@ class ReconcileTest(unittest.TestCase):
         # conditions (delve) branch on.
         if buff is not None:
             state.star_buff_seen_ts = float(now) if buff else 0.0
+            state.star_buffs_seen = {"spawn": float(now)} if buff else {}
         with mock.patch.object(actuator, "_auto", return_value="auto") as auto:
             result = actuator.reconcile(claim, beliefs or _beliefs(), lambda: object(),
                                         lambda *a, **k: None, lambda s: None,
@@ -125,6 +127,7 @@ class ReconcileTest(unittest.TestCase):
         # The buff counts as on behind the menu, but only a buff seen recently
         # may move the miner (owner 2026-12-27); nothing is published.
         state.star_buff_seen_ts = state.buff_frame_ts = 970.0
+        state.star_buffs_seen = {"super": 970.0}
         with mock.patch("features.targets.move_to") as move:
             result, auto = self._reconcile(Claim("star_park", 76, why="star buff"), _beliefs(floor=90))
         self.assertIn("not visible", result)
@@ -350,6 +353,17 @@ class ReconcileTest(unittest.TestCase):
             result, _ = self._reconcile(Claim("star_park", 59), _beliefs(72), buff=True)
         self.assertEqual(move.call_args[0][3], 59)
         self.assertEqual(result, "moved to floor 59")
+
+    def test_a_star_park_move_needs_a_buff_the_strategy_goes_for(self):
+        # Owner 2027-01-01: the super star rule alone; the spawn rate buff runs.
+        from features.policy import strategy
+        record = strategy.Strategy(activities=frozenset({"star_park"}), star_buffs=frozenset({"super"}))
+        for needs, moves in ((False, 0), (True, 1)):       # a maxed star: any star buff
+            with self.subTest(needs), mock.patch.object(strategy, "current", return_value=record), \
+                    mock.patch.object(targets, "move_to", return_value="moved to floor 59") as move:
+                self._reconcile(Claim("star_follow" if needs else "star_park", 59, needs_buff=needs),
+                                _beliefs(72), buff=True)
+                self.assertEqual(move.call_count, moves)
 
     def test_another_activitys_move_ignores_the_star_buff(self):
         # Only star_park is gated: a target farm move must not depend on a buff.

@@ -78,12 +78,35 @@ ACTIVITY_DELVE = "delve"
 ACTIVITY_STAR_PARK = "star_park"
 ACTIVITY_STAR_FOLLOW = "star_follow"
 ACTIVITY_HOLD = "hold"
-# The stored switch of each activity.
+# The stored switch of each activity that has one of its own. The two star
+# activities come from one switch and its three rules (`_star_activities`).
 _ACTIVITY_NAMES = {"activities.target_farm": ACTIVITY_TARGET_FARM,
                    "activities.delve": ACTIVITY_DELVE,
-                   "activities.star_park": ACTIVITY_STAR_PARK,
-                   "activities.star_follow": ACTIVITY_STAR_FOLLOW,
                    "activities.hold": ACTIVITY_HOLD}
+
+
+def _star_activities(flat):
+    """(activities, buffs) for the switch "Follow stars" and its rules (owner
+    2027-01-01: any rule is enough, and the switch has to be on):
+    star_park while one of `buffs` runs, star_follow always."""
+    buffs = frozenset(buff for key, buff in strategies.STAR_BUFF_FIELDS if flat.get(key) is True)
+    found = set()
+    if flat.get("activities.star_park") is True:
+        if buffs:
+            found.add(ACTIVITY_STAR_PARK)
+        if flat.get("activities.star_follow") is True:
+            found.add(ACTIVITY_STAR_FOLLOW)
+    return found, buffs
+
+
+def _order(keys):
+    """`activities.order` (row keys) as activity names; the default order for
+    anything that does not name every main activity once."""
+    names = dict(strategies.MAIN_ACTIVITIES)
+    try:
+        return tuple(names[key] for key in strategies.check_field(strategies.ORDER_FIELD, keys))
+    except ValueError:
+        return tuple(names[key] for key in strategies.DEFAULT_ORDER)
 
 # The five workflows whose Auto switch is a strategy control from phase 2.
 # `grainbow_fire` (activities.rainbow) went with Grainbow (PR 1 of
@@ -169,6 +192,10 @@ class Strategy:
     name: str = "deep"
     prestige: Prestige = Prestige()
     activities: frozenset = frozenset()
+    # The main activities, first = gets the miner first (`activities.order`);
+    # "star_park" stands for both star activities.
+    order: tuple = tuple(activity for _key, activity in strategies.MAIN_ACTIVITIES)
+    star_buffs: frozenset = frozenset(strategies.STAR_BUFFS)   # the buffs star_park goes for
     # The parameters the floor modes stood for (store version 9, docs/
     # SIMPLIFY_PLAN.md S3b). The defaults are the conservative ones.
     star_after_climb: bool = False    # stars and the climb-floor hold only after the climb
@@ -404,17 +431,19 @@ def _build(workflows=None, raw=None):
     name = _name(mode, rule, workflows)
     # The old floor mode as the parameters it stood for, on the preset this
     # configuration migrates to (config.strategies.dissolve_floor_mode).
-    flags = {**strategies.preset(name), **strategies.dissolve_floor_mode(
+    flags = {**strategies.preset(name), **strategies.stars_one_switch(strategies.dissolve_floor_mode(
         {"floor_mode": mode,
-         "activities.delve": _workflow_enabled(workflows, "contracts_delve")}, name)}
-    activities = {activity for key, activity in _ACTIVITY_NAMES.items()
-                  if key != "activities.target_farm" and flags[key] is True}
+         "activities.delve": _workflow_enabled(workflows, "contracts_delve")}, name), name)}
+    activities, star_buffs = _star_activities(flags)
+    activities |= {activity for key, activity in _ACTIVITY_NAMES.items()
+                   if key != "activities.target_farm" and flags[key] is True}
     if _workflow_enabled(workflows, "target_upgrade"):
         activities.add(ACTIVITY_TARGET_FARM)
     return Strategy(
         name=name,
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level, source=source),
         activities=frozenset(activities),
+        star_buffs=star_buffs,
         star_after_climb=flags["activities.star_follow.after_climb"],
         star_park_follow=flags["activities.star_park.follow"],
         lowest_stone=flags["stars.lowest_stone"],
@@ -520,15 +549,18 @@ def _read_store():
 def _flat_for(record):
     """One record's values keyed like the store fields."""
     contracts = record.buy.contracts
+    row = {activity: key for key, activity in strategies.MAIN_ACTIVITIES}
     return {
         "prestige.rule": record.prestige.rule,
         "prestige.at_level": record.prestige.at_level,
         "prestige.latest_level": record.prestige.latest_level,
         "prestige.after_minutes": record.prestige.after_minutes,
         "prestige.at_floor": record.prestige.at_floor,
+        strategies.ORDER_FIELD: [row[activity] for activity in record.order],
         "activities.target_farm": ACTIVITY_TARGET_FARM in record.activities,
         "activities.delve": ACTIVITY_DELVE in record.activities,
-        "activities.star_park": ACTIVITY_STAR_PARK in record.activities,
+        "activities.star_park": bool({ACTIVITY_STAR_PARK, ACTIVITY_STAR_FOLLOW} & record.activities),
+        **{key: buff in record.star_buffs for key, buff in strategies.STAR_BUFF_FIELDS},
         "activities.star_park.follow": record.star_park_follow,
         "activities.star_follow": ACTIVITY_STAR_FOLLOW in record.activities,
         "activities.star_follow.after_climb": record.star_after_climb,
@@ -653,11 +685,11 @@ def _record(section):
     # reads as 0, off: an unreadable limit never prestiges.
     after_minutes = max(0, _safe_int(flat.get("prestige.after_minutes"), 0))
     at_floor = max(0, _safe_int(flat.get("prestige.at_floor"), 0))
-    # Each activity is its own stored switch. Until store version 9 a floor
-    # mode supplied and vetoed some of them; a section read at an older
-    # version arrives here already translated (strategies.normalize_section).
-    activities = frozenset(activity for key, activity in _ACTIVITY_NAMES.items()
-                           if flat.get(key) is True)
+    # Until store version 9 a floor mode supplied and vetoed some activities,
+    # until version 10 the two star activities had a switch each; a section read
+    # at an older version arrives here translated (strategies.normalize_section).
+    activities, star_buffs = _star_activities(flat)
+    activities |= {activity for key, activity in _ACTIVITY_NAMES.items() if flat.get(key) is True}
     plan = flat.get("buy.contracts")
     if plan not in strategies.CONTRACT_PLANS:
         plan = "prestige"
@@ -669,7 +701,9 @@ def _record(section):
         prestige=Prestige(rule=rule, at_level=at_level, latest_level=latest_level,
                           source=_prestige_source(name),
                           after_minutes=after_minutes, at_floor=at_floor),
-        activities=activities,
+        activities=frozenset(activities),
+        order=_order(flat.get(strategies.ORDER_FIELD)),
+        star_buffs=star_buffs,
         star_after_climb=flat.get("activities.star_follow.after_climb") is True,
         star_park_follow=flat.get("activities.star_park.follow") is True,
         lowest_stone=flat.get("stars.lowest_stone") is True,
@@ -967,6 +1001,7 @@ def migration_section(workflows, raw=None):
         # The old floor mode, already as the parameters it stood for (`_build`).
         **{key: legacy_flat[key] for key in (
             "activities.target_farm", "activities.delve", "activities.star_park",
+            *(key for key, _buff in strategies.STAR_BUFF_FIELDS),
             "activities.star_park.follow", "activities.star_follow",
             "activities.star_follow.after_climb", "stars.lowest_stone",
             "activities.hold", "buy.every_pass")},
@@ -1287,9 +1322,6 @@ def sync_policy_switches(record=None, persist=True):
         workflows.apply_policy_switch(slug, states[slug], persist=persist)
 
 
-_ACTIVITY_KEYS = {key: activity for key, activity in strategies.ACTIVITY_FIELDS}
-
-
 def _prestige_switched(section, on):
     """`section` with the active preset's prestige switched on or off.
 
@@ -1463,13 +1495,13 @@ def _commit(mutate, *, confirm=False, owner_action=None, preset=None, expect=Non
         if changed is not None:
             section = changed
         section = strategies.validate_section(section)
-        # The section was read with its floor modes already written out as
-        # parameters. Saved at its old version it would be translated a second
-        # time on the next read, so the write carries the version that says
-        # the translation is done. Stores older than 6 still have other
+        # The section was read with its floor modes and its two star switches
+        # already translated. Saved at its old version it would be translated a
+        # second time on the next read, so the write carries the version that
+        # says the translation is done. Stores older than 6 still have other
         # upgrades to come and keep their version for `_upgrade_store`.
-        if 6 <= _safe_int(section.get("version"), 1) < strategies.FLOOR_MODE_DISSOLVED_VERSION:
-            section["version"] = strategies.FLOOR_MODE_DISSOLVED_VERSION
+        if 6 <= _safe_int(section.get("version"), 1) < strategies.STARS_ONE_SWITCH_VERSION:
+            section["version"] = strategies.STARS_ONE_SWITCH_VERSION
         after = _record(section)
         candidate = _arming_candidate(section)
         arming = before.prestige.rule == "never" and after.prestige.rule in ("level", "xp")
@@ -1605,12 +1637,21 @@ def payload(section=None):
                      "at_floor": record.prestige.at_floor},
         "fields": fields_out,
         "controls": _controls(record, flat, base),
-        "layout": [{"key": key, "settings": list(settings), "place": strategies.LAYOUT_PLACES.get(key)}
-                   for key, settings in strategies.LAYOUT],
+        "layout": _layout(flat),
         "choice_names": strategies.CHOICE_NAMES,
         "changed": any(f["changed"] for f in fields_out),
         "store_unavailable": unavailable,
     }
+
+
+def _layout(flat):
+    """The rows of the Run page with their group; the activities in the order
+    the strategy ranks them."""
+    groups = {group: dict(strategies.LAYOUT[group]) for group in strategies.LAYOUT_GROUPS}
+    groups["activities"] = {key: groups["activities"][key] for key in flat[strategies.ORDER_FIELD]}
+    return [{"key": key, "group": group, "settings": list(settings),
+             "place": strategies.LAYOUT_PLACES.get(key)}
+            for group, rows in groups.items() for key, settings in rows.items()]
 
 
 def sell_mode_setting():

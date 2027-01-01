@@ -652,7 +652,8 @@ html:has(dialog.sheet[open]){overflow:hidden}
 .tgt-field input{min-height:var(--tap);border-radius:var(--r1);border:1px solid var(--s3);background:var(--bg);color:var(--hi);font-size:var(--t3)}
 .tgt-field input,.tgt-field select{width:100%;min-width:0;text-align:left;padding:0 10px}
 .tgt-row{background:var(--s1)}
-.tgt-row.held{position:relative;z-index:2;box-shadow:0 0 0 2px var(--act);border-radius:var(--r1)}
+.run-activity{background:var(--s1)}
+.tgt-row.held,.run-activity.held{position:relative;z-index:2;box-shadow:0 0 0 2px var(--act);border-radius:var(--r1)}
 .tgt-row[data-status="off"] .row-name{color:var(--dim)}
 .tgt-row[data-status="active"] .tgt-status,.tgt-status[data-status="active"]{color:var(--on)}
 .tgt-grip{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);border:0;border-radius:var(--r1);background:none;color:var(--dim);font-size:var(--t3);font-weight:700}

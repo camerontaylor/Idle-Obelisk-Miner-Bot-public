@@ -63,7 +63,7 @@ function TargetRow({row,place,onOpen,grip,shift}){
       ${row.status==='done'?null:html`<${CostAmounts} costs=${row.costs} />`}
     </span>${row.ore==null?html`<span class="row-end num">${row.current_level??'?'} / ${row.level_this_prestige||row.level}</span>`:null}`;
   const number=place==null?null:grip
-    ?html`<button type="button" class="tgt-grip" ...${grip} aria-label=${`${row.label}, position ${place}. Drag, or use the arrow keys, to move it.`}>${place}</button>`
+    ?html`<${Grip} name=${row.label} place=${place} grip=${grip} />`
     :html`<span class="tgt-grip">${place}</span>`;
   return html`<div class=${'row tgt-row'+(shift?.held?' held':'')} data-status=${row.status}
       style=${{transform:shift?.y?`translateY(${shift.y}px)`:''}}>${number}
@@ -71,55 +71,11 @@ function TargetRow({row,place,onOpen,grip,shift}){
       :html`<div class="tgt-open">${body}</div>`}</div>`;
 }
 
-/* While a number is dragged the rows only shift on screen: moving their elements
-   would end the pointer's hold. The order changes when it is dropped. */
 function TargetList({rows}){
-  const [drag,setDrag]=useState(null);      /* {id, from, to, y, startY, boxes} */
-  const list=useRef(), moved=useRef(false);
-  function down(event,from){
-    if(event.button||drag) return;
-    moved.current=false;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    targetsStore.hold('drag');
-    const boxes=[...list.current.children].map(el=>{const box=el.getBoundingClientRect();return {top:box.top,height:box.height};});
-    setDrag({id:event.pointerId,from,to:from,y:0,startY:event.clientY,boxes});
-  }
-  function move(event){
-    if(!drag||event.pointerId!==drag.id) return;
-    const y=event.clientY-drag.startY, {from,boxes}=drag;
-    if(Math.abs(y)>4) moved.current=true;
-    const top=boxes[from].top+y, bottom=top+boxes[from].height, middle=box=>box.top+box.height/2;
-    let to=from;
-    while(to<boxes.length-1&&bottom>middle(boxes[to+1])) to++;
-    while(to>0&&top<middle(boxes[to-1])) to--;
-    setDrag({...drag,y,to});
-  }
-  function up(event){
-    if(!drag||event.pointerId!==drag.id) return;
-    setDrag(null);
-    if(event.type==='pointerup'&&drag.to!==drag.from) targetsStore.moveTo(rows[drag.from].upgrade,drag.to);
-    targetsStore.release('drag');
-  }
-  function key(event,upgrade){
-    if(!['ArrowUp','ArrowDown'].includes(event.key)) return;
-    event.preventDefault();
-    const grip=event.currentTarget;
-    targetsStore.moveBy(upgrade,event.key==='ArrowUp'?-1:1);
-    requestAnimationFrame(()=>grip.focus());        /* a moved element loses the focus */
-  }
-  function shift(i){
-    if(!drag) return null;
-    const {from,to,y,boxes}=drag;
-    if(i===from) return {held:true,y};
-    if(i>from&&i<=to) return {y:-boxes[from].height};
-    if(i<from&&i>=to) return {y:boxes[from].height};
-    return null;
-  }
+  const {list,grip,shift}=useDragOrder({store:targetsStore,drop:(from,to)=>targetsStore.moveTo(rows[from].upgrade,to),
+    step:(i,by)=>targetsStore.moveBy(rows[i].upgrade,by),tap:i=>targetsStore.openTarget(rows[i].upgrade)});
   return html`<div class="tgt-list" ref=${list}>${rows.map((row,i)=>html`<${TargetRow} key=${row.upgrade} row=${row}
-    place=${i+1} shift=${shift(i)} onOpen=${targetsStore.openTarget} grip=${{
-      onPointerDown:event=>down(event,i),onPointerMove:move,onPointerUp:up,onPointerCancel:up,
-      onKeyDown:event=>key(event,row.upgrade),
-      onClick:()=>{if(!moved.current) targetsStore.openTarget(row.upgrade);}}} />`)}</div>`;
+    place=${i+1} shift=${shift(i)} onOpen=${targetsStore.openTarget} grip=${grip(i)} />`)}</div>`;
 }
 
 function Fold({title,rows}){

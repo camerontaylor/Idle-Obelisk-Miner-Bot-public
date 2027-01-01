@@ -1768,24 +1768,21 @@ def _claim_floor(claim):
 
 
 def _star_following_now(floors) -> bool:
-    """The star step's `following` test before it reads the panel: always
-    while a buff follows the deepest star ("Keep moving during a buff"), only
-    after the climb floor or on a buff with "Climb first, then stars", and
-    never otherwise: a strategy that does not follow stars must not open the
-    panel on a free floor."""
+    """The star step's `following` test before it reads the panel: while a
+    rule of "Follow stars" applies, and ahead of the buff with "Keep moving
+    during a buff" or once a "Climb first" run has climbed, so a star floor is
+    known when the buff starts. Never with the switch off: a strategy that does
+    not follow stars must not open the panel on a free floor.
+
+    Until 2027-01-01 a strategy with both of those settings off never read the
+    panel, so its buff park had no star floor to go to."""
     try:
-        always, after_climb = floors.park_follows(), floors.climbs_first()
+        if not floors.stars_followed():
+            return False
+        return bool(floors.park_follows() or (floors.climbs_first() and floors.climb_done())
+                    or floors.stars_wanted_now())
     except Exception:
         return False
-    if always:
-        return True
-    if after_climb:
-        try:
-            # owner 2026-12-15: a running star buff chases stars in pets too
-            return bool(floors.climb_done() or floor_buffs.star_buff_active())
-        except Exception:
-            return False
-    return False
 
 
 def _star_signs_due(decision, now) -> bool:
@@ -1797,18 +1794,20 @@ def _star_signs_due(decision, now) -> bool:
     first need reads once; a read that found no star floor is trusted for the
     same interval instead of opening the panel every step."""
     from features import floors
-    from features.policy.activities import FREE
+    from features.policy import strategy as policy
+    from features.policy.activities import FREE, above
     if not hasattr(floors, "refresh_sign_floors"):
         return False                       # a test/stub floors seam
     claim = getattr(decision, "claim", None)
     claim_activity = _claim_activity(claim)
     star_claim = claim_activity in ("star_park", "star_follow")
     free_claim = claim is None or claim_activity == "climb" or _claim_floor(claim) == FREE
-    if not star_claim and not free_claim and claim_activity == "target_farm":
-        # A star buff outranks it (activities table order): a claim that is
-        # only there because no star floor is known yet may read the signs.
+    if not star_claim and not free_claim and claim_activity in ("target_farm", "hold"):
+        # Stars that rank above it and are wanted now: a claim that is only
+        # there because no star floor is known yet may read the signs.
         try:
-            free_claim = _star_following_now(floors) and bool(floor_buffs.star_buff_active())
+            free_claim = "star_park" in above(policy.current().order, claim_activity) \
+                and floors.stars_wanted_now()
         except Exception:
             free_claim = False
     if not star_claim:
@@ -1880,9 +1879,10 @@ def _sign_rotation_on_park(floors):
 
 def _log_buff_no_park(claim, pre, floors, decision, now, wf):
     """Owner 2026-12-15: a running star buff with no star_park claim must say
-    why. One line per 60 s; never raises."""
+    why (a buff the strategy does not go for needs no reason). One line per
+    60 s; never raises."""
     try:
-        if not floor_buffs.star_buff_active() or _claim_activity(claim) in ("star_park", "star_follow"):
+        if not floor_buffs.star_buff_wanted() or _claim_activity(claim) in ("star_park", "star_follow"):
             return
         last = getattr(_log_buff_no_park, "ts", 0.0)
         if now - last < 60.0:

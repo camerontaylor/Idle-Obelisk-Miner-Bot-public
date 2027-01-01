@@ -12,7 +12,6 @@ from tests import legacy_modes
 
 import cv2
 
-import config.settings as s
 from features import bomb_policy as bp
 from features import floors
 from features import floor_slot
@@ -129,24 +128,6 @@ class TargetYieldTest(unittest.TestCase):
                 mock.patch.object(targets, "_set_saved"):
             targets.tick(lambda: None, None, None, lambda m: None, cfg)
         self.assertFalse(check())                           # bought: released, prestige free
-
-    def test_star_buff_yields_in_every_mode(self):
-        import config.app_state as state
-        saved = getattr(state, "star_buff_seen_ts", 0.0)
-        try:
-            state.star_buff_seen_ts = time.time()
-            for mode in ("contracts", "delve_stars", "happybot"):
-                with mock.patch.object(s, "FLOOR_PRIORITY", mode, create=True):
-                    with mock.patch.object(floors, "star_floor_ready", return_value=True):
-                        self.assertEqual(floors.target_yield(), "the star buff is on")
-                    with mock.patch.object(floors, "star_floor_ready", return_value=False):
-                        self.assertEqual(floors.target_yield(), "")   # nowhere to park (2026-12-27)
-            state.star_buff_seen_ts = 0.0
-            with mock.patch.object(s, "FLOOR_PRIORITY", "contracts", create=True):
-                self.assertEqual(floors.target_yield(), "")
-        finally:
-            state.star_buff_seen_ts = saved
-            state.target_hold, state.target_floor = "", None
 
 
 class StarZonePreferenceTest(unittest.TestCase):

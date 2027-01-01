@@ -171,7 +171,8 @@ class Edge:
         return None
 
 
-_star = Edge()
+_star = Edge()        # either star buff: the log lines, the metric and the zodiac box
+_wanted = Edge()      # the star buffs the strategy goes for: what queues the workflows
 _recharge = Edge()
 _exp = Edge()
 _starburst = Edge()
@@ -184,6 +185,7 @@ _cap = {"sig": None, "pending": None, "last_eval": 0.0, "last_saved": 0.0, "save
 def reset() -> None:
     """Forget every edge (tests, restarts)."""
     _star.reset()
+    _wanted.reset()
     _recharge.reset()
     _exp.reset()
     _starburst.reset()
@@ -227,9 +229,10 @@ def recharge_visible(gray) -> bool:
 # ---------- star buff ----------
 
 def star_buff_start_detect(frame):
-    """Watcher detect: a hit on the rising edge of the star buff when the
-    floor manager should move to a star floor (mode act, not parked for the
-    buff already). Also keeps the zodiac box / mismatch bookkeeping."""
+    """Watcher detect: a hit on the rising edge of a star buff the strategy
+    goes for, when the floor manager should move to a star floor (mode act, not
+    parked for the buff already). The log, the metric and the zodiac box /
+    mismatch bookkeeping follow either star buff."""
     img, now = frame.img, frame.ts
     m = mode()
     if m == "off":
@@ -239,7 +242,15 @@ def star_buff_start_detect(frame):
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
-    edge = _star.update(floor_buffs.star_buff(gray), now)
+    shown, wanted = floor_buffs.star_buffs_on(gray), floor_buffs.wanted_buffs()
+    edge, change = _star.update(bool(shown), now), _wanted.update(bool(shown & wanted), now)
+    hit = None
+    if change == "rise" and m == "act" and not floor_buffs.buff_parked():
+        hit = "star buff started"
+    elif change == "fall":
+        _zone["ended"] = m == "act"
+        if not _wanted.gap_fall_s:
+            floor_buffs.forget_star_buffs(wanted)      # see the end of either buff below
     box = None
     if _star.present or edge:
         box = bool(floors.on_star_floor(gray))
@@ -248,12 +259,11 @@ def star_buff_start_detect(frame):
         _zone.update(rise_ts=now, box_seen=box, box_ts=now if box else 0.0, mismatch=False)
         parked = bool(floor_buffs.buff_parked())
         _log(f"star buff started; zodiac box {'seen' if box else 'not seen'}; "
-             f"{'already parked' if parked else 'not parked'}"
+             f"{'already parked' if parked else 'not parked'}; {' and '.join(sorted(shown))}"
+             + ("" if shown & wanted else " (not one this strategy follows stars for)")
              + (" (observe only)" if m == "observe" else ""))
         _publish(star_start_ts=now)
-        if m == "act" and not parked:
-            return "star buff started"
-        return None
+        return hit
     if edge == "fall":
         gap = _star.gap_fall_s
         lasted = now - _zone["rise_ts"] if _zone["rise_ts"] else 0.0
@@ -287,15 +297,15 @@ def star_buff_start_detect(frame):
             # after 9 s and star_park still moved to floor 59 "was None") had
             # no one to clear it. A gap fall is deliberately excluded: there
             # the icon's absence is unobserved menu time, not an ended buff.
-            state.star_buff_seen_ts = 0.0
+            floor_buffs.forget_star_buffs()
             try:
                 from features import metrics
                 metrics.record("buffzone_star_seconds", round(lasted, 1), log=False)
             except Exception:
                 pass
-        _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False, ended=m == "act")
+        _zone.update(rise_ts=0.0, box_seen=False, box_ts=0.0, mismatch=False)
         _publish(star_end_ts=now)
-        return None
+        return hit
     if _star.present and _zone["rise_ts"]:
         if box and not _zone["box_seen"]:
             _zone["box_seen"] = True
@@ -308,7 +318,7 @@ def star_buff_start_detect(frame):
             _log(f"MISMATCH: star buff running {now - _zone['rise_ts']:.0f}s but no telescope+zodiac "
                  f"box (not parked on a star floor)")
             _publish()
-    return None
+    return hit
 
 
 def star_buff_over_detect(frame):

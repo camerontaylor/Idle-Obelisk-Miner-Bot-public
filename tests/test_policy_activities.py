@@ -1,4 +1,5 @@
 """The seven activities and their claim memory (phase 4a, design section 6).
+Their order, and the rules of "Follow stars", are in tests/test_activity_order.py.
 
 Pure unit tests: no settings store, no ADB, no game. `tests/test_policy_facts.py`
 covers the facts; this file pins each activity, the owner's priorities and the
@@ -108,7 +109,8 @@ class StarParkOutranksTargetTest(unittest.TestCase):
         self.assertEqual((c.activity, c.floor), ("star_park", 20))
 
     def test_the_target_keeps_its_claim_without_the_buff(self):
-        b = make(floor=18, star_floors=(20, 24, 30))
+        b = make(floor=18, star_floors=(20, 24, 30),
+                 strategy=deep({"target_farm", "delve", "star_park"}))     # not "Always"
         b["target_hold"] = belief("Jungle")
         b["target_floor"] = belief(18)
         c = claim(b)
@@ -482,10 +484,10 @@ class OrderAndPurityTest(unittest.TestCase):
         c = claim(b)
         self.assertEqual((c.activity, c.floor), ("climb", activities.FREE))
 
-    def test_the_fixed_order(self):
-        self.assertEqual(activities.ACTIVITY_ORDER,
-                         ("prestige", "star_park", "target_farm",
-                          "star_follow", "delve", "hold", "climb"))
+    def test_the_default_order(self):
+        self.assertEqual([activity.__name__ for activity in activities.ranked()],
+                         ["prestige", "star_park", "star_follow", "target_farm",
+                          "delve", "hold", "climb"])
         self.assertFalse(hasattr(activities, "vein_spend"))
         self.assertFalse(hasattr(activities, "rainbow"))
 

@@ -101,6 +101,10 @@ Both controls write the same field, so they cannot disagree. A workflow row
 whose switch is one of these shows the state and links to it; it has no second
 switch.
 
+Changed on 2027-01-01 (owner; [changelog.d/2027-01-01-activity-order.md](changelog.d/2027-01-01-activity-order.md)):
+the two star switches are one, "Follow stars", with three rules, and the rows are in three groups
+(activities in the owner's order, routines, settings).
+
 | Name on the dashboard | Description shown | Field | Also shown on | Replaces |
 |---|---|---|---|---|
 | **Build targets** | Farm what the next target costs, then buy it. | `activities.target_farm` | Targets tab, top | workflow switch Build Targets; card field "Target farming" |

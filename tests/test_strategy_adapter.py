@@ -297,7 +297,7 @@ class RecordShapeTest(unittest.TestCase):
     def test_as_dict_is_json_safe_and_carries_the_fields(self):
         data = policy.current().as_dict()
         json.dumps(data)   # no frozenset or dataclass left
-        self.assertEqual(set(data), {"name", "prestige", "activities", "star_after_climb",
+        self.assertEqual(set(data), {"name", "prestige", "activities", "order", "star_buffs", "star_after_climb",
                                      "star_park_follow", "lowest_stone", "hold_floor", "chain",
                                      "drones", "buy"})
         self.assertEqual(set(data["drones"]), {"switching", "pause_below_floor"})

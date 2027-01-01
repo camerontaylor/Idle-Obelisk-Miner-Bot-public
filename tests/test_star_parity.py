@@ -238,6 +238,11 @@ class OnlyMaxedSignsTest(unittest.TestCase):
                     mock.patch.object(floors.s, "STAR_CHASE_MAXED", on, create=True):
                 self.assertEqual(workflows._star_signs_due(self.climb, 5000.0), want)
 
+    def strategy(self, *acts, **fields):
+        from features.policy import strategy
+        return mock.patch.object(floors.policy, "current",
+                                 return_value=strategy.Strategy(activities=frozenset(acts), **fields))
+
     def test_the_target_yields_only_once_orion_is_known(self):
         self.assertEqual(floors.target_yield(), "")
         with mock.patch.object(floors.S, "_sign_floors", (2, 9, 75)), \
@@ -246,33 +251,27 @@ class OnlyMaxedSignsTest(unittest.TestCase):
             self.assertEqual(floors.target_yield(), "the star buff is on")
             self.assertFalse(workflows._star_signs_due(self.climb, 5000.0))
 
-
     def test_no_yield_when_neither_star_activity_is_switched_on(self):
         # Owner 2026-12-27: "Targets don't need to yield to star buff when
         # star follow is not toggled on." Live 17:15:32, with both activities
         # already off in the strategy, target_upgrade still logged "yielding
-        # the floor (the star buff is on)": star_floor_ready() asks whether a
-        # star floor could take the miner, not whether anything may move it.
+        # the floor (the star buff is on)".
         with mock.patch.object(floors.S, "_sign_floors", (2, 9, 75)), \
                 mock.patch.object(floors.S, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
-            self.assertEqual(floors.target_yield(), "the star buff is on")
             for acts in (("target_farm", "hold"), ()):
-                with self.subTest(acts=acts), \
-                        mock.patch.object(floors.policy, "current",
-                                          return_value=mock.Mock(activities=acts)):
+                with self.subTest(acts=acts), self.strategy(*acts):
                     self.assertEqual(floors.target_yield(), "")
 
     def test_either_star_activity_alone_still_yields(self):
         with mock.patch.object(floors.S, "_sign_floors", (2, 9, 75)), \
                 mock.patch.object(floors.S, "_sign_names", {2: "capricorn", 9: "taurus", 75: "orion"}):
             for acts in (("star_park",), ("star_follow",), ("star_park", "star_follow")):
-                with self.subTest(acts=acts), \
-                        mock.patch.object(floors.policy, "current",
-                                          return_value=mock.Mock(activities=acts)):
+                with self.subTest(acts=acts), self.strategy(*acts):
                     self.assertEqual(floors.target_yield(), "the star buff is on")
 
     def test_chase_maxed_yields_to_a_maxed_star_but_keeps_looking(self):
-        with mock.patch.object(floors.s, "STAR_CHASE_MAXED", True, create=True):
+        with mock.patch.object(floors.s, "STAR_CHASE_MAXED", True, create=True), \
+                self.strategy("star_park", "star_follow", star_park_follow=True):
             self.assertEqual(floors.target_yield(), "the star buff is on")
             self.assertTrue(workflows._star_signs_due(self.climb, 5000.0))
 
