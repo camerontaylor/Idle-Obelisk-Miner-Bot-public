@@ -279,6 +279,36 @@ class QueueTest(_Files):
             cfgs = target_queue.queue()
             self.assertEqual(target_queue.waits_for(target_queue.find("omega_crit"), cfgs, ""), "")
 
+    def test_the_run_that_buys_a_level_arms_the_next_target(self):
+        # 2027-01-01 21:23: a level bought freed the floor until the next timer,
+        # and the Deep Delve took the miner from floor 102 to 42 for a minute
+        self.listed({"upgrade": "workshop_w3_plenty_bomb_multi", "level": 35, "take_turns": 1},
+                    {"upgrade": "upgrade_pickaxe"})
+        name, looks = "workshop_w3_plenty_bomb_multi", []
+
+        def tick(_screen, _tap, _sleep, _log, cfg, cancelled=None):
+            looks.append((cfg["name"], cfg["level"]))
+            if len(looks) == 1:
+                targets.set_level(name, 1)
+                targets.release()
+                return f"done ({name})"
+            targets._set_armed_saved(cfg["name"])
+            return "floor 102 requested"
+
+        self.run_pass(tick)
+        self.assertEqual(looks, [(name, 1), (name, 2)])
+        self.assertEqual(targets.armed_name(), name)
+
+    def test_purchases_in_one_run_are_bounded(self):
+        self.listed({"upgrade": "workshop_w3_plenty_bomb_multi", "level": 35, "take_turns": 1})
+
+        def tick(_screen, _tap, _sleep, _log, cfg, cancelled=None):
+            targets.set_level(cfg["name"], cfg["level"])
+            return f"done ({cfg['name']})"
+
+        self.run_pass(tick)
+        self.assertEqual(targets.level_of("workshop_w3_plenty_bomb_multi"), 1 + target_queue.PASSES_AFTER_BUY)
+
     def test_the_armed_target_goes_first(self):
         self.listed({"upgrade": "bar_output"}, {"upgrade": "omega_crit"})
         cfgs = target_queue.queue()
