@@ -470,7 +470,8 @@ class SuitsAndFloorModesTest(unittest.TestCase):
                 self.assertEqual((floors.climbs_first(), floors.park_follows()), want)
 
     def test_nothing_waits_for_the_floor_on_a_veinmorpher_stock(self):
-        record = types.SimpleNamespace(activities=frozenset({"star_follow", "target_farm"}))
+        record = types.SimpleNamespace(activities=frozenset({"star_follow", "target_farm"}),
+                                       order=activities.DEFAULT_ORDER)
         with mock.patch.object(floors.policy, "current", return_value=record), \
                 mock.patch.object(floor_buffs, "star_buff_active", return_value=False), \
                 mock.patch.object(floors.S, "_last_vein", 5000), \
@@ -479,7 +480,7 @@ class SuitsAndFloorModesTest(unittest.TestCase):
             self.assertEqual(floors.floor_waiter(), "")
 
     def test_a_stored_vein_spend_activity_claims_nothing(self):
-        self.assertNotIn("vein_spend", activities.ACTIVITY_ORDER)
+        self.assertNotIn("vein_spend", [activity.__name__ for activity in activities.ranked()])
         d = arbiter.decide(self.star_beliefs("contracts", {"vein_spend"}), NOW)
         self.assertIsNone(d.claim_error)
         self.assertNotIn("vein_spend", d.claims)

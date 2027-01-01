@@ -183,6 +183,7 @@ def flag_beliefs(r):
     out["auto_floor"] = Belief(claim_auto_floor(), "state.floor_claim (published)", None, True)
     out["exp_buff"] = exp_buff_belief(r.now)
     out["star_buff"] = star_buff_belief(r.now)
+    out["star_buffs"] = star_buffs_belief(r.now)
     # Phase 4a: the prestige sequence owns the miner only while its workflow
     # runs (this phase never starts it).
     # Only once a workflow holds the action lock: the run's lock-free checks
@@ -221,7 +222,7 @@ def exp_buff_belief(now):
 
 def star_buff_belief(now):
     """A star buff (telescope 2x or 3x Super Star) was seen in the buff column
-    within floor_buffs.BUFF_SEEN_S. The star park activity reads this."""
+    within floor_buffs.BUFF_SEEN_S."""
     try:
         from features import floor_buffs
         active = floor_buffs.star_buff_active(now)
@@ -230,6 +231,19 @@ def star_buff_belief(now):
         return Belief(False, "floors unavailable", None, False)
     seen = float(_get("star_buff_seen_ts", 0.0) or 0.0)
     return Belief(bool(active), "buff column (state.star_buff_seen_ts)", seen or None, bool(fresh))
+
+
+def star_buffs_belief(now):
+    """Which star buffs run ("super", "spawn"). The star park activity reads
+    this: the strategy says which of them it goes to the star floors for."""
+    try:
+        from features import floor_buffs
+        active = tuple(name for name in floor_buffs.STAR_BUFFS if floor_buffs.star_buff_active(now, (name,)))
+        fresh = floor_buffs.buff_frame_fresh(now)
+    except Exception:
+        return Belief((), "floors unavailable", None, False)
+    seen = [ts for name, ts in _get("star_buffs_seen", {}).items() if name in active]
+    return Belief(active, "buff column (state.star_buffs_seen)", max(seen, default=None), bool(fresh))
 
 
 def drone_beliefs(r):

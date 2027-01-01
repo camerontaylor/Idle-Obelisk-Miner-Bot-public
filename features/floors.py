@@ -101,32 +101,48 @@ def climbs_first():
     return bool(policy.current().star_after_climb)
 
 
-def target_yield():
-    """Why a targeted upgrade gives up its farm floor now, or "": the star
-    buff runs (owner 2026-12-12, "apply fix as standard": star tracking goes
-    before target farming while the buff is on, every floor mode).
-    Owner 2026-12-27 ("It blocks targets"): only while a star floor can take
-    the miner. With every known sign at its cap nothing parks, so yielding
-    left the miner to the climb for the whole buff.
+YIELD_WHY = {"star_follow": "following stars comes first", "delve": "contract farming comes first",
+             "hold": "holding a floor comes first"}
 
-    Owner 2026-12-27 ("Targets don't need to yield to star buff when star
-    follow is not toggled on"): and only while a star activity is switched on
-    at all. `star_floor_ready()` asks whether a star floor COULD take the
-    miner -- it reads the sign list and STAR_CHASE_MAXED -- not whether
-    anything is allowed to move it there. With `activities.star_park` and
-    `activities.star_follow` both off nothing ever claims a star floor, so the
-    target was giving up its floor for the whole buff to no one. The claim
-    table already had this gate (`features/policy/activities.py` target_farm,
-    commit 633c76cf); this is the workflow-side yield, which did not.
-    Both activities are checked, not `star_follow` alone: `star_park` outranks
-    `target_farm` in the claim table, so while it is on the target cannot farm
-    anyway and a yield here keeps the two answers agreeing."""
-    acts = policy.current().activities      # unguarded, as elsewhere in this module:
-    if "star_park" not in acts and "star_follow" not in acts:   # star_floor_ready() reads it too
+
+def target_yield():
+    """Why a targeted upgrade gives up its farm floor now, or "": an activity
+    that ranks above Build targets in the strategy's order claims the miner.
+
+    The claim table itself is asked (`activities.outranking`), so this and the
+    floor manager cannot disagree. That covers what the owner asked for one by
+    one: star tracking goes before target farming while the buff is on
+    (2026-12-12), only while a star floor can take the miner (2026-12-27, "It
+    blocks targets") and only while stars are followed at all (2026-12-27);
+    since 2027-01-01 also with "Always", and by the order of the rows."""
+    from features import beliefs
+    from features.policy import activities
+    now = time.time()
+    seen = beliefs.snapshot(now, remember=False)
+    claim = activities.outranking("target_farm", seen, activities.params_from(
+        policy.current(), seen, now=now, memory=activities.memory()))
+    if claim is None:
         return ""
-    if floor_buffs.star_buff_active() and star_floor_ready():
+    if claim.activity == "star_park" or (claim.activity == "star_follow" and floor_buffs.star_buff_active(now)):
         return "the star buff is on"
-    return ""
+    return YIELD_WHY[claim.activity]
+
+
+def stars_followed():
+    """Stars are followed at all: the switch "Follow stars" is on with a rule."""
+    from features.policy.activities import STAR_ACTIVITIES
+    return bool(STAR_ACTIVITIES & policy.current().activities)
+
+
+def stars_wanted_now():
+    """A rule of "Follow stars" applies now, whether or not a star floor is
+    known yet: a star buff the strategy goes for runs, or Always does (its
+    climb gate as in activities.star_follow)."""
+    record = policy.current()
+    if "star_follow" in record.activities and (
+            not climbs_first() or (record.prestige.rule == "never" and climb_done())):
+        return True
+    return floor_buffs.star_buff_wanted()
 
 
 def chase_maxed():
@@ -157,22 +173,12 @@ def signs_incomplete():
     return S._sign_missing and star_target() is None
 
 
-def star_floor_ready():
-    """During a star buff a star floor can take the miner: one to go to (a
-    maxed one with STAR_CHASE_MAXED), or the current park (kept with an empty
-    list, activities.star_park)."""
-    if star_target(chase_maxed()) is not None:
-        return True
-    return floor_view.star_active() and floor_view.parked_floor() is not None \
-        and not S._sign_floors
-
-
 def star_sign_possible():
     """A sign below its cap may show on a floor reached this run. False saves
     the panel visits that could only find maxed stars: Orion, the last sign
     with levels left, shows on floors 65-75 only (zodiac.SIGHTING_FLOORS).
     With STAR_CHASE_MAXED a maxed star is worth finding during a star buff."""
-    if chase_maxed() and floor_buffs.star_buff_active():
+    if chase_maxed() and floor_buffs.star_buff_wanted():
         return True
     from features import zodiac
     cap = star_max_floor()
@@ -189,13 +195,15 @@ def floor_waiter():
     park. A running hold is not cut (contracts_delve checks this before it
     jumps)."""
     from features import targets
-    from features.policy.activities import STAR_ACTIVITIES
-    # An activity that is switched off never takes the floor, so nothing waits
-    # for it (the same rule as activities._higher_claim_waiting).
-    active = policy.current().activities
-    if "target_farm" in active and (getattr(state, "target_hold", "") or targets._armed):
+    from features.policy.activities import above
+    # An activity that is switched off, or ranks below Deep Delve, does not take
+    # the floor from it, so nothing waits for it (the same rule as
+    # activities._higher_claim_waiting).
+    record = policy.current()
+    higher = above(record.order, "delve")
+    if "target_farm" in higher and "target_farm" in record.activities and (getattr(state, "target_hold", "") or targets._armed):
         return f"target {getattr(state, 'target_hold', '') or 'armed'} waits for its floor"
-    if STAR_ACTIVITIES & active and floor_buffs.star_buff_active():
+    if "star_park" in higher and floor_buffs.star_buff_wanted():
         return "the star buff waits for a star floor"
     return ""
 

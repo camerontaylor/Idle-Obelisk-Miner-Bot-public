@@ -1,6 +1,6 @@
 // Run with: node --test tests/test_dashboard_strategy.cjs
-// The Run page: the strategy, one row per activity with its settings, and the live
-// settings. The Prestige switch keeps its confirm step, a change is sent once, and
+// The Run page: the strategy, the activities in their order, what the bot does beside
+// them, and the settings. The Prestige switch keeps its confirm step, a change is sent once, and
 // text that is being typed is never replaced.
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
@@ -11,11 +11,15 @@ const field = (key, label, value, extra) => ({key, label, kind: 'int', value, pr
   min: 0, max: 1000, group: 'Buying', hint: 'what it does', editable: true, ...extra});
 const bool = (key, label, value, extra) => ({...field(key, label, value), kind: 'bool', min: undefined, max: undefined, ...extra});
 const control = (key, label, kind, value, extra) => ({key, label, hint: 'what it does', kind, control: true, value, preset_value: value, changed: false, ...extra});
+const ORDER = ['activities.star_park', 'activities.target_farm', 'activities.hold'];
 const payload = extra => ({
   active: 'deep', prestige: {rule: 'never', at_level: 0, source: ''}, changed: false,
   presets: [{name: 'deep', label: 'Deep run', note: 'No prestige.'}, {name: 'happybot', label: 'Happy-Bot', note: ''}],
   fields: [bool('activities.target_farm', 'Build targets', true, {hint: 'Farm what the next target costs, then buy it.'}),
-    bool('activities.star_follow', 'Follow star floors', true), bool('activities.star_follow.after_climb', 'Climb first, then stars', false),
+    field('activities.order', 'Order of the activities', ORDER, {kind: 'order', tag_names: {'activities.star_park': 'Follow stars', 'activities.target_farm': 'Build targets', 'activities.hold': 'Hold a floor'}}),
+    bool('activities.star_park', 'Follow stars', true), bool('activities.star_park.super_star', 'Super star buff', true, {of: 'Follow stars'}),
+    bool('activities.star_park.spawn_rate', 'Star spawn rate buff', true, {of: 'Follow stars'}), bool('activities.star_follow', 'Always', false, {of: 'Follow stars'}),
+    bool('activities.star_follow.after_climb', 'Climb first, then stars', false),
     bool('buy.contracts_on', 'Contract buys', false),
     field('buy.contracts', 'Contract plan', 'deep', {kind: 'choice', choices: ['prestige', 'deep', 'fight']}),
     bool('activities.hold', 'Hold a floor', false), field('activities.hold.floor', 'Hold floor', 0),
@@ -24,13 +28,13 @@ const payload = extra => ({
   controls: {'prestige.on': control('prestige.on', 'Prestige', 'bool', false),
     'sell.mode': control('sell.mode', 'Sell surplus ore', 'choice', 'off', {choices: ['off', 'surplus', 'targets']}),
     'chain.mode': control('chain.mode', 'Chain', 'chain', 'running', {choices: ['running', 'paused', 'from_floor'], floor: 0, min: 1, max: 1000})},
-  layout: [{key: 'activities.target_farm', settings: [], place: null},
-    {key: 'activities.star_follow', settings: ['activities.star_follow.after_climb'], place: 'stars'},
-    {key: 'buy.contracts_on', settings: ['buy.contracts'], place: null},
-    {key: 'activities.hold', settings: ['activities.hold.floor'], place: null},
-    {key: 'prestige.on', settings: ['prestige.at_level'], place: 'prestige'},
-    {key: 'buy.upgrades', settings: ['buy.buy_all_passes', 'buy.every_pass'], place: 'buying'},
-    {key: 'sell.mode', settings: [], place: null}, {key: 'chain.mode', settings: [], place: null}],
+  layout: [{key: 'activities.star_park', group: 'activities', settings: ['activities.star_park.super_star', 'activities.star_park.spawn_rate', 'activities.star_follow', 'activities.star_follow.after_climb'], place: 'stars'},
+    {key: 'activities.target_farm', group: 'activities', settings: [], place: null},
+    {key: 'activities.hold', group: 'activities', settings: ['activities.hold.floor'], place: null},
+    {key: 'buy.contracts_on', group: 'routines', settings: ['buy.contracts'], place: null},
+    {key: 'prestige.on', group: 'routines', settings: ['prestige.at_level'], place: 'prestige'},
+    {key: 'buy.upgrades', group: 'routines', settings: ['buy.buy_all_passes', 'buy.every_pass'], place: 'buying'},
+    {key: 'sell.mode', group: 'routines', settings: [], place: null}, {key: 'chain.mode', group: 'settings', settings: [], place: null}],
   choice_names: {'sell.mode': {off: 'Off', surplus: 'Sell all of it', targets: 'Keep bar targets'},
     'chain.mode': {running: 'Always', paused: 'Never', from_floor: 'From a floor'}, 'buy.contracts': {deep: 'Deep runs'}},
   ...extra});
@@ -78,22 +82,23 @@ test('one row per activity in the order of the server: its switch, and its setti
   let drawn = h.page();
   const rows = drawn.all('run-activity');
   assert.deepEqual(rows.map(row => row.props['data-run']), payload().layout.map(row => row.key));
-  assert.match(rows[0].text, /^Build targets Farm what the next target costs, then buy it\.$/);
+  assert.match(rows[1].text, /^2 Build targets Farm what the next target costs, then buy it\.$/);
   assert.doesNotMatch(drawn.text, /Climb first|activities\./);                   // closed; no key is printed
-  const open = drawn.elements.find(e => e.props['aria-controls'] === 'run-settings-activities.star_follow');
+  const open = drawn.elements.find(e => e.props['aria-controls'] === 'run-settings-activities.star_park');
   assert.equal(open.props['aria-expanded'], 'false');
   open.props.onClick();                                                          // opening is not switching
   assert.equal(h.sent.length, 0);
   drawn = h.page();
-  assert.match(drawn.all('run-settings')[0].text, /^Climb first, then stars .*Which star floor first .*Also stars at their highest level plain words$/);
+  assert.match(drawn.all('run-settings')[0].text, /^Super star buff .*Star spawn rate buff .*Always .*Climb first, then stars .*Which star floor first .*Also stars at their highest level plain words$/);
   assert.doesNotMatch(drawn.text, /developer words/);
-  assert.equal(drawn.labelled('Follow star floors').props['aria-checked'], 'true');
+  assert.equal(drawn.labelled('Follow stars').props['aria-checked'], 'true');
+  assert.equal(drawn.labelled('Follow stars: Always').props['aria-checked'], 'false');
   h.store.toggle('buy.upgrades');                                                // one is open at a time
   drawn = h.page();
   assert.match(drawn.all('run-settings')[0].text, /^Buy All passes \(0 = no limit\) .*Buy All every pass .*Exp Gain target/);
   assert.equal(drawn.labelled('Buy All every pass').props['aria-checked'], 'true');      // a stored switch beside the stored limit
   assert.equal(drawn.all('run-settings').length, 1);
-  assert.match(drawn.text, /Other settings Step t Hold the mine t$/);
+  assert.match(drawn.text, /Activities One at a time.*Hold a floor .*Routines .*Contract buys .*Sell surplus ore .*Settings Chain .*Step t Hold the mine t$/);
   assert.equal(drawn.labelled('Hold the mine').props.role, 'switch');
   assert.doesNotMatch(drawn.text, /[Ff]loor mode|veinmorph/);
 });
@@ -126,9 +131,11 @@ test('the strategy says when it prestiges, and names a limit only when it is set
 
 test('a closed row says what its activity is set to while it is on', async () => {
   const lines = async data => (await shown({data})).page().all('run-now').map(e => e.text);
-  assert.deepEqual(await lines(payload()), ['First: Roman']);
-  assert.deepEqual(await lines(having({'activities.star_follow': false, 'buy.contracts_on': true, 'activities.hold': true, 'activities.hold.floor': 71, 'prestige.on': true},
-    {prestige: {rule: 'level', at_level: 190, after_minutes: 240, at_floor: 0}})), ['Deep runs', 'Floor 71', 'At level 190, or after 240 min']);
+  assert.deepEqual(await lines(payload()), ['Super star buff or Star spawn rate buff. First: Roman']);
+  assert.deepEqual(await lines(having({'activities.star_follow': true})), ['Always. First: Roman']);
+  assert.deepEqual(await lines(having({'activities.star_park.super_star': false, 'activities.star_park.spawn_rate': false})), ['No rule is on, so it does nothing']);
+  assert.deepEqual(await lines(having({'activities.star_park': false, 'buy.contracts_on': true, 'activities.hold': true, 'activities.hold.floor': 71, 'prestige.on': true},
+    {prestige: {rule: 'level', at_level: 190, after_minutes: 240, at_floor: 0}})), ['Floor 71', 'Deep runs', 'At level 190, or after 240 min']);
 });
 
 test('"At level" 0 reads "by XP" beside the number, and a level does not', async () => {
@@ -152,6 +159,29 @@ test('what differs from the strategy is listed with a reset each and one for all
   h.agree = true;
   await h.store.resetAll();
   assert.deepEqual(h.posts()[1].body, {preset: 'deep', all: true});
+});
+
+test('an activity moves by its number: the whole new order is sent, and shown before the answer', async () => {
+  const next = ['activities.target_farm', 'activities.hold', 'activities.star_park'];
+  const h = await shown({replies: saved(having({'activities.order': {value: next, changed: true}}))});
+  const places = () => h.page().all('tgt-grip').map(grip => grip.props['aria-label'].split('.')[0]);
+  const grip = name => h.page().all('tgt-grip').find(each => each.props['aria-label'].startsWith(name));
+  assert.deepEqual(places(), ['Follow stars, position 1', 'Build targets, position 2', 'Hold a floor, position 3']);
+  grip('Follow stars').props.onKeyDown({key: 'ArrowUp'});                        // first already
+  assert.equal(h.posts().length, 0);
+  grip('Follow stars').props.onDrop(2);
+  assert.deepEqual(places(), ['Build targets, position 1', 'Hold a floor, position 2', 'Follow stars, position 3']);
+  await flush();
+  assert.deepEqual(h.posts().map(item => item.body), [{preset: 'deep', key: 'activities.order', value: next}]);
+  assert.deepEqual(h.toasts, [['Order of the activities: Follow stars, Build targets, Hold a floor → Build targets, Hold a floor, Follow stars', false]]);
+  assert.match(h.page().text, /1 change to Deep run Order of the activities Build targets, Hold a floor, Follow stars, strategy: Follow stars, Build targets, Hold a floor Reset/);
+});
+
+test('a rule of Follow stars is named with its switch where it stands alone', async () => {
+  const h = await shown({replies: saved(having({'activities.star_follow': {value: true, changed: true}}))});
+  await h.store.save('activities.star_follow', true);
+  assert.deepEqual(h.toasts, [['Follow stars: Always: off → on', false]]);
+  assert.match(h.page().text, /1 change to Deep run Follow stars: Always on, strategy: off Reset/);
 });
 
 /* ---------- changing ---------- */

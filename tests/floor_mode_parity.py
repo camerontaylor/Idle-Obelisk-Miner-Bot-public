@@ -8,7 +8,14 @@ by the mode-based code (commit 3231b838, where `record_for` read the mode; its
 from the same commit with that skip removed) and are compared with what the
 parameter-based code answers for the same store after its translation. `record_for` is the one function that differs between
 the two; do not regenerate the golden from the code it checks.
+
+Two rules changed on purpose on 2027-01-01 (owner): "Always" ranks with the
+star buff above Build targets, and a buff is enough on its own after the climb.
+`decide_as_before` puts the old two rules back around the same activities, so
+the golden still checks everything else; tests/test_activity_order.py compares
+the new answers with these.
 """
+import functools
 import hashlib
 import itertools
 import json
@@ -99,18 +106,38 @@ def belief_grid():
         }
 
 
+def decide_as_before(beliefs, params):
+    """The winning claim under the two rules in force until 2027-01-01."""
+    def asked(activity):
+        if activity is activities.star_park and params.prestige_rule == "never" \
+                and params.climb_first and activities._climb_done(beliefs, params):
+            return None                   # left the buff to star_follow, even with that switched off
+        return activity(beliefs, params)
+
+    for activity in (activities.prestige, activities.star_park, activities.target_farm,
+                     activities.star_follow, activities.delve, activities.hold, activities.climb):
+        if activity is activities.target_farm and beliefs["star_buff"].value \
+                and activities.star_follow(beliefs, params):
+            continue                      # the target yielded to a buff only
+        claim = asked(activity)
+        if claim is not None:
+            return claim
+    return None
+
+
 def claims_digest(record, cfg):
     """One line per belief cell: the winning claim's activity, floor and park flag."""
     lines = []
     for beliefs in belief_grid():
         beliefs = {**beliefs, "cfg": belief(cfg), "strategy": belief(record.as_dict())}
         params = activities.params_from(record.as_dict(), beliefs, now=NOW, memory={})
-        claim = activities.decide(beliefs, params)
+        claim = decide_as_before(beliefs, params)
         lines.append("none" if claim is None
                      else f"{claim.activity}:{claim.floor}:{claim.buff_park}:{claim.needs_buff}")
     return hashlib.sha1("\n".join(lines).encode()).hexdigest()[:16], lines
 
 
+@functools.cache
 def answers(write_lines=False):
     """{key: {"claims": digest, "views": {...}}} for the whole grid."""
     out = {}

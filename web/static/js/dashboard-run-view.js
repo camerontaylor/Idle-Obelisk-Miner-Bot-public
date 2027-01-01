@@ -1,14 +1,17 @@
 /* ============================================================
    dashboard-run-view.js — the Run page, drawn with Preact
-   The strategy, then one row per activity with its switch. A row with settings
-   of its own opens them; switching and opening are separate buttons. The order
-   comes from the server (config/strategies.py LAYOUT), the store does the rest
-   (dashboard-run-store.js).
+   The strategy, then three groups of rows with their switch (config/strategies.py
+   LAYOUT): the activities, of which the bot does one at a time, in the order
+   the owner drags them into; what it does beside them; and settings. A row
+   with settings of its own opens them; switching and opening are separate
+   buttons. The store does the rest (dashboard-run-store.js).
    For other pages: `StrategySelect`, `StrategyWarning`, `StrategySwitch` and `runStore`. An element
    that shows one of them needs data-needs~="run": it is refreshed while it is seen.
    ============================================================ */
 const RUN_REFRESH_MS=30000;
 const RUN_VIEW='run';                 /* the view that holds #run-page */
+const RUN_ORDER='activities.order';   /* the keys of the activities, first = gets the miner first */
+const RUN_STAR_RULES=['activities.star_park.super_star','activities.star_park.spawn_rate','activities.star_follow'];
 const runStore=createRunStore({ask:text=>confirm(text),say:(text,bad)=>showToast(text,bad),
   changed:patch=>{if(patch) settingsApplied(patch); else combosStore.load();}});
 const useRun=()=>useStore(runStore);
@@ -26,9 +29,11 @@ function runSummary(key,{strategy}){
   if(key==='prestige.on') return runPrestigeText(strategy.prestige).replace(/^./,first=>first.toUpperCase());
   if(key==='buy.contracts_on') return runText(runStore.field('buy.contracts'),value('buy.contracts'),strategy.choice_names);
   if(key==='activities.hold') return value('activities.hold.floor')>0?`Floor ${value('activities.hold.floor')}`:'';
-  if(key==='activities.star_follow'){
-    const priority=runStore.field('STAR_PRIORITY');
-    return priority&&priority.value.length?`First: ${runText(priority,priority.value.slice(0,3))}${priority.value.length>3?', …':''}`:'';
+  if(key==='activities.star_park'){
+    const rules=RUN_STAR_RULES.filter(value).map(rule=>runStore.field(rule).label), priority=runStore.field('STAR_PRIORITY');
+    if(!rules.length) return 'No rule is on, so it does nothing';
+    return (value('activities.star_follow')?'Always':rules.join(' or '))
+      +(priority&&priority.value.length?`. First: ${runText(priority,priority.value.slice(0,3))}${priority.value.length>3?', …':''}`:'');
   }
   return '';
 }
@@ -38,7 +43,7 @@ function strategyPrestige({prestige}){const text=runPrestigeText(prestige);retur
 
 /* ---------- one field ---------- */
 function RunControl({field,state}){
-  const {key,label}=field, value=runStore.shown(key), save=next=>runStore.save(key,next);
+  const {key}=field, label=runName(field), value=runStore.shown(key), save=next=>runStore.save(key,next);
   if(field.kind==='bool') return html`<${Switch} label=${label} on=${value} onToggle=${save} />`;
   if(field.kind==='choice'&&String(field.choices)==='off,on') return html`<${Switch} label=${label} on=${value==='on'} onToggle=${on=>save(on?'on':'off')} />`;
   if(field.kind==='choice'||field.kind==='chain')
@@ -61,19 +66,34 @@ function RunSetting({id,state}){
     <${RunControl} field=${field} state=${state} /></div>`;
 }
 
-/* ---------- an activity ---------- */
-function RunActivity({id,settings,state}){
+/* ---------- a row ---------- */
+/* `place`, `grip` and `shift` are for a row that can be dragged. */
+function RunActivity({id,settings,state,place,grip,shift}){
   const field=runStore.field(id);
   if(!field) return null;
   const open=state.open===id, summary=runSummary(id,state), body=`run-settings-${id}`;
   const words=html`<span class="row-main"><span class="row-name">${field.label}<${RunMark} mark=${state.marks[id]} /></span>
     <span class="row-sub">${field.hint}</span>${summary?html`<span class="row-sub run-now">${summary}</span>`:null}</span>`;
-  return html`<div class="run-activity" data-run=${id}>
-    <div class="row">${settings.length?html`<button type="button" class="run-open" aria-expanded=${String(open)} aria-controls=${body}
+  return html`<div class=${'run-activity'+(shift?.held?' held':'')} data-run=${id} style=${{transform:shift?.y?`translateY(${shift.y}px)`:''}}>
+    <div class="row">${grip?html`<${Grip} name=${field.label} place=${place} grip=${grip} />`:null}${settings.length?html`<button type="button" class="run-open" aria-expanded=${String(open)} aria-controls=${body}
         onClick=${()=>runStore.toggle(id)}>${words}<${Chevron} /></button>`:words}
       <${RunControl} field=${field} state=${state} /></div>
     ${id==='chain.mode'&&field.value==='from_floor'?html`<div class="run-settings"><${RunSetting} id="chain.floor" state=${state} /></div>`:null}
     ${settings.length&&open?html`<div class="run-settings" id=${body}>${settings.map(key=>html`<${RunSetting} key=${key} id=${key} state=${state} />`)}</div>`:null}</div>`;
+}
+
+/* The activities in the order they get the miner. */
+function ActivityList({rows,state}){
+  const order=runStore.shown(RUN_ORDER);
+  const move=(from,to)=>{
+    if(to<0||to>=order.length) return;
+    const next=order.slice();
+    next.splice(to,0,...next.splice(from,1));
+    runStore.save(RUN_ORDER,next);
+  };
+  const {list,grip,shift}=useDragOrder({store:runStore,drop:move,step:(i,by)=>move(i,i+by)});
+  return html`<div ref=${list}>${order.map((key,i)=>html`<${RunActivity} key=${key} ...${rows.find(row=>row.id===key)} state=${state}
+    place=${i+1} grip=${grip(i)} shift=${shift(i)} />`)}</div>`;
 }
 
 /* ---------- the strategy ---------- */
@@ -100,8 +120,8 @@ function StrategyCard({strategy}){
     <${Line} title="Strategy" hint=${strategyPrestige(strategy)}><${StrategySelect} /><//>
     ${preset.note?html`<p class="hint">${preset.note}</p>`:null}
     ${changed.length?html`<details class="wf-demand"><summary><span>${plural(changed.length,'change')} to ${preset.label||strategy.active}</span><${Chevron} /></summary>
-      ${changed.map(field=>html`<${Line} key=${field.key} title=${field.label} hint=${`${text(field,field.value)}, strategy: ${text(field,field.preset_value)}`}>
-        <button type="button" class="btn quiet" aria-label=${`Reset ${field.label}`} onClick=${()=>runStore.reset(field.key)}>Reset</button><//>`)}
+      ${changed.map(field=>html`<${Line} key=${field.key} title=${runName(field)} hint=${`${text(field,field.value)}, strategy: ${text(field,field.preset_value)}`}>
+        <button type="button" class="btn quiet" aria-label=${`Reset ${runName(field)}`} onClick=${()=>runStore.reset(field.key)}>Reset</button><//>`)}
       <button type="button" class="btn quiet" onClick=${runStore.resetAll}>Reset all</button></details>`:null}</div>`;
 }
 
@@ -110,13 +130,18 @@ function RunPage(){
   if(!strategy) return html`<div class="card"><div class="scr-placeholder">Loading…</div></div>`;
   const placed=place=>live.filter(field=>field.place===place).map(field=>field.key);
   const places=new Set(strategy.layout.map(row=>row.place)), other=live.filter(field=>!places.has(field.place));
+  const group=name=>strategy.layout.filter(row=>row.group===name)
+    .map(row=>({id:row.key,settings:row.place?[...row.settings,...placed(row.place)]:row.settings}));
+  const plain=name=>group(name).map(row=>html`<${RunActivity} key=${row.id} ...${row} state=${state} />`);
   return html`<${StrategyCard} strategy=${strategy} />
-    <div class="card"><div class="card-hdr static"><h2 class="card-title">Activities</h2></div>
-      ${strategy.layout.map(row=>html`<${RunActivity} key=${row.key} id=${row.key} state=${state}
-        settings=${row.place?[...row.settings,...placed(row.place)]:row.settings} />`)}</div>
-    ${other.length?html`<div class="card"><div class="card-hdr static"><h2 class="card-title">Other settings</h2></div>
-      ${other.map(field=>html`<${RunSetting} key=${field.key} id=${field.key} state=${state} />`)}</div>`:null}`;
+    <${RunCard} title="Activities" hint="One at a time: the highest one that applies gets the miner. Drag a number to change the order.">
+      <${ActivityList} rows=${group('activities')} state=${state} /><//>
+    <${RunCard} title="Routines" hint="Done beside the activity.">${plain('routines')}<//>
+    <${RunCard} title="Settings">${plain('settings')}
+      ${other.map(field=>html`<${RunSetting} key=${field.key} id=${field.key} state=${state} />`)}<//>`;
 }
+const RunCard=({title,hint,children})=>html`<div class="card"><div class="card-hdr static"><h2 class="card-title">${title}</h2></div>
+  ${hint?html`<p class="hint">${hint}</p>`:null}${children}</div>`;
 
 /* ---------- from the Workflows page ---------- */
 /* Workflows that an activity switches: they have no switch of their own there. */

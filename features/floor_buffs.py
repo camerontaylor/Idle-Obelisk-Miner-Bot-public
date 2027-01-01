@@ -11,9 +11,11 @@ import time
 import cv2
 import config.app_state as state
 import config.settings as s
+from config import strategies
 from core.file_logger import bot_log
 from core.vision import IMG_DIR
 from features import floor_view
+from features.policy import strategy as policy
 from features.floor_base import S, _found
 
 
@@ -22,6 +24,7 @@ from features.floor_base import S, _found
 # Auto-catch lasts longer. Threshold 0.8: buff frames (also dimmed by a menu)
 # score 0.83-1.0, 3700+ frames without it <= 0.6. The ROI starts below the
 # zodiac-floor telescope box (TELESCOPE_ROI).
+STAR_BUFFS = strategies.STAR_BUFFS      # "super" (3x Super Star) and "spawn" (the telescope)
 STAR_BUFF = "workflows/hud/star_gen_buff_tpl.png"
 STAR_BUFF_ROI = (0, 600, 150, 1000)
 STAR_BUFF_THR = 0.8
@@ -87,9 +90,25 @@ def super_star_buff(gray):
     return _found(gray, SUPER_STAR_BUFF, SUPER_STAR_BUFF_ROI, SUPER_STAR_BUFF_THR)["found"]
 
 
+def star_buffs_on(gray):
+    """Which star buffs this frame shows (config.strategies.STAR_BUFFS)."""
+    return frozenset(name for name, shown in (("spawn", telescope_buff), ("super", super_star_buff))
+                     if shown(gray))
+
+
 def star_buff(gray):
     """A star buff is on: the telescope 2x OR the 3x Super Star icon."""
-    return bool(telescope_buff(gray) or super_star_buff(gray))
+    return bool(star_buffs_on(gray))
+
+
+def wanted_buffs():
+    """The star buffs a star activity of this strategy would use (owner
+    2027-01-01: each buff is a rule of its own under "Follow stars"). With
+    "Always" any of them counts: a maxed star is taken only for a buff."""
+    record = policy.current()
+    if "star_follow" in record.activities:
+        return frozenset(STAR_BUFFS)
+    return frozenset(record.star_buffs) if "star_park" in record.activities else frozenset()
 
 
 S.add(_exp_tpl={"ts": 0.0, "exists": False, "warned": False})
@@ -125,17 +144,33 @@ def starburst_buff(gray):
 def note_buffs(gray, now=None):
     """Look at the buff column of one mine frame and keep when the 3x
     Experience buff and a star buff were last seen (state.exp_buff_seen_ts,
-    state.star_buff_seen_ts, state.buff_frame_ts). Callers: the buff_zone
+    state.star_buff_seen_ts for either star buff, state.star_buffs_seen for each,
+    state.buff_frame_ts). Callers: the buff_zone
     watcher on star stream frames, manage_autofire on its own frame, the
     prestige hold on a fresh screenshot. Returns (exp, star) for this frame."""
     now = time.time() if now is None else now
-    exp, star = bool(exp_buff(gray)), bool(star_buff(gray))
+    exp, stars = bool(exp_buff(gray)), star_buffs_on(gray)
     state.buff_frame_ts = now
     if exp:
         state.exp_buff_seen_ts = now
-    if star:
+    if stars:
         state.star_buff_seen_ts = now
-    return exp, star
+        state.star_buffs_seen = {**state.star_buffs_seen, **dict.fromkeys(stars, now)}
+    return exp, bool(stars)
+
+
+def forget_star_buffs(names=STAR_BUFFS):
+    """These star buffs are over now: without this the BUFF_SEEN_S grace for a
+    missed look keeps them "on" for another 10 s."""
+    state.star_buffs_seen = {name: ts for name, ts in state.star_buffs_seen.items() if name not in names}
+    state.star_buff_seen_ts = max(state.star_buffs_seen.values(), default=0.0)
+
+
+def _star_seen_ts(buffs):
+    """The last frame that showed one of `buffs`; None: either star buff."""
+    if buffs is None:
+        return float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
+    return max((state.star_buffs_seen.get(name, 0.0) for name in buffs), default=0.0)
 
 
 def buff_frame_fresh(now=None, max_age=BUFF_SEEN_S):
@@ -153,26 +188,32 @@ def exp_buff_active(now=None):
     return bool(ts) and now - ts <= BUFF_SEEN_S
 
 
-def star_buff_seen_recently(now=None):
-    """A star buff (telescope 2x or 3x Super Star) was seen within BUFF_SEEN_S."""
+def star_buff_seen_recently(now=None, buffs=None):
+    """A star buff (one of `buffs`, or either) was seen within BUFF_SEEN_S."""
     now = time.time() if now is None else now
-    ts = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
+    ts = _star_seen_ts(buffs)
     return bool(ts) and now - ts <= BUFF_SEEN_S
 
 
-def star_buff_active(now=None):
-    """A star buff is on: seen within BUFF_SEEN_S, or still there at the last
+def star_buff_active(now=None, buffs=None):
+    """A star buff (one of `buffs`, or either) is on: seen within BUFF_SEEN_S, or still there at the last
     look at the buff column while a menu has hidden it since (at most
     BUFF_HIDDEN_MAX_S). Not looking is no sign that the buff ended: on
     2026-12-29 every menu open for over 10 s dropped the star park to `climb`,
     floor Auto came back on and the miner left the star floor. A move to a
     star floor needs `star_buff_seen_recently`."""
     now = time.time() if now is None else now
-    if star_buff_seen_recently(now):
+    if star_buff_seen_recently(now, buffs):
         return True
-    seen = float(getattr(state, "star_buff_seen_ts", 0.0) or 0.0)
+    seen = _star_seen_ts(buffs)
     looked = float(getattr(state, "buff_frame_ts", 0.0) or 0.0)
     return bool(seen and looked) and looked - seen <= BUFF_LAST_LOOK_S and now - seen <= BUFF_HIDDEN_MAX_S
+
+
+def star_buff_wanted(now=None):
+    """A star buff runs that a star activity of this strategy would use."""
+    buffs = wanted_buffs()
+    return bool(buffs) and star_buff_active(now, None if buffs == frozenset(STAR_BUFFS) else buffs)
 
 
 BUFF_WATCH_EVERY_S = 4.0   # legacy star_buff_end cadence (BUFF_ZONE_MODE off)
@@ -201,8 +242,9 @@ def release_buff_park(log, why="star buff ended"):
     # has seen the icon missing over several frames, so the buff is over now.
     # Without this the BUFF_SEEN_S grace kept `star_buff` true for the floor
     # check the end queued, which kept the park, and the climb (floor Auto on,
-    # drones running) waited for the next 30 s check.
-    state.star_buff_seen_ts = 0.0
+    # drones running) waited for the next 30 s check. A buff the strategy does
+    # not go for may still run: its sighting stays (the prestige hold asks).
+    forget_star_buffs(policy.current().star_buffs)
     log(f"[FLOORS] {why} -> leaving the star floor (floor Auto guard woken)")
     try:
         from features import floor_auto
@@ -214,8 +256,8 @@ def release_buff_park(log, why="star buff ended"):
 
 def star_buff_end_detect(frame):
     """Watcher (owner 2026-12-10: the buff end was noticed 1-2 min late by the
-    30 s floor manager): while parked for the buff, a frame without the buff
-    icon counts as a miss (shared with the floor manager's count, so the
+    30 s floor manager): while parked for the buff, a frame without the icon of
+    a buff the strategy goes for counts as a miss (shared with the floor manager's count, so the
     triggered run leaves at once). It runs on every star stream frame
     (Watcher.fast): BUFF_FAST_MISSES misses spanning BUFF_FAST_MIN_S is a hit.
     BUFF_ZONE_MODE off keeps the old pace: one look per BUFF_WATCH_EVERY_S,
@@ -230,7 +272,7 @@ def star_buff_end_detect(frame):
     S._buff_eval_ts = now
     if gray is None:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if star_buff(gray):
+    if star_buffs_on(gray) & policy.current().star_buffs:
         S._buff_misses = 0
         S._buff_miss_since = 0.0
         return None

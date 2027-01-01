@@ -5,16 +5,17 @@ Since phase 4b the winning claim actuates: `workflows._step_star_floor` hands
 it to `features/actuators/floor.py`, and `arbiter.decide` journals it and
 chooses the combo row from it.
 
-The priority is fixed for every strategy (the owner accepted one order); a
-strategy chooses which activities exist and their parameters, not their rank:
+The order of the main activities is the strategy's own (`activities.order`,
+the owner drags the rows on the Run page; owner 2027-01-01). A strategy also
+chooses which activities exist and their parameters. The default order:
 
-    1 prestige      the prestige sequence runs              hold
-    2 star_park     a star buff shows                       deepest star floor
-    3 target_farm   a target is armed and its floor is known the farm floor
-    4 star_follow   a star floor exists, no buff needed     deepest star floor
-    5 delve         resource bombs in excess                the contract floor
-    6 hold          the climb / deep hold floor             that floor
-    7 climb         always                                  free
+    prestige      the prestige sequence runs              hold     always first
+    star_park     a star buff the strategy goes for shows the star floor  } one row,
+    star_follow   a star floor exists ("Always")          the star floor  } "Follow stars"
+    target_farm   a target is armed and its floor is known the farm floor
+    delve         resource bombs in excess                the contract floor
+    hold          the climb / deep hold floor             that floor
+    climb         always                                  free     always last
 
 Owner decisions encoded here:
 
@@ -25,10 +26,13 @@ Owner decisions encoded here:
   so Deep Delve starts whenever it is switched on and its stocks are in
   excess. The floor modes `veinmorph` and `delve_stars`, which asked that
   excess whether to follow stars, simply follow stars.
-- 2026-12-12 (owner, live 09:17): in every floor mode a star buff outranks
-  target farming. The target yields its farm floor while the buff runs
-  (`floors.target_yield`) and re-arms afterwards; the claim table puts
-  `star_park` above `target_farm` for that reason. The target's prestige
+- 2027-01-01 (owner: "Put star follow above target, because if both apply,
+  star wins"): both star activities are one row in the order. Until then
+  `star_follow` ranked below `target_farm`, so a target won between buffs.
+- 2026-12-12 (owner, live 09:17): a star buff outranks target farming (by
+  default; the order can say otherwise). The target yields its farm floor while
+  an activity above it wants the miner (`floors.target_yield`, which asks
+  `outranking` here) and re-arms afterwards. The target's prestige
   hold is *not* the claim: it depends on "armed and unfinished" (recorded in
   the journal as `target_prestige_hold`), so a yielded target still blocks a
   prestige.
@@ -39,7 +43,7 @@ Owner decisions encoded here:
   known target must not keep Auto off for a stale park.
 - 2026-12-12 (owner, C1): contract holds are short (45 s), so an active
   `delve` hold runs out before a waiting higher claim; it is not cut. While a
-  `target_farm` or `star_park` claim waits, `delve` does not start the NEXT
+  target or star claim that ranks above it waits, `delve` does not start the NEXT
   hold. `claims` promotes only the active hold (below `prestige`); the normal
   order returns when it expires.
 - The hold floor (`activities.hold.floor`, the old DEEP_HOLD_FLOOR) is 0, off,
@@ -56,6 +60,7 @@ after a claim was actually applied (the floor actuator is the only writer);
 from dataclasses import dataclass, field
 
 import config.app_state as state
+from config import strategies
 from features.policy import facts
 
 HOLD = "hold"          # Claim.floor: stay where the miner is
@@ -65,6 +70,10 @@ DEFAULT_DELVE_HOLD_S = 45.0   # the Deep Delve hold (claims_delve hold_floor_s) 
 # the floor actuator writes a claim it applied, and `claims` reads it through
 # `Params.memory` (audit B3). It is a plain dict so a restart starts empty.
 MEMORY_KEY = "policy_claims"
+# The main activities, first = gets the miner first, when a strategy record
+# names no order (config.strategies.MAIN_ACTIVITIES). "star_park" stands for
+# both star activities.
+DEFAULT_ORDER = tuple(activity for _key, activity in strategies.MAIN_ACTIVITIES)
 
 
 @dataclass(frozen=True)
@@ -100,6 +109,8 @@ class Claim:
 class Params:
     """The strategy and configuration an activity reads, built once per tick."""
     activities: frozenset = frozenset()
+    order: tuple = DEFAULT_ORDER       # activities.order, as activity names
+    star_buffs: frozenset = frozenset(strategies.STAR_BUFFS)   # the buffs star_park goes for
     # The strategy's star and hold parameters (store version 9; they replaced
     # the floor mode's branches, docs/SIMPLIFY_PLAN.md S3b).
     climb_first: bool = False          # activities.star_follow.after_climb
@@ -178,6 +189,18 @@ def _delve_live(beliefs):
     return bool(_v(beliefs, "delve_live", False))
 
 
+def _order(value):
+    """A record's order, or the default for one that does not name every main
+    activity once: an activity without a rank would never get the miner."""
+    order = tuple(value) if isinstance(value, (list, tuple)) else ()
+    return order if sorted(order) == sorted(DEFAULT_ORDER) else DEFAULT_ORDER
+
+
+def above(order, activity):
+    """The main activities that rank above `activity`."""
+    return order[:order.index(activity)]
+
+
 def params_from(strategy, beliefs, now=0.0, memory=None):
     """Build Params from the strategy record (dict or Strategy) and beliefs."""
     record = facts.strategy_view(strategy)
@@ -194,6 +217,9 @@ def params_from(strategy, beliefs, now=0.0, memory=None):
         delve_hold_s = DEFAULT_DELVE_HOLD_S
     return Params(
         activities=frozenset(record.get("activities") or ()),
+        order=_order(record.get("order")),
+        star_buffs=frozenset(strategies.STAR_BUFFS if record.get("star_buffs") is None
+                             else record["star_buffs"]),
         climb_first=record.get("star_after_climb") is True,
         park_follows=record.get("star_park_follow") is True,
         prestige_rule=str(prestige.get("rule") or "never"),
@@ -254,6 +280,23 @@ def _hold_floor(p):
     return p.hold_floor if p.hold_floor > 0 else None
 
 
+def _followed_buff(beliefs, p):
+    """A star buff runs that the strategy goes to the star floors for."""
+    if not _v(beliefs, "star_buff", False):
+        return False
+    running = _v(beliefs, "star_buffs")
+    if running is None:      # a journal from before the buffs were told apart
+        return bool(p.star_buffs)
+    return bool(p.star_buffs & set(running))
+
+
+def _star_buff_wanted(beliefs, p):
+    """A star buff runs that a star activity would use: one the strategy goes
+    for, or with "Always" any of them (a maxed star is taken for the buff)."""
+    return ("star_park" in p.activities and _followed_buff(beliefs, p)) \
+        or ("star_follow" in p.activities and bool(_v(beliefs, "star_buff", False)))
+
+
 # --------------------------------------------------------------- the activities
 
 def prestige(beliefs, p):
@@ -264,7 +307,8 @@ def prestige(beliefs, p):
 
 
 def star_park(beliefs, p):
-    """A star buff outranks target farming in every mode (owner 2026-12-12).
+    """Go to a star floor while a star buff runs that the strategy goes for
+    (`Params.star_buffs`: super star, spawn rate or both).
 
     The name is the priority label. A strategy that parks on the buff
     (`_buff_only`: "Keep moving during a buff" off) keeps an existing park,
@@ -274,11 +318,12 @@ def star_park(beliefs, p):
     """
     if "star_park" not in p.activities:
         return None
-    if not _v(beliefs, "star_buff", False):
+    if not _followed_buff(beliefs, p):
         return None
-    # A never-prestige run that climbs first follows the star floors once the
-    # climb floor is reached; the live step then uses star following, not buff park.
-    if p.prestige_rule == "never" and p.climb_first and _climb_done(beliefs, p):
+    # With "Always", a never-prestige run that climbs first follows the star
+    # floors once the climb floor is reached: star_follow then has the buff too.
+    if "star_follow" in p.activities and p.prestige_rule == "never" \
+            and p.climb_first and _climb_done(beliefs, p):
         return None
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
@@ -322,9 +367,8 @@ def star_park(beliefs, p):
 
 
 def target_farm(beliefs, p):
-    """An armed target farms its floor; a star buff makes it yield first
-    (features/floors.target_yield). Owner 2026-12-27: the buff counts only
-    while a star activity can use it."""
+    """An armed target farms its floor. An activity that ranks above it and
+    claims the miner makes it yield first (features/floors.target_yield)."""
     if "target_farm" not in p.activities:
         return None
     if not _v(beliefs, "target_hold", ""):
@@ -332,15 +376,12 @@ def target_farm(beliefs, p):
     floor = _int(_v(beliefs, "target_floor"), 0)
     if floor <= 0:
         return None
-    if _v(beliefs, "star_buff", False) and (star_park(beliefs, p) or star_follow(beliefs, p)):
-        return None
     return Claim("target_farm", floor, None,
                  f"target {_v(beliefs, 'target_hold')} farms floor {floor}")
 
 
 def star_follow(beliefs, p):
-    """Follow the deepest star floor when no buff needs parking and no
-    contract floor owns the miner."""
+    """Follow the best star floor, buff or not (the rule "Always")."""
     if "star_follow" not in p.activities:
         return None
     # "Climb first, then stars": only after the climb floor, and a run that
@@ -391,21 +432,23 @@ def _active_contract_hold(beliefs, p):
     return 0.0, None, False
 
 
-STAR_ACTIVITIES = frozenset({"star_park", "star_follow"})   # those that use a star buff
+STAR_ACTIVITIES = frozenset({"star_park", "star_follow"})   # the two behind "Follow stars"
 
 
 def _higher_claim_waiting(beliefs, p):
     """The live `floors.floor_waiter()` waiters, in the same order: an armed
-    target (also while it climbs) and the star buff.
+    target (also while it climbs) and the star buff, each only while it ranks
+    above Deep Delve.
     This is deliberately not "a claim exists": the live gate blocks the next
     jump before the waiting activity can claim a floor. But an activity that
     is switched off never claims one, so nothing waits for it (2026-12-28: a
     target left armed and a star buff blocked Deep Delve with target farming
     and both star activities off)."""
-    if "target_farm" in p.activities \
+    higher = above(p.order, "delve")
+    if "target_farm" in higher and "target_farm" in p.activities \
             and (_v(beliefs, "target_hold", "") or _v(beliefs, "target_armed", "")):
         return True
-    return bool(STAR_ACTIVITIES & p.activities and _v(beliefs, "star_buff", False))
+    return "star_park" in higher and _star_buff_wanted(beliefs, p)
 
 
 def delve(beliefs, p):
@@ -463,12 +506,14 @@ def climb(beliefs, p):
     return Claim("climb", FREE, None, "no activity claims the floor")
 
 
-# The proposal's order (section 6) with the owner's 2026-12-12 star-buff
-# change: star_park moved above target_farm. The rainbow activity (Grainbow
-# hunting) is gone (PR 1 of docs/COMBO_ROWS_PLAN.md).
-ACTIVITIES = (prestige, star_park, target_farm,
-              star_follow, delve, hold, climb)
-ACTIVITY_ORDER = tuple(activity.__name__ for activity in ACTIVITIES)
+MAIN = {"star_park": (star_park, star_follow), "target_farm": (target_farm,),
+        "delve": (delve,), "hold": (hold,)}
+
+
+def ranked(order=DEFAULT_ORDER):
+    """Every activity, highest priority first: the prestige sequence, the main
+    activities in the strategy's order, then the climb."""
+    return (prestige, *(activity for name in order for activity in MAIN[name]), climb)
 
 
 def claims(beliefs, params):
@@ -480,7 +525,7 @@ def claims(beliefs, params):
     tick. Once it expires the normal order returns, so `delve` cannot start a
     new hold while that claim waits."""
     out = []
-    for activity in ACTIVITIES:
+    for activity in ranked(params.order):
         claim = activity(beliefs, params)
         if claim is not None:
             out.append(claim)
@@ -498,6 +543,18 @@ def decide(beliefs, params):
     """The winning claim (the first one), or None when even climb is skipped."""
     found = claims(beliefs, params)
     return found[0] if found else None
+
+
+def outranking(name, beliefs, params):
+    """The claim of the first main activity ranked above `name` that wants the
+    miner now, or None. The prestige sequence is not asked: nothing else runs
+    while it does."""
+    for other in above(params.order, name):
+        for activity in MAIN[other]:
+            claim = activity(beliefs, params)
+            if claim is not None:
+                return claim
+    return None
 
 
 # ------------------------------------------------------------- claim memory

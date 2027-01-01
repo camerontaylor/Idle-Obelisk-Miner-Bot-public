@@ -37,6 +37,62 @@ const Select=({label,value,choices,names={},onPick,...rest})=>html`<select class
   onChange=${event=>onPick(event.target.value)} ...${rest}>${choices.map(choice=>html`
     <option key=${choice} value=${choice} selected=${choice===value}>${names[choice]||choice}</option>`)}</select>`;
 
+/* ---------- rows in an order of their own ---------- */
+/* The number of a row, which is also what it is dragged by. */
+const Grip=({name,place,grip})=>html`<button type="button" class="tgt-grip" ...${grip}
+  aria-label=${`${name}, position ${place}. Drag, or use the arrow keys, to move it.`}>${place}</button>`;
+/* Drag the rows of a list by their grips. `drop(from,to)`: a row was dropped; `step(i,by)`: an
+   arrow key; `tap(i)`: pressed without moving. `list` is the ref of the element that holds
+   the rows, `grip(i)` the handlers of a row's grip, `shift(i)` where it is drawn meanwhile.
+   While one is dragged the rows only shift on screen: moving their elements
+   would end the pointer's hold. The order changes when it is dropped. */
+function useDragOrder({store,drop,step,tap=()=>{}}){
+  const [drag,setDrag]=useState(null);      /* {id, from, to, y, startY, boxes} */
+  const list=useRef(), moved=useRef(false);
+  function down(event,from){
+    if(event.button||drag) return;
+    moved.current=false;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    store.hold('drag');
+    const boxes=[...list.current.children].map(el=>{const box=el.getBoundingClientRect();return {top:box.top,height:box.height};});
+    setDrag({id:event.pointerId,from,to:from,y:0,startY:event.clientY,boxes});
+  }
+  function move(event){
+    if(!drag||event.pointerId!==drag.id) return;
+    const y=event.clientY-drag.startY, {from,boxes}=drag;
+    if(Math.abs(y)>4) moved.current=true;
+    const top=boxes[from].top+y, bottom=top+boxes[from].height, middle=box=>box.top+box.height/2;
+    let to=from;
+    while(to<boxes.length-1&&bottom>middle(boxes[to+1])) to++;
+    while(to>0&&top<middle(boxes[to-1])) to--;
+    setDrag({...drag,y,to});
+  }
+  function up(event){
+    if(!drag||event.pointerId!==drag.id) return;
+    setDrag(null);
+    if(event.type==='pointerup'&&drag.to!==drag.from) drop(drag.from,drag.to);
+    store.release('drag');
+  }
+  function key(event,i){
+    if(!['ArrowUp','ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const grip=event.currentTarget;
+    step(i,event.key==='ArrowUp'?-1:1);
+    requestAnimationFrame(()=>grip.focus());        /* a moved element loses the focus */
+  }
+  function shift(i){
+    if(!drag) return null;
+    const {from,to,y,boxes}=drag;
+    if(i===from) return {held:true,y};
+    if(i>from&&i<=to) return {y:-boxes[from].height};
+    if(i<from&&i>=to) return {y:boxes[from].height};
+    return null;
+  }
+  const grip=i=>({onPointerDown:event=>down(event,i),onPointerMove:move,onPointerUp:up,onPointerCancel:up,
+    onKeyDown:event=>key(event,i),onClick:()=>{if(!moved.current) tap(i);}});
+  return {list,grip,shift};
+}
+
 /* A sheet that is open while it is drawn (dashboard-sheet.js). `opener` gets the
    focus back: the browser only returns it to what had it, and Safari gives none to a tapped button. */
 function Sheet({title,opener,onClose,children}){

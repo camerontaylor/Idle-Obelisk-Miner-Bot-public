@@ -18,7 +18,8 @@ from features.policy import strategy
 from web import config_api as api
 
 ROOT = Path(__file__).resolve().parent.parent
-SHOWN = [key for row, settings in strategies.LAYOUT for key in (row, *settings)]     # the Run page
+ROWS = [row for group in strategies.LAYOUT_GROUPS for row in strategies.LAYOUT[group]]      # the Run page
+SHOWN = [key for row, settings in ROWS for key in (row, *settings)]
 
 
 class LayoutTest(unittest.TestCase):
@@ -41,9 +42,12 @@ class LayoutTest(unittest.TestCase):
     def test_the_names_and_descriptions_are_the_plans(self):
         table = {
             "activities.target_farm": ("Build targets", "Farm what the next target costs, then buy it."),
-            "activities.star_park": ("Park on star buffs", "Stay on a star floor while a star buff runs."),
-            "activities.star_follow": ("Follow star floors",
-                                       "Between buffs, move to the best star floor."),
+            "activities.star_park": ("Follow stars",
+                                     "Move to the best star floor while at least one rule below applies."),
+            "activities.star_park.super_star": ("Super star buff", "While the 3x Super Star buff runs."),
+            "activities.star_park.spawn_rate": ("Star spawn rate buff",
+                                                "While the 2x star spawn rate buff (the telescope) runs."),
+            "activities.star_follow": ("Always", "Also without a buff."),
             "activities.delve": ("Contract farming", "Jump to contract floors and clear them."),
             "buy.contracts_on": ("Contract buys", "Complete contracts and buy the plan's rows."),
             "buy.upgrades": ("Buy upgrades", "Buy on the Upgrades page during Craft + Buy. Off: craft only."),
@@ -57,8 +61,19 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(strategies.CONTROL_TEXT[strategies.CONTROL_SELL][0], "Sell surplus ore")
 
     def test_the_settings_of_an_activity_are_under_its_row(self):
-        layout = dict(strategies.LAYOUT)
-        self.assertEqual(strategies.LAYOUT[0][0], "activities.target_farm")
+        layout = dict(ROWS)
+        # Owner 2027-01-01: the activities are what the miner can be taken for,
+        # one at a time; what the bot does beside them is a group of its own.
+        self.assertEqual({group: [row for row, _settings in strategies.LAYOUT[group]]
+                          for group in strategies.LAYOUT_GROUPS}, {
+            "activities": ["activities.star_park", "activities.target_farm", "activities.delve",
+                           "activities.hold"],
+            "routines": ["buy.contracts_on", "prestige.on", "buy.upgrades", "sell.mode"],
+            "settings": ["chain.mode", "drones.pause_below_floor"]})
+        self.assertEqual(layout["activities.star_park"][:3], (
+            "activities.star_park.super_star", "activities.star_park.spawn_rate", "activities.star_follow"))
+        self.assertEqual(strategies.DEFAULT_ORDER,
+                         tuple(row for row, _settings in strategies.LAYOUT["activities"]))
         self.assertEqual(layout["buy.contracts_on"], ("buy.contracts",))
         # Prestige: the switch, then the limits of S2.
         self.assertEqual(layout[strategies.CONTROL_PRESTIGE][:4], (
@@ -145,8 +160,9 @@ class ControlsApiTest(unittest.TestCase):
 
     def test_the_payload_carries_the_layout_and_the_three_controls(self):
         data = self.payload()
-        self.assertEqual([(entry["key"], tuple(entry["settings"])) for entry in data["layout"]],
-                         list(strategies.LAYOUT))
+        self.assertEqual([(entry["key"], tuple(entry["settings"])) for entry in data["layout"]], ROWS)
+        self.assertEqual([entry["group"] for entry in data["layout"]],
+                         [group for group in strategies.LAYOUT_GROUPS for _row in strategies.LAYOUT[group]])
         keys = {f["key"] for f in data["fields"]} | set(data["controls"])
         for entry in data["layout"]:
             for key in (entry["key"], *entry["settings"]):
@@ -393,19 +409,21 @@ class FloorModeDissolvedTest(unittest.TestCase):
     def saved(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
 
-    def test_the_live_shaped_store_is_written_at_version_9_without_modes(self):
+    def test_the_live_shaped_store_is_written_without_modes(self):
         self.write(self.LIVE)
         before = strategy._record(strategies.normalize_section(self.LIVE)[0])
         strategy.ensure_store()
         section = self.saved()["strategy"]
-        self.assertEqual(section["version"], 9)
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
         self.assertEqual(section["overrides"], {
             # delve_stars: a buff follows the deepest star, which is the preset's own.
             "deep": {"activities.star_follow": False},
             # pets: climb first, Buy All every pass; its star following and hold
             # came from the mode, the park and hold switches were saved off.
+            # Following without the park is the one star switch with Always only.
             "prestige": {"buy.buy_all_passes": 0, "activities.target_farm": False,
-                         "activities.star_park": False, "activities.hold": False,
+                         "activities.star_park.super_star": False,
+                         "activities.star_park.spawn_rate": False, "activities.hold": False,
                          "activities.star_follow": True,
                          "activities.star_follow.after_climb": True, "buy.every_pass": True},
             "pets": {"activities.target_farm": False}})
@@ -459,7 +477,7 @@ class FloorModeDissolvedTest(unittest.TestCase):
         self.assertEqual(self.saved()["strategy"]["version"], 8)       # a read writes nothing
         strategy.set_field("buy.buy_all_passes", 3, preset="prestige")
         section = self.saved()["strategy"]
-        self.assertEqual(section["version"], 9)
+        self.assertEqual(section["version"], strategies.STORE_VERSION)
         self.assertNotIn("floor_mode", section["overrides"]["prestige"])
         self.assertEqual(section["overrides"]["prestige"]["activities.star_follow"], True)
         strategy._invalidate_store()
@@ -477,15 +495,13 @@ class FloorModeDissolvedTest(unittest.TestCase):
             strategies.check_field("floor_mode", "stars")
 
     def test_the_new_parameters_are_ordinary_fields_with_a_place(self):
-        layout = dict(strategies.LAYOUT)
-        self.assertIn("activities.star_follow.after_climb", layout["activities.star_follow"])
+        layout = dict(ROWS)
+        self.assertIn("activities.star_follow.after_climb", layout["activities.star_park"])
         self.assertIn("activities.hold.floor", layout["activities.hold"])
         self.assertIn("buy.every_pass", layout["buy.upgrades"])
-        self.assertIn("stars.lowest_stone", layout["activities.star_follow"])
+        self.assertIn("stars.lowest_stone", layout["activities.star_park"])
         self.assertEqual(strategies.FIELD_BY_KEY["activities.star_follow.after_climb"].label,
                          "Climb first, then stars")
-        self.assertEqual(strategies.FIELD_BY_KEY["activities.star_follow.after_climb"].hint,
-                         "Ignore stars until the run has reached the floor under Climb to floor.")
         self.write({"active": "deep", "version": 9, "overrides": {}})
         payload = strategy.set_field("activities.hold.floor", 65, preset="deep")
         self.assertEqual(strategy.current().hold_floor, 65)

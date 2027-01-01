@@ -19,6 +19,8 @@ function runText(field,value,names={}){
   if(Array.isArray(value)) return value.map(tag=>(field.tag_names||{})[tag]||tag).join(', ')||'(none)';
   return String((names[field.key]||{})[value]??value);
 }
+/* What a field is called away from its row: "Always" alone says nothing. */
+const runName=field=>field.of?`${field.of}: ${field.label}`:field.label;
 const runSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 /* `ask(text)`: confirm; `say(text, bad)`: a short message; `changed(patch)`:
@@ -139,10 +141,10 @@ function createRunStore({ask,say,changed}){
         :await strategy('/api/strategy/field',key==='chain.floor'?{key:'chain.mode',value:'from_floor',floor:value}
           :key==='chain.mode'&&value==='from_floor'?{key,value,floor:item.floor>0?item.floor:RUN_CHAIN_FLOOR}:{key,value});
       mark(key,saved?'saved':'');
-      if(saved) say(`${item.label}: ${runText(item,item.value,names())} → ${runText(item,value,names())}${item.section?' (applied)':''}`);
+      if(saved) say(`${runName(item)}: ${runText(item,item.value,names())} → ${runText(item,value,names())}${item.section?' (applied)':''}`);
     }catch(error){
       mark(key,'error');
-      say(`${item.label} not changed: ${error.message||error}`,true);
+      say(`${runName(item)} not changed: ${error.message||error}`,true);
     }
     sending.delete(key);
     if(waiting.has(key)){
@@ -165,13 +167,13 @@ function createRunStore({ask,say,changed}){
     if(!item||!(key in state.drafts)) return;
     if(madeOn[key]&&madeOn[key]!==state.strategy.active){
       drop(key);
-      say(`${item.label} not changed: the strategy changed meanwhile`,true);
+      say(`${runName(item)} not changed: the strategy changed meanwhile`,true);
       return;
     }
     const raw=String(state.drafts[key]).trim(), value=Number(raw.replace(',','.')), whole=item.kind==='int';
     if(!raw||!Number.isFinite(value)||(whole&&!Number.isInteger(value))||(item.min!=null&&value<item.min)||(item.max!=null&&value>item.max)){
       set({drafts:without(state.drafts,key)});
-      say(`${item.label}: enter ${whole?'a whole number':'a number'} from ${item.min} to ${item.max}`,true);
+      say(`${runName(item)}: enter ${whole?'a whole number':'a number'} from ${item.min} to ${item.max}`,true);
       return;
     }
     return save(key,value);
@@ -208,7 +210,7 @@ function createRunStore({ask,say,changed}){
   }
   function reset(key){
     const item=field(key);
-    if(item) return whole('/api/strategy/reset',{key},`${item.label}: back to the preset (${runText(item,item.preset_value,names())})`,`${item.label} not reset`);
+    if(item) return whole('/api/strategy/reset',{key},`${runName(item)}: back to the preset (${runText(item,item.preset_value,names())})`,`${runName(item)} not reset`);
   }
   function resetAll(){
     if(ask('Reset every change on this preset?')) return whole('/api/strategy/reset',{all:true},'Every change reset','Not reset');
