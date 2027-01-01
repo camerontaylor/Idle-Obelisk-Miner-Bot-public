@@ -4225,6 +4225,7 @@ def _apply_defer(rt):
     workflows_lock)."""
     if _defer_until > 0.0:
         rt["next_due_ts"] = max(float(rt.get("next_due_ts", 0.0) or 0.0), _defer_until)
+        rt["defer_ts"] = _defer_until
         _reset_defer()
 
 
@@ -4785,10 +4786,12 @@ def _scheduler_tick():
                 # First seen since enable -> schedule
                 rt["next_due_ts"] = _next_due(slug, wf)
                 continue
-            if slug in workflow_timers.TIMER_SETTINGS and nxt > now + 2 * workflow_timers.timer_s(slug, _timer_trigger(wf) or {}):
-                # planned before the setting was lowered (2x: room for the variance)
-                rt["next_due_ts"] = _next_due(slug, wf)
-                continue
+            if slug in workflow_timers.TIMER_SETTINGS:
+                deferred = float(rt.get("defer_ts", 0.0) or 0.0)
+                if nxt > max(deferred, now + 2 * workflow_timers.timer_s(slug, _timer_trigger(wf) or {})):
+                    # planned before the setting was lowered (2x: room for the variance)
+                    rt["next_due_ts"] = max(deferred, _next_due(slug, wf))
+                    continue
             if nxt <= now:
                 due.append((nxt, slug, wf, rt))
     due.sort(key=lambda t: t[0])

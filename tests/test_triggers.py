@@ -59,6 +59,10 @@ class TriggerQueueTests(unittest.TestCase):
             minutes.CRAFT_EVERY_MIN = 2                    # lowered: does not wait the hour out
             self.w._scheduler_tick()
             self.assertAlmostEqual(rt["next_due_ts"] - time.time(), 120, delta=5)
+            deferred = time.time() + 1800                  # a `defer` step is not an old interval
+            rt["next_due_ts"] = rt["defer_ts"] = deferred
+            self.w._scheduler_tick()
+            self.assertEqual(rt["next_due_ts"], deferred)
 
     # ---- "Done when" regression tests ----
 
