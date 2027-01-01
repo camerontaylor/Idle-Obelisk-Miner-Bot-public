@@ -44,6 +44,22 @@ class TriggerQueueTests(unittest.TestCase):
         self.assertNotIn(slug, self.w.state.workflows_waiting_since)
         self.assertNotIn(slug, self.w.state.workflows_waiting_urgent)
 
+    def test_the_craft_timer_is_the_live_setting(self):
+        from config import registry, workflow_timers
+        self.assertIn("CRAFT_EVERY_MIN", registry.LIVE_KEYS)
+        self.assertIn("CRAFT_EVERY_MIN", registry.QUICK_KEYS)
+        wf = {"steps": [TAP], "triggers": [{"every_s": 300, "variance_pct": 0}]}
+        self.w.cfg_wf.WORKFLOWS["craft_and_buy"] = wf
+        minutes = types.SimpleNamespace(CRAFT_EVERY_MIN=60)
+        with patch("config.settings", minutes, create=True), patch.object(self.w, "_wf_auto_enabled", return_value=True):
+            self.assertEqual(workflow_timers.timer_s("lootbug", {"every_s": 30}), 30.0)
+            self.w._scheduler_tick()
+            rt = self.w.state.workflows["craft_and_buy"]
+            self.assertAlmostEqual(rt["next_due_ts"] - time.time(), 3600, delta=5)
+            minutes.CRAFT_EVERY_MIN = 2                    # lowered: does not wait the hour out
+            self.w._scheduler_tick()
+            self.assertAlmostEqual(rt["next_due_ts"] - time.time(), 120, delta=5)
+
     # ---- "Done when" regression tests ----
 
     def test_a_triggered_run_queued_while_the_lock_is_held_runs_after_release(self):

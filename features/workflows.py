@@ -51,6 +51,7 @@ import config.settings as s
 from config import registry
 from config import validation as cfg_validation
 import config.config_workflows as cfg_wf
+from config import workflow_timers
 
 from core.file_logger import bot_log
 from core.screen_cache import get_screen
@@ -3823,11 +3824,11 @@ def _timer_trigger(wf: dict):
     return None
 
 
-def _next_due(wf: dict) -> float:
+def _next_due(slug: str, wf: dict) -> float:
     timer = _timer_trigger(wf)
     if timer is None:
         return 0.0
-    interval = float(timer.get("every_s", 60.0))
+    interval = workflow_timers.timer_s(slug, timer)
     var = timer.get("variance_pct")
     if var in (None, ""):
         var = float(getattr(s, "WF_INTERVAL_VARIANCE_PCT", 0.0))
@@ -4733,7 +4734,7 @@ def _run_queue() -> bool:
                 rt["next_due_ts"] = 0.0
             elif (_timer_trigger(wf) is not None
                   and result not in ("busy", "no_game", "paused", "yielded")):
-                rt["next_due_ts"] = _next_due(wf)
+                rt["next_due_ts"] = _next_due(slug, wf)
             if result == "yielded":
                 hits = None         # retried from the start; count only the final pass
             else:
@@ -4782,7 +4783,11 @@ def _scheduler_tick():
             nxt = rt.get("next_due_ts", 0.0)
             if nxt <= 0.0:
                 # First seen since enable -> schedule
-                rt["next_due_ts"] = _next_due(wf)
+                rt["next_due_ts"] = _next_due(slug, wf)
+                continue
+            if slug in workflow_timers.TIMER_SETTINGS and nxt > now + 2 * workflow_timers.timer_s(slug, _timer_trigger(wf) or {}):
+                # planned before the setting was lowered (2x: room for the variance)
+                rt["next_due_ts"] = _next_due(slug, wf)
                 continue
             if nxt <= now:
                 due.append((nxt, slug, wf, rt))
@@ -4839,7 +4844,7 @@ def _scheduler_tick():
             elif result == "no_game":
                 rt["next_due_ts"] = time.time() + 30.0
             else:
-                rt["next_due_ts"] = _next_due(wf)
+                rt["next_due_ts"] = _next_due(slug, wf)
             _apply_defer(rt)
             hits = _record_hits(slug, wf, rt)
         _save_hits(hits)
@@ -4996,7 +5001,7 @@ def _toggle_wf_runtime(slug: str) -> bool:
     was = bool(rt.get("enabled", False))
     rt["enabled"] = not was
     if rt["enabled"]:
-        rt["next_due_ts"] = _next_due(wf)
+        rt["next_due_ts"] = _next_due(slug, wf)
         _wake_evt.set()
     else:
         rt["next_due_ts"] = 0.0
@@ -5046,7 +5051,7 @@ def apply_policy_switch(slug: str, enabled: bool, log: bool = True,
         rt["enabled"] = enabled
         if enabled:
             if changed or not rt.get("next_due_ts"):
-                rt["next_due_ts"] = _next_due(wf)
+                rt["next_due_ts"] = _next_due(slug, wf)
             _wake_evt.set()
         else:
             rt["next_due_ts"] = 0.0

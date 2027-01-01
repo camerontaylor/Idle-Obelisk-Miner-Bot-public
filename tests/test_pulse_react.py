@@ -925,6 +925,49 @@ class WaitTest(unittest.TestCase):
             host.step_why = "not on the mine"
             self.assertEqual(th._react_wait(host, th.IDLE_S), th.IDLE_S)
 
+    def test_the_idle_after_a_covered_slot_ends_when_the_slot_shows_the_decisions_bomb(self):
+        """Live 2027-01-01: a lootbug dialog hid the Stop button, and the worker slept its 2 s out."""
+        from features import floor_slot
+        host = th._Host()
+        host.step_why = "auto-fire is off, the decision put plenty in the slot"
+        host.react = mock.Mock(**{"on_mine.return_value": True,
+                                  "frame.return_value": (np.zeros((1600, 900, 3), np.uint8), 0.0)})
+        stop = [{"found": False}, {"found": True}, {"found": True}]      # covered, another bomb, back
+        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="react"), mock.patch.object(th, "_slot_bomb", lambda: "plenty"), \
+                mock.patch.object(th, "_found", side_effect=stop), \
+                mock.patch.object(floor_slot, "slot_bomb", side_effect=["exp", "plenty"]):
+            began = time.monotonic()
+            self.assertEqual(th._react_wait(host, th.IDLE_S), 0.0)
+            self.assertLess(time.monotonic() - began, 1.0)
+        self.assertEqual(host.react.frame.call_count, 3)
+        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="react"), mock.patch.object(th, "_slot_bomb", lambda: "transmuter"), \
+                mock.patch.object(th, "_found", return_value={"found": True}), \
+                mock.patch.object(floor_slot, "slot_bomb", return_value="transmuter"):
+            self.assertFalse(th._slot_back(host))          # the gate refuses it too: no busy loop
+
+
+    def test_a_decision_that_went_stale_behind_a_menu_is_asked_for_when_the_mine_is_back(self):
+        from features import buff_zone, floors, workflows
+        host = th._Host()
+        host.react, host.step_why = mock.Mock(**{"on_mine.side_effect": [False, False, True, True]}), th.STALE
+        with _Env(TRANSMUTE_HOLD_PULSE_TIMING="react"), mock.patch.object(th, "_decision", lambda now=None: None), \
+                mock.patch.object(floors.S, "last_decision", (object(), {})), \
+                mock.patch.object(workflows, "queue_run") as queued:
+            began = time.monotonic()
+            th._ask_decision(host)                                 # still on the menu
+            queued.assert_not_called()
+            self.assertEqual(th._react_wait(host, th.IDLE_S), 0.0)
+            self.assertLess(time.monotonic() - began, 1.0)
+            th._ask_decision(host)
+            self.assertEqual(queued.call_args.args, (buff_zone.FLOOR_WORKFLOW,))
+            self.assertEqual(queued.call_args.kwargs["origin"], "watcher")     # respects the Auto switch
+            th._ask_decision(host)                                 # once in ASK_AGAIN_S
+            self.assertEqual(queued.call_count, 1)
+            host.asked_ts, host.react.on_mine = -1e9, lambda: True
+            with mock.patch.object(floors.S, "last_decision", None):
+                th._ask_decision(host)                             # the check itself has no decision
+            self.assertEqual(queued.call_count, 1)
+
 
 class RecorderTest(unittest.TestCase):
     def setUp(self):

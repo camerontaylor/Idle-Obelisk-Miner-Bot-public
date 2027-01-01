@@ -278,6 +278,9 @@ not equivalent, and the difference is not about effort.
 `config/user_workflows.json`, and with no such file it falls back to the
 already-imported Python module, so a reload re-reads the same objects.
 
+**An exception:** `craft_and_buy` takes its timer from the live setting `CRAFT_EVERY_MIN`
+(Run page, no restart; `config/workflow_timers.py`).
+
 **The dashboard editor route.** The workflow editor has an `every_s` field per
 trigger, and `POST /api/config/workflows/full` plus *Reload* applies it without
 a restart. Since 2026-12-31 (docs/SIMPLIFY_PLAN.md S7) that endpoint writes only

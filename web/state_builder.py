@@ -6,6 +6,8 @@ import datetime
 import math
 import time
 
+from config.workflow_timers import timer_s
+
 
 def _get_gem_statistics():
     """Safely fetch gem statistics."""
@@ -46,7 +48,7 @@ def _fmt_trigger_interval(seconds):
     return f"{value:g} s"
 
 
-def _trigger_text(triggers, watcher_says):
+def _trigger_text(triggers, watcher_says, slug=""):
     """The Workflows page trigger line, built once on the server.
 
     Watchers read their human text from features/watch_list.py (`says`), so the
@@ -60,7 +62,7 @@ def _trigger_text(triggers, watcher_says):
             continue
         if trigger.get("every_s") is not None:
             if timer is None:
-                timer = float(trigger.get("every_s") or 0.0)
+                timer = timer_s(slug, trigger)
         elif trigger.get("watcher"):
             name = str(trigger["watcher"])
             says = str((watcher_says or {}).get(name) or name)
@@ -150,8 +152,8 @@ def build_state_dict():
                 "summary": SUMMARIES.get(slug, ""),
                 "order": int(wf.get("order", 999)),
                 "triggers": triggers,
-                "trigger_text": _trigger_text(triggers, watcher_says),
-                "interval_s": float(timer.get("every_s", 0.0)) if timer else 0.0,
+                "trigger_text": _trigger_text(triggers, watcher_says, slug),
+                "interval_s": timer_s(slug, timer) if timer else 0.0,
                 "enabled": bool(rt.get("enabled", False)),
                 "next_due_ts": next_due,
                 "next_remaining": max(0, int(next_due - now)) if next_due > 0 else 0,

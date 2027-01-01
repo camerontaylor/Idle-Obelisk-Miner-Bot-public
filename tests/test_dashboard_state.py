@@ -47,7 +47,7 @@ class TriggerTextTests(unittest.TestCase):
         self.assertEqual(text["buff_totem"], "when a Bomb Recharge buff started")
         self.assertEqual(text["lootbug"],
                          "when a Lootbug, its Buy box or banked Lootbugs are visible")
-        self.assertEqual(text["craft_and_buy"], "every 1 min")  # owner 2026-12-26: 300 -> 120 -> 60 s
+        self.assertEqual(text["craft_and_buy"], "every 5 min")  # owner 2027-01-01, setting CRAFT_EVERY_MIN
 
     def test_every_shipped_workflow_has_a_plain_summary(self):
         self.assertEqual(set(SUMMARIES), set(workflow_config._DEFAULT_WORKFLOWS))
