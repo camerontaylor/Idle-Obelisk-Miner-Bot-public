@@ -1811,6 +1811,12 @@ def _star_signs_due(decision, now) -> bool:
                 and floors.stars_wanted_now()
         except Exception:
             free_claim = False
+    # A target that farms veins goes to a star floor of the zone (owner
+    # 2027-01-02, targets.vein_star_floor), so it keeps the list fresh too:
+    # every SIGN_RECHECK_S and after a rotation. The quick retries below look
+    # for a star worth levelling; it has them only while stars are wanted.
+    vein_farm = claim_activity == "target_farm" and bool(getattr(state, "target_veins", ""))
+    star_claim = star_claim or vein_farm
     if not star_claim:
         # A target, delve, contract or prestige claim owns the floor: opening
         # the panel would tap over it (review follow-up 3).
@@ -1839,10 +1845,10 @@ def _star_signs_due(decision, now) -> bool:
         return True
     if star_claim and age >= SIGN_ROTATION_MIN_S and _sign_rotation_on_park(floors):
         return True        # the parked floor's sign moved: read the panel now
-    if star_claim and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+    if star_claim and not vein_farm and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
             and hasattr(floors, "signs_outgrown") and floors.signs_outgrown():
         return True        # about to chase a maxed star from an old, shallower list
-    if age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
+    if (free_claim or not vein_farm) and age >= getattr(floors, "SIGN_RETRY_S", floors.SIGN_RECHECK_S) \
             and hasattr(floors, "signs_incomplete") and floors.signs_incomplete():
         return True        # the last read lacked a star that must be there (2026-12-27)
     if looked > read:
@@ -1865,8 +1871,7 @@ def _sign_rotation_on_park(floors):
         return False
     try:
         from features import detect_floor
-        from features import floor_view
-        parked = floor_view.parked_floor()
+        parked = floors.watched_star_floor()
         here = detect_floor.known_floor()
         if parked is None or here is None or int(here) != int(parked):
             return False

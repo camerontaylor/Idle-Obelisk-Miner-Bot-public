@@ -686,6 +686,47 @@ class TargetFlowTest(unittest.TestCase):
             targets._vein_short.clear()
             targets._blocked_until.clear()
 
+    def test_short_veins_go_to_the_star_floor_of_the_zone(self):
+        # Owner 2027-01-02: a floor of the vein zone with a star now goes before
+        # the zone's farm floor; stars outside the zone or not reached do not.
+        cases = [((21,), 72, 21), ((20, 22), 72, 22), ((12, 30), 72, 24), ((), 72, 24),
+                 ((21,), 23, None)]             # farm floor 24 not reached: keep climbing
+        for signs, deepest, want in cases:
+            with self.subTest(signs=signs, deepest=deepest), \
+                    mock.patch.object(targets.floors.S, "_sign_floors", signs), \
+                    mock.patch.object(targets.floors.S, "_sign_names", {}), \
+                    mock.patch.object(targets.floors, "star_priority", return_value=()), \
+                    mock.patch.object(targets.floors.S, "_max_floor", deepest):
+                try:
+                    targets._go_farm(None, None, None, lambda m: None, self.CFG, 24, ["Virtual veins"], veins="Virtual")
+                    self.assertEqual(state.target_floor, want)
+                finally:
+                    targets.release()
+
+    def test_a_maxed_star_still_counts_for_the_veins(self):
+        from features import zodiac
+        with mock.patch.object(floors.S, "_sign_floors", (20, 22)), \
+                mock.patch.object(floors.S, "_sign_names", {20: "aries", 22: "leo"}), \
+                mock.patch.object(floors, "star_priority", return_value=()):
+            with mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"leo"})):
+                self.assertEqual(targets.vein_star_floor("Virtual", 72), 20)
+            with mock.patch.object(zodiac, "maxed_signs", return_value=frozenset({"leo", "aries"})):
+                self.assertEqual(targets.vein_star_floor("Virtual", 72), 22)
+
+    def test_a_bar_farm_ignores_the_stars(self):
+        with mock.patch.object(floors.S, "_sign_floors", (21,)), mock.patch.object(floors.S, "_max_floor", 72):
+            targets._go_farm(None, None, None, lambda m: None, self.CFG, 24, ["VR-Tin"])
+            self.assertEqual(state.target_floor, 24)
+
+    def test_after_a_restart_on_a_star_floor_the_farm_floor_counts_as_reached(self):
+        def sync(_log=None):
+            floors.S._max_floor = 72
+        targets._set_saved("_farm_floor", 21)
+        with mock.patch.object(floors.S, "_max_floor", None), \
+                mock.patch.object(floors, "sync_max_floor", side_effect=sync):
+            targets._go_farm(None, None, None, lambda m: None, self.CFG, 24, ["Virtual veins"], veins="Virtual")
+            self.assertEqual(state.target_floor, 24)
+
     def test_bars_are_farmed_before_the_veins(self):
         cfg = dict(self.CFG, name="g8", costs=["Virtual veins", "VR-Tin", "gems"], page="construct_statues")
         targets._charges.update({"plenty": 1029, "transmuter": 1029})

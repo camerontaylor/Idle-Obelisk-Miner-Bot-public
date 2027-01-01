@@ -401,14 +401,26 @@ def sign_rotation_seen():
     return bool(S._hud_sign["rotated"])
 
 
+def watched_star_floor():
+    """The star floor whose HUD sign is watched for a rotation: the parked one,
+    or the star floor an armed target farms its veins on. None: neither."""
+    if floor_view.star_active():
+        return floor_view.parked_floor()
+    floor = getattr(state, "target_floor", None)
+    if getattr(state, "target_veins", "") and floor in S._sign_floors \
+            and getattr(state, "floor_claim_activity", "") == "target_farm":
+        return int(floor)
+    return None
+
+
 def sign_rotation_check(frame):
-    """Watcher check on a frame from features/watch_loop.py: while parked on
-    an exactly read star floor, watch its HUD sign box; on the first frame
-    that marks a rotation return a hit (the floor_manager trigger is urgent,
+    """Watcher check on a frame from features/watch_loop.py: while on an
+    exactly read star floor (watched_star_floor), watch its HUD sign box; on
+    the first frame that marks a rotation return a hit (the floor_manager trigger is urgent,
     and workflows._star_signs_due then makes the sign read due). Never raises."""
     try:
-        parked = floor_view.parked_floor()
-        if not floor_view.star_active() or parked is None:
+        parked = watched_star_floor()
+        if parked is None:
             return None
         from features import detect_floor
         here = detect_floor.known_floor()

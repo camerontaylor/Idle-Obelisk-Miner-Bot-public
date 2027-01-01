@@ -337,6 +337,19 @@ def vein_farm_floor(zone):
     return VEIN_FARM_FLOORS.get(str(zone).strip().lower(), rng[1])
 
 
+def vein_star_floor(zone, reached):
+    """Owner 2027-01-02: the floor of the vein zone that has a star now, or
+    None (then vein_farm_floor). From the last sign read, only floors reached
+    this run, picked by the star rules (floors.pick_sign: STAR_PRIORITY, no
+    floor that slows the bombs). A maxed star counts when no other is left:
+    the veins are farmed there anyway."""
+    rng = ore_map.zone_floors(zone) if zone else None
+    if not rng:
+        return None
+    usable = [f for f in floors.S._sign_floors if rng[0] <= f <= min(rng[1], reached)]
+    return floors.pick_sign(usable, maxed_ok=True) if usable else None
+
+
 def vein_short_zone():
     """The vein zone named by vein_prefer(), or ""."""
     for zone in _vein_short.values():
@@ -2374,6 +2387,10 @@ def _bar_floor(cfg, bars):
 def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
     """Claim the farm floor (the floor actuator moves there), or keep climbing
     while it is not reached yet."""
+    if veins and floors.S._max_floor is None:
+        # After a restart: the saved farm floor may be a star floor, shallower
+        # than the zone's own farm floor, so it does not show that one was reached.
+        floors.sync_max_floor(log)
     # The saved farm floor was reached in this run (a prestige clears it);
     # after a restart _max_floor is unknown until the floor panel is read.
     reached = max(floors.S._max_floor or 0, int(_load().get("_farm_floor") or 0))
@@ -2395,6 +2412,9 @@ def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
         state.target_veins = ""
         clear_claim()          # floor Auto must be free to climb
         return f"armed; climbing (deepest floor {floors.S._max_floor}, farm floor for {wanted} not reached)"
+    star = vein_star_floor(veins, reached)
+    if star is not None:
+        floor, wanted = star, [f"{veins} veins (star floor)"]
     state.target_veins = veins
     if floor != getattr(state, "target_floor", None):
         state.target_floor = floor
