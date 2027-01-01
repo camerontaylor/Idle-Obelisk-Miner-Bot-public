@@ -553,6 +553,41 @@ class SetupTest(unittest.TestCase):
             _wait, sent, _logs, _ = _run(host=host, now=1005.0)
         self.assertEqual(sent, [])
 
+    def test_a_setup_that_found_the_game_busy_is_tried_again_at_once(self):
+        """2027-01-02 01:52:38: a workflow started in that moment, nothing was
+        tapped, and the pulse stood still for 20 s on a visible mine."""
+        with _Env(view={"slow": False}):
+            host = th._Host()
+            with mock.patch.object(th, "busy", side_effect=["", "action lock busy"]):
+                _run(host=host, now=1000.0)
+            _wait, sent, _logs, _ = _run(host=host, now=1000.5)
+        self.assertIn(("tap", *th.MODE_BTN), sent)
+
+    def test_a_setup_undone_by_a_workflow_is_repeated_soon(self):
+        with _Env(view={"slow": False}) as env:
+            host = th._Host()
+            io = _IO()
+            io.io["tap"] = lambda x, y, name=None: env.view.update(slow=True)
+            _run(io=io, host=host, now=1000.0)
+            self.assertEqual(host.setups, 1)
+            env.view["slow"] = False                       # the rotation set Fire All
+            _wait, sent, _logs, _ = _run(host=host, now=1001.0)
+            self.assertEqual(sent, [])
+            _wait, sent, _logs, _ = _run(host=host, now=1002.5)
+        self.assertIn(("tap", *th.MODE_BTN), sent)
+
+    def test_a_workflow_postponed_by_the_setup_runs_right_after_it(self):
+        """It slept 10 s with the lock free, and the pulse waited for it."""
+        from features import workflows
+        with _Env(view={"slow": False}) as env, mock.patch.object(workflows, "retry_waiting_now") as retry:
+            retry.side_effect = lambda: self.assertFalse(env.lock.locked())
+            _run()
+            retry.assert_not_called()                      # nobody waits
+            io = _IO()
+            io.io["tap"] = lambda x, y, name=None: state.workflows_waiting.update(lootbug=1.0)
+            _run(io=io)
+            retry.assert_called_once_with()
+
     def test_setup_skips_when_the_lock_is_taken(self):
         with _Env(view={"slow": False}) as env:
             with mock.patch.object(th, "busy", side_effect=["", "action lock busy"]):
