@@ -80,6 +80,9 @@ Only `upgrade` is required; leave out what should stay at its default.
    a spawn rate for its own zone and for the rate before it. `build_w3_statues`
    waits for the World 3 monument and all 9 platinized statues.
 
+A purchase that ends a target or its turn is followed by another pass in the same
+run, so the next target takes the floor at once and a Deep Delve cannot slip in.
+
 Moves are made when they are needed, not on the next timer (owner 2026-12-27).
 A pass only states the floor it wants (`state.target_floor`); the floor
 actuator in `floor_manager` moves the miner, because a star buff or a Deep

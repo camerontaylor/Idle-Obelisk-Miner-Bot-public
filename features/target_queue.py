@@ -17,6 +17,7 @@ from game import upgrade_catalog as catalog
 CHECK_EVERY_S = 300.0
 CHECK_EVERY_BUY_ONLY_S = 900.0
 ORDER_KEY = "_order"     # temp/targets.json: the list the armed target was picked from
+PASSES_AFTER_BUY = 3      # more passes in one run, while purchases leave no target armed
 RUN_ENDED_KEY = "_list_run_ended"     # a prestige the unreadable list has not taken in yet
 
 _last_result = {}     # target name -> (result of its last look, time)
@@ -261,9 +262,20 @@ def run(screen, tap, sleep, log, cancelled=None, hit=None):
     if stale:
         targets.release(log, stale)
     targets._set_saved(ORDER_KEY, _order(cfgs))
+    # A purchase that ends a target (or its turn) lets go of the floor: the next
+    # one takes it in this run. 2027-01-01: the minute until the next timer let
+    # the Deep Delve jump from floor 102 to 42, after every level bought.
+    for _ in range(PASSES_AFTER_BUY + 1):
+        if not _one_pass(cfgs, screen, tap, sleep, log, cancelled, hit) or targets.armed_name():
+            return
+
+
+def _one_pass(cfgs, screen, tap, sleep, log, cancelled, hit):
+    """Every target once, in order. True when a level was bought."""
+    bought = False
     for name in [cfg["name"] for cfg in cfgs]:
         if cancelled():
-            return
+            return False
         cfgs = queue()        # a purchase above may have moved the turn or the level
         cfg = next((c for c in cfgs if c["name"] == name), None)
         if cfg is None:
@@ -284,8 +296,10 @@ def run(screen, tap, sleep, log, cancelled=None, hit=None):
         now = targets.current_level(cfg)
         if now is not None and level is not None and now > level:
             hit(f"bought {cfg['label']} {now}")
+            bought = True
         elif not was_armed and targets.armed_name() == name:
             hit(f"armed {cfg['label']}")
+    return bought
 
 
 def _log_once(name, line, log):
