@@ -12,6 +12,7 @@ import cv2
 import config.app_state as state
 import config.settings as s
 from config import strategies
+from config.screens import BUFF_COLUMN_BOTTOM
 from core.file_logger import bot_log
 from core.vision import IMG_DIR
 from features import floor_view
@@ -26,7 +27,7 @@ from features.floor_base import S, _found
 # zodiac-floor telescope box (TELESCOPE_ROI).
 STAR_BUFFS = strategies.STAR_BUFFS      # "super" (3x Super Star) and "spawn" (the telescope)
 STAR_BUFF = "workflows/hud/star_gen_buff_tpl.png"
-STAR_BUFF_ROI = (0, 600, 150, 1000)
+STAR_BUFF_ROI = (0, 600, 150, BUFF_COLUMN_BOTTOM)
 STAR_BUFF_THR = 0.8
 # Owner 2026-12-11: the "3x Super Star" buff (another star buff in the same
 # column) counts as the star buff too: star chasing runs while EITHER icon
@@ -37,11 +38,10 @@ SUPER_STAR_BUFF_ROI = STAR_BUFF_ROI
 SUPER_STAR_BUFF_THR = 0.8
 # Owner 2026-12-11: the Elixir drone's "3x Experience" buff (29x29 icon cut from a
 # live frame). TM_CCOEFF_NORMED: 1.00 on screenshots, >= 0.81 on star stream
-# frames, <= 0.56 on the 200 other test frames (also with the ROI down to 1000;
-# 1,516 saved frames scored <= 0.57 on 500-900). The ROI runs down to 1000 like
-# STAR_BUFF_ROI so lower buff rows are covered too.
+# frames, <= 0.56 on the 200 other test frames (1,516 saved frames scored
+# <= 0.57 on 500-900).
 EXP_BUFF = "workflows/hud/exp_3x_buff_tpl.png"
-EXP_BUFF_ROI = (0, 500, 200, 1000)
+EXP_BUFF_ROI = (0, 500, 200, BUFF_COLUMN_BOTTOM)
 EXP_BUFF_THR = 0.75
 # Owner 2026-12-18: the Starburst drone fuel buff (green-gold spinning top,
 # Drones -> Suits) catches stars by itself, so the bot's own star taps are
@@ -51,7 +51,7 @@ EXP_BUFF_THR = 0.75
 # 0.60 on the Void fuel icon in the next row, <= 0.70 on 178 saved buff column
 # frames without it. x stops at 80: the timer digits score up to 0.72.
 STARBURST_BUFF = "workflows/hud/starburst_buff_tpl.png"
-STARBURST_BUFF_ROI = (0, 500, 80, 1000)
+STARBURST_BUFF_ROI = (0, 500, 80, BUFF_COLUMN_BOTTOM)
 STARBURST_BUFF_THR = 0.8
 BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
 BUFF_LAST_LOOK_S = 2.0      # the last look "still showed" it: at most this long without the icon before it

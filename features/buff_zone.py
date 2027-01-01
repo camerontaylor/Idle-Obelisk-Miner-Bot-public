@@ -69,11 +69,12 @@ import numpy as np
 
 import config.app_state as state
 import config.settings as s
+from config.screens import BUFF_COLUMN_BOTTOM
 from core.file_logger import bot_log
 from core.vision import IMG_DIR, find_template
 
 RECHARGE_TPL = "workflows/hud/bomb_recharge_buff_tpl.png"   # missing until cut from a real frame
-RECHARGE_ROI = (0, 500, 150, 1000)
+RECHARGE_ROI = (0, 500, 150, BUFF_COLUMN_BOTTOM)
 RECHARGE_THR = 0.75   # real frames 2026-12-10: buff 0.85 (dimmed under a menu) to 0.999, other HUD frames <= 0.38
 FLOOR_WORKFLOW = "floor_manager"
 
@@ -83,7 +84,7 @@ FALL_MISSES = 4
 FALL_MIN_S = 1.5
 MISMATCH_S = 45.0      # buff this long without ever seeing the zodiac box = mismatch
 
-COLUMN_ROI = (0, 380, 160, 1000)    # left column crop saved by the capture
+COLUMN_ROI = (0, 380, 160, BUFF_COLUMN_BOTTOM)    # left column crop saved by the capture
 SIG_X = (2, 6)                       # dark chip margin, left of the icons
 SIG_BAND = 12
 CAPTURE_DIR = "buffzone"

@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 import config.settings as s
+from config.screens import BUFF_COLUMN_BOTTOM
 from core.file_logger import bot_log
 
 # Tuned 2026-12-05 with tools/eval_catcher.py on tests/data/stars (64 labelled
@@ -89,7 +90,7 @@ GOLD_FLAKE = {"hue": (15, 35), "sat": 110, "val": 200, "area": (700, 4000),
 # bomb panel's cauldron icon plus its Auto / pause / tab row, which reach into
 # the field while the panel is open (measured on a 900x1600 frame, 2026-12-03).
 # A tap there would change the UI under a running workflow.
-STAR_EXCLUDE = [(0, 480, 150, 1000),      # buff column, notices
+STAR_EXCLUDE = [(0, 480, 150, BUFF_COLUMN_BOTTOM),      # buff column, notices
                 (715, 100, 900, 225),     # ore / shard counters
                 (60, 955, 180, 1060),     # bomb cauldron icon, Auto toggle
                 (60, 1025, 745, 1060)]    # bomb panel tab row (panel open)
