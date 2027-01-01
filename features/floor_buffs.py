@@ -9,6 +9,7 @@ these names.
 import os
 import time
 import cv2
+import numpy as np
 import config.app_state as state
 import config.settings as s
 from config import strategies
@@ -56,6 +57,35 @@ STARBURST_BUFF_THR = 0.8
 BUFF_SEEN_S = 10.0     # a buff seen this recently counts as on (a banner hides the column for a frame or two)
 BUFF_LAST_LOOK_S = 2.0      # the last look "still showed" it: at most this long without the icon before it
 BUFF_HIDDEN_MAX_S = 600.0   # a star buff the last look still showed stays on this long while a menu hides the column
+
+
+# A game message ("You found a Dino Pet Polychrome Shard!", "Dino Level 15!") is
+# drawn over the buff column for a few seconds while the mine HUD stays visible.
+# Live 2027-01-02 02:36:04 and 02:52:55 it hid the Super Star icon (1:06 and
+# 3:02 left) and the star park ended. The box is wider than the column, so its
+# fill shows in a strip right of the chips. 2,628 saved mine frames: 0.3 or more
+# only with the column covered by a message or a buy menu, else below 0.2.
+COVER_STRIP = (165, 600, 225, BUFF_COLUMN_BOTTOM)
+COVER_FILLS = ((25, 20, 15), (26, 15, 14))      # BGR: the plain box, the shard box
+COVER_ROWS = 100
+COVER_MIN = 0.3
+
+
+def column_covered(img):
+    """A game message hides part of the buff column: an icon that is missing
+    from this colour frame may still be there."""
+    if img is None or getattr(img, "ndim", 0) != 3:
+        return False
+    x1, y1, x2, y2 = COVER_STRIP
+    strip = img[y1:y2, x1:x2]
+    if strip.shape[0] < COVER_ROWS or not strip.shape[1]:
+        return False
+    for fill in COVER_FILLS:
+        near = cv2.inRange(strip, tuple(v - 3 for v in fill), tuple(v + 3 for v in fill))
+        total = np.concatenate(([0.0], np.cumsum((near > 0).mean(axis=1))))
+        if (total[COVER_ROWS:] - total[:-COVER_ROWS]).max() >= COVER_MIN * COVER_ROWS:
+            return True
+    return False
 
 
 S.add(_buff_misses=0)
@@ -142,16 +172,19 @@ def starburst_buff(gray):
     return _found(gray, STARBURST_BUFF, STARBURST_BUFF_ROI, STARBURST_BUFF_THR)["found"]
 
 
-def note_buffs(gray, now=None):
+def note_buffs(gray, now=None, img=None):
     """Look at the buff column of one mine frame and keep when the 3x
     Experience buff and a star buff were last seen (state.exp_buff_seen_ts,
     state.star_buff_seen_ts for either star buff, state.star_buffs_seen for each,
     state.buff_frame_ts). Callers: the buff_zone
     watcher on star stream frames, manage_autofire on its own frame, the
-    prestige hold on a fresh screenshot. Returns (exp, star) for this frame."""
+    prestige hold on a fresh screenshot. Returns (exp, star) for this frame.
+    A frame of `img` with the column covered is no look (`column_covered`): what
+    it shows counts, what it does not show says nothing."""
     now = time.time() if now is None else now
     exp, stars = bool(exp_buff(gray)), star_buffs_on(gray)
-    state.buff_frame_ts = now
+    if not column_covered(img):
+        state.buff_frame_ts = now
     if exp:
         state.exp_buff_seen_ts = now
     if stars:
@@ -276,6 +309,8 @@ def star_buff_end_detect(frame):
     if star_buffs_on(gray) & policy.current().star_buffs:
         S._buff_misses = 0
         S._buff_miss_since = 0.0
+        return None
+    if column_covered(img):
         return None
     if not S._buff_miss_since:
         S._buff_miss_since = now

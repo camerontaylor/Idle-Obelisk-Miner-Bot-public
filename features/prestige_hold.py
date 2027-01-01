@@ -110,7 +110,7 @@ def buff_reasons(now, screen=None):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
         if not floors.on_mine(gray):
             return [], "screenshot off the mine: buffs unknown"
-        floor_buffs.note_buffs(gray, now)
+        floor_buffs.note_buffs(gray, now, img)
         source = "screenshot"
     else:
         source = "star stream frame"

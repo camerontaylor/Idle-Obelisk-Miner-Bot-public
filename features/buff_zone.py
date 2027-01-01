@@ -115,7 +115,11 @@ class Edge:
         self.miss_since = 0.0
         self.gap_fall_s = 0.0      # >0: the last "fall" was inferred across a frame gap
 
-    def update(self, raw: bool, now: float):
+    def update(self, raw: bool, now: float, covered: bool = False):
+        if covered and not raw:
+            # A message hides the column: not a look. Longer than GAP_S, the
+            # next real look infers the end as after any other gap.
+            return None
         if not self.started or now - self.last_ts > GAP_S:
             # Frames this far apart mean the loop stopped feeding this watcher:
             # the bot spent over GAP_S off the mine, which craft_and_buy,
@@ -244,7 +248,9 @@ def star_buff_start_detect(frame):
     if gray is None:
         return None
     shown, wanted = floor_buffs.star_buffs_on(gray), floor_buffs.wanted_buffs()
-    edge, change = _star.update(bool(shown), now), _wanted.update(bool(shown & wanted), now)
+    covered = floor_buffs.column_covered(img)
+    edge = _star.update(bool(shown), now, covered)
+    change = _wanted.update(bool(shown & wanted), now, covered)
     hit = None
     if change == "rise" and m == "act" and not floor_buffs.buff_parked():
         hit = "star buff started"
@@ -348,8 +354,8 @@ def exp_buff_detect(frame):
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
-    exp, _star_seen = floor_buffs.note_buffs(gray, now)
-    edge = _exp.update(exp, now)
+    exp, _star_seen = floor_buffs.note_buffs(gray, now, img)
+    edge = _exp.update(exp, now, floor_buffs.column_covered(img))
     if edge == "rise":
         _zone["exp_rise_ts"] = now
         _log("3x Experience buff started" + (" (observe only)" if m == "observe" else ""))
@@ -398,7 +404,7 @@ def starburst_detect(frame):
     if gray is None:
         return None
     was = bool(getattr(state, "starburst_buff_on", False))
-    _starburst.update(bool(floor_buffs.starburst_buff(gray)), now)
+    _starburst.update(bool(floor_buffs.starburst_buff(gray)), now, floor_buffs.column_covered(img))
     state.starburst_buff_on = _starburst.present
     # A change of the debounced state, also a buff already on at start
     # (the Edge baseline frame), which a rise edge alone would miss.
@@ -428,7 +434,8 @@ def recharge_detect(frame):
     gray = _gray(img, frame.gray)
     if gray is None:
         return None
-    edge = _recharge.update(recharge_visible(gray), now)
+    from features import floor_buffs
+    edge = _recharge.update(recharge_visible(gray), now, floor_buffs.column_covered(img))
     if edge == "rise":
         _log("Bomb Recharge buff appeared")
         _publish(recharge_ts=now)
