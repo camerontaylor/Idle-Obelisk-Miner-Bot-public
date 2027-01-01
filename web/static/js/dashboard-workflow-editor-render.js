@@ -83,6 +83,8 @@ function renderWorkflowEditor(preserveOpen){
   c.innerHTML = h;
 }
 
+/* Workflows whose timer is a live setting (config/workflow_timers.py). */
+const WFE_TIMER_SETTINGS = {craft_and_buy:'Craft and buy every (minutes)'};
 function renderTriggers(triggers, slug){
   const list = Array.isArray(triggers) ? triggers : [];
   const hasTimer = list.some(t=>t && 'every_s' in t);
@@ -102,8 +104,11 @@ function renderTriggers(triggers, slug){
     if(timer){
       const every = t.every_s == null ? '' : String(t.every_s);
       const variance = t.variance_pct == null ? '' : String(t.variance_pct);
-      h += `<label>Every (s) `
-        + `<input type="number" step="0.1" min="0.001" data-wf-trigger="every_s" value="${esc(every)}"></label>`;
+      const setting = WFE_TIMER_SETTINGS[slug];
+      h += setting
+        ? `<span>Set under Run: ${esc(setting)}</span><input type="hidden" data-wf-trigger="every_s" value="${esc(every)}">`
+        : `<label>Every (s) `
+          + `<input type="number" step="0.1" min="0.001" data-wf-trigger="every_s" value="${esc(every)}"></label>`;
       h += `<label>Variance % `
         + `<input type="number" step="1" data-wf-trigger="variance_pct" value="${esc(variance)}" placeholder="global"></label>`;
     } else {

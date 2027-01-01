@@ -135,6 +135,7 @@ class _Host:
         self.frame_capture_s = None
         self.frame_arrival = None  # clock when this step's frame arrived (phase timing)
         self.step_why = ""         # the last step's reason (_note), yields included
+        self.asked_ts = -1e9      # monotonic: the last request for a fresh decision
         self.skipped = 0
         self.setups = 0
         self.last_fire_ts = 0.0   # last Fire tap (cycle timing)
@@ -291,7 +292,7 @@ def blocked(floor=_UNSET, row=_UNSET, now=None):
     if row is _UNSET:
         row = _row(now)
     if row is None:
-        return "no fresh decision"
+        return STALE
     if row is _ROW_MALFORMED:
         return "the combo row is malformed"
     if row is _ROW_NONE:
@@ -320,6 +321,8 @@ def blocked(floor=_UNSET, row=_UNSET, now=None):
 # style is still called "hold": the journal and the decision keep the name the
 # first variant had.)
 HAND = ("transmuter", "hold")
+STALE = "no fresh decision"
+ASK_AGAIN_S = 10.0           # a fresh decision is asked for this often at most
 HAND_MAX_AGE_S = 90.0        # a decision older than this is not acted on (the
                              # auto-fire check refreshes it every few seconds)
 
@@ -339,6 +342,36 @@ def _decision(now=None):
         return decision
     except Exception:
         return None
+
+
+def _mine_seen(host):
+    """The newest frame, of the pulse's stream or of the frame loop, shows the mine."""
+    if host.react is not None:
+        return host.react.on_mine()
+    from core import frames
+    frame = frames.latest(max_age=1.0)
+    return frame is not None and bool(frame.on_mine)
+
+
+def _may_ask(host):
+    """The decision went stale behind a menu (nothing refreshes it there) and the mine is
+    back. Not without any decision: then the check itself had none, and asking again
+    would change nothing."""
+    from features import floors
+    return (getattr(floors.S, "last_decision", None) is not None and not busy()
+            and time.monotonic() - host.asked_ts >= ASK_AGAIN_S and _mine_seen(host))
+
+
+def _ask_decision(host):
+    """Run the auto-fire check now, not at its next timer up to 30 s away (owner
+    2027-01-01: pick up at once when the mine is back). As a watcher's run: it
+    respects the workflow's Auto switch."""
+    if not _may_ask(host):
+        return
+    host.asked_ts = time.monotonic()
+    from features import buff_zone, workflows
+    workflows.queue_run(buff_zone.FLOOR_WORKFLOW, priority="urgent", expires_s=60.0, origin="watcher",
+                        source="transmute hold (the decision went stale off the mine)")
 
 
 def _hand(now=None):
@@ -694,6 +727,8 @@ def _step(host, io, log, now):
     _summary(host, now, log, row=row)
     reason = blocked(floor, row=row)
     if reason:
+        if reason == STALE:
+            _ask_decision(host)
         _note(host, reason, log, row=row)
         _set_status(host, "off" if mode(row) == "off" else "blocked", row=row)
         return IDLE_S
@@ -1319,22 +1354,45 @@ def _react_frame(host, clock):
 
 def _react_wait(host, wait):
     """The worker's wait after a step. With the reactive pulse, a wait for a menu
-    or another feature to end stops once it did, not at the next IDLE_S."""
-    if wait < IDLE_S or pulse_timing() != "react" or not (busy() or host.step_why == "not on the mine"):
+    or another feature to end stops once it did, not at the next IDLE_S. So does one for
+    the auto-fire slot: a lootbug dialog or a rainbow covers it for a moment."""
+    slot, stale = host.step_why.startswith("auto-fire"), host.step_why == STALE
+    if wait < IDLE_S or pulse_timing() != "react" or not (busy() or slot or stale
+                                                          or host.step_why == "not on the mine"):
         return wait
     from core import frames
     began, end = time.time(), time.monotonic() + wait
     while time.monotonic() < end and not _stop_evt.wait(0.02):
         if busy():
             continue
+        if stale:
+            if _decision() is not None or _may_ask(host):
+                break
+            continue
         if host.react is not None:
             here = host.react.on_mine()
         else:
             frame = frames.latest(max_age=1.0)
             here = frame is not None and frame.ts > began and frame.on_mine
-        if here:
+        if here and (not slot or _slot_back(host)):
             break
     return 0.0
+
+
+def _slot_back(host):
+    """The newest frame shows the decision's bomb on auto-fire: what `_step` asks for."""
+    from core import frames
+    from features import floor_slot, floors
+    if host.react is not None:
+        got = host.react.frame()
+        gray = None if got is None else cv2.cvtColor(got[0], cv2.COLOR_BGR2GRAY)
+    else:
+        frame = frames.latest(max_age=1.0)
+        gray = frame and frame.gray
+    want = _slot_bomb()
+    return (gray is not None and want not in (None, "transmuter")
+            and bool(_found(gray, floors.AF_STOP, floors.AF_ROI, 0.85)["found"])
+            and floor_slot.slot_bomb(gray) == want)
 
 
 def _react_refusal(host, io, floor, row, since, until):

@@ -361,7 +361,9 @@ WORKFLOWS = {
         # its 17.4 minutes still gained 102 levels but only 876 contracts and 14
         # pickaxe levels -- levels accrue without the bot, contracts and
         # upgrades do not.
-        'triggers': [{'every_s': 60}],
+        # Owner 2027-01-01: 5 min, as the setting CRAFT_EVERY_MIN (config/workflow_timers.py),
+        # which is what counts; the number here only says that there is a timer.
+        'triggers': [{'every_s': 300}],
         'log_level': None,
         'log_level_busy': None,
         'log_level_step': None,

@@ -282,6 +282,13 @@ SETTINGS = (
                  'this level, Craft + Buy buys only the pickaxe and Exp Gain (then Buy All again). It gates '
                  'buying only; the bomb on auto-fire is the Bombs & drones row',
             min=0, max=100),
+    # Owner 2027-01-01: "Slow down craft and buy. 5m. Make it an easy to change setting on UI."
+    # A pass stops the Transmuter pulse for 3-4 s, and one a minute cost the most of all
+    # interruptions. Read by config/workflow_timers.py.
+    Setting("CRAFT_EVERY_MIN", "tuning", 5, "int",
+            hint='Craft All + Buy All runs this often. It replaces the timer in the workflow editor for this '
+                 'workflow. Each pass opens the menus for 3-4 s, and the Transmuter pulse stops meanwhile',
+            unit="min", min=1, max=240),
     # Owner 2026-12-18: sell by bar targets (features/policy/sell_targets.py).
     Setting("SELL_MODE", "selling", "pass", "choice",
             hint='pass (default): Craft + Buy sells the World 2 ores an earlier pass of this run crafted '
@@ -492,7 +499,7 @@ SETTINGS = (
 # 2026-12-10. A setting that is not listed stays restart_required, which is always safe.
 LIVE_KEYS = frozenset({
     "veins_unlocked_to", "stocks.excess", "stocks.start", "stocks.band", "BOMB_EXCESS_CLEAR",
-    "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET",
+    "BOMB_DESTRUCT_MIN", "AUTO_RESUME_PAUSE_MIN", "EXP_GAIN_TARGET", "CRAFT_EVERY_MIN",
     "FLOOR_PANEL_READ", "FLOOR_AUTO_GUARD_REQUEST", "STAR_CHASE_FROM_FLOOR", "STAR_PRIORITY", "STAR_CHASE_MAXED", "STAR_AVOID_BOMB_PENALTY",
     "MINE_HOLDS", "MINE_HOLDS_MIN_FLOOR", "MINE_HOLDS_MS", "MINE_HOLDS_FRAMES", "BUFF_ZONE_MODE",
     "PRESTIGE_HOLD_MAX_MIN", "PRESTIGE_HOLD_XP_FRACTION", "OVERLAY_GUARD",
@@ -521,6 +528,8 @@ QUICK = (
      "A due prestige waits this long in total while an Exp or star buff runs or the next level is close. 0: no wait."),
     ("EXP_GAIN_TARGET", "Exp Gain target",
      "From World 2, buy only the pickaxe and Exp Gain until Exp Gain has this level. 0: off."),
+    ("CRAFT_EVERY_MIN", "Craft and buy every (minutes)",
+     "Craft All, then Buy All. Each pass opens the menus for a few seconds and stops the Transmuter pulse."),   # owner 2027-01-01
     ("veins_unlocked_to", "Veins unlocked to",
      "The last floor of the deepest vein zone you have. Star floors and the Veinmorpher stop there. 0: no limit."),
     ("stocks.excess", "Bombs to spare",
