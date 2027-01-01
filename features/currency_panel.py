@@ -140,13 +140,14 @@ TAB_ROWS = {
         ("carnivorian", "Carnivorian"), ("infernite", "Infernite"), ("blood_onyx", "Blood-Onyx"),
         ("cyrogem", "Cyrogem"), ("pinnaclite", "Pinnaclite"),
     ],
-    "ores_w3": [         # found by 2026-12-28; the Ransomite and MVPD-1988 rows are still empty
+    "ores_w3": [         # all found by 2027-01-01
         ("omeletite", "Omeletite"), ("resinite", "Resinite"), ("impactium", "Impactium"),
         ("tricerastone", "Tricerastone"), ("duelysium", "Duelysium"), ("arcusite", "Arcusite"),
         ("phalanxite", "Phalanxite"), ("guardium", "Guardium"), ("cognite", "Cognite"),
         ("telophite", "Telophite"), ("steamstone", "Steamstone"), ("equinine", "Equinine"),
         ("dynamite", "Dynamite"), ("genevium", "Genevium"), ("manhattite", "Manhattite"),
         ("rationium", "Rationium"), ("vaporium", "Vaporium"), ("palmite", "Palmite"),
+        ("ransomite", "Ransomite"), ("mvpd_1988", "MVPD-1988"),
     ],
     "stars": [
         ("super_stars", "Super Stars"), ("aries", "Aries"), ("taurus", "Taurus"),

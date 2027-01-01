@@ -184,7 +184,7 @@ class LibraryTests(unittest.TestCase):
             if look:
                 self.assertLess(int(look.group(1)), 10, stem)
                 self.assertIn(stem[:look.start()], stems, stem)
-        for name in ("ore_cognite", "bar_telophite", "ore_dynamite", "bar_palmite", "ore_radion73",
+        for name in ("ore_cognite", "bar_telophite", "ore_dynamite", "bar_palmite", "ore_radion73", "ore_ransomite", "bar_mvpd1988",
                      "vein_industrial", "vein_jurassic", "star_hercules", "star_super"):
             self.assertIn(name, library.names)
 

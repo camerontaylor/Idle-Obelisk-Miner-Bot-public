@@ -103,7 +103,11 @@ its Auto switch, or `activities.target_farm` in the strategy, turns it off.
 Progress is judged from data: the level from the stats export or the last page
 read (the higher one), the balances from the Currencies panel and the mine HUD,
 the costs from the last visit. The page opens when every cost is covered, when
-something is unknown, and at least every 30 minutes for the armed target. A visit
+something is unknown, and at least every 30 minutes for the armed target. The
+armed target looks at its costs every 5 minutes, and at the next tick (60 s) once
+the balance of the one it farms covers its amount, so it moves on to the next
+missing cost (the last one in the row's list first). After a page visit the
+Currencies tabs of costs without a balance are read, e.g. after a restart. A visit
 to the Upgrades page buys every level the stock covers (at most 10) and keeps the
 next level's costs. It looks for the row where the list stands and where it last
 was before it scans from the top.

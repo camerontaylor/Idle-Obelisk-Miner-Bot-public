@@ -94,6 +94,7 @@ TOTAL_ICON_MAX = 10.0     # live icons match their own crop at 0.0, any other at
 ICON_SLUGS = {
     "bar_blue": "mithril", "bar_blue_crystal": "elysium", "bar_earthc137": "earth_c_137",
     "bar_gold": "topaz", "bar_green_crystal": "carnivorian", "bar_ice_drop": "frostbite",
+    "bar_mvpd1988": "mvpd_1988", "ore_mvpd1988": "mvpd_1988",
     "bar_orange_flask": "rafflenium", "bar_pink": "amethyst", "bar_pink_orb": "icebloom",
     "bar_radion73": "radion_73", "bar_red_x": "blasphemite", "bar_roman_helmet": "phalanxite",
     "bar_roman_shield": "guardium", "bar_white": "halium", "bar_white_blue": "angelite",
