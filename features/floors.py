@@ -810,7 +810,7 @@ def _manage_autofire(screen, tap, sleep, log, force=None):
             log("[FLOORS] Floor Select was left open -> closed")
             return "closed Floor Select left open"
         return "skip (mine HUD not visible)"
-    floor_buffs.note_buffs(gray)   # this check's own frame feeds the 3x Experience buff state (and the arbiter's belief)
+    floor_buffs.note_buffs(gray, img=img)   # this check's own frame feeds the 3x Experience buff state (and the arbiter's belief)
     # The deepest floor gates star parking (floor 19), marks "World 1 cleared"
     # (a floor above 42) and the progression climb (STAR_CHASE_FROM_FLOOR).
     # Owner 2026-12-09 21:50: no Floor Select opening for it (FLOOR_PANEL_READ
