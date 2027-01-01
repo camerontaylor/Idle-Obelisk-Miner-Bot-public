@@ -100,6 +100,13 @@ An urgent run still waits for the action in progress and for a pause, and does
 not start a workflow whose Auto switch is off. The timers (60 s and 30 s) stay
 as the fallback, for example after a move that failed.
 
+Short veins are farmed on a floor of the vein zone that has a star now (owner
+2027-01-02), else on the zone's farm floor (its last floor; Volcano 70). The
+farm floor must be reached first. With several stars `STAR_PRIORITY` decides, then the deepest; a
+maxed star counts only when no other is left, and "Skip floors that slow bombs"
+applies. The signs are read again every 10 min while veins are farmed, and right
+after the star on the farmed floor moves. Bars are farmed on their own best floor.
+
 The whole thing is the workflow **Build Targets** (`target_upgrade`);
 its Auto switch, or `activities.target_farm` in the strategy, turns it off.
 

@@ -139,6 +139,45 @@ class StreamFeedTest(unittest.TestCase):
             self.assertFalse(self.workflows._sign_rotation_on_park(floors))
 
 
+class VeinTargetTest(unittest.TestCase):
+    """Owner 2027-01-02: a target farming veins on a star floor follows the stars."""
+
+    def setUp(self):
+        import config.app_state as state
+        for patch in (mock.patch.object(state, "floor_applied", None, create=True),
+                      mock.patch.object(state, "target_veins", "Virtual", create=True),
+                      mock.patch.object(state, "target_floor", 21, create=True),
+                      mock.patch.object(state, "floor_claim_activity", "target_farm", create=True),
+                      mock.patch.object(floors.S, "_sign_floors", (21,)),
+                      mock.patch.object(floors.S, "_sign_floors_ts", 1000.0),
+                      mock.patch.object(floors.S, "_sign_looked", 1000.0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.state = state
+
+    def test_its_star_floor_is_watched(self):
+        self.assertEqual(floors.watched_star_floor(), 21)
+        with mock.patch.object(floors.S, "_sign_floors", ()):
+            self.assertIsNone(floors.watched_star_floor())
+        with mock.patch.object(self.state, "target_veins", ""):
+            self.assertIsNone(floors.watched_star_floor())
+
+    def test_the_signs_are_read_again_for_it(self):
+        from features import workflows
+        decision = mock.Mock(claim={"activity": "target_farm", "floor": 21})
+        with mock.patch.object(floors, "signs_incomplete", return_value=True), \
+                mock.patch.object(workflows, "_sign_rotation_on_park", return_value=False):
+            self.assertFalse(workflows._star_signs_due(decision, 1000.0 + floors.SIGN_RECHECK_S - 1))
+            self.assertTrue(workflows._star_signs_due(decision, 1000.0 + floors.SIGN_RECHECK_S))
+            with mock.patch.object(self.state, "target_veins", ""), \
+                    mock.patch.object(floors, "stars_wanted_now", return_value=False):
+                self.assertFalse(workflows._star_signs_due(decision, 1000.0 + floors.SIGN_RECHECK_S))
+            # A star buff that waits for a floor keeps the quick retry.
+            with mock.patch.object(floors, "stars_wanted_now", return_value=True), \
+                    mock.patch("features.policy.activities.above", return_value=("star_park",)):
+                self.assertTrue(workflows._star_signs_due(decision, 1000.0 + floors.SIGN_RETRY_S))
+
+
 class SignsDueTest(unittest.TestCase):
     def test_a_seen_rotation_makes_the_read_due_early(self):
         from features import workflows
