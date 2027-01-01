@@ -47,7 +47,7 @@ Rules, as for the mine holds:
 
 Setup (select the Transmuter, cycle the fire mode to slow, open the panel if
 closed) changes the UI, so it takes the action lock, without waiting for it,
-at most every SETUP_RETRY_S. The bomb rotation sets Fire All again and
+at most every SETUP_RETRY_S after one that failed. The bomb rotation sets Fire All again and
 selects other bombs; the next setup puts the Transmuter back.
 
 Measurement: features/resource_panel.py tags its rows with status() (e.g.
@@ -82,7 +82,9 @@ BOMB_ROI = (100, 1080, 740, 1290)  # floors.BOMB_ROI
 TAP_MS = 100                       # one Fire tap
 IDLE_S = 2.0
 SETTLE_S = 0.6
-SETUP_RETRY_S = 20.0
+SETUP_RETRY_S = 20.0               # after a setup whose taps did not work
+SETUP_AGAIN_S = 2.0                # after one that worked: a workflow may undo it at once
+SETUP_NO_INPUT = ("busy", "not on the mine")   # a setup that sent nothing: no wait of its own
 # Owner 2026-12-19: free Cherry stacks (every panel count green) go to a
 # Battery Fire All, not to the slow Fire taps of the pulse:
 # the hold stops and queues CHERRY_SPEND_WORKFLOW. Owner 2026-12-28: "No timer
@@ -125,6 +127,7 @@ class _Host:
         self.logged_reason = None # the reason the log shows now
         self.phase = "idle"
         self.setup_ts = 0.0
+        self.setup_wait = SETUP_RETRY_S   # the next setup waits this long after setup_ts
         self.cherry_ts = -1e9     # last Battery Fire All queued for free Cherry stacks
         self.cherry_tries = 0     # ... queued or spent by hand since the counts were last seen white
         self.cherry_inline = self.cherry_failed = self.cherry_spent = self.cherry_fireall = 0   # summary
@@ -536,7 +539,7 @@ def _cherry_inline(host, io, ts, stack, log):
         if selected:
             io["ptap"](*TRANSMUTER, ts, press_ms)
         host.setup_ts = 0.0                # a selection that did not come back is set up at once
-        lock.release()
+        _release(lock)
         if not left:
             host.cherry_tries = 0
         took = mono() - began
@@ -627,6 +630,16 @@ def _summary(host, now, log, row=_UNSET):
     host.summary_ts = now
 
 
+def _release(lock):
+    """Give the action lock back. A workflow that found it taken retries only after
+    WORKFLOWS_BUSY_RETRY_S, and the pulse gives way to it until then (`busy`), so
+    it is called now."""
+    lock.release()
+    if getattr(state, "workflows_waiting", None):
+        from features import workflows
+        workflows.retry_waiting_now()
+
+
 def _setup(screen, tap, sleep, log):
     """Under the action lock (not waited for): open the panel, select the
     Transmuter, cycle the fire mode to slow. Returns "ok" or why not."""
@@ -673,7 +686,7 @@ def _setup(screen, tap, sleep, log):
         log("[TRANSMUTE_HOLD] setup: Transmuter selected, fire mode slow")
         return "ok"
     finally:
-        lock.release()
+        _release(lock)
 
 
 def _default_io():
@@ -794,12 +807,14 @@ def _step(host, io, log, now):
         _set_status(host, "waiting", row=row)
         return IDLE_S
     if not ready:
-        if now - host.setup_ts < SETUP_RETRY_S:
+        if now - host.setup_ts < host.setup_wait:
             _set_status(host, "waiting", row=row)
             return IDLE_S
         host.setup_ts = now
         _set_status(host, "setup", row=row)
         result = _setup(lambda: io["screen"]()[0], io["tap"], io["sleep"], log)
+        host.setup_wait = (SETUP_AGAIN_S if result == "ok" else 0.0 if result in SETUP_NO_INPUT
+                           else SETUP_RETRY_S)
         if result != "ok":
             _note(host, f"setup: {result}", log, row=row)
         else:
