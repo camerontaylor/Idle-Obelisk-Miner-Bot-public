@@ -290,11 +290,20 @@ def _followed_buff(beliefs, p):
     return bool(p.star_buffs & set(running))
 
 
+def _always_applies(beliefs, p):
+    """The rule "Always" can take the miner now. With "Climb first, then
+    stars" only after the climb floor, and not in a run that prestiges: that
+    one holds its climb floor instead."""
+    return "star_follow" in p.activities and (
+        not p.climb_first or (p.prestige_rule == "never" and _climb_done(beliefs, p)))
+
+
 def _star_buff_wanted(beliefs, p):
     """A star buff runs that a star activity would use: one the strategy goes
-    for, or with "Always" any of them (a maxed star is taken for the buff)."""
+    for, or while "Always" applies any of them (a maxed star is taken for the
+    buff)."""
     return ("star_park" in p.activities and _followed_buff(beliefs, p)) \
-        or ("star_follow" in p.activities and bool(_v(beliefs, "star_buff", False)))
+        or (_always_applies(beliefs, p) and bool(_v(beliefs, "star_buff", False)))
 
 
 # --------------------------------------------------------------- the activities
@@ -322,8 +331,7 @@ def star_park(beliefs, p):
         return None
     # With "Always", a never-prestige run that climbs first follows the star
     # floors once the climb floor is reached: star_follow then has the buff too.
-    if "star_follow" in p.activities and p.prestige_rule == "never" \
-            and p.climb_first and _climb_done(beliefs, p):
+    if p.climb_first and _always_applies(beliefs, p):
         return None
     buff_park = _buff_only(p)
     parked = _parked_floor(beliefs)
@@ -382,15 +390,8 @@ def target_farm(beliefs, p):
 
 def star_follow(beliefs, p):
     """Follow the best star floor, buff or not (the rule "Always")."""
-    if "star_follow" not in p.activities:
+    if not _always_applies(beliefs, p):
         return None
-    # "Climb first, then stars": only after the climb floor, and a run that
-    # prestiges holds its climb floor instead.
-    if p.climb_first:
-        if p.prestige_rule != "never":
-            return None
-        if not _climb_done(beliefs, p):
-            return None
     target = _pick_star(p, 1, maxed_ok=_maxed_follow(beliefs, p))
     needs_buff = False
     if target is None and p.star_chase_maxed and _v(beliefs, "star_buff", False):

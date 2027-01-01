@@ -471,7 +471,7 @@ class SuitsAndFloorModesTest(unittest.TestCase):
 
     def test_nothing_waits_for_the_floor_on_a_veinmorpher_stock(self):
         record = types.SimpleNamespace(activities=frozenset({"star_follow", "target_farm"}),
-                                       order=activities.DEFAULT_ORDER)
+                                       order=activities.DEFAULT_ORDER, star_after_climb=False)
         with mock.patch.object(floors.policy, "current", return_value=record), \
                 mock.patch.object(floor_buffs, "star_buff_active", return_value=False), \
                 mock.patch.object(floors.S, "_last_vein", 5000), \

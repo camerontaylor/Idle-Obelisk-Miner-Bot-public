@@ -9,9 +9,10 @@ from the same commit with that skip removed) and are compared with what the
 parameter-based code answers for the same store after its translation. `record_for` is the one function that differs between
 the two; do not regenerate the golden from the code it checks.
 
-Two rules changed on purpose on 2027-01-01 (owner): "Always" ranks with the
-star buff above Build targets, and a buff is enough on its own after the climb.
-`decide_as_before` puts the old two rules back around the same activities, so
+Three rules changed on purpose on 2027-01-01 (owner): "Always" ranks with the
+star buff above Build targets, a buff is enough on its own after the climb, and
+Deep Delve does not wait for a buff when only an Always that cannot apply yet
+is on. `decide_as_before` puts the old rules back around the same activities, so
 the golden still checks everything else; tests/test_activity_order.py compares
 the new answers with these.
 """
@@ -107,11 +108,14 @@ def belief_grid():
 
 
 def decide_as_before(beliefs, params):
-    """The winning claim under the two rules in force until 2027-01-01."""
+    """The winning claim under the three rules in force until 2027-01-01."""
     def asked(activity):
         if activity is activities.star_park and params.prestige_rule == "never" \
                 and params.climb_first and activities._climb_done(beliefs, params):
             return None                   # left the buff to star_follow, even with that switched off
+        if activity is activities.delve and activities.STAR_ACTIVITIES & params.activities \
+                and beliefs["star_buff"].value:
+            return None                   # waited for the buff, whether or not a rule could apply
         return activity(beliefs, params)
 
     for activity in (activities.prestige, activities.star_park, activities.target_farm,

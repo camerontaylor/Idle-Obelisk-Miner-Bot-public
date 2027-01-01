@@ -32,18 +32,18 @@ def record(acts=ALL, prestige="never", **kw):
 def wanting(strategy, running=(), **kw):
     """Beliefs where every activity has a floor it could go to."""
     values = dict(target_hold="Quartz", target_floor=44, target_armed="Quartz", delve_live=True,
-                  star_buff=bool(running), star_buffs=tuple(running))
-    return make(floor=30, star_floors=(24, 30, 58), max_floor=60, strategy=strategy, **{**values, **kw})
+                  star_buff=bool(running), star_buffs=tuple(running), max_floor=60)
+    return make(floor=30, star_floors=(24, 30, 58), strategy=strategy, **{**values, **kw})
 
 
 class OldAndNewRulesTest(unittest.TestCase):
-    def test_the_default_order_differs_from_the_old_rank_in_two_rules_only(self):
+    def test_the_default_order_differs_from_the_old_rank_in_three_rules_only(self):
         """Every set of activities, both star parameters, prestiging or not,
         over the belief grid of the floor-mode parity test."""
         cfg = belief({"star_max_floor": 60, "star_priority": (), "climb_floor": grid.CLIMB_FLOOR,
                       "delve_hold_s": 45.0})
         cells = [{**b, "cfg": cfg} for b in grid.belief_grid()]
-        always_wins = enough = same = 0
+        always_wins = enough = no_wait = same = 0
         subsets = [c for n in range(len(ALL) + 1) for c in itertools.combinations(sorted(ALL), n)]
         for acts, climb_first, keep_moving, rule in itertools.product(
                 subsets, (False, True), (False, True), ("never", "level")):
@@ -58,6 +58,11 @@ class OldAndNewRulesTest(unittest.TestCase):
                     self.assertEqual(old.activity, "target_farm")
                     self.assertFalse(b["star_buff"].value)
                     always_wins += 1
+                elif new.activity == "delve":            # Always waits for the climb: nobody uses the buff
+                    self.assertTrue(b["star_buff"].value and climb_first and "star_follow" in acts)
+                    self.assertNotIn("star_park", acts)
+                    self.assertFalse(activities._always_applies(b, p))
+                    no_wait += 1
                 else:                                    # "any match is sufficient"
                     self.assertEqual(new.activity, "star_park")
                     self.assertTrue(b["star_buff"].value and climb_first and rule == "never")
@@ -65,7 +70,8 @@ class OldAndNewRulesTest(unittest.TestCase):
                     enough += 1
         self.assertGreater(always_wins, 0)
         self.assertGreater(enough, 0)
-        self.assertGreater(same, 10 * (always_wins + enough))
+        self.assertGreater(no_wait, 0)
+        self.assertGreater(same, 10 * (always_wins + enough + no_wait))
 
 
 class OrderTest(unittest.TestCase):
@@ -110,6 +116,27 @@ class OrderTest(unittest.TestCase):
                     self.assertEqual(activities._higher_claim_waiting(b, p), live)
                     above = order[:order.index("delve")]
                     self.assertEqual(live, (armed and "target_farm" in above) or (buff and "star_park" in above))
+
+    def test_nothing_waits_for_the_other_buff_while_always_cannot_apply(self):
+        """One buff rule and Always, in a run where "Climb first" keeps Always
+        from applying: the buff without a rule takes nobody to a star floor."""
+        for rule, max_floor, waits in (("level", 60, False), ("never", 30, False), ("never", 60, True)):
+            strategy = record({"star_park", "star_follow", "delve"}, rule, star_after_climb=True,
+                              star_buffs=frozenset({"super"}))
+            with self.subTest(rule=rule, max_floor=max_floor), \
+                    mock.patch.object(ps, "current", return_value=strategy), \
+                    mock.patch.object(floors.S, "_max_floor", max_floor), \
+                    mock.patch.object(floors, "climb_floor", return_value=48), \
+                    mock.patch.object(state, "target_hold", "", create=True), \
+                    mock.patch.object(targets, "_armed", False), \
+                    mock.patch.object(floor_buffs, "star_buff_active",
+                                      side_effect=lambda now=None, buffs=None: buffs is None or "spawn" in buffs):
+                b = wanting(strategy, running=("spawn",), max_floor=max_floor, target_hold="", target_armed="")
+                p = activities.params_from(b["strategy"].value, b, now=NOW)
+                self.assertEqual(activities._higher_claim_waiting(b, p), waits)
+                self.assertEqual(bool(floors.floor_waiter()), waits)
+                self.assertEqual(floors.stars_wanted_now(), waits)
+                self.assertEqual(claim(b).activity, "star_follow" if waits else "delve")
 
     def test_an_unreadable_order_is_the_default(self):
         for bad in (None, (), ("star_park",), ("star_park",) * 4, "star_park", 3):

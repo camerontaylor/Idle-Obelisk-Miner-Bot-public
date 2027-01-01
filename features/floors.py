@@ -134,15 +134,18 @@ def stars_followed():
     return bool(STAR_ACTIVITIES & policy.current().activities)
 
 
+def always_applies():
+    """The rule "Always" of "Follow stars" can take the miner now (the live
+    answer of activities._always_applies, with the climb gate)."""
+    record = policy.current()
+    return "star_follow" in record.activities and (
+        not climbs_first() or (record.prestige.rule == "never" and climb_done()))
+
+
 def stars_wanted_now():
     """A rule of "Follow stars" applies now, whether or not a star floor is
-    known yet: a star buff the strategy goes for runs, or Always does (its
-    climb gate as in activities.star_follow)."""
-    record = policy.current()
-    if "star_follow" in record.activities and (
-            not climbs_first() or (record.prestige.rule == "never" and climb_done())):
-        return True
-    return floor_buffs.star_buff_wanted()
+    known yet: Always, or a star buff the strategy goes for runs."""
+    return always_applies() or floor_buffs.star_buff_wanted()
 
 
 def chase_maxed():

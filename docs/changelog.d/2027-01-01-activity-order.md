@@ -23,13 +23,15 @@
   - A strategy with "Keep moving during a buff" and "Climb first, then stars" both off now opens the floor panel to
     find a star floor when a buff starts. Before, it never looked, so its park had nowhere to go (the shipped
     Prestige runs strategy).
+  - Contract farming no longer waits for a star buff that no rule can use: Always alone, while "Climb first"
+    keeps it from applying.
   - With the switch off, no strategy opens the floor panel to look for stars.
 - Cold start: the order and the rules come from the store on every check and the buff times start empty, as before.
   The saved target hold is restored first and the first claim uses the saved order.
 - **Going back** to a build before this one: it does not know store version 10 and would read the store as an
   unversioned one. Keep a copy of `config/user_settings.json` from before the first start and restore it.
 - Verified: `tests/test_activity_order.py` compares the old rank with the new one over every set of switches and
-  the belief grid (they differ only in the first two points above) and tries all 24 orders; the golden floor-mode
+  the belief grid (they differ only in the first two points above and the fourth) and tries all 24 orders; the golden floor-mode
   parity is unchanged; the related Python files and all JavaScript tests pass. In the preview (headless Chrome)
   a touch drag, a mouse drag and the arrow keys each saved the new order, and a target still moves by its
   number; no overflow at 360, 390, 1100 and 1440 px.

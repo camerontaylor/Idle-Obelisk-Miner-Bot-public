@@ -103,11 +103,12 @@ def star_buff(gray):
 
 def wanted_buffs():
     """The star buffs a star activity of this strategy would use (owner
-    2027-01-01: each buff is a rule of its own under "Follow stars"). With
-    "Always" any of them counts: a maxed star is taken only for a buff."""
-    record = policy.current()
-    if "star_follow" in record.activities:
+    2027-01-01: each buff is a rule of its own under "Follow stars"). While
+    "Always" applies any of them counts: a maxed star is taken only for a buff."""
+    from features import floors      # floors imports this module
+    if floors.always_applies():
         return frozenset(STAR_BUFFS)
+    record = policy.current()
     return frozenset(record.star_buffs) if "star_park" in record.activities else frozenset()
 
 
