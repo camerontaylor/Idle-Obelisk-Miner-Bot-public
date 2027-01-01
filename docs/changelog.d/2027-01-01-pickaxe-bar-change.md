@@ -11,7 +11,7 @@ floor without Vaporium.
 **Change.** `features/targets.py`: the data check and `_claims` use a stored
 pickaxe amount only with a bar read at the same level, otherwise the page is
 opened again. `_bar_floor`: a pinned `farm_floor` counts only while one of the
-missing bars drops there.
+missing bars drops there, or while the ore map knows none of them.
 
 **Local configuration.** `config/build_targets.json`: `farm_floor` 96 removed
 from `upgrade_pickaxe` (2027-01-01 21:11).
