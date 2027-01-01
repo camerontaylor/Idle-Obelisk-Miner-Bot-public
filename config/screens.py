@@ -48,6 +48,13 @@ confirmed page means what it says. Adding a marker (cut from a job's own
 capture) is how a page graduates from unconfirmed to tappable.
 """
 
+# The left buff column of the mine HUD grows by one row (about 37 px) per buff,
+# so its bottom edge is not fixed: every reader of the column takes this one
+# bound. Measured 2027-01-02: 10 rows end at y 1003, 12 rows at about 1070. With
+# the old bound of 1000 each Bomb Recharge buff pushed the Super Star icon 3 px
+# out of the search area, and the bot left the star floor for its target.
+BUFF_COLUMN_BOTTOM = 1180
+
 # The main menu's tile grid (docs/AUTOPLAY.md): four columns, rows 250 px apart.
 MENU_COLUMNS = (167, 333, 500, 667)
 MENU_ROWS = (250, 400, 550, 700, 932)

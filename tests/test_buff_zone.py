@@ -255,6 +255,32 @@ class SuperStarTemplateTests(unittest.TestCase):
             self.assertTrue(floor_buffs.super_star_buff(g), name)
             self.assertTrue(floor_buffs.star_buff(g), name)
 
+    def test_a_full_column_of_12_rows(self):
+        """Owner 2027-01-02: the bot left the star floor during the Super Star
+        buff. Bomb Recharge had pushed its icon below y 1000, where the search
+        ended. Real frame of 2027-01-01 (only the column kept), icon in row 11."""
+        g = self.gray("buff_column_12_rows.png")
+        self.assertEqual(floor_buffs.star_buffs_on(g), {"spawn", "super"})
+        self.assertTrue(floor_buffs.exp_buff(g))
+
+    def test_every_buff_is_found_in_every_row(self):
+        """The same icon in rows 1 to 14: no reader may stop above the others."""
+        hud = Path(floor_buffs.IMG_DIR) / "workflows" / "hud"
+        readers = {"super_star_buff_tpl.png": floor_buffs.super_star_buff,
+                   "star_gen_buff_tpl.png": floor_buffs.telescope_buff,
+                   "exp_3x_buff_tpl.png": floor_buffs.exp_buff,
+                   "starburst_buff_tpl.png": floor_buffs.starburst_buff,
+                   "bomb_recharge_buff_tpl.png": buff_zone.recharge_visible}
+        for name, reader in readers.items():
+            icon = cv2.imread(str(hud / name), cv2.IMREAD_GRAYSCALE)
+            h, w = icon.shape
+            for row in range(14):
+                y = 622 + row * 38
+                g = np.zeros((1600, 900), np.uint8)
+                g[y:y + h, 14:14 + w] = icon
+                with self.subTest(icon=name, row=row + 1):
+                    self.assertTrue(reader(g))
+
     def test_frames_without_it(self):
         for name in ("star_gen_buff_active.png", "no_star_gen_buff.png", "bomb_recharge_buff_active.png"):
             self.assertFalse(floor_buffs.super_star_buff(self.gray(name)), name)

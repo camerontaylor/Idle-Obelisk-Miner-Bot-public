@@ -279,7 +279,9 @@ the default `False` applies (`config/settings.py:237`); the Chaos Totem key is
    bombs), so "unchanged" is not the normal case, and the three matches cost
    ~0.4 ms per 430 ms frame (~0.1% of a core). Gate, re-baseline and
    `BUFF_ZONE_GATE_THRESHOLD` are cut.
-4. **ROIs.** Gen buff: x 10-48, y 500-1000 (always at x 14; tops seen 614-772,
+4. **ROIs.** (Since 2027-01-02 every reader of the column ends at
+   `config/screens.py` `BUFF_COLUMN_BOTTOM`, 1180: 12 rows reach y 1070.)
+   Gen buff: x 10-48, y 500-1000 (always at x 14; tops seen 614-772,
    rows 7-8 reach ~873); 193 us, cheaper than the old strip. Telescope: 48x49
    ROI at (12,524) (27 us), full ROI as fallback.
 5. **Skip unneeded work.** Telescope match only while the gen buff is present;
@@ -367,7 +369,7 @@ stars by itself (super stars too), so the bot's star logic is redundant while
 it runs. (The auto-catch challenge that was the second reason for the skip is
 done, owner 2026-12-24; the redundancy alone keeps the rule.)
 `floors.starburst_buff` matches `images/workflows/hud/starburst_buff_tpl.png`
-(ROI 0-80 x 500-1000, threshold 0.8; the timer digits score up to 0.72, so the
+(ROI 0-80 x 500-1180, threshold 0.8; the timer digits score up to 0.72, so the
 ROI stops at x 80). The fast watcher `starburst_buff` (`buff_zone.starburst_detect`,
 mine frames only, the usual Edge debounce) keeps `state.starburst_buff_on`;
 `buff_zone.skip_stars()` (mode act and the buff on) makes `stars.check`
