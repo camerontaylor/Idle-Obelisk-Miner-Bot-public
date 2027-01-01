@@ -18,6 +18,7 @@ CHECK_EVERY_S = 300.0
 CHECK_EVERY_BUY_ONLY_S = 900.0
 ORDER_KEY = "_order"     # temp/targets.json: the list the armed target was picked from
 PASSES_AFTER_BUY = 3      # more passes in one run, while purchases leave no target armed
+LIST_CHANGED = "the list changed"      # stale_hold: another target takes over
 RUN_ENDED_KEY = "_list_run_ended"     # a prestige the unreadable list has not taken in yet
 
 _last_result = {}     # target name -> (result of its last look, time)
@@ -175,7 +176,7 @@ def stale_hold(cfgs):
     for cfg in cfgs[:names.index(armed)]:
         if cfg["farm"] and _put_in_front(cfg["name"], armed, saved, now) and not targets.target_done(cfg) \
                 and not targets.waiting_nonbar(cfg["name"]) and not missing_need(cfg):
-            return f"the list changed: {cfg['name']} goes first"
+            return f"{LIST_CHANGED}: {cfg['name']} goes first"
     return ""
 
 
@@ -259,8 +260,16 @@ def run(screen, tap, sleep, log, cancelled=None, hit=None):
     if store.error():
         _log_once("", f"[WF] target_upgrade: {store.error()}; the last good list stays in use", log)
     stale = stale_hold(cfgs)
+    if stale.startswith(LIST_CHANGED) and not targets.mine_shows(screen, sleep):
+        # The next target can only arm on the mine: until then the armed one
+        # keeps the floor (2027-01-01 21:42: reordered with a menu open, and the
+        # Deep Delve went from floor 97 to 39). The saved order stays, so the
+        # next pass finds the change again.
+        _log_once("", f"[WF] target_upgrade: {stale} once the mine shows", log)
+        return
     if stale:
         targets.release(log, stale)
+        _quiet.pop("", None)
     targets._set_saved(ORDER_KEY, _order(cfgs))
     # A purchase that ends a target (or its turn) lets go of the floor: the next
     # one takes it in this run. 2027-01-01: the minute until the next timer let
@@ -268,6 +277,7 @@ def run(screen, tap, sleep, log, cancelled=None, hit=None):
     for _ in range(PASSES_AFTER_BUY + 1):
         if not _one_pass(cfgs, screen, tap, sleep, log, cancelled, hit) or targets.armed_name():
             return
+        targets.mine_shows(screen, sleep)      # the page just closed; arming needs the mine
 
 
 def _one_pass(cfgs, screen, tap, sleep, log, cancelled, hit):

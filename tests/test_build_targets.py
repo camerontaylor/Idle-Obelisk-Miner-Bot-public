@@ -49,10 +49,11 @@ class _Files(unittest.TestCase):
     def names(self):
         return [cfg["name"] for cfg in target_queue.queue() if not targets.target_done(cfg)]
 
-    def run_pass(self, tick):
+    def run_pass(self, tick, on_mine=True):
         """One pass with a stand-in for the work in game; the log lines."""
         logs, self.hits = [], []
-        with mock.patch.object(targets, "tick", side_effect=tick):
+        with mock.patch.object(targets, "tick", side_effect=tick), \
+                mock.patch.object(targets, "mine_shows", return_value=on_mine):
             target_queue.run(None, None, None, logs.append, hit=self.hits.append)
         return logs
 
@@ -298,6 +299,39 @@ class QueueTest(_Files):
         self.run_pass(tick)
         self.assertEqual(looks, [(name, 1), (name, 2)])
         self.assertEqual(targets.armed_name(), name)
+
+    def test_a_reorder_with_a_menu_open_keeps_the_floor(self):
+        # 2027-01-01 21:42: the armed target let go, the next one could not arm
+        # off the mine, and the Deep Delve took the floor
+        plenty, pickaxe = "workshop_w3_plenty_bomb_multi", "upgrade_pickaxe"
+        self.listed({"upgrade": pickaxe}, {"upgrade": plenty, "level": 35})
+
+        def tick(_screen, _tap, _sleep, _log, cfg, cancelled=None):
+            targets._set_armed_saved(cfg["name"])
+            return "farming"
+
+        self.run_pass(tick)
+        self.assertEqual(targets.armed_name(), pickaxe)
+        self.listed({"upgrade": plenty, "level": 35}, {"upgrade": pickaxe})
+        for _ in range(2):
+            self.run_pass(tick, on_mine=False)
+            self.assertEqual(targets.armed_name(), pickaxe)
+        self.run_pass(tick)
+        self.assertEqual(targets.armed_name(), plenty)
+        # one that is switched off lets go at once, mine or not
+        self.listed({"upgrade": pickaxe})
+        self.run_pass(lambda *a, **k: "skip (mine HUD not visible)", on_mine=False)
+        self.assertEqual(targets.armed_name(), "")
+
+    def test_mine_shows_waits_for_a_closing_page(self):
+        import numpy as np
+        menu, mine = np.zeros((4, 4, 3), np.uint8), np.full((4, 4, 3), 255, np.uint8)
+        with mock.patch.object(floors, "on_mine", side_effect=lambda gray: bool(gray.max())), \
+                mock.patch.object(targets, "MINE_WAIT_S", 0.05):
+            frames = iter([menu, mine])
+            self.assertTrue(targets.mine_shows(lambda: next(frames, mine), lambda _s: None))
+            self.assertFalse(targets.mine_shows(lambda: menu, lambda _s: None))
+            self.assertFalse(targets.mine_shows(lambda: None, lambda _s: None))
 
     def test_purchases_in_one_run_are_bounded(self):
         self.listed({"upgrade": "workshop_w3_plenty_bomb_multi", "level": 35, "take_turns": 1})
