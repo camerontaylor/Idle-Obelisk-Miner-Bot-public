@@ -212,6 +212,7 @@ UPGRADES_BUY_OFFSET = (760, 48)
 _armed = False
 _farm_floor = None     # floor the bot put the miner on
 _last_check = 0.0
+MINE_WAIT_S = 2.0          # a closing page: the mine is back within this
 RECHECK_AFTER_BUY_S = 30.0
 TOAST_RETRY_S = 2.0    # a reward toast is gone by then
 _charges = {}
@@ -2243,6 +2244,12 @@ def _hidden_maxed(cfg, wanted=None):
     cap = _row_cap(cfg)
     return wanted > 0 and level is not None and level >= wanted - 1 \
         and cap is not None and wanted >= cap
+
+
+def mine_shows(screen, sleep):
+    """Whether the mine is on screen, or comes back within MINE_WAIT_S."""
+    _, shown = poll_frames(screen, lambda im: floors.on_mine(_gray(im)), MINE_WAIT_S, sleep=sleep, check_first=True)
+    return shown
 
 
 def _arm_gate(screen, sleep, log, cfg):
