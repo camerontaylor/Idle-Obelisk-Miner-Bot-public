@@ -194,6 +194,16 @@ class World3AndPickaxeRowTest(unittest.TestCase):
         for key, value in {"bar_have": 9.057e12, "bar_need": 8.436e12, "gold_need": 82.71e15}.items():
             self.assertAlmostEqual(cost[key] / value, 1.0, places=9, msg=key)
 
+    def test_the_base_game_speed_row_is_named_with_its_costs(self):
+        img = cv2.imread(str(DATA / "upgrades_w3_base_game_speed_37_50.png"))
+        library = ur.Library(learned_dir=DATA / "none")
+        self.assertEqual(ur.named_row_top(img, library.get("w3_base_game_speed")), 805)
+        self.assertEqual(ur.named_row_top(img, library.get("w3_pick_bomb_damage")), 285)
+        self.assertEqual(ur.level_cap_at(img, 805), (37, 50))
+        cost = ur.cost_at(img, 805)                    # the coin hides the bar need's last digit
+        for key, value in {"bar_have": 2.434e15, "bar_need": 4.005e15, "gold_need": 50.07e18}.items():
+            self.assertAlmostEqual(cost[key] / value, 1.0, places=9, msg=key)
+
     def test_every_library_icon_is_told_from_every_other_row(self):
         library = ur.Library(learned_dir=DATA / "none")
         for path in sorted(DATA.glob("upgrades_*.png")):

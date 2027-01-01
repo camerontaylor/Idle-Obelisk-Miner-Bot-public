@@ -219,6 +219,9 @@ ALL = (
     # Unlocks at player level 245; Cognite drops on floors 85-86.
     _run("pick_bomb_damage", "Pick & Bomb Damage", "w3_pick_bomb_damage", "Cognite", 50,
          start_at_floor=85, export=("regular_upgrades_array[61]", 1)),    # 20 after a buy at 19/50 (2026-12-29)
+    # Unlocks at player level 260; Equinine drops on floors 89-90, most on 90.
+    _run("base_game_speed", "Base Game Speed", "w3_base_game_speed", "Equinine", 50,
+         start_at_floor=90, export=("regular_upgrades_array[64]", 1)),    # by the order of the rows (2027-01-02)
 
     # --- A challenge that counts mined ore; the target names the ore ---
     Upgrade(CHALLENGE, "Challenge: mine an ore", CHALLENGE_PAGE, ()),

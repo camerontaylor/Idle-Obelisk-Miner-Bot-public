@@ -303,3 +303,23 @@ With the wiki cost formula fitted to the level 20 price, from level 20:
 
 The levels are lost on every prestige. Cognite income was not measured. World 3
 statues 5, 7 and 9 also cost Cognite.
+
+## 8. Base Game Speed (owner 2027-01-02)
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Row | "Base Game Speed", +3.70 % at level 37 (+0.10 % per level), max 50, unlocks at player level 260, costs Equinine Bar + gold | wiki [Upgrades](https://shminer.miraheze.org/wiki/Upgrades) oldid 40263 (read 2027-01-02); in game 37/50 at level 260 |
+| Level 38 price | 4.005e15 Equinine, 50.07e18 gold (35.79e21 held) | agent job frame 2027-01-02 00:28 |
+| Farm floor | 90 (50 % Equinine) | `ore_map.best_floor` |
+
+With the wiki cost formula fitted to the level 38 price, from level 37:
+
+| To level | Equinine Bars |
+| ---: | ---: |
+| 38 | 4.0e15 |
+| 40 | 1.7e16 |
+| 43 | 5.5e16 |
+| 45 | 1.1e17 |
+| 50 | 4.9e17 |
+
+The levels are lost on every prestige. Equinine income was not measured.
