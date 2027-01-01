@@ -232,6 +232,70 @@ class FastBuffEndTests(unittest.TestCase):
 REAL_SUPER_STAR_BUFF = floor_buffs.super_star_buff
 
 
+class CoveredColumnTests(unittest.TestCase):
+    """2027-01-02 02:36:04 and 02:52:55: a "You found a Dino Pet Polychrome
+    Shard!" box hid the Super Star icon with 1:06 and 3:02 left, and the bot
+    left the star floor. Real frames, only the left part kept."""
+    COVERED = ("buff_column_covered_both.png", "buff_column_covered_sliding.png")
+
+    def setUp(self):
+        buff_zone.reset()
+        self.addCleanup(buff_zone.reset)
+        floors.S._buff_misses, floors.S._buff_miss_since = 0, 0.0
+        self.on, self.off = frame("buff_column_12_rows.png"), frame("no_star_gen_buff.png")
+        for p in (mock.patch.object(s, "BUFF_ZONE_MODE", "act", create=True),
+                  mock.patch.object(floor_buffs, "buff_parked", return_value=True),
+                  mock.patch.object(floor_buffs, "wanted_buffs", return_value=frozenset({"super"})),
+                  mock.patch.object(buff_zone, "bot_log"), mock.patch.object(floor_buffs, "bot_log"),
+                  mock.patch.object(state, "buff_frame_ts", 0.0),
+                  mock.patch.object(state, "exp_buff_seen_ts", 0.0),
+                  mock.patch.object(state, "star_buff_seen_ts", 0.0),
+                  mock.patch.object(state, "star_buffs_seen", {})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def hits(self, imgs, t0=1000.0):
+        """What the buff watchers say on these frames, 0.5 s apart."""
+        out = []
+        for k, img in enumerate(imgs):
+            f = make_frame(img, ts=t0 + 0.5 * k)
+            buff_zone.star_buff_start_detect(f)
+            out += [buff_zone.star_buff_over_detect(f), floor_buffs.star_buff_end_detect(f),
+                    buff_zone.recharge_detect(f)]
+            buff_zone.exp_buff_detect(f)
+        return [h for h in out if h]
+
+    def test_only_covered_columns_are_covered(self):
+        for path in sorted(HUD.glob("*.png")):
+            self.assertEqual(floor_buffs.column_covered(cv2.imread(str(path))), path.name in self.COVERED, path.name)
+        self.assertFalse(floor_buffs.column_covered(None))
+        self.assertFalse(floor_buffs.column_covered(np.zeros((1600, 900), np.uint8)))
+
+    def test_a_message_over_the_column_ends_no_buff(self):
+        for name in self.COVERED:
+            with self.subTest(name):
+                buff_zone.reset()
+                covered = frame(name)
+                self.assertEqual(self.hits([self.on] * 3 + [covered] * 40 + [self.on] * 3), [])
+                self.assertTrue(buff_zone._star.present and buff_zone._exp.present)
+                # 20 s covered: past BUFF_SEEN_S, and the belief holds too
+                self.hits([self.on] * 3 + [covered] * 40, t0=2000.0)
+                self.assertTrue(floor_buffs.star_buff_active(2021.0, {"super"}))
+
+    def test_an_end_behind_the_message_is_seen_afterwards(self):
+        covered = frame(self.COVERED[0])
+        out = self.hits([self.on] * 3 + [covered] * 10 + [self.off] * 6)
+        self.assertIn("star buff ended", out)
+        self.assertTrue(any("star buff gone" in h for h in out))
+
+    def test_a_column_covered_for_a_minute_is_a_gap(self):
+        edge = buff_zone.Edge()
+        edge.update(True, 0.0)
+        for t in range(1, 70):
+            self.assertIsNone(edge.update(False, float(t), covered=True))
+        self.assertEqual(edge.update(False, 70.0), "fall")
+
+
 class SuperStarTemplateTests(unittest.TestCase):
     """images/workflows/hud/super_star_buff_tpl.png, cut 2026-12-11 15:4x from a
     live frame (floor 9, 0:49 left). Matches 1.00 on saved stream frames with
