@@ -77,16 +77,17 @@ EXPECTED = {
         ("infernite", ("160", "3.80e9")), ("blood_onyx", ("0", "6.23e9")),
         ("cyrogem", ("241", "2.27e9")), ("pinnaclite", ("165", "1.46e9")),
     ],
-    "ores_w3": [  # frame of 2026-12-28 22:18, the first with Vaporium and Palmite
-        ("omeletite", ("41", "53.58e12")), ("resinite", ("163", "31.85e12")),
-        ("impactium", ("441.9e6", "174.1e12")), ("tricerastone", ("418.2e6", "37.82e12")),
-        ("duelysium", ("167", "18.17e12")), ("arcusite", ("321", "7.331e12")),
-        ("phalanxite", ("226", "6.091e12")), ("guardium", ("141", "11.03e12")),
-        ("cognite", ("243", "6.127e12")), ("telophite", ("241", "491.5e9")),
-        ("steamstone", ("43", "866.7e9")), ("equinine", ("156", "15.42e12")),
-        ("dynamite", ("654", "16.38e12")), ("genevium", ("388", "6.499e12")),
-        ("manhattite", ("677", "4.353e12")), ("rationium", ("671", "9.586e12")),
-        ("vaporium", ("476", "162.7e9")), ("palmite", ("198", "37.68e9")),
+    "ores_w3": [  # frame of 2027-01-01 16:52, the first with Ransomite and MVPD-1988
+        ("omeletite", ("1.830e6", "597.9e12")), ("resinite", ("624", "21.84e12")),
+        ("impactium", ("5", "6.489e15")), ("tricerastone", ("90.33e6", "186.0e12")),
+        ("duelysium", ("216", "281.2e12")), ("arcusite", ("145", "121.1e12")),
+        ("phalanxite", ("111", "1.121e15")), ("guardium", ("109", "448.5e12")),
+        ("cognite", ("49.42e6", "720.9e12")), ("telophite", ("439", "377.2e12")),
+        ("steamstone", ("150", "2.452e15")), ("equinine", ("15", "6.050e15")),
+        ("dynamite", ("645", "6.699e12")), ("genevium", ("365", "43.88e12")),
+        ("manhattite", ("487", "2.749e15")), ("rationium", ("58.20e9", "443.2e12")),
+        ("vaporium", ("471.2e9", "374.4e12")), ("palmite", ("86.90e9", "205.1e12")),
+        ("ransomite", ("170", "37.05e12")), ("mvpd_1988", ("220", "29.22e12")),
     ],
     "stars": [    # frame of 2026-12-31 09:27, the first with Draco
         ("super_stars", "995"), ("aries", "3750"), ("taurus", "21308"), ("gemini", "15534"),
@@ -96,7 +97,7 @@ EXPECTED = {
         ("draco", "192278"),
     ],
 }
-SLOTS = {"chests": (27, 20), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 18), "stars": (24, 17)}
+SLOTS = {"chests": (27, 20), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 20), "stars": (24, 17)}
 
 
 class ReadRowsTests(unittest.TestCase):
@@ -281,9 +282,9 @@ class ScanTests(unittest.TestCase):
         game = SettlingGame(unsettled_for=3)
         result = cp.scan(game.screen, game.tap, noop_sleep, lambda m: None, tabs="ores_w3")
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(len(result["dataset"]["ores_w3"]), 18)
+        self.assertEqual(len(result["dataset"]["ores_w3"]), 20)
         self.assertEqual(result["dataset"]["ores_w3"]["duelysium"],
-                         {"ore": num("167"), "bars": num("18.17e12")})
+                         {"ore": num("216"), "bars": num("281.2e12")})
         self.assertEqual(game.state, "mine")
 
     def test_a_tab_whose_rows_never_settle_is_not_read(self):

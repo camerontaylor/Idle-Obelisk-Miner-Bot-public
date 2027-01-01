@@ -213,9 +213,11 @@ _armed = False
 _farm_floor = None     # floor the bot put the miner on
 _last_check = 0.0
 RECHECK_AFTER_BUY_S = 30.0
+TOAST_RETRY_S = 2.0    # a reward toast is gone by then
 _charges = {}
 _unmet = None          # unmet bar names from the last page check
 _pick = None           # what the armed target farms: ("bar", name) or ("veins", zone, floor)
+_early_look = None     # (name, resource, need) that already brought a check forward
 _blocked_until = {}    # name -> time: a veins/gems cost was short; no re-arm before it
 _collected = set()     # names with nothing left to farm: only gems, or the owner's OK to buy, are missing
 _last_met = {}         # name -> met list of the last buy-only look
@@ -983,6 +985,12 @@ def stored_needs(name):
             for v in needs]
 
 
+def _needs_missing(cfg):
+    """True when the amount of one of the target's costs is not stored."""
+    needs = stored_needs(cfg["name"]) or []
+    return any(res and (i >= len(needs) or needs[i] is None) for i, res in enumerate(cfg["costs"]))
+
+
 def data_progress(cfg, max_age_s, now=None):
     """(met, detail) of each cost from the shared data, or None when no
     amounts are stored. met[i]: True/False from the Currencies balance
@@ -1002,6 +1010,58 @@ def data_progress(cfg, max_age_s, now=None):
             met.append(have >= need)
             detail.append(f"{res} {_fmt_amount(have)}/{_fmt_amount(need)}")
     return met, detail
+
+
+def _farmed_cost(cfg):
+    """(resource, need) of the cost the armed target farms now, (None, None)
+    when that is not known."""
+    if cfg["page"] == UPGRADES_PAGE:
+        resource = _unmet[0] if _unmet else None
+        return resource, _claims(dict(cfg, buy=True)).get(resource)
+    if not _pick:
+        return None, None
+    needs = stored_needs(cfg["name"]) or []
+    for i, res in enumerate(cfg["costs"]):
+        if res == _pick[1] or (_pick[0] == "veins" and catalog.vein_zone(res) == _pick[1]):
+            return res, needs[i] if i < len(needs) else None
+    return None, None
+
+
+def _farmed_enough(cfg):
+    """True when the balance of what the target farms covers its cost: the next
+    check is due now, not at the end of check_every_s (2027-01-01: Manhattite
+    passed 36e12 within a minute and reached 954e12 on floor 95 while Dynamite
+    was still short). Once per amount: if the check then still finds it short (a
+    misread amount), the next one waits its turn, so the page is not reopened
+    every tick."""
+    global _early_look
+    from features import game_data
+    resource, need = _farmed_cost(cfg)
+    have = game_data.balance(resource, max_age_s=cfg["check_every_s"]) if resource else None
+    met = _cost_met(have, need)
+    if met is False:
+        _early_look = None           # short (again): the next time it is covered counts
+    look = (cfg["name"], resource, need)
+    if met is not True or look == _early_look:
+        return False
+    _early_look = look
+    return True
+
+
+def _check_due(cfg):
+    """Whether the armed target looks at its costs on this tick."""
+    return time.time() - _last_check >= cfg["check_every_s"] or _farmed_enough(cfg)
+
+
+def _read_missing_balances(screen, tap, sleep, log, cfg, cancelled=None):
+    """After a page visit: read the Currencies tabs of the costs without a
+    balance. The page decides from its own colours, so after a restart (the
+    balances are in memory only) a cost the mine does not show stayed "?"."""
+    from features import game_data
+    missing = [c for c in cfg["costs"] if c and c != catalog.GEMS and game_data.balance(c) is None]
+    tabs = game_data.tabs_for(missing)
+    if tabs:
+        game_data.refresh(tabs, float(cfg["check_every_s"]), screen, tap, sleep, log, cancelled)
 
 
 def _page_age_s(name, entry):
@@ -1496,7 +1556,16 @@ def check_page(screen, tap, sleep, log, cfg):
         _save_crop(name, img, row["cy"], page)
         _last_page[name] = time.time()
         try:
-            _note_needs(name, read_needs(img, row, page))
+            needs = read_needs(img, row, page)
+            _note_needs(name, needs)
+            if not row["lit"] and _needs_missing(cfg):
+                # 2027-01-01 16:42: the toast "+2 Item Chests" lay over the amounts.
+                sleep(TOAST_RETRY_S)
+                again = screen()
+                later = read_row(again, tpl, page, cfg.get("label_dy", 0)) if again is not None else None
+                if later is not None:
+                    _note_needs(name, [new if old is None else old
+                                       for old, new in zip(needs, read_needs(again, later, page))])
         except Exception:
             pass      # the amounts are a shortcut; the page check stands without them
         if not row["lit"]:
@@ -2373,7 +2442,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     state.target_saves_gems = False
     state.target_ore = False
     bought_level = None
-    if time.time() - _last_check >= cfg["check_every_s"]:
+    if _check_due(cfg):
         _last_check = time.time()
         if visit is None:
             shortcut = _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled)
@@ -2497,7 +2566,7 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
     if not _armed:
         _arm(name, log)
     costs = cfg["costs"]
-    if time.time() - _last_check >= cfg["check_every_s"]:
+    if _check_due(cfg):
         _last_check = time.time()
         shortcut = _data_check(screen, tap, sleep, log, cfg, cancelled)
         result, row, done_now = (*shortcut, False) if shortcut is not None else \
@@ -2513,6 +2582,8 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
         if row is None:
             return _page_failed(name, result, cfg, log)
         _open_fails.pop(name, None)
+        if shortcut is None:
+            _read_missing_balances(screen, tap, sleep, log, cfg, cancelled)
         met = row["met"]
         zones = vein_zones(cfg)
         short = [i for i in zones if i < len(met) and met[i] is False]

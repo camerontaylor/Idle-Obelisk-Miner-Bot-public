@@ -580,6 +580,7 @@ class CollectOnlyTickTest(_Files):
         with mock.patch.object(targets, "_open_page", return_value=mine), \
                 mock.patch.object(targets, "read_row", return_value=row), \
                 mock.patch.object(targets, "read_needs", return_value=[1.0, 2.0, 3.0]), \
+                mock.patch.object(game_data, "refresh", return_value=[]), \
                 mock.patch.object(targets, "_save_crop"), mock.patch.object(targets, "_close_page"), \
                 mock.patch.object(targets, "_read_charges",
                                   side_effect=lambda _i: targets._charges.update(plenty=1029, transmuter=1029)):
