@@ -45,7 +45,7 @@ Only `upgrade` is required; leave out what should stay at its default.
 | `note` | | Free text, for example why. |
 | `bombs_to_start` | 1700, 0 without bars | Plenty + Transmuter charges to have before farming starts. |
 | `start_at_floor` | per upgrade | Start only once this run has reached the floor. |
-| `farm_floor` | the best one | Farm the bars on this floor. |
+| `farm_floor` | the best one | Farm the bars on this floor, while one of the missing bars drops there (or the ore map knows none of them); else the best one. |
 | `skip_if_floor_locked` | `false` | The farm floor is not reached yet: `false` keeps climbing with prestige held, `true` lets the next target go first. |
 | `when_done` | | Live settings to change once the level is reached: `{"stars": {"STAR_PRIORITY": ["deepest"]}}`. |
 | `ore` | | Only `mine_ore_challenge`: the ore the challenge counts. |

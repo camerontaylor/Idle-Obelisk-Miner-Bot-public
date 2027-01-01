@@ -1443,6 +1443,8 @@ class PurchasePriorityTest(unittest.TestCase):
         targets._note_upgrade_needs("Upgrade Pickaxe 102", 92, 53.7e9, 0.0)
         self.assertEqual(targets._load()[targets.NEEDS_KEY]["Upgrade Pickaxe 102"]["gold_need"], 0.0)
         with mock.patch.object(targets, "level_read", return_value=92):
+            self.assertEqual(targets._claims(step), {"Omeletite": None})    # the icon was not read at 92
+            targets._note_read_bar("Upgrade Pickaxe 102", "Omeletite", 92)
             self.assertEqual(targets._claims(step), {"Omeletite": 53.7e9})
         self.assertIn("gold", targets._claims(self.UPG))    # a gold-costing row still claims gold
 

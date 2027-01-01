@@ -1129,6 +1129,10 @@ def _upgrades_data_check(screen, tap, sleep, log, cfg, cancelled=None):
     # The Upgrade Pickaxe costs another bar at another level.
     if entry["level"] > level or (entry["level"] < level and cfg.get("row") == upgrade_rows.PICKAXE_ROW):
         return None
+    # Its amount alone does not say which bar: the icon can be unread while the
+    # row flashes after a buy (2027-01-01: Vaporium at 124, Rationium farmed on).
+    if cfg.get("row") == upgrade_rows.PICKAXE_ROW and read_bar(name, level) is None:
+        return None
     if _page_age_s(name, entry) >= PAGE_RECHECK_S:
         return None
     bar = cfg["costs"][0] if cfg["costs"] else ""
@@ -1162,7 +1166,8 @@ def _claims(cfg):
         entry = (data.get(NEEDS_KEY) or {}).get(name) if isinstance(data.get(NEEDS_KEY), dict) else None
         from features import game_data, upgrade_rows
         ok = isinstance(entry, dict) and entry.get("level") == level_read(name) \
-            and game_data.after_prestige(entry.get("ts"))
+            and game_data.after_prestige(entry.get("ts")) \
+            and (cfg.get("row") != upgrade_rows.PICKAXE_ROW or read_bar(name, entry["level"]) is not None)
         out = {cfg["costs"][0]: entry.get("bar_need") if ok else None} if cfg["costs"] else {}
         if cfg.get("row") != upgrade_rows.PICKAXE_ROW:
             # The Upgrade Pickaxe row costs no gold (CodeRabbit, PR #122).
@@ -2347,6 +2352,18 @@ def _stop_collecting(cfg, log, why):
     return f"collected ({why})"
 
 
+def _bar_floor(cfg, bars):
+    """The floor to farm `bars` on: the target's own `farm_floor` while one of
+    them drops there, else the best one. The Upgrade Pickaxe changes its bar
+    every few levels (2027-01-01: floor 96, set for Manhattite and Rationium,
+    has no Vaporium)."""
+    pinned = cfg.get("farm_floor")
+    if pinned and (not any(ore_map.known(b) for b in bars)
+                   or any(pinned == floor for b in bars for floor, _share in ore_map.floors_for(b))):
+        return pinned
+    return ore_map.best_floor(bars)
+
+
 def _go_farm(screen, tap, sleep, log, cfg, floor, wanted, veins=""):
     """Claim the farm floor (the floor actuator moves there), or keep climbing
     while it is not reached yet."""
@@ -2482,8 +2499,7 @@ def upgrades_tick(screen, tap, sleep, log, cfg, cancelled=None):
     if _unmet is None:
         _unmet = [bar] if bar else []
     wanted_bars = _unmet or ([bar] if bar else [])
-    result = _go_farm(screen, tap, sleep, log, cfg, cfg.get("farm_floor") or ore_map.best_floor(wanted_bars),
-                      wanted_bars)
+    result = _go_farm(screen, tap, sleep, log, cfg, _bar_floor(cfg, wanted_bars), wanted_bars)
     if bought_level is not None and result.startswith("farming"):
         return f"bought {bought_level} ({level_read(name)}/{wanted})"
     return result
@@ -2622,5 +2638,5 @@ def tick(screen, tap, sleep, log, cfg, cancelled=None):
     wanted = [_pick[1]] if _pick else bars[-1:]
     # The best floor overall, not the best reached so far: holding the miner
     # on floor 40 must not keep it from ever reaching 42 (Cranium).
-    floor = (cfg.get("farm_floor") or ore_map.best_floor(wanted)) if wanted else None
+    floor = _bar_floor(cfg, wanted) if wanted else None
     return _go_farm(screen, tap, sleep, log, cfg, floor, wanted)
