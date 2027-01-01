@@ -237,6 +237,38 @@ class UpgradesPageCheckTest(_Base):
                                          row=upgrade_rows.PICKAXE_ROW, level=102)
         self.assertEqual((result, info["bar"], info["unmet"]), ("bar cost unread", "", []))
 
+    def test_a_bar_read_at_another_level_opens_the_page(self):
+        # 2027-01-01: after the buy to 124 the icon (Vaporium) was unread in the
+        # flash; the new amount was paired with Rationium, read at 123, for 30 min
+        from features import game_data
+        cfg = make_cfg(name=NAME, page="upgrades", row=upgrade_rows.PICKAXE_ROW, level=171, costs=["Rationium"])
+        targets._note_level(NAME, 124)
+        targets._note_upgrade_needs(NAME, 124, 15.08e15, 0.0)
+        targets._note_read_bar(NAME, "Rationium", 123)
+        with mock.patch.object(game_data, "refresh"), mock.patch.object(game_data, "balance", return_value=11.5e15):
+            check = lambda: targets._upgrades_data_check(None, None, None, self.logs.append, cfg)
+            self.assertIsNone(check())
+            targets._note_read_bar(NAME, "Vaporium", 124)
+            self.assertEqual(check()[0], "bar short")
+
+    def test_a_pinned_floor_without_the_bar_is_not_farmed(self):
+        cfg = {"farm_floor": 96}
+        self.assertEqual(targets._bar_floor(cfg, ["Rationium"]), 96)
+        self.assertEqual(targets._bar_floor(cfg, ["Manhattite"]), 96)
+        for bar, floor in (("Vaporium", 97), ("Palmite", 99), ("Ransomite", 101), ("MVPD-1988", 102)):
+            self.assertEqual(targets._bar_floor(cfg, [bar]), floor)
+        self.assertEqual(targets._bar_floor({"farm_floor": None}, ["Rationium"]), 96)
+
+    def test_the_last_world_3_bars_are_told_apart(self):
+        # the bars the Upgrade Pickaxe costs from level 124 on, drawn from their sprites
+        import numpy as np
+        for name, rgb, alpha in upgrade_rows._sprites():
+            if name not in ("Vaporium", "Palmite", "Ransomite", "MVPD-1988"):
+                continue
+            band = np.full((400, 900, 3), (45, 39, 35), np.float32)
+            band[141:195, 350:404] = rgb * alpha + band[141:195, 350:404] * (1 - alpha)
+            self.assertEqual(upgrade_rows.pickaxe_cost_bar(band.astype(np.uint8), 100), name)
+
     def test_a_buy_forgets_the_spent_bar_tab_and_hud_gold(self):
         # CodeRabbit PR #122: no reader may share the pre-buy balances
         from features import game_data
@@ -592,13 +624,14 @@ class UpgradesTickTest(_Base):
         def check(screen, tap, sleep, log, cfg, allow_buy=True, cancelled=None):
             return "bar short", _info(13, bar_have=1e9), False
 
-        with mock.patch.object(floors, "_read_max_floor"):
-            self.cfg = dict(self.CFG, farm_floor=85)
+        with mock.patch.object(floors, "_read_max_floor"), \
+                mock.patch.object(ore_map, "best_floor", return_value=85):
+            self.cfg = dict(self.CFG)
             r = self.tick(check=check)
             self.assertIn("climbing", r)                      # default: holds while climbing
             self.assertTrue(targets._armed)
             targets.release()
-            self.cfg = dict(self.CFG, farm_floor=85, skip_unreached=True)
+            self.cfg = dict(self.CFG, skip_unreached=True)
             r = self.tick(check=check)
         self.assertTrue(r.startswith("skipped: farm floor"), r)
         self.assertFalse(targets._armed)
