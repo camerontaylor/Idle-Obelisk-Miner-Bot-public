@@ -57,7 +57,7 @@ def resolve(target):
         "min_charges": t["bombs_to_start"], "arm_floor": t["start_at_floor"], "farm_floor": t["farm_floor"],
         "skip_unreached": t["skip_if_floor_locked"], "on_done": t["when_done"],
         "check_every_s": CHECK_EVERY_S if farm else CHECK_EVERY_BUY_ONLY_S,
-        "export_max_age_s": upgrade.export_max_age_s, "needs": upgrade.needs, "take_turns": turn,
+        "export_max_age_s": upgrade.export_max_age_s, "needs": upgrade.needs_at((level or 0) + 1), "take_turns": turn,
     }
 
 
@@ -170,6 +170,8 @@ def stale_hold(cfgs):
         return f"{armed} is switched off or removed"
     if not cfgs[names.index(armed)]["farm"]:
         return f"{armed} only buys now"
+    if missing_need(cfgs[names.index(armed)]):     # its next level, after a purchase
+        return f"{armed} needs {missing_need(cfgs[names.index(armed)])} first"
     saved, now = targets.saved(ORDER_KEY), _order(cfgs)
     if saved is None or saved == now:
         return ""

@@ -323,3 +323,22 @@ With the wiki cost formula fitted to the level 38 price, from level 37:
 | 50 | 4.9e17 |
 
 The levels are lost on every prestige. Equinine income was not measured.
+
+## 9. Upgrade Telescope (owner 2027-01-02)
+
+Permanent, max 23; each level lets one more star be discovered (with gems, on the
+Stars tab; the bot does not do that). One cost per level, from the wiki
+[Stargazing](https://shminer.miraheze.org/wiki/Stargazing) cost table (read
+2027-01-02; its level 14, 63,662, was 63,665 in game):
+
+| Level | Cost | Farmed on |
+| ---: | --- | --- |
+| 17 | 15.61e6 Warfront veins | 91-96 |
+| 18 | 58.54e6 Neon veins | 97-102, after the Neon vein research |
+| 19 | 25e12 Wonderland veins | World 4 |
+| 20 | 250e15 Enchanted veins | World 4 |
+| 21 | 500e15 Candyland veins | World 4 |
+| 22 | 1e21 Candyland veins | World 4 |
+| 23 | 250e21 Enchanted veins | World 4 |
+
+The Neon research itself costs 550.5e6 Warfront veins (wiki Construct).
