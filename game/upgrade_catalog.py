@@ -88,6 +88,13 @@ ALL = (
         21: ("Candyland veins",), 22: ("Candyland veins",), 23: ("Enchanted veins",)}, cap=23,
                export=("stars_regular_upgrades_array[0]", 1), export_max_age_s=900,
                needs={17: (("unlock_warfront_veins", 1),), 18: (("unlock_neon_veins", 1),)}),
+    # "Increase the cap of the previous four upgrades" by 1 a level. Telescope level 17
+    # unlocks the row (seen 2027-01-02, 0/5); costs: wiki Stargazing, level 1 as in game.
+    _permanent("capper_upper", "Capper Upper", "stargazing_upgrades", "stars_capper_upper", {
+        1: ("Jurassic veins",), 2: ("Roman veins",), 3: ("Industrial veins",), 4: ("Warfront veins",),
+        5: ("Neon veins",)}, cap=5, export=("stars_regular_upgrades_array[8]", 1), export_max_age_s=900,
+               needs={1: (("upgrade_telescope", 17),),
+                      5: (("upgrade_telescope", 17), ("unlock_neon_veins", 1))}),
 
     # --- Construct -> Research (vein_researched_array counts the zones: 7 = Deepsea) ---
     _permanent("unlock_deepsea_veins", "Unlock Deepsea Zone Veins", "construct_research", "research_deepsea_veins",
@@ -180,6 +187,21 @@ ALL = (
         9: ("Industrial veins", "Cognite", "Telophite", "Steamstone", "Equinine", GEMS)},
         cap=9, export=("statue_*_set2>=1", 1), export_max_age_s=3600,
         needs=(("world_3_monument", 1), ("platinize_statues", 9))),
+    # The same panel once all nine are built (wiki Construct, "World 3 Gilded Statue
+    # Cost", read 2027-01-02). Stage 2 of statue_<n>_set2 = gilded, as in World 1.
+    _permanent("gild_w3_statues", "Gild World 3 Statues", "construct_platinize", _STATUE, {
+        1: ("Warfront veins", "Dynamite", "Genevium", "Manhattite", "Rationium", GEMS),
+        2: ("Warfront veins", "Vaporium", "Palmite", "Duelysium", "Arcusite", GEMS),
+        3: ("Warfront veins", "Infernite", "Cyrogem", "Genevium", "Rationium", GEMS),
+        4: ("Neon veins", "Tricerastone", "Guardium", "Vaporium", "Ransomite", GEMS),
+        5: ("Volcano veins", "Equinine", "Rationium", "Vaporium", "Palmite", GEMS),
+        6: ("Roman veins", "Phalanxite", "Steamstone", "Manhattite", "Ransomite", GEMS),
+        7: ("Industrial veins", "Cognite", "Steamstone", "Genevium", "Palmite", GEMS),
+        8: ("Warfront veins", "Dynamite", "Genevium", "Manhattite", "Rationium", GEMS),
+        9: ("Neon veins", "Vaporium", "Palmite", "Ransomite", "MVPD-1988", GEMS)},
+        cap=9, export=("statue_*_set2>=2", 1), export_max_age_s=3600,
+        needs={1: (("build_w3_statues", 9), ("unlock_warfront_veins", 1)),
+               4: (("build_w3_statues", 9), ("unlock_neon_veins", 1))}),
 
     # --- Construct -> Monuments ---
     _permanent("world_3_monument", "World 3 Monument", "construct_monuments", "monuments_build_cost",
