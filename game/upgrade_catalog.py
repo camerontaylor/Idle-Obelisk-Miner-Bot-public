@@ -34,7 +34,9 @@ class Upgrade:
     # Only for keys whose meaning was checked in game.
     export: tuple = ()
     export_max_age_s: float = 0.0   # run the export when older than this; 0 = never
-    needs: tuple = ()         # ((upgrade id, level), ...) that must all be bought first
+    # ((upgrade id, level), ...) that must all be bought first, or {level: (...)}
+    # when only some levels need them (like `costs`).
+    needs: object = ()
     start_at_floor: int = 0   # default for the target option of the same name
     farm_floor: int = 0       # default for the target option of the same name
 
@@ -45,10 +47,20 @@ class Upgrade:
 
     def costs_at(self, level):
         """The costs of buying `level`; past the table, those of its last row."""
-        if not isinstance(self.costs, dict):
-            return self.costs
-        known = [lv for lv in self.costs if lv <= level] or [min(self.costs)]
-        return self.costs[max(known)]
+        return _at_level(self.costs, level)
+
+    def needs_at(self, level):
+        """What must be bought before `level` can be; () below the table."""
+        if isinstance(self.needs, dict) and level < min(self.needs):
+            return ()
+        return _at_level(self.needs, level)
+
+
+def _at_level(table, level):
+    if not isinstance(table, dict):
+        return table
+    known = [lv for lv in table if lv <= level] or [min(table)]
+    return table[max(known)]
 
 
 def _permanent(id, label, page, template, costs, **kw):
@@ -67,6 +79,15 @@ ALL = (
     _permanent("super_star_10x_chance", "Super Star 10x Chance", "stargazing_upgrades", "stars_super_star_10x",
                {lv: ("Jungle veins" if lv % 2 else "Volcano veins",) for lv in range(10, 21)}, cap=20,
                export=("stars_regular_upgrades_array[6]", 1), export_max_age_s=900),
+    # Level = stars_regular_upgrades_array[0]; costs: wiki Stargazing (level 14 seen
+    # in game; levels below 13, long bought, are left out: some cost Super Stars). Veins of a zone not researched yet cannot be mined,
+    # so those levels wait for the research. World 4's zones (19 on) have no floors here.
+    _permanent("upgrade_telescope", "Upgrade Telescope", "stargazing_upgrades", "stars_upgrade_telescope", {
+        13: ("Valley veins",), 14: ("Jurassic veins",), 15: ("Roman veins",), 16: ("Industrial veins",),
+        17: ("Warfront veins",), 18: ("Neon veins",), 19: ("Wonderland veins",), 20: ("Enchanted veins",),
+        21: ("Candyland veins",), 22: ("Candyland veins",), 23: ("Enchanted veins",)}, cap=23,
+               export=("stars_regular_upgrades_array[0]", 1), export_max_age_s=900,
+               needs={17: (("unlock_warfront_veins", 1),), 18: (("unlock_neon_veins", 1),)}),
 
     # --- Construct -> Research (vein_researched_array counts the zones: 7 = Deepsea) ---
     _permanent("unlock_deepsea_veins", "Unlock Deepsea Zone Veins", "construct_research", "research_deepsea_veins",

@@ -1546,6 +1546,15 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         for other in ("research_jurassic_veins_unmet.png", "main_menu_stargazing.png", "mine_w3_floor.png"):
             self.assertIsNone(targets.read_row(_img(other), self.STAR_TPL, "stargazing_upgrades"), other)
 
+    def test_telescope_row_and_the_two_line_amount(self):
+        img, page = _img("stargazing_upgrades_super_star_10x_unmet.png"), "stargazing_upgrades"
+        row = targets.read_row(img, targets.catalog.BY_ID["upgrade_telescope"].template, page)
+        self.assertLess(abs(row["cy"] - 418), 4)
+        self.assertEqual((row["met"], bool(row["lit"])), ([False], False))
+        self.assertLess(abs(row["buy"][1] - 546), 6)
+        star = targets.read_row(img, self.STAR_TPL, page)
+        self.assertEqual(targets.read_needs(img, star, page), [1.00e6])
+
     def test_research_costs_with_four_digits(self):
         img = _img("research_industrial_veins_four_digits.png")
         row = {"cy": 469, "met": [False] * 3}

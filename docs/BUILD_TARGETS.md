@@ -164,7 +164,9 @@ This one needs a code change:
 2. Add an entry to `game/upgrade_catalog.py`: page, costs in the order of the
    row's cost boxes (`"Tin"`, `"Volcano veins"`, `"gems"`), highest level; a
    `{level: costs}` table when they change with the level.
-   `needs` lists the upgrades that must be bought before the row shows.
+   `needs` lists the upgrades that must be bought before the row shows; a
+   `{level: needs}` table when only some levels need them (`upgrade_telescope`:
+   the vein research of the zone the level costs).
 3. Run `tools/run_tests.sh tests.test_build_targets`; it checks every entry.
 
 A Construct Research row that has not been seen yet can get its label from

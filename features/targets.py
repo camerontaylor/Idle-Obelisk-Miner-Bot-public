@@ -151,7 +151,7 @@ LAYOUTS = {
     # stargazing_upgrades_super_star_10x_unmet.png): anchored on the yellow
     # title ("Super Star 10x Chance" at y 736); "Lvl 9/20" box above the right
     # end, and the red cost box (683,864) is the button itself, with the cost
-    # on two lines ("740e3/" over "1.00e6", so read_needs gives None). The row
+    # on two lines ("740e3/" over "1.00e6", read by _two_line_need). The row
     # stays after a purchase, so only a level change counts (gone_ok False).
     "stargazing_upgrades": {"buy": (683, 128), "level": (612, -72, 756, -42), "gone_ok": False,
                             "costs": [(625, 121, 745, 186)],
@@ -864,7 +864,7 @@ def read_needs(img_bgr, row, page):
     cy = row["cy"]
     met = row.get("met") or []
     for i, (x1, y1, x2, y2) in enumerate(LAYOUTS[page]["costs"]):
-        if page == "workshop":
+        if page in ("workshop", "stargazing_upgrades"):
             # First, because a wide box reaches into the next cost of the two lines.
             amount = _two_line_need(img_bgr, (x1, cy + y1, x2, cy + y2), met[i] if i < len(met) else None)
             if amount:

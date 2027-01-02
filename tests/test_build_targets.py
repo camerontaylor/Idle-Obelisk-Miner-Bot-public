@@ -77,6 +77,8 @@ class CatalogTest(unittest.TestCase):
                     for cost in costs:
                         if catalog.is_bar(cost):
                             self.assertIsNotNone(ore_map.best_floor([cost]), cost)
+                        elif cost in ("Wonderland veins", "Enchanted veins", "Candyland veins"):
+                            self.assertIsNone(targets.vein_farm_floor(catalog.vein_zone(cost)))   # World 4
                         elif cost != catalog.GEMS:
                             self.assertIsNotNone(targets.vein_farm_floor(catalog.vein_zone(cost)), cost)
 
@@ -85,6 +87,48 @@ class CatalogTest(unittest.TestCase):
         star = catalog.BY_ID["super_star_10x_chance"]
         self.assertEqual([star.costs_at(lv) for lv in (13, 14, 20)],
                          [("Jungle veins",), ("Volcano veins",), ("Volcano veins",)])
+
+
+class TelescopeTest(_Files):
+    """Owner 2027-01-02: Upgrade Telescope to the top, all remaining levels. Each
+    level costs another zone's veins, mined only once that zone is researched."""
+
+    def at(self, level, zones):
+        values = {"stars_regular_upgrades_array[0]": level, "vein_researched_array": zones}
+        patcher = mock.patch.object(game_data, "export_value", side_effect=lambda key, **k: values.get(key))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.listed({"upgrade": "upgrade_telescope"}, {"upgrade": "omega_crit"})
+        return target_queue.find("upgrade_telescope")
+
+    def test_level_17_farms_the_warfront_veins(self):
+        cfg = self.at(16, 15)
+        self.assertEqual((cfg["costs"], cfg["final_level"]), (["Warfront veins"], 23))
+        self.assertEqual(target_queue.missing_need(cfg), "")
+        self.assertEqual(targets.pick_resource(cfg, [False]), ("veins", "Warfront", 96))
+
+    def test_level_18_lets_go_until_the_neon_veins_are_researched(self):
+        cfg = self.at(17, 15)
+        self.assertEqual(cfg["costs"], ["Neon veins"])
+        targets._set_armed_saved("upgrade_telescope")            # armed when it bought level 17
+        cfgs = target_queue.queue()
+        self.assertIn("needs Unlock Neon Zone Veins first", target_queue.stale_hold(cfgs))
+        ticked = []
+        self.run_pass(lambda *a, **k: ticked.append(a[4]["name"]) or "farming")
+        self.assertEqual(ticked, ["omega_crit"])                 # the next target goes on
+        self.assertEqual(targets.armed_name(), "")
+
+    def test_a_reached_goal_needs_nothing_for_the_level_after_it(self):
+        self.at(17, 15)
+        self.listed({"upgrade": "upgrade_telescope", "level": 17})
+        cfg = target_queue.find("upgrade_telescope")
+        self.assertTrue(targets.target_done(cfg))
+        self.assertEqual(target_queue.missing_need(cfg), "")     # it must still end as done
+
+    def test_level_18_goes_on_once_they_are(self):
+        cfg = self.at(17, 16)
+        self.assertEqual(target_queue.missing_need(cfg), "")
+        self.assertEqual(targets.pick_resource(cfg, [False]), ("veins", "Neon", 102))
 
 
 class StoreTest(_Files):
