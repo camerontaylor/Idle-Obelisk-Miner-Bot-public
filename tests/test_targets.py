@@ -1555,6 +1555,20 @@ class StargazingAndJurassicTargetsTest(unittest.TestCase):
         star = targets.read_row(img, self.STAR_TPL, page)
         self.assertEqual(targets.read_needs(img, star, page), [1.00e6])
 
+    def test_capper_upper_row(self):
+        img, page = _img("stargazing_upgrades_capper_upper_unmet.png"), "stargazing_upgrades"
+        tpl = targets.catalog.BY_ID["capper_upper"].template
+        row = targets.read_row(img, tpl, page)             # 65.34e6/500.0e6 Jurassic veins
+        self.assertLess(abs(row["cy"] - 736), 4)
+        self.assertEqual((row["met"], bool(row["lit"])), ([False], False))
+        self.assertLess(abs(row["buy"][1] - 864), 6)
+        # the dimmed "3" of 65.34e6 scores 0.84 (0.85 is needed): no amount, never a wrong one
+        self.assertIn(targets.read_needs(img, row, page), ([None], [500.0e6]))
+        telescope = targets.read_row(img, targets.catalog.BY_ID["upgrade_telescope"].template, page)
+        self.assertLess(abs(telescope["cy"] - 418), 4)     # the two rows do not match each other
+        other = _img("stargazing_upgrades_super_star_10x_unmet.png")
+        self.assertIsNone(targets.read_row(other, tpl, page))
+
     def test_research_costs_with_four_digits(self):
         img = _img("research_industrial_veins_four_digits.png")
         row = {"cy": 469, "met": [False] * 3}

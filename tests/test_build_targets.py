@@ -131,6 +131,47 @@ class TelescopeTest(_Files):
         self.assertEqual(targets.pick_resource(cfg, [False]), ("veins", "Neon", 102))
 
 
+class GildW3AndCapperTest(_Files):
+    """Owner 2027-01-02: World 3 statue gilding, all 9 levels, and the star upgrade
+    that Telescope level 17 unlocked."""
+
+    def at(self, upgrade, zones, **values):
+        known = {"vein_researched_array": zones, **values}
+        patcher = mock.patch.object(game_data, "export_value", side_effect=lambda key, **k: known.get(key))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.listed({"upgrade": upgrade})
+        return target_queue.find(upgrade)
+
+    def test_gilding_waits_for_all_nine_statues(self):
+        cfg = self.at("gild_w3_statues", 15, **{"statue_*_set2>=1": 8})
+        self.assertEqual(target_queue.missing_need(cfg), "Build World 3 Statues level 9")
+
+    def test_first_gild_farms_its_bars_then_the_warfront_veins(self):
+        cfg = self.at("gild_w3_statues", 15, **{"statue_*_set2>=1": 9, "statue_*_set2>=2": 0})
+        self.assertEqual((cfg["final_level"], target_queue.missing_need(cfg)), (9, ""))
+        self.assertEqual(targets.pick_resource(cfg, [False] * 6), ("bar", "Rationium"))
+        self.assertEqual(targets.pick_resource(cfg, [False, True, True, True, True, False]),
+                         ("veins", "Warfront", 96))
+
+    def test_fourth_gild_needs_the_neon_veins(self):
+        cfg = self.at("gild_w3_statues", 15, **{"statue_*_set2>=1": 9, "statue_*_set2>=2": 3})
+        self.assertEqual(cfg["costs"][0], "Neon veins")
+        self.assertEqual(target_queue.missing_need(cfg), "Unlock Neon Zone Veins")
+
+    def test_capper_upper_needs_telescope_17(self):
+        cfg = self.at("capper_upper", 15, **{"stars_regular_upgrades_array[0]": 16})
+        self.assertEqual(target_queue.missing_need(cfg), "Upgrade Telescope level 17")
+        targets.set_level("upgrade_telescope", 17)
+        self.assertEqual(target_queue.missing_need(cfg), "")
+        self.assertEqual((cfg["costs"], cfg["final_level"]), (["Jurassic veins"], 5))
+
+    def test_last_capper_level_needs_the_neon_veins(self):
+        cfg = self.at("capper_upper", 15, **{"stars_regular_upgrades_array[0]": 17,
+                                             "stars_regular_upgrades_array[8]": 4})
+        self.assertEqual(target_queue.missing_need(cfg), "Unlock Neon Zone Veins")
+
+
 class StoreTest(_Files):
     def test_defaults_are_valid_and_used_until_a_file_exists(self):
         self.assertFalse(self.file.exists())
