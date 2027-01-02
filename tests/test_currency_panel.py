@@ -287,6 +287,25 @@ class ScanTests(unittest.TestCase):
                          {"ore": num("216"), "bars": num("281.2e12")})
         self.assertEqual(game.state, "mine")
 
+    def test_a_tab_is_read_after_the_game_redrew_its_old_numbers(self):
+        """2027-01-02: each tab shows the numbers of its last visit for up to 0.83 s."""
+        game, waited = FakeGame(), {}
+        old = frame("panel_stars.png").copy()
+        top, bottom = cp.row_slots(old)[1]                     # Aries: another number, the same boxes
+        other = cp.row_slots(old)[2]
+        old[top:bottom + 1, 328:470] = old[other[0]:other[0] + bottom - top + 1, 328:470]
+        self.assertNotEqual(cp.read_rows(old, "stars")[0]["aries"], cp.read_rows(frame("panel_stars.png"), "stars")[0]["aries"])
+
+        def screen():
+            return old if game.state == 6 and waited.get(6, 0.0) < 0.83 else game.screen()
+
+        def sleep(seconds):
+            waited[game.state] = waited.get(game.state, 0.0) + seconds
+
+        result = cp.scan(screen, game.tap, sleep, lambda m: None, tabs="stars")
+        self.assertTrue(result["ok"], result["error"])
+        self.assertEqual(result["dataset"]["stars"]["aries"], num(dict(EXPECTED["stars"])["aries"]))
+
     def test_a_tab_whose_rows_never_settle_is_not_read(self):
         """A half-drawn frame must never be published: its missing rows would
         read as resources that are gone, not as ones that were not read."""
