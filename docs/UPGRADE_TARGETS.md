@@ -342,3 +342,35 @@ Stars tab; the bot does not do that). One cost per level, from the wiki
 | 23 | 250e21 Enchanted veins | World 4 |
 
 The Neon research itself costs 550.5e6 Warfront veins (wiki Construct).
+
+## 10. Gild World 3 Statues (owner 2027-01-02)
+
+Permanent, 9 levels, one per statue (the game picks which). All nine must be built
+first. Wiki [Construct](https://shminer.miraheze.org/wiki/Construct), "World 3 Gilded
+Statue Cost" (read 2027-01-02); the amounts of the bars are in the row's order:
+
+| Level | Veins | Bars | Gems |
+| ---: | --- | --- | ---: |
+| 1 | 500e6 Warfront | 129.95e15 each: Dynamite, Genevium, Manhattite, Rationium | 10000 |
+| 2 | 750e6 Warfront | 825.5e15 each: Vaporium, Palmite, Duelysium, Arcusite | 12500 |
+| 3 | 1.1e9 Warfront | 8.75e18 each: Infernite, Cyrogem, Genevium, Rationium | 15000 |
+| 4 | 1.45e9 Neon | Tricerastone 50.8e18, Guardium 45.75e18, Vaporium 40.7e18, Ransomite 35.65e18 | 17500 |
+| 5 | 2.05e9 Volcano | Equinine 220.4e18, Rationium 180.3e18, Vaporium 160.2e18, Palmite 140.1e18 | 20000 |
+| 6 | 2.35e9 Roman | Phalanxite 645.9e18, Steamstone 585.65e18, Manhattite 465.4e18, Ransomite 385.25e18 | 22500 |
+| 7 | 3.35e9 Industrial | Cognite 1.65e21, Steamstone 1.59e21, Genevium 1.47e21, Palmite 1.39e21 | 25000 |
+| 8 | 4.15e9 Warfront | Dynamite 3.65e21, Genevium 3.29e21, Manhattite 2.87e21, Rationium 2.55e21 | 27500 |
+| 9 | 9.99e9 Neon | 9.99e21 each: Vaporium, Palmite, Ransomite, MVPD-1988 | 30000 |
+
+Levels 4 and 9 cost Neon veins, so from level 4 on the target waits for the Neon vein research.
+
+## 11. Capper Upper (owner 2027-01-02)
+
+Stargazing -> Upgrades, permanent, max 5, unlocked by Telescope level 17 (seen in
+game at 0/5). Each level raises the cap of "the previous four upgrades" by 1: by the
+page order Super Star Spawn, Star Supernova Chance, Super Star 10x Chance and Star
+Supergiant Chance, 20 -> 25 (wiki Stargazing, read 2027-01-02). Cost: 500e6 Jurassic (as in
+game), 650e6 Roman, 845e6 Industrial, 1.0985e9 Warfront, 1.428e9 Neon veins. The levels it opens are
+not targets yet; `super_star_10x_chance` still ends at 20. The next row needs Telescope level 18.
+
+The page read gave no amount for "65.34e6/500.0e6" (the dimmed "3" scores 0.84, the
+cost font asks 0.85), so level 1's 500e6 was given through `/api/targets/capper_upper/progress`.
