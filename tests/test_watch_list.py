@@ -25,6 +25,8 @@ TABLE = {
     "star_buff_over": ("features.buff_zone", "star_buff_over_detect", 0.0, True),
     "star_buff_end": ("features.floor_buffs", "star_buff_end_detect", 0.0, True),
     "exp_buff": ("features.buff_zone", "exp_buff_detect", 0.0, True),
+    "start_targets": ("features.start_check", "targets_detect", 0.0, True),
+    "start_floor": ("features.start_check", "floor_detect", 0.0, True),
     "buff_bomb_recharge": ("features.buff_zone", "recharge_detect", 0.0, True),
     "starburst_buff": ("features.buff_zone", "starburst_detect", 0.0, True),
     "resource_panel": ("features.resource_panel", "log_detect", 0.0, True),

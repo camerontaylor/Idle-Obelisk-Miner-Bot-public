@@ -803,6 +803,12 @@ def _set_saved(key, value):
             data[key] = value
 
 
+def saved_floor():
+    """The floor `restore_after_restart` gives back to the armed target, or None."""
+    name, farm = _armed_saved(), _load().get("_farm_floor")
+    return int(farm) if name and farm and _still_wanted(name) else None
+
+
 def restore_after_restart() -> bool:
     """Right after a bot restart the in-memory holds are empty: the floor
     Auto guard (15 s after start) switched Auto on and the miner climbed

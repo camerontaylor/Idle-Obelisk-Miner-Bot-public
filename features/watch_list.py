@@ -25,7 +25,7 @@ def _build():
     from core import game_state
     from features import (arch_crosshairs_fast, bomb_rotation, buff_zone, catcher, challenges, detect_floor,
                           detect_level, drone_pause, floors, founders, freebies, game_data, hud_record, lootbug,
-                          notices, resource_panel, stars)
+                          notices, resource_panel, stars, start_check)
     from features import floor_buffs
     W = host.Watcher
     return [
@@ -53,6 +53,11 @@ def _build():
           says="the star buff on this floor ended"),
         W("exp_buff", buff_zone.exp_buff_detect, every_s=0,
           says="Exp buff started"),
+        # after exp_buff: it records the buff column these two wait for
+        W("start_targets", start_check.targets_detect, every_s=0,
+          says="the bot started, before the first floor check"),
+        W("start_floor", start_check.floor_detect, every_s=0,
+          says="the bot started"),
         W("buff_bomb_recharge", buff_zone.recharge_detect, every_s=0,
           says="a Bomb Recharge buff started"),
         W("starburst_buff", buff_zone.starburst_detect, every_s=0,
