@@ -163,6 +163,10 @@ TAB_ROWS = {
 }
 
 POLL_S = 0.15            # between frames while waiting for a tab or the panel
+# A tab first draws the numbers of the last time it was shown. The game redrew
+# them 0.2 to 0.83 s later (2027-01-02, 7 openings filmed), while the row boxes
+# stood still: 5.45e6 Warfront veins were read with 14.71e6 held.
+REDRAW_S = 1.0
 SETTLE_TIMEOUT_S = 1.5   # the tab shown to the row list standing still
 OPEN_TIMEOUT_S = 1.5     # the cart tap to show the panel
 TAB_TIMEOUT_S = 1.2      # a tab tap to select that tab
@@ -487,6 +491,7 @@ def _read_tabs(result, names, img, screen, tap, sleep, log, cancelled):
                 continue
         # The tab button settles before the list below it, so the frame that
         # shows the tab may still be drawing its rows: wait for a settled one.
+        sleep(REDRAW_S)
         settled = settled_frame(screen, sleep, cancelled)
         if settled is None:
             result["info"][name] = {"error": f"the {name} rows did not settle"}
