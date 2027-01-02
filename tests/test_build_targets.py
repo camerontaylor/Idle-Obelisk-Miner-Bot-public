@@ -118,6 +118,13 @@ class TelescopeTest(_Files):
         self.assertEqual(ticked, ["omega_crit"])                 # the next target goes on
         self.assertEqual(targets.armed_name(), "")
 
+    def test_a_reached_goal_needs_nothing_for_the_level_after_it(self):
+        self.at(17, 15)
+        self.listed({"upgrade": "upgrade_telescope", "level": 17})
+        cfg = target_queue.find("upgrade_telescope")
+        self.assertTrue(targets.target_done(cfg))
+        self.assertEqual(target_queue.missing_need(cfg), "")     # it must still end as done
+
     def test_level_18_goes_on_once_they_are(self):
         cfg = self.at(17, 16)
         self.assertEqual(target_queue.missing_need(cfg), "")
