@@ -216,23 +216,29 @@ ALL = (
                ("Lapis", "Quartz", "Glacialite"), cap=24),
     _permanent("transmuter_applies_plenty", "Transmuter applies Plenty", "workshop",
                "workshop_transmuter_plenty_chance", ("Thunderstone", "Crabrock", "Hailstone"), label_dy=20),
-    # workshop_array, checked 2026-12-28 against the rows: 4.45x = 1 + 0.15 x 23,
-    # +1.30 % = 13 x 0.10 %, 1.16x = 1 + 0.08 x 2. The other World 3 rows were all
-    # at 0, so their index is not known yet.
+    # Caps as read in game on 2027-01-02. They move: each is a base (20 for Bomb
+    # Damage and Sushi, 25 for the others) plus `bomb_workshop_cap_increase` of the
+    # stats export (10 on 2026-12-27, 12 now). A maxed row leaves the page.
+    # workshop_array slots: each checked in game (docs/DEVELOPMENT_NOTES.md).
     _permanent("workshop_w3_bomb_damage", "Workshop W3 Bomb Damage", "workshop", "workshop_w3_bomb_damage",
-               ("Omeletite", "Resinite", "Impactium"), cap=30, export=("workshop_array[21]", 1)),
+               ("Omeletite", "Resinite", "Impactium"), cap=32, export=("workshop_array[21]", 1)),
     _permanent("workshop_w3_morph_chance", "Workshop W3 Morph Chance", "workshop", "workshop_w3_morph_chance",
-               ("Resinite", "Impactium", "Tricerastone"), cap=35, export=("workshop_array[18]", 1)),
+               ("Resinite", "Impactium", "Tricerastone"), cap=37, export=("workshop_array[18]", 1)),
     _permanent("workshop_w3_pickaxe_damage", "Workshop W3 Pickaxe Damage", "workshop", "workshop_w3_pickaxe_damage",
-               ("Arcusite", "Phalanxite", "Guardium"), cap=35, export=("workshop_array[19]", 1)),
+               ("Arcusite", "Phalanxite", "Guardium"), cap=37, export=("workshop_array[19]", 1)),
     _permanent("workshop_w3_turns_ores_gold", "Workshop W3 Turns Ores Gold", "workshop",
-               "workshop_w3_turns_ores_gold", ("Telophite", "Steamstone", "Equinine"), cap=35,
+               "workshop_w3_turns_ores_gold", ("Telophite", "Steamstone", "Equinine"), cap=37,
                export=("workshop_array[20]", 1)),
     _permanent("workshop_w3_hamburger_bonus", "Workshop W3 Hamburger Bonus", "workshop",
-               "workshop_w3_hamburger_bonus", ("Dynamite", "Manhattite", "Vaporium"), cap=35,
+               "workshop_w3_hamburger_bonus", ("Dynamite", "Manhattite", "Vaporium"), cap=37,
                export=("workshop_array[22]", 1)),
     _permanent("workshop_w3_plenty_bomb_multi", "Workshop W3 Plenty Bomb Multi", "workshop",
-               "workshop_w3_plenty_bomb_multi", ("Genevium", "Palmite", "MVPD-1988"), cap=35),
+               "workshop_w3_plenty_bomb_multi", ("Genevium", "Palmite", "MVPD-1988"), cap=37,
+               export=("workshop_array[23]", 1)),
+    # Unlocked by Obelisk 55. No export slot yet: 24 is likely, but it was 0 with
+    # the row at 0. The last World 3 row (Obelisk 60) has not been seen.
+    _permanent("workshop_w3_sushi_fishing_ticks", "Workshop W3 Sushi Fishing Ticks", "workshop",
+               "workshop_w3_sushi_fishing_ticks", ("Palmite", "Ransomite", "MVPD-1988"), cap=32),
 
     # --- Upgrades page: lost on every prestige; each level also costs gold ---
     # The pickaxe's bar changes with the level: it is read off the row's icon and
