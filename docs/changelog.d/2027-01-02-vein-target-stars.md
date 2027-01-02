@@ -11,6 +11,13 @@ during a vein farm too (before, a target's claim stopped the reads), and
 once. After a restart the run's deepest floor is restored before the farm floor
 is judged, because the saved floor may now be a shallower star floor.
 
-**Verified.** Unit tests.
+**Verified.** Unit tests, and in game on 2027-01-02 with `build_w3_statues` short
+of Industrial veins (85-90): at 12:08:06 it chose floor 88, a star floor on the
+12:00:30 sign read, and moved there from 85. At 12:30:04 the star left 88; the
+signs were read at 12:30:06 and the miner moved to the new star floor 86 at
+12:30:44. The target was done at 12:32:09.
 
-**Unverified.** In game.
+**Known limits.** After a rotation the move waits for the next target pass (38 s
+here). A false rotation hit at 12:27:14 cost one extra panel read.
+
+**Unverified.** A restart while a target farms on a star floor.
