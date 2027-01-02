@@ -153,11 +153,18 @@ class WorkshopLevelsFromTheExportTest(unittest.TestCase):
     def test_slots_checked_in_game(self):
         # 2027-01-01 16:50: Hamburger Bonus 2 (one bought by hand, one by the bot),
         # Turns Ores Gold 24 (its row showed +3.60% at 0.15% a level).
-        array = [0.0] * 20 + [24.0, 31.0, 2.0]
+        array = [0.0] * 20 + [24.0, 31.0, 2.0, 0.0]
         with mock.patch.object(game_data, "export_value",
                                side_effect=lambda key, permanent=False: array[int(key[:-1].split("[")[1])]):
             self.assertEqual(targets._export_level("workshop_w3_hamburger_bonus"), 2)
             self.assertEqual(targets._export_level("workshop_w3_turns_ores_gold"), 24)
+        # 2027-01-02 19:38: the rows read 19/37 and 35/37, the maxed ones were hidden.
+        array[18:24] = [37.0, 35.0, 35.0, 32.0, 37.0, 19.0]
+        with mock.patch.object(game_data, "export_value",
+                               side_effect=lambda key, permanent=False: array[int(key[:-1].split("[")[1])]):
+            for row, level in (("plenty_bomb_multi", 19), ("bomb_damage", 32), ("morph_chance", 37),
+                               ("hamburger_bonus", 37), ("pickaxe_damage", 35)):
+                self.assertEqual(targets._export_level("workshop_w3_" + row), level)
         slots = [u.export for u in catalog.ALL if u.export and u.export[0].startswith("workshop_array")]
         self.assertEqual(len(slots), len(set(slots)))
 
