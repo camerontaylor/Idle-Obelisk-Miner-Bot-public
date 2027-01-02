@@ -95,6 +95,7 @@ Delve can outrank the target. Three events queue the next step as an urgent run:
 | A pass changes the wanted floor, or gives it up | `floor_manager` |
 | The list changes in the dashboard or through the API | `target_upgrade` |
 | The star buff ends (watcher `star_buff_over`), parked or not | `target_upgrade` |
+| The bot started, no wanted star buff runs and no target floor was saved (watcher `start_targets`) | `target_upgrade`, then the first `floor_manager` |
 
 An urgent run still waits for the action in progress and for a pause, and does
 not start a workflow whose Auto switch is off. The timers (60 s and 30 s) stay

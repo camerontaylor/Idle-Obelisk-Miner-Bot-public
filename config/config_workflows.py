@@ -1081,6 +1081,7 @@ WORKFLOWS = {
             {'watcher': 'star_buff_start', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
             {'watcher': 'star_buff_end', 'priority': 'urgent', 'expires_s': 60.0, 'cooldown_s': 30.0},
             {'watcher': 'sign_rotation', 'priority': 'urgent', 'expires_s': 60.0},
+            {'watcher': 'start_floor', 'priority': 'urgent', 'expires_s': 60.0},
         ],
         'log_level': 'TXT',
         'log_level_busy': None,
@@ -1111,6 +1112,7 @@ WORKFLOWS = {
         'triggers': [
             {'every_s': 60, 'variance_pct': 0},
             {'watcher': 'star_buff_over', 'priority': 'urgent', 'expires_s': 60.0},
+            {'watcher': 'start_targets', 'priority': 'urgent', 'expires_s': 60.0},
         ],
         'log_level': 'TXT',
         'log_level_busy': None,

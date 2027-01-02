@@ -39,7 +39,7 @@ class TriggerTextTests(unittest.TestCase):
                 for slug, wf in defs.items()}
         self.assertEqual(text["floor_manager"],
                          "when a star buff started, when the star buff on this floor ended, "
-                         "when the star sign rotated, or every 30 s")
+                         "when the star sign rotated, when the bot started, or every 30 s")
         self.assertEqual(text["freebies"],
                          "when the freebie gauge is nearly full, or every 3 h")
         self.assertEqual(text["auto_prestige"],
