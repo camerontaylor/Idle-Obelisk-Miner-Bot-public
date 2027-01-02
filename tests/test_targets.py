@@ -1652,6 +1652,21 @@ class RomanJurassicAndWorkshopW3TargetsTest(unittest.TestCase):
                     with self.subTest(upgrade_id, other=other):
                         self.assertIsNone(targets.read_row(_img(other), up.template, up.page))
 
+    def test_sushi_fishing_ticks_row(self):
+        """Seen 2027-01-02 at Obelisk 58, 0/32, below three other World 3 rows."""
+        img, page = _img("workshop_w3_sushi_0_32.png"), "workshop"
+        sushi = targets.catalog.BY_ID["workshop_w3_sushi_fishing_ticks"]
+        row = targets.read_row(img, sushi.template, page)
+        self.assertEqual((row["met"], bool(row["lit"])), ([True, True, False], False))
+        ys = [row["buy"][1]]
+        for upgrade_id in ("workshop_w3_plenty_bomb_multi", "workshop_w3_turns_ores_gold", "workshop_w3_pickaxe_damage"):
+            ys.append(targets.read_row(img, targets.catalog.BY_ID[upgrade_id].template, page)["buy"][1])
+        for below, above in zip(ys, ys[1:]):
+            self.assertLess(abs(below - above - 192), 6)           # one row apart: no label matches another's row
+        for other in (self.SHOP, "workshop_page.png", "workshop_w3_bomb_damage_3_29.png"):
+            self.assertIsNone(targets.read_row(_img(other), sushi.template, page))
+        self.assertEqual(targets.pick_resource({"costs": list(sushi.costs)}, row["met"]), ("bar", "MVPD-1988"))
+
     def test_the_label_names_the_zone(self):
         """The whole title "Unlock Roman Zone Veins" scored 0.92 on "Unlock Beach
         Zone Veins" (same length), so the crop is the zone's name only."""

@@ -374,3 +374,11 @@ not targets yet; `super_star_10x_chance` still ends at 20. The next row needs Te
 
 The page read gave no amount for "65.34e6/500.0e6" (the dimmed "3" scores 0.84, the
 cost font asks 0.85), so level 1's 500e6 was given through `/api/targets/capper_upper/progress`.
+
+## 12. Workshop W3 Sushi Fishing Ticks (owner 2027-01-02)
+
+Workshop, permanent, +1 Fishing Tick per level, unlocked by Obelisk 55, seen in game at
+0/32. Level 1 as in game: 38.2e15 Palmite, 35.2e15 Ransomite, 32.2e15 MVPD-1988. Each level
+costs 1.5x the one before (wiki [Workshop/Costs](https://shminer.miraheze.org/wiki/Workshop/Costs),
+levels 1 and 2, read 2027-01-02), against 1.2x for the other World 3 rows: level 10 is about
+1.5e18 Palmite, level 32 about 1.1e22.
