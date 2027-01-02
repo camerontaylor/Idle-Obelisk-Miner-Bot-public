@@ -109,7 +109,7 @@ STAR_TAG_GROUPS = (
 _STAR_TAG_NAMES = {"target_veins": "Zone a target needs", "cheapest": "Cheapest star",
                    "most_left": "Most levels left", "least_level": "Lowest level", "deepest": "Deepest floor",
                    "shallowest": "Shallowest floor", "w1": "World 1", "w2": "World 2", "w3": "World 3"}
-_STAR_TAG_ICONS = {**{zone: f"{zone}_veins" for zone in STAR_TAG_GROUPS[1][1] if zone not in ("warfront", "neon")},
+_STAR_TAG_ICONS = {**{zone: f"{zone}_veins" for zone in STAR_TAG_GROUPS[1][1] if zone != "neon"},
                    **{sign: sign for sign in STAR_TAG_GROUPS[2][1]}}
 TAG_DETAILS = {"STAR_PRIORITY": {
     "tag_names": {tag: _STAR_TAG_NAMES.get(tag, tag.capitalize()) for _label, tags in STAR_TAG_GROUPS for tag in tags},

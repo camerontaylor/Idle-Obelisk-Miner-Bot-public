@@ -9,6 +9,7 @@
   research, 18 and up the Neon one. An armed target whose next level needs something
   not bought lets go of the floor and the prestige (`target_queue.stale_hold`), so the next target runs.
 - The Currencies reader names the "Warfront Veins" row (it logged `rows not in TAB_ROWS: row20`),
+  the mine's resource panel its icon (`vein_warfront`, the crop the watcher saved on floor 96),
   and the two-line amounts of the Stargazing cost boxes are read, so progress shows.
 - **Local configuration.** `config/build_targets.json`: `upgrade_telescope`, level 23, first in the list.
 - Verified on frames (`tests/test_build_targets.py`, `tests/test_targets.py`, `tests/test_currency_panel.py`).
