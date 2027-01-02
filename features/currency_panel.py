@@ -120,6 +120,7 @@ TAB_ROWS = {
         ("jurassic_veins", "Jurassic Veins"),   # World 3, seen 2026-12-23
         ("roman_veins", "Roman Veins"),         # unlocked 2026-12-28
         ("industrial_veins", "Industrial Veins"),   # unlocked 2026-12-30
+        ("warfront_veins", "Warfront Veins"),       # unlocked 2027-01-02
     ],
     "ores_w1": [
         ("tin", "Tin"), ("copper", "Copper"), ("mithril", "Mithril"), ("adamant", "Adamant"),

@@ -32,7 +32,7 @@ def num(text):
 
 
 # The values on the fixture frames, read off the screenshots (2026-12-18, the
-# chests frame 2026-12-30; tests/data/currency_panel/): (slug, "value") or (slug, ("ore", "bars")).
+# chests frame 2027-01-02; tests/data/currency_panel/): (slug, "value") or (slug, ("ore", "bars")).
 FIXTURES = {
     "chests": "panel_chests.png",
     "ores_w1": "panel_ores_w1.png",
@@ -41,14 +41,14 @@ FIXTURES = {
     "stars": "panel_stars.png",
 }
 EXPECTED = {
-    "chests": [   # frame of 2026-12-30 10:41 (Industrial Veins, the 20th row)
-        ("item_chests", "13"), ("relic_chests", "3"), ("mythic_chests", "0"),
-        ("divine_chests", "0"), ("drone_points", "19.67e9"), ("skill_points", "36"),
-        ("stone_veins", "1.431e9"), ("magma_veins", "942.2e6"), ("virtual_veins", "246.1e6"),
-        ("space_veins", "199.3e6"), ("cloud_veins", "149.0e6"), ("atomic_veins", "135.6e6"),
-        ("deepsea_veins", "107.6e6"), ("beach_veins", "87.77e6"), ("valley_veins", "166.7e6"),
-        ("jungle_veins", "63.93e6"), ("volcano_veins", "310.5e6"), ("jurassic_veins", "25.29e6"),
-        ("roman_veins", "41.52e6"), ("industrial_veins", "818506"),
+    "chests": [   # frame of 2027-01-02 19:02 (Warfront Veins, the 21st row)
+        ("item_chests", "345"), ("relic_chests", "135"), ("mythic_chests", "0"),
+        ("divine_chests", "0"), ("drone_points", "18.86e9"), ("skill_points", "0"),
+        ("stone_veins", "2.997e9"), ("magma_veins", "2.123e9"), ("virtual_veins", "511.0e6"),
+        ("space_veins", "597.4e6"), ("cloud_veins", "417.4e6"), ("atomic_veins", "294.6e6"),
+        ("deepsea_veins", "181.3e6"), ("beach_veins", "179.9e6"), ("valley_veins", "222.0e6"),
+        ("jungle_veins", "166.5e6"), ("volcano_veins", "459.7e6"), ("jurassic_veins", "65.31e6"),
+        ("roman_veins", "163.3e6"), ("industrial_veins", "86.43e6"), ("warfront_veins", "27472"),
     ],
     "ores_w1": [
         ("tin", ("56.8e6", "152e12")), ("copper", ("67.2e6", "166e12")),
@@ -97,7 +97,7 @@ EXPECTED = {
         ("draco", "192278"),
     ],
 }
-SLOTS = {"chests": (27, 20), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 20), "stars": (24, 17)}
+SLOTS = {"chests": (27, 21), "ores_w1": (26, 26), "ores_w2": (20, 20), "ores_w3": (20, 20), "stars": (24, 17)}
 
 
 class ReadRowsTests(unittest.TestCase):
